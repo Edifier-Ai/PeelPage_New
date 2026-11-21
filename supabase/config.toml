@@ -1,0 +1,7 @@
+project_id = "peelpage"
+
+[functions.claim-journal-reward]
+verify_jwt = true
+
+[functions.revenuecat-webhook]
+verify_jwt = false

@@ -1,0 +1,206 @@
+{
+  "packs": [
+    {
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "slug": "mood_basics",
+      "category": "mood_set",
+      "title_i18n": {
+        "en": "Daily Moods",
+        "ja": "きょうの気分",
+        "ko": "오늘의 기분",
+        "de": "Tageslaune",
+        "fr": "Humeurs du jour",
+        "es": "Ánimos del día",
+        "zh": "今日心情"
+      },
+      "description_i18n": {
+        "en": "Six everyday penguins for the mood jar.",
+        "ja": "気分ジャーに入れる、ふだんのペンギン6枚。",
+        "ko": "기분 항아리에 넣는 일상 펭귄 여섯 장.",
+        "de": "Sechs Alltags-Pinguine fürs Stimmungsglas.",
+        "fr": "Six pingouins du quotidien pour le bocal.",
+        "es": "Seis pingüinos de diario para el frasco.",
+        "zh": "六只日常小企鹅，用来投入心情罐。"
+      },
+      "badge_tag": "free",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "status": "published",
+      "sort_order": 10,
+      "items": [
+        {"item_key": "stk_mood_calm", "is_mood_eligible": true, "sort_order": 0},
+        {"item_key": "stk_mood_happy", "is_mood_eligible": true, "sort_order": 1},
+        {"item_key": "stk_mood_sleepy", "is_mood_eligible": true, "sort_order": 2},
+        {"item_key": "stk_mood_writing", "is_mood_eligible": true, "sort_order": 3},
+        {"item_key": "stk_mood_fish", "is_mood_eligible": true, "sort_order": 4},
+        {"item_key": "stk_mood_rainy", "is_mood_eligible": true, "sort_order": 5}
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "slug": "cozy_winter",
+      "category": "sticker_pack",
+      "title_i18n": {
+        "en": "Cozy Winter",
+        "ja": "こたつ冬",
+        "ko": "포근한 겨울",
+        "de": "Warmer Winter",
+        "fr": "Hiver douillet",
+        "es": "Invierno cálido",
+        "zh": "暖冬"
+      },
+      "description_i18n": {
+        "en": "Scarves, cocoa, and a quiet blanket.",
+        "ja": "マフラーとココアと、静かな毛布。",
+        "ko": "목도리, 코코아, 조용한 담요.",
+        "de": "Schal, Kakao und eine ruhige Decke.",
+        "fr": "Écharpe, cacao et couverture tranquille.",
+        "es": "Bufanda, cacao y una manta quieta.",
+        "zh": "围巾、可可，和一条安静的毯子。"
+      },
+      "badge_tag": "hot",
+      "regular_price_fish": 300,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "status": "published",
+      "sort_order": 20,
+      "items": [
+        {"item_key": "stk_mood_cozy", "is_mood_eligible": true, "sort_order": 0},
+        {"item_key": "stk_mood_cocoa", "is_mood_eligible": true, "sort_order": 1},
+        {"item_key": "stk_mood_shy", "is_mood_eligible": true, "sort_order": 2},
+        {"item_key": "stk_mood_star", "is_mood_eligible": true, "sort_order": 3}
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "slug": "daily_life",
+      "category": "sticker_pack",
+      "title_i18n": {
+        "en": "Daily Life",
+        "ja": "日常",
+        "ko": "일상",
+        "de": "Alltag",
+        "fr": "Quotidien",
+        "es": "Día a día",
+        "zh": "日常"
+      },
+      "description_i18n": {
+        "en": "Coffee and a lucky star.",
+        "ja": "コーヒーと、ラッキーな星。",
+        "ko": "커피와 행운의 별.",
+        "de": "Kaffee und ein Glücksstern.",
+        "fr": "Un café et une étoile porte-bonheur.",
+        "es": "Café y una estrella de la suerte.",
+        "zh": "一杯咖啡，和一颗幸运星。"
+      },
+      "badge_tag": "new",
+      "regular_price_fish": 300,
+      "pro_price_fish": 100,
+      "is_pro_exclusive": false,
+      "status": "published",
+      "sort_order": 30,
+      "items": [
+        {"item_key": "stk_mood_coffee", "is_mood_eligible": true, "sort_order": 0},
+        {"item_key": "stk_mood_cheer", "is_mood_eligible": true, "sort_order": 1}
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "slug": "pro_scarf_club",
+      "category": "sticker_pack",
+      "title_i18n": {
+        "en": "Scarf Club",
+        "ja": "マフラー部",
+        "ko": "목도리 클럽",
+        "de": "Schalclub",
+        "fr": "Club de l'écharpe",
+        "es": "Club de la bufanda",
+        "zh": "围巾俱乐部"
+      },
+      "description_i18n": {
+        "en": "A members-only penguin in a gold scarf.",
+        "ja": "会員だけの、金のマフラーペンギン。",
+        "ko": "회원만 받는 금색 목도리 펭귄.",
+        "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.",
+        "fr": "Un pingouin à l'écharpe dorée, réservé aux membres.",
+        "es": "Un pingüino con bufanda dorada, solo para miembros.",
+        "zh": "会员专属的金围巾企鹅。"
+      },
+      "badge_tag": "pro_gift",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": true,
+      "status": "published",
+      "sort_order": 40,
+      "items": [
+        {"item_key": "stk_pro_scarf", "is_mood_eligible": true, "sort_order": 0}
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "slug": "sage_washi",
+      "category": "washi_tape",
+      "title_i18n": {
+        "en": "Sage Tape",
+        "ja": "セージのテープ",
+        "ko": "세이지 테이프",
+        "de": "Salbeiband",
+        "fr": "Ruban sauge",
+        "es": "Cinta salvia",
+        "zh": "鼠尾草胶带"
+      },
+      "description_i18n": {
+        "en": "Two short strips of washi for the page.",
+        "ja": "ページに貼る短いマスキングテープ。",
+        "ko": "페이지에 붙이는 짧은 마스킹 테이프.",
+        "de": "Zwei kurze Washistreifen für die Seite.",
+        "fr": "Deux courts rubans pour la page.",
+        "es": "Dos tiras cortas para la página.",
+        "zh": "贴在页面上的两段短胶带。"
+      },
+      "badge_tag": null,
+      "regular_price_fish": 80,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "status": "published",
+      "sort_order": 50,
+      "items": [
+        {"item_key": "tape_sage_grid", "is_mood_eligible": false, "sort_order": 0},
+        {"item_key": "tape_lavender", "is_mood_eligible": false, "sort_order": 1}
+      ]
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "slug": "cream_frames",
+      "category": "polaroid_frame",
+      "title_i18n": {
+        "en": "Cream Frames",
+        "ja": "クリームのフレーム",
+        "ko": "크림 프레임",
+        "de": "Rahmrahmen",
+        "fr": "Cadres crème",
+        "es": "Marcos crema",
+        "zh": "奶油相框"
+      },
+      "description_i18n": {
+        "en": "A taped polaroid frame for photos on the page.",
+        "ja": "写真をページに留める、テープ付きフレーム。",
+        "ko": "사진을 페이지에 붙이는 테이프 프레임.",
+        "de": "Ein abgeklebter Rahmen für Fotos auf der Seite.",
+        "fr": "Un cadre scotché pour les photos de la page.",
+        "es": "Un marco con cinta para las fotos de la página.",
+        "zh": "用来把照片固定在页面上的胶带相框。"
+      },
+      "badge_tag": null,
+      "regular_price_fish": 120,
+      "pro_price_fish": 40,
+      "is_pro_exclusive": false,
+      "status": "published",
+      "sort_order": 60,
+      "items": [
+        {"item_key": "frame_cream_tape", "is_mood_eligible": false, "sort_order": 0}
+      ]
+    }
+  ]
+}
