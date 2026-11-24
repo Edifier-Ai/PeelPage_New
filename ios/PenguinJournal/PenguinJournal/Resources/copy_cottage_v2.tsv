@@ -1,0 +1,44 @@
+key	en	ja	ko	de	fr	es	zh
+cottage.title	%@'s Cottage	%@の小屋	%@의 오두막	%@s Hütte	Cabane de %@	Cabaña de %@	%@的小屋
+cottage.charm.feed	Feed	ごはん	밥 주기	Füttern	Nourrir	Alimentar	喂食
+cottage.charm.dressUp	Dress Up	おきがえ	꾸미기	Anziehen	Habiller	Vestir	换装
+cottage.charm.decorate	Decorate	もようがえ	인테리어	Dekorieren	Décorer	Decorar	装修
+cottage.charm.worldMap	World Map	世界マップ	세계 지도	Weltkarte	Carte	Mapa	地图
+cottage.stallBadge	Stall	お店	가판대	Stand	Étal	Puesto	小摊
+cottage.door.title	Cottage Door	小屋のドア	오두막 문	Hüttentür	Porte du chalet	Puerta	小屋木门
+cottage.door.mailbox	Mailbox	郵便受け	우체통	Briefkasten	Boîte aux lettres	Buzón	信箱
+cottage.door.friends	Friends	ともだち	친구들	Freunde	Amis	Amigos	好友
+cottage.profile.title	Companion Notes	ペンギン手帳	펭귄 수첩	Begleiter-Info	Carnet compagnon	Notas	小企鹅档案
+cottage.profile.quietMode	Quiet Mode	おやすみモード	조용한 모드	Ruhemodus	Mode calme	Modo tranquilo	静谧模式
+cottage.profile.quietHint	Pauses ambient motion, sounds & haptics	動き・音・振動をやさしく抑えます	움직임, 소리, 진동을 잔잔하게 줄여요	Pausiert Bewegung, Ton & Haptik	Met en pause sons, mouvements et retours	Pausa movimiento, sonidos y háptica	柔和关闭常驻动画、音效与轻触震动
+cottage.a11y.window	Cottage window	小屋の窓	오두막 창문	Hüttenfenster	Fenêtre du chalet	Ventana de la cabaña	小屋拱窗
+cottage.a11y.lamp	Mushroom lamp	きのこランプ	버섯 램프	Pilzlampe	Lampe champignon	Lámpara seta	蘑菇台灯
+cottage.a11y.moodJar	Open this month's mood jar	今月の気分瓶を開く	이달의 기분 병 열기	Stimmungsglas öffnen	Ouvrir le bocal d'humeur	Abrir frasco de ánimo	打开本月心情罐
+cottage.a11y.desk	Open today's journal page	今日の手帳を開く	오늘의 일기 열기	Heutige Seite öffnen	Ouvrir la page du jour	Abrir página de hoy	打开今日手账
+cottage.a11y.door	Open mailbox and friends	郵便受けと友達を開く	우체통과 친구 열기	Briefkasten & Freunde öffnen	Ouvrir boîte aux lettres et amis	Abrir buzón y amigos	打开小屋信箱与好友
+cottage.a11y.statusPill	Open companion details and rename	ステータスと名前変更を開く	상태와 이름 변경 열기	Status & Umbenennen öffnen	Ouvrir statut et renommer	Abrir estado y nombre	查看状态与改名
+cottage.visitingBadge	Visiting	あそびに来たよ	놀러 왔어요	Zu Besuch	En visite	De visita	来串门啦
+cottage.speech.aurora	The aurora is glowing tonight ✨	今夜はオーロラがきれいだよ ✨	오늘 밤 오로라가 반짝여요 ✨	Das Polarlicht leuchtet heute ✨	L'aurore brille ce soir ✨	La aurora brilla esta noche ✨	今晚窗外的极光好温柔 ✨
+cottage.speech.snow	Snowflakes are drifting by the glass ❄️	窓のそとに雪が舞ってるよ ❄️	창밖에 눈송이가 내려요 ❄️	Schneeflocken tanzen am Fenster ❄️	Des flocons dansent à la fenêtre ❄️	Nieva suavemente tras el cristal ❄️	雪花正轻轻飘过窗玻璃 ❄️
+cottage.speech.morning	Warm light on the oak planks today ☀️	今日は木の床があたたかいね ☀️	오늘 원목 바닥에 햇살이 포근해요 ☀️	Warmes Licht auf den Eichendielen ☀️	Douce lumière sur le parquet ☀️	Luz cálida sobre la madera hoy ☀️	今天的橡木地板晒得暖洋洋 ☀️
+cottage.speech.dawn	Early light and a fresh page waiting	朝焼けとまっさらなページだね	이른 아침 빛과 새 페이지예요	Frühes Licht und eine frische Seite	L'aube et une page toute neuve	Luz temprana y página nueva	清晨微光，新的一页正等你
+cottage.speech.evening	I lit the mushroom lamp for you	きのこランプをつけて待ってたよ	버섯 램프를 켜고 기다렸어요	Ich habe die Pilzlampe angemacht	J'ai allumé la lampe pour toi	Encendí la lámpara para ti	我替你点亮了蘑菇小台灯
+cottage.speech.hungry	My tummy rumbled… got a fish snack?	おなかが鳴ったよ…小魚ある？	배에서 꼬르륵… 간식 있어요?	Mein Bauch knurrt… ein Snack?	Mon ventre gargouille… un poisson ?	Me ruge la barriga… ¿un pececito?	肚子咕噜噜了…有小鱼干吗？
+cottage.speech.petted	Hehe, that tickles! Warm flippers ♡	えへへ、くすぐったいよ ♡	헤헤, 간지러워요! 포근해 ♡	Hihi, das kitzelt! Schön warm ♡	Héhé, ça chatouille ! Tout doux ♡	¡Jeje, qué cosquillas! ♡	嘿嘿，好痒呀！暖呼呼的 ♡
+cottage.speech.dropped	Waddle landing! Soft sage rug!	ふわふわラグに無事ちゃくち！	폭신한 러그에 사뿐히 착지!	Sanfte Landung auf dem Teppich!	Atterrissage tout doux sur le tapis !	¡Aterrizaje suave en la alfombra!	稳稳降落在软绵绵地毯上！
+cottage.speech.lampToggle	Cozy honey glow by the window	窓辺にやさしいはちみつ色の灯り	창가에 은은한 꿀빛 조명이에요	Gemütliches Honiglicht am Fenster	Douce lueur dorée près de la fenêtre	Brillo cálido junto a la ventana	窗边亮起温柔的蜂蜜暖光
+cottage.speech.adventure	Packing postcards from Antarctica!	南極から絵葉書を届けるね！	남극에서 엽서를 보내줄게요!	Postkarten aus der Antarktis!	Des cartes postales d'Antarctique !	¡Postales desde la Antártida!	正在南极给你挑好看的明信片！
+cottage.feed.tapToToss	Tap a treat to toss it to %@	おやつをタップして%@にあげよう	간식을 눌러 %@에게 던져주세요	Tippe auf einen Snack für %@	Touche une friandise pour %@	Toca un bocadillo para %@	轻点零食，投喂给 %@
+home.greeting.morning	Good morning	おはよう	좋은 아침이에요	Guten Morgen	Bonjour	Buenos días	早上好
+home.greeting.afternoon	Good afternoon	こんにちは	좋은 오후예요	Guten Tag	Bon après-midi	Buenas tardes	下午好
+home.greeting.evening	Good evening	こんばんは	좋은 저녁이에요	Guten Abend	Bonsoir	Buenas noches	晚上好
+home.peek.warmSpot	%@ saved you a warm spot by the lamp →	%@がランプのそばを温めて待ってるよ →	%@가 램프 옆 따뜻한 자리를 비워뒀어요 →	%@ hält dir ein Plätzchen am Licht frei →	%@ t'a gardé une place près de la lampe →	%@ te guardó un rincón junto a la lámpara →	%@ 在蘑菇灯旁给你留了暖位置 →
+home.peek.hungry	%@ is peeking out for a snack →	%@がおやつを待ってのぞいてるよ →	%@가 간식을 기다리며 빼꼼 보고 있어요 →	%@ schaut nach einem Snack aus →	%@ attend un goûter près de la porte →	%@ espera un bocadillo en la cabaña →	%@ 探出小脑袋等你投喂呢 →
+home.openToday	Open Today's Page	今日のページを開く	오늘의 페이지 열기	Heutige Seite öffnen	Ouvrir la page du jour	Abrir la página de hoy	打开今日手账
+home.writeToday	Write Today's Page	今日のページを書く	오늘의 페이지 쓰기	Heutige Seite schreiben	Écrire la page du jour	Escribir hoy	写下今日手账
+home.resumeToday	Continue Today's Page	今日の続きを書く	오늘 페이지 이어쓰기	Seite weiterschreiben	Continuer la page	Seguir escribiendo	继续今日手账
+home.quickMood	10s Mood	10秒気分	10초 기분	10s Laune	Humeur 10s	Ánimo 10s	10秒心情
+home.myJournal	My Journal	わたしの手帳	나의 일기	Mein Tagebuch	Mon journal	Mi diario	我的手账
+home.pagesTab	Pages	ページ	페이지	Seiten	Pages	Páginas	日记
+home.searchPages	Search pages...	ページを検索...	페이지 검색...	Seiten durchsuchen...	Chercher des pages...	Buscar páginas...	搜索手账...
+home.promptTitle	A quiet moment to keep	しまっておきたい小さな瞬間	간직하고 싶은 작은 순간	Ein ruhiger Moment zum Behalten	Un doux moment à garder	Un momento tranquilo para guardar	记下一个温柔的小瞬间
