@@ -319,7 +319,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -354,7 +356,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
