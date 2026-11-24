@@ -70,7 +70,6 @@ struct OnboardingView: View {
             }
 
             Button(app.text("penguin.onboarding.next")) {
-                app.penguin.adopt(name: name)
                 app.penguin.grantWelcomeFish(50)
                 step = 1
             }
@@ -79,13 +78,14 @@ struct OnboardingView: View {
     }
 
     private var welcomeGiftStep: some View {
-        VStack(spacing: 16) {
+        let chosenName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Pip" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 16) {
             HStack(spacing: 16) {
                 StickerArtwork(name: "stk_mood_cozy", label: "Cozy", tint: Color("butterSoft"))
                     .frame(width: 76, height: 76)
                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 76, height: 76))
             }
-            Text(app.format("penguin.onboarding.giftTitle", app.penguin.displayName))
+            Text(app.format("penguin.onboarding.giftTitle", chosenName))
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
@@ -101,23 +101,24 @@ struct OnboardingView: View {
     }
 
     private var firstPageStep: some View {
-        VStack(spacing: 16) {
+        let chosenName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Pip" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 16) {
             PenguinAvatar(state: app.penguin.state, pose: .writing, side: 136)
             Text(app.text("penguin.onboarding.writeTitle"))
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(app.format("penguin.onboarding.writeBody", app.penguin.displayName))
+            Text(app.format("penguin.onboarding.writeBody", chosenName))
                 .font(.system(.subheadline, design: .rounded))
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
             Button(app.text("penguin.onboarding.writeButton")) {
+                app.penguin.adopt(name: chosenName)
                 onWriteFirstPage()
             }
             .buttonStyle(PaperButtonStyle())
             Button(app.text("penguin.onboarding.skipToJournal")) {
-                // Already adopted; dismissing onboarding reveals JournalHomeView.
-                app.commerce.snapshot += 1
+                app.penguin.adopt(name: chosenName)
             }
             .buttonStyle(PaperButtonStyle(role: .quiet))
         }
