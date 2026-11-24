@@ -9,3 +9,4 @@
 | A1, A3, A4, A7, A8, B8, G1 | `journal` | done | `9fea3b4` | `QuickCheckInSheet.swift`, `ReportView.swift`, `TimelineView.swift`, `JournalHomeView.swift`, `CalendarScreen.swift` |
 | E4, E5 | `admin` | done | `f8eea12` | `admin/app/{items,quests,events,announcements,templates,analytics}`, `0007_admin.sql` |
 | A6, D1, D2, D5 | `social` | done | `0f96ae7` | `FriendsService.swift`, `FriendsView.swift`, `ShareCardView.swift`, `ExportRenderer.swift`, `ReadingModeView.swift`, `0005_social.sql` |
+| A5, F1, F3, Shelf, Paywall | `platform` | done | `9d63359` | `PeelPageWidgets/`, `NotificationScheduler.swift`, `AnalyticsService.swift`, `WidgetSnapshotStore.swift`, `ShelfView.swift`, `PaywallView.swift`, `0006_platform.sql` |
