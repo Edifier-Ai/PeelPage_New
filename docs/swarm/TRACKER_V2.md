@@ -2,8 +2,8 @@
 
 | Track / Branch | Owner | Status | Commit | Notes |
 |---|---|---|---|---|
-| V2 Foundation (`main`) | `core-v2` | done | `v2-foundation` | Fonts (`PatrickHand-Regular.ttf`, `Gaegu-Bold.ttf`), `PeelTypography`, `PeelMotion`, `PeelHaptics`, `TactileComponents`, `PeelFlightOverlay`, stationery colorsets, BUG-1 & BUG-2 fixes, Dock glow |
-| `feat/artist-v2` | `artist-v2` | pending | — | Modular `rig_penguin_*`, layered cottage/stall scenes, `obj_*`, `stk_ui_*`, `paper_grain_tile`, 6 `.wav` SFX |
+| V2 Foundation (`main`) | `core-v2` | done | `535f767` | Fonts (`PatrickHand-Regular.ttf`, `Gaegu-Bold.ttf`), `PeelTypography`, `PeelMotion`, `PeelHaptics`, `TactileComponents`, `PeelFlightOverlay`, stationery colorsets, BUG-1 & BUG-2 fixes, Dock glow |
+| `feat/artist-v2` | `artist-v2` | done | `c5e1c16` (`d99ca3f`) | 35 `.imageset`s (modular `rig_penguin_*`, layered cottage/stall scenes, `obj_*`, `stk_ui_*`, `paper_grain_tile`) + 6 `.wav` SFX verified in `.app` |
 | `feat/rig` | `rig` | pending | — | 2D Cutout Skeletal Animation Engine (`SkeletonRig.swift`, `PenguinSkeletonRig.swift`, `InteractivePenguinView.swift`, refactored avatars/onboarding) |
 | `feat/cottage-home` | `cottage-home` | pending | — | Screen 1 (Pip's Cottage) & Screen 2 (Journal Home) matching `concept_01` & `concept_02` |
 | `feat/calendar-editor` | `calendar-editor` | pending | — | Screen 3 (Calendar + BUG-3 + glass jar) & Screen 4 (Cream Editor + pencil pouch + WAV SFX) matching `concept_03` & `concept_04` |
