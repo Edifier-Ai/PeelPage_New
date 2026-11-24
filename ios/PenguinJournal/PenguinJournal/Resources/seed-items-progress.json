@@ -1,0 +1,124 @@
+{
+  "items": [
+    {
+      "id": "item_streak_freeze",
+      "kind": "consumable",
+      "title_i18n": {
+        "en": "Ice Streak Freeze",
+        "ja": "氷の連続記録フリーズ",
+        "ko": "얼음 연속 기록 보호권",
+        "de": "Eis-Serienschutz",
+        "fr": "Glaçon de série",
+        "es": "Hielo protector de racha",
+        "zh": "冰块冻结卡"
+      },
+      "description_i18n": {
+        "en": "Automatically protects your writing streak if you miss a day. Hold up to 2.",
+        "ja": "書き忘れた日に自動で連続記録を守ります（最大2個）。",
+        "ko": "하루 쉬어도 연속 기록을 자동으로 지켜줍니다 (최대 2개).",
+        "de": "Schützt deine Serie automatisch an einem verpassten Tag (max. 2).",
+        "fr": "Protège automatiquement ta série un jour manqué (max 2).",
+        "es": "Protege tu racha automáticamente si faltas un día (máx. 2).",
+        "zh": "漏写一天时自动保护你的连胜，最多持有 2 张。"
+      },
+      "asset_key": "stk_item_streak_freeze",
+      "regular_price_fish": 50,
+      "pro_price_fish": 50,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 2,
+      "sort_order": 10
+    },
+    {
+      "id": "gacha_antarctic_box",
+      "kind": "gacha",
+      "title_i18n": {
+        "en": "Antarctic Mystery Box",
+        "ja": "南極ガチャボックス",
+        "ko": "남극 가챠 박스",
+        "de": "Antarktis-Überraschungsbox",
+        "fr": "Boîte mystère antarctique",
+        "es": "Caja misteriosa antártica",
+        "zh": "南极扭蛋盲盒"
+      },
+      "description_i18n": {
+        "en": "Pull a limited sticker, outfit, or decor. Duplicates refund 15–20 fish.",
+        "ja": "限定アイテムをランダムで1つ獲得。重複時は15〜20魚を返還。",
+        "ko": "한정 아이템을 랜덤으로 뽑습니다. 중복 시 15~20 물고기 환급.",
+        "de": "Ziehe ein limitiertes Item. Duplikate erstatten 15–20 Fische.",
+        "fr": "Tire un objet limité. Les doublons remboursent 15–20 poissons.",
+        "es": "Consigue un artículo limitado. Duplicados devuelven 15–20 peces.",
+        "zh": "随机抽取限定贴纸、装扮或装饰。重复抽取返还 15–20 小鱼干。"
+      },
+      "asset_key": "stk_item_gacha_box",
+      "regular_price_fish": 60,
+      "pro_price_fish": 60,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 20
+    },
+    {
+      "id": "pro_monthly_gift_item",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Starlight Monthly Charm",
+        "ja": "今月の星あかりチャーム",
+        "ko": "이달의 별빛 참",
+        "de": "Monatlicher Sternenanhänger",
+        "fr": "Breloque étoilée du mois",
+        "es": "Amuleto estelar del mes",
+        "zh": "月度星光挂饰"
+      },
+      "description_i18n": {
+        "en": "Monthly Pro keepsake for your penguin's cottage.",
+        "ja": "Pro会員向けの月替わり記念アイテム。",
+        "ko": "Pro 회원을 위한 이달의 기념 장식.",
+        "de": "Monatliches Pro-Andenken für das Iglu.",
+        "fr": "Souvenir mensuel Pro pour le cottage.",
+        "es": "Recuerdo mensual Pro para la casita.",
+        "zh": "Pro 会员每月限定免费领取的小屋纪念挂饰。"
+      },
+      "asset_key": "stk_item_pro_monthly_gift",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": true,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 30
+    },
+    {
+      "id": "item_aurora_snow_charm",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Aurora Snow Charm",
+        "ja": "オーロラ雪チャーム",
+        "ko": "오로라 눈꽃 참",
+        "de": "Polarlicht-Schneeschmuck",
+        "fr": "Breloque neige aurore",
+        "es": "Amuleto nieve aurora",
+        "zh": "极光雪花挂件"
+      },
+      "description_i18n": {
+        "en": "Limited-time seasonal charm for your penguin's shelf.",
+        "ja": "期間限定セールの季節チャーム。",
+        "ko": "기간 한정 세일 시즌 장식.",
+        "de": "Zeitlich begrenzter Saison-Schmuck im Angebot.",
+        "fr": "Décoration saisonnière en promotion limitée.",
+        "es": "Adorno de temporada en oferta por tiempo limitado.",
+        "zh": "限时鱼干特惠的季节小屋挂件。"
+      },
+      "asset_key": "stk_decor_slot_aurora_charm",
+      "regular_price_fish": 180,
+      "pro_price_fish": 120,
+      "sale_price_fish": 90,
+      "sale_until": "2026-12-31T23:59:59Z",
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 40
+    }
+  ]
+}

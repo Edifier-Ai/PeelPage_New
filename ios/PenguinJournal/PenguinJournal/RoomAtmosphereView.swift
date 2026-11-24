@@ -256,9 +256,13 @@ struct RoomSceneView: View {
                 .offset(y: 12)
             } else {
                 Button(action: onPet) {
-                    PenguinAvatar(outfit: app.penguinOutfit, side: 146)
-                        .rotationEffect(.degrees(reacting ? -7 : 0))
-                        .scaleEffect(reacting ? 1.06 : 1.0)
+                    PenguinAvatar(
+                        state: app.penguin.state,
+                        pose: reacting ? .petted : nil,
+                        side: 146
+                    )
+                    .rotationEffect(.degrees(reacting ? -7 : 0))
+                    .scaleEffect(reacting ? 1.06 : 1.0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(app.text("penguin.pet"))
