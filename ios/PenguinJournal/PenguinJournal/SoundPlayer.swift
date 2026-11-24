@@ -32,10 +32,36 @@ enum AmbientTrack: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum EditorSFX: Sendable {
+enum EditorSFX: String, CaseIterable, Sendable {
     case pagePeel
     case stickerDrop
+    case gachaTick
+    case stamp
+    case fishMunch
+    case chime
     case fishChime
+
+    var resourceName: String {
+        switch self {
+        case .pagePeel: "sfx_page_peel"
+        case .stickerDrop: "sfx_sticker_drop"
+        case .gachaTick: "sfx_gacha_tick"
+        case .stamp: "sfx_stamp"
+        case .fishMunch: "sfx_fish_munch"
+        case .chime, .fishChime: "sfx_chime"
+        }
+    }
+
+    var defaultVolume: Float {
+        switch self {
+        case .pagePeel: 0.62
+        case .stickerDrop: 0.68
+        case .gachaTick: 0.58
+        case .stamp: 0.78
+        case .fishMunch: 0.72
+        case .chime, .fishChime: 0.70
+        }
+    }
 }
 
 @MainActor
@@ -54,12 +80,15 @@ final class SoundPlayer {
         }
     }
 
-    private var engine = AVAudioEngine()
-    private var ambientNode = AVAudioPlayerNode()
-    private var sfxNode = AVAudioPlayerNode()
-    private var isEngineConfigured = false
-    private let sampleRate: Double = 22050
-    private let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 1)!
+    @ObservationIgnored private var engine = AVAudioEngine()
+    @ObservationIgnored private var ambientNode = AVAudioPlayerNode()
+    @ObservationIgnored private var sfxNode = AVAudioPlayerNode()
+    @ObservationIgnored private var isEngineConfigured = false
+    @ObservationIgnored private var isAudioSessionConfigured = false
+    @ObservationIgnored private var cachedSoundData: [String: Data] = [:]
+    @ObservationIgnored private var activeSFXPlayers: [AVAudioPlayer] = []
+    @ObservationIgnored private let sampleRate: Double = 22050
+    @ObservationIgnored private let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 1)!
 
     private init() {}
 
@@ -83,11 +112,90 @@ final class SoundPlayer {
     func syncQuietMode(_ quietMode: Bool) {
         if quietMode {
             stopAmbient()
+            for player in activeSFXPlayers {
+                player.stop()
+            }
+            activeSFXPlayers.removeAll()
         }
     }
 
-    func playSFX(_ sfx: EditorSFX, quietMode: Bool) {
-        guard !quietMode, sfxEnabled else { return }
+    func playSFX(_ sfx: EditorSFX, quietMode: Bool? = nil) {
+        let effectiveQuiet = quietMode ?? PeelHaptics.isQuietMode
+        guard !effectiveQuiet, sfxEnabled else { return }
+
+        if playBundledWAV(named: sfx.resourceName, volume: sfx.defaultVolume) {
+            return
+        }
+
+        // Graceful synthesized fallback if WAV asset is unavailable (e.g. headless preview/tests).
+        playFallbackSynthesizedSFX(sfx)
+    }
+
+    func playBundledSFX(named resourceName: String, volume: Float = 0.7, quietMode: Bool? = nil) {
+        let effectiveQuiet = quietMode ?? PeelHaptics.isQuietMode
+        guard !effectiveQuiet, sfxEnabled else { return }
+        _ = playBundledWAV(named: resourceName, volume: volume)
+    }
+
+    private func playBundledWAV(named resourceName: String, volume: Float) -> Bool {
+        guard configureAudioSessionIfNeeded() else { return false }
+        guard let data = soundData(for: resourceName) else { return false }
+
+        // Prune finished players while keeping overlapping tactile sounds smooth (e.g. rapid gacha ticks).
+        activeSFXPlayers.removeAll { !$0.isPlaying }
+        if activeSFXPlayers.count >= 8, let oldest = activeSFXPlayers.first {
+            oldest.stop()
+            activeSFXPlayers.removeFirst()
+        }
+
+        do {
+            let player = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
+            player.volume = min(max(volume, 0.05), 1.0)
+            player.prepareToPlay()
+            if player.play() {
+                activeSFXPlayers.append(player)
+                return true
+            }
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    private func soundData(for resourceName: String) -> Data? {
+        if let cached = cachedSoundData[resourceName] {
+            return cached
+        }
+        let cleanName = resourceName.hasSuffix(".wav")
+            ? String(resourceName.dropLast(4))
+            : resourceName
+        let url = Bundle.main.url(forResource: cleanName, withExtension: "wav", subdirectory: "Sounds")
+            ?? Bundle.main.url(forResource: cleanName, withExtension: "wav", subdirectory: "Resources/Sounds")
+            ?? Bundle.main.url(forResource: cleanName, withExtension: "wav")
+        guard let url, let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        cachedSoundData[resourceName] = data
+        return data
+    }
+
+    @discardableResult
+    private func configureAudioSessionIfNeeded() -> Bool {
+        do {
+            // .ambient respects the hardware silent switch and mixes gently with user music.
+            let session = AVAudioSession.sharedInstance()
+            if !isAudioSessionConfigured {
+                try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+                isAudioSessionConfigured = true
+            }
+            try session.setActive(true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func playFallbackSynthesizedSFX(_ sfx: EditorSFX) {
         configureEngineIfNeeded()
         guard engine.isRunning else { return }
 
@@ -97,7 +205,13 @@ final class SoundPlayer {
             buffer = makeSoftNoiseTap(duration: 0.09, amplitude: 0.08)
         case .stickerDrop:
             buffer = makeToneBurst(frequency: 520, duration: 0.07, amplitude: 0.12)
-        case .fishChime:
+        case .gachaTick:
+            buffer = makeToneBurst(frequency: 840, duration: 0.035, amplitude: 0.09)
+        case .stamp:
+            buffer = makeToneBurst(frequency: 190, duration: 0.11, amplitude: 0.16)
+        case .fishMunch:
+            buffer = makeSoftNoiseTap(duration: 0.12, amplitude: 0.11)
+        case .chime, .fishChime:
             buffer = makeChimeBuffer()
         }
         guard let buffer else { return }
@@ -120,13 +234,7 @@ final class SoundPlayer {
     }
 
     private func configureEngineIfNeeded() {
-        do {
-            // .ambient respects the hardware silent switch and mixes gently.
-            try AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            return
-        }
+        guard configureAudioSessionIfNeeded() else { return }
         if !isEngineConfigured {
             engine.attach(ambientNode)
             engine.attach(sfxNode)
@@ -226,44 +334,114 @@ struct EditorSoundSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if app.penguin.state.quietMode {
-                    Section {
-                        Text(app.text("editor.sound.quietNotice"))
-                            .font(.system(.subheadline, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
-                    }
-                }
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.05))
+                    .ignoresSafeArea()
 
-                Section(app.text("editor.sound.ambient")) {
-                    ForEach(AmbientTrack.allCases) { track in
-                        Button {
-                            player.toggleAmbient(track, quietMode: app.penguin.state.quietMode)
-                        } label: {
-                            HStack {
-                                Label(app.text(track.nameKey), systemImage: track.systemImage)
-                                    .foregroundStyle(Palette.ink)
-                                Spacer()
-                                if player.activeAmbient == track {
-                                    Image(systemName: "speaker.wave.2.fill")
-                                        .foregroundStyle(Palette.sage)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if app.penguin.state.quietMode {
+                            HStack(spacing: 10) {
+                                Image(systemName: "moon.zzz")
+                                    .foregroundStyle(Palette.lavender)
+                                Text(app.text("editor.sound.quietNotice"))
+                                    .font(PeelTypography.body(size: 14.5))
+                                    .foregroundStyle(Palette.inkSecondary)
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.lavenderSoft.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1)
+                            )
+                        }
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(app.text("editor.sound.ambient"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+
+                            VStack(spacing: 8) {
+                                ForEach(AmbientTrack.allCases) { track in
+                                    let isActive = player.activeAmbient == track
+                                    Button {
+                                        PeelHaptics.selection(quietMode: app.penguin.state.quietMode)
+                                        player.toggleAmbient(track, quietMode: app.penguin.state.quietMode)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: track.systemImage)
+                                                .font(.system(size: 17, weight: .semibold))
+                                                .foregroundStyle(isActive ? Palette.waxSage : Palette.inkSecondary)
+                                                .frame(width: 28)
+
+                                            Text(app.text(track.nameKey))
+                                                .font(PeelTypography.body(size: 16, weight: isActive ? .semibold : .regular))
+                                                .foregroundStyle(Palette.ink)
+
+                                            Spacer()
+
+                                            if isActive {
+                                                Text(app.text("editor.sound.active"))
+                                                    .font(PeelTypography.body(size: 12, weight: .semibold))
+                                                    .foregroundStyle(Palette.waxSage)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 4)
+                                                    .background(Palette.sageSoft, in: Capsule())
+                                            }
+                                        }
+                                        .padding(.horizontal, 14)
+                                        .frame(minHeight: 48)
+                                        .background(
+                                            isActive ? Palette.sageSoft.opacity(0.42) : Palette.paperCream,
+                                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .strokeBorder(
+                                                    isActive ? Palette.waxSage.opacity(0.7) : Palette.stitchLine.opacity(0.55),
+                                                    lineWidth: isActive ? 1.4 : 1
+                                                )
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(app.penguin.state.quietMode)
+                                    .opacity(app.penguin.state.quietMode ? 0.55 : 1)
                                 }
                             }
-                            .frame(minHeight: 44)
                         }
-                        .disabled(app.penguin.state.quietMode)
-                    }
-                }
 
-                Section {
-                    Toggle(app.text("editor.sound.sfx"), isOn: Binding(
-                        get: { player.sfxEnabled },
-                        set: { player.sfxEnabled = $0 }
-                    ))
-                    .disabled(app.penguin.state.quietMode)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle(isOn: Binding(
+                                get: { player.sfxEnabled },
+                                set: { enabled in
+                                    player.sfxEnabled = enabled
+                                    if enabled {
+                                        player.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
+                                    }
+                                }
+                            )) {
+                                Text(app.text("editor.sound.sfx"))
+                                    .font(PeelTypography.body(size: 16, weight: .medium))
+                                    .foregroundStyle(Palette.ink)
+                            }
+                            .tint(Palette.waxSage)
+                            .disabled(app.penguin.state.quietMode)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 50)
+                            .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
+                            )
+                        }
+                    }
+                    .padding(20)
                 }
             }
             .navigationTitle(app.text("editor.sound.title"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { isPresented = false }
