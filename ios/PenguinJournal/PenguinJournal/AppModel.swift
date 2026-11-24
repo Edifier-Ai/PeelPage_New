@@ -57,7 +57,7 @@ final class AppModel {
         commerce.profile.hasChosenMode ? commerce.profile.appMode : ""
     }
 
-    var showsCottage: Bool { mode == "penguin" }
+    var showsCottage: Bool { true }
 
     func text(_ key: String) -> String {
         L10n.text(key, language: languageCode)

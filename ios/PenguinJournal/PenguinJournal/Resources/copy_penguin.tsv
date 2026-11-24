@@ -1,0 +1,52 @@
+key	en	ja	ko	de	fr	es	zh
+penguin.stage.chick	Chick	ひよこ	병아리	Küken	Poussin	Pollito	幼崽期
+penguin.stage.junior	Junior	ジュニア	주니어	Junior	Junior	Joven	成长期
+penguin.stage.explorer	Explorer	たんけんか	탐험가	Entdecker	Explorateur	Explorador	探险家
+penguin.mood.calm	Calm	おだやか	차분함	Ruhig	Calme	Tranquilo	平静
+penguin.mood.happy	Happy	ごきげん	행복함	Fröhlich	Joyeux	Feliz	开心
+penguin.mood.cozy	Cozy	ほっこり	포근함	Gemütlich	Douillet	Acogedor	惬意
+penguin.mood.hungry	Peckish	おなかすいた	출출함	Hungrig	Un peu faim	Con hambre	有点饿
+penguin.mood.sleepy	Sleepy	ねむねむ	졸림	Schläfrig	Somnolent	Con sueño	困倦
+penguin.mood.excited	Excited	わくわく	신남	Aufgeregt	Ravi	Emocionado	兴奋
+penguin.level	Lv.%d	Lv.%d	Lv.%d	Lv.%d	Niv.%d	Nv.%d	Lv.%d
+penguin.level.max	Max Level	最大レベル	최고 레벨	Max. Level	Niveau max	Nivel máx.	已满级
+penguin.levelUp	Leveled up to Lv.%d!	Lv.%d にアップ！	Lv.%d 달성!	Level %d erreicht!	Niveau %d atteint !	¡Subiste al Nv.%d!	升到 Lv.%d 啦！
+penguin.hunger.label	Fullness	おなか	포만감	Sättigung	Satiété	Saciedad	饱腹度
+penguin.hunger.value	Fullness: %d/100	おなか: %d/100	포만감: %d/100	Sättigung: %d/100	Satiété : %d/100	Saciedad: %d/100	饱腹度：%d/100
+penguin.affection.label	Bond	なかよし	친밀도	Vertrauen	Affection	Cariño	亲密度
+penguin.feed.open	Feed	ごはん	밥 주기	Füttern	Nourrir	Alimentar	喂食
+penguin.feed.useOwned	Feed (%d)	あげる (%d)	주기 (%d)	Geben (%d)	Donner (%d)	Dar (%d)	投喂 (%d)
+penguin.feed.needFish	Not enough fish yet. Write a page to earn more!	小魚が足りません。日記を書くと増えます！	생선이 부족해요. 일기를 쓰면 얻을 수 있어요!	Noch nicht genug Fische. Schreib eine Seite!	Pas assez de poissons. Écris une page !	Faltan peces. ¡Escribe una página!	小鱼干不够啦，写篇手账就能攒到！
+penguin.feed.line.default	Yum! That hit the spot.	おいしい！元気が出たよ。	맛있다! 힘이 나요.	Lecker! Das hat gutgetan.	Miam ! C'était délicieux.	¡Ñam! Qué rico.	好好吃！元气满满。
+penguin.feed.line.dried_fish	Crunch crunch! My favorite quick snack!	カリカリ！大好きな小魚だ！	바삭바삭! 제일 좋아하는 간식이에요!	Knusper! Mein Lieblingssnack!	Crounch ! Mon snack préféré !	¡Crujiente! Mi aperitivo favorito.	咔嚓咔嚓！最喜欢的小零食！
+penguin.feed.line.cocoa	So warm and marshmallow-sweet!	ぽかぽかで甘いココアだね！	따뜻하고 달콤한 코코아예요!	So warm und süß!	Si chaud et doux !	¡Qué calentito y dulce!	暖呼呼又甜甜的！
+penguin.feed.line.berry_tart	Ooh, polar berries! Best treat ever!	わあ、ベリータルト最高！	우와, 베리 타르트 최고예요!	Oh, Beerentarte! Wie fein!	Oh, une tarte aux baies !	¡Tarta de bayas! Qué delicia.	哇，浆果挞太棒了！
+penguin.feed.line.salmon	A whole salmon feast! Happy waddles!	サーモンごちそうだ！うれしいな！	연어 특식이다! 신나요!	Ein Lachs-Festmahl!	Un festin de saumon !	¡Un festín de salmón!	三文鱼大餐！开心转圈圈！
+penguin.slot.head	Head	あたま	머리	Kopf	Tête	Cabeza	头饰
+penguin.slot.neck	Neck	くび	목	Hals	Cou	Cuello	颈饰
+penguin.slot.body	Body	からだ	몸통	Körper	Corps	Cuerpo	服饰
+penguin.slot.hand	Hand	もちもの	손	Hand	Main	Mano	手持
+penguin.slot.aura	Aura	オーラ	아우라	Aura	Aura	Aura	光环
+penguin.wardrobe.unequip	Remove item	はずす	벗기기	Ablegen	Retirer	Quitar	卸下当前装扮
+penguin.rename.title	Rename penguin	なまえ変更	이름 바꾸기	Umbenennen	Renommer	Renombrar	修改名字
+penguin.rename.prompt	Give your companion a cozy new name.	新しい名前をつけてあげましょう。	펭귄에게 새 이름을 지어주세요.	Gib deinem Pinguin einen neuen Namen.	Donne un nouveau nom à ton pingouin.	Ponle un nuevo nombre a tu pingüino.	给你的小企鹅起个新名字吧。
+penguin.rename.save	Save	保存	저장	Speichern	Enregistrer	Guardar	保存
+penguin.companion.idle	Right beside you	そばにいるよ	바로 옆에 있어요	Direkt neben dir	Tout près de toi	Justo a tu lado	就在你身边
+penguin.companion.typing	Taking notes too…	いっしょにメモ中…	함께 적는 중…	Schreibt mit…	Prend des notes…	Tomando notas…	也在认真记笔记…
+penguin.companion.paused	Resting quietly	ひとやすみ中	잠시 쉬는 중	Ruht kurz aus	Se repose doucement	Descansando	安静歇一会儿
+penguin.companion.sticker	Ooh, lovely sticker!	わあ、かわいいシール！	우와, 예쁜 스티커!	Oh, schöner Sticker!	Oh, joli sticker !	¡Qué pegatina más linda!	哇，贴纸好好看！
+penguin.companion.saved	Kept safe!	大切にしまったよ！	소중히 간직했어요!	Sicher verwahrt!	Bien gardé !	¡Bien guardado!	已经妥妥收好啦！
+penguin.onboarding.adoptTitle	Meet your penguin companion	ペンギンと出会おう	펭귄 친구를 만나보세요	Lerne deinen Pinguin kennen	Rencontre ton pingouin	Conoce a tu pingüino	领养你的小企鹅
+penguin.onboarding.adoptBody	It lives in the cottage and keeps your pages company. Give it a name!	小屋で暮らし、手記に寄り添います。名前をつけてあげてね。	오두막에 살며 일기를 함께해요. 이름을 지어주세요!	Es wohnt in der Hütte und begleitet deine Seiten. Gib ihm einen Namen!	Il vit dans la cabane et t'accompagne. Donne-lui un nom !	Vive en la cabaña y te acompaña. ¡Ponle nombre!	它住在小屋里陪你写手账，给它起个名字吧！
+penguin.onboarding.namePlaceholder	Penguin name	ペンギンの名前	펭귄 이름	Name des Pinguins	Nom du pingouin	Nombre del pingüino	小企鹅的名字
+penguin.onboarding.next	Continue	つぎへ	다음	Weiter	Continuer	Continuar	继续
+penguin.onboarding.giftTitle	%@ brought you a welcome gift!	%@ からのウェルカムギフト！	%@의 환영 선물!	%@ hat ein Willkommensgeschenk!	%@ t'offre un cadeau de bienvenue !	¡%@ te trajo un regalo!	%@ 给你带来了见面礼！
+penguin.onboarding.giftBody	You received your first cozy sticker and 50 fish to care for your penguin.	最初のシールと小魚50個を受け取りました。	첫 스티커와 생선 50마리를 받았어요.	Du hast deinen ersten Sticker und 50 Fische erhalten.	Tu as reçu ton premier sticker et 50 poissons.	Recibiste tu primera pegatina y 50 peces.	你收到了第一张暖心贴纸和 50 尾小鱼干！
+penguin.onboarding.writeTitle	Write your first page	最初の1ページを書こう	첫 페이지를 써보세요	Schreib deine erste Seite	Écris ta première page	Escribe tu primera página	写下第一页手账
+penguin.onboarding.writeBody	%@ will sit right beside your desk while you write.	書いている間、%@ がそばで見守ってくれます。	글을 쓰는 동안 %@가 곁에서 함께해요.	%@ sitzt beim Schreiben direkt neben dir.	%@ reste près de toi pendant que tu écris.	%@ se sentará contigo mientras escribes.	写字的时候，%@ 会安静地坐在书桌旁陪着你。
+penguin.onboarding.writeButton	Write first page	最初のページを書く	첫 페이지 쓰기	Erste Seite schreiben	Écrire la première page	Escribir primera página	开始写第一页
+penguin.onboarding.skipToJournal	Go to journal	手帳を見る	일기장으로 가기	Zum Tagebuch	Aller au journal	Ir al diario	先去看看手账
+penguin.return.title	A note from %@	%@ からの手紙	%@에게서 온 편지	Ein Brief von %@	Un mot de %@	Una carta de %@	来自 %@ 的思念来信
+penguin.return.body	I missed you over the last %d days! I kept the cottage warm and saved a little welcome-back gift for you.	%d日ぶりだね！小屋をあたためて待っていたよ。おかえりのプレゼントをどうぞ。	%d일 만에 만났네요! 오두막을 따뜻하게 데우고 선물을 준비했어요.	Ich habe dich %d Tage vermisst! Hier ist ein kleines Willkommensgeschenk.	Tu m'as manqué pendant %d jours ! Voici un petit cadeau de retour.	¡Te extrañé estos %d días! Te guardé un pequeño regalo de bienvenida.	好久不见的 %d 天！我一直把小屋烘得暖暖的，还给你留了一点见面礼。
+penguin.return.claim	Accept welcome-back gift (+30 fish)	おかえりギフトを受け取る (+30)	선물 받기 (+30 생선)	Geschenk annehmen (+30 Fische)	Accepter le cadeau (+30 poissons)	Aceptar regalo (+30 peces)	收下欢迎礼（+30 小鱼干）
+penguin.return.claimed	Welcome back! +%d fish	おかえりなさい！+%d 小魚	다시 만나 반가워요! +%d 생선	Willkommen zurück! +%d Fische	Bon retour ! +%d poissons	¡Bienvenido! +%d peces	欢迎回来！+%d 小鱼干
