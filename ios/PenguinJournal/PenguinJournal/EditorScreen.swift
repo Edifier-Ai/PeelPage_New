@@ -93,7 +93,7 @@ struct EditorScreen: View {
                     Button(app.text("editor.done")) { attemptSave() }
                         .disabled(importingPhoto || purchasing || entry == nil || ceremonyFishEarned != nil)
                 }
-                ToolbarItemGroup(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button {
                         showMood = true
                     } label: {
@@ -105,28 +105,43 @@ struct EditorScreen: View {
                         .frame(width: 28, height: 28)
                     }
                     .accessibilityLabel(app.text("editor.mood"))
-
-                    Button {
-                        performUndo()
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward.circle")
-                    }
-                    .disabled(!undoStack.canUndo)
-                    .accessibilityLabel(app.text("editor.undo"))
-
-                    Button {
-                        performRedo()
-                    } label: {
-                        Image(systemName: "arrow.uturn.forward.circle")
-                    }
-                    .disabled(!undoStack.canRedo)
-                    .accessibilityLabel(app.text("editor.redo"))
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .trailing, spacing: 6) {
-                    PenguinCompanionView(activity: companionActivity)
-                        .padding(.trailing, 14)
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 2) {
+                            Button {
+                                performUndo()
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 36, height: 36)
+                            }
+                            .disabled(!undoStack.canUndo)
+                            .accessibilityLabel(app.text("editor.undo"))
+
+                            Button {
+                                performRedo()
+                            } label: {
+                                Image(systemName: "arrow.uturn.forward")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 36, height: 36)
+                            }
+                            .disabled(!undoStack.canRedo)
+                            .accessibilityLabel(app.text("editor.redo"))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Palette.surface.opacity(0.94), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                        .padding(.leading, 14)
+
+                        Spacer()
+
+                        PenguinCompanionView(activity: companionActivity)
+                            .padding(.trailing, 14)
+                    }
                     toolbar
                 }
             }
