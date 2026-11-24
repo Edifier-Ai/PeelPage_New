@@ -163,6 +163,64 @@ func checkPolicies() {
     expect(rules == .p0Default, "economy json")
 }
 
+func checkItemsAndRewardRules() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let food = ShopItem(
+        id: "food_salmon",
+        kind: .food,
+        regularPriceFish: 40,
+        proPriceFish: 30,
+        salePriceFish: 20,
+        saleUntil: now.addingTimeInterval(3600),
+        stackable: true,
+        maxOwned: 10
+    )
+    let saleQuote = ItemPricing.quote(item: food, quantity: 2, isPro: false, balance: 100, currentOwned: 1, now: now)
+    expect(saleQuote.canPurchase && saleQuote.unitPrice == 20 && saleQuote.totalPrice == 40 && saleQuote.acquiredVia == "sale", "active sale quote")
+
+    let expiredSaleQuote = ItemPricing.quote(item: food, quantity: 1, isPro: true, balance: 100, currentOwned: 0, now: now.addingTimeInterval(7200))
+    expect(expiredSaleQuote.canPurchase && expiredSaleQuote.unitPrice == 30 && expiredSaleQuote.acquiredVia == "fish_pro_discount", "expired sale falls back to pro price")
+
+    let capQuote = ItemPricing.quote(item: food, quantity: 3, isPro: false, balance: 1000, currentOwned: 9, now: now)
+    expect(capQuote.block == .maxOwnedReached, "maxOwned cap enforced")
+
+    let outfit = ShopItem(
+        id: "outfit_crown",
+        kind: .outfit,
+        regularPriceFish: 200,
+        proPriceFish: 0,
+        isProExclusive: true,
+        stackable: false
+    )
+    expect(ItemPricing.quote(item: outfit, isPro: false, balance: 500, currentOwned: 0, now: now).block == .proRequired, "pro exclusive item")
+    expect(ItemPricing.quote(item: outfit, isPro: true, balance: 0, currentOwned: 1, now: now).status == "already_owned", "non-stackable already owned")
+    expect(ItemPricing.quote(item: outfit, quantity: 2, isPro: true, balance: 0, currentOwned: 0, now: now).block == .invalidQuantity, "non-stackable quantity > 1 blocked")
+
+    let rewardJSON = #"{"quest":{"amount":15,"daily_cap":45},"friend_greeting":{"amount":5,"daily_cap":15}}"#
+    let rewardRules = try! JSONDecoder().decode(RewardRules.self, from: Data(rewardJSON.utf8))
+    expect(rewardRules["quest"]?.amount == 15 && rewardRules["quest"]?.dailyCap == 45, "reward rules decode")
+
+    let q1 = rewardRules.decide(reason: "quest", refID: "q1", earnedTodayForReason: 35, alreadyClaimed: false)
+    expect(q1?.delta == 10, "reward rule clamps to daily cap, got \(String(describing: q1?.delta))")
+    let q2 = rewardRules.decide(reason: "quest", refID: "q2", earnedTodayForReason: 45, alreadyClaimed: false)
+    expect(q2 == nil, "reward rule returns nil when daily cap reached")
+    let qReplay = rewardRules.decide(reason: "quest", refID: "q1", earnedTodayForReason: 0, alreadyClaimed: true)
+    expect(qReplay == nil, "reward rule skips already claimed")
+}
+
+func checkPenguinState() {
+    let raw = #"{"version":1,"name":"Mochi","hunger":150,"outfit":{"neck":"scarf_red"},"room":{"wallpaper":"wp_aurora","slots":{"desk":"decor_lamp"}}}"#
+    let decoded = PenguinState.decodeJSON(raw)
+    expect(decoded.name == "Mochi", "penguin name")
+    expect(decoded.hunger == 100, "hunger clamped to 100")
+    expect(decoded.outfit["neck"] == "scarf_red", "outfit slot")
+    expect(decoded.room.wallpaper == "wp_aurora" && decoded.room.slots["desk"] == "decor_lamp", "room layout")
+
+    let roundTrip = PenguinState.decodeJSON(decoded.encodeJSON())
+    expect(roundTrip == decoded, "penguin state round trip")
+    expect(PenguinState.decodeJSON("not json").version == PenguinState.currentVersion, "bad penguin json fallback")
+}
+
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed }
@@ -179,6 +237,8 @@ checkRewards()
 checkPrices()
 checkDatesAndCanvas()
 checkPolicies()
+checkItemsAndRewardRules()
+checkPenguinState()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")

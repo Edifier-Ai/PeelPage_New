@@ -110,8 +110,21 @@ final class CommerceProfile {
     var welcomeGranted: Bool = false
     var accessToken: String = ""
     var refreshToken: String = ""
+    var penguinStateJSON: String = "{}"
 
     init() {}
+}
+
+@Model
+final class OwnedItemRecord {
+    var itemID: String = ""
+    var quantity: Int = 0
+    var updatedAt: Date = Date()
+
+    init(itemID: String, quantity: Int) {
+        self.itemID = itemID
+        self.quantity = quantity
+    }
 }
 
 @Model

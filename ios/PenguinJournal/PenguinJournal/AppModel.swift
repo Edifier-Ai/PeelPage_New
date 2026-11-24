@@ -1,3 +1,4 @@
+import PenguinCore
 import Security
 import SwiftData
 import SwiftUI
@@ -10,6 +11,7 @@ final class AppModel {
     var journalEpoch = 0
     private(set) var cloudSyncOn = false
     var commerce: CommerceService
+    var penguin: PenguinStore
     var languageCode: String
     var editorOpen = false
     var isLocked = false
@@ -17,25 +19,38 @@ final class AppModel {
     var toast: String?
     var showPaywall = false
     var showLedger = false
+    var showShop = false
+    var deepLinkItemID: String?
+    var deepLinkSheet: String?
     var shopStickerRequest: String?
     var syncError: String?
-    private(set) var penguinFedDays = Set(UserDefaults.standard.stringArray(forKey: "peel.penguin.fedDays") ?? [])
-    private(set) var penguinOutfit = PenguinOutfit(rawValue: UserDefaults.standard.string(forKey: "peel.penguin.outfit") ?? "") ?? .classic
+    var penguinFedDays: Set<String> { Set(penguin.state.fedLog) }
+    var penguinOutfit: PenguinOutfit {
+        if penguin.state.outfit[PenguinOutfitSlot.aura.rawValue] == "legacy_star" { return .star }
+        if penguin.state.outfit[PenguinOutfitSlot.head.rawValue] == "legacy_bow" { return .bow }
+        if penguin.state.outfit[PenguinOutfitSlot.neck.rawValue] == "legacy_scarf" { return .scarf }
+        return .classic
+    }
     private var toastTask: Task<Void, Never>?
 
     init() {
         let journal = Self.makeContainer(sync: false, journal: true)
         let shop = Self.makeContainer(sync: false, journal: false)
         let service = CommerceService(context: ModelContext(shop))
+        let penguinStore = PenguinStore(commerce: service)
         let stored = UserDefaults.standard.string(forKey: "peel.language")
         let code = stored ?? service.profile.locale
         journalContainer = journal
         commerceContainer = shop
         commerce = service
+        penguin = penguinStore
         languageCode = code
         if UserDefaults.standard.bool(forKey: "peel.lock.on"), PrivacyPIN.hasPIN {
             isLocked = true
         }
+        #if DEBUG
+        DemoSeeder.seedIfNeeded(app: self)
+        #endif
     }
 
     var mode: String {
@@ -52,6 +67,10 @@ final class AppModel {
         String(format: text(key), locale: Locale(identifier: languageCode), value)
     }
 
+    func format(_ key: String, _ value: String) -> String {
+        String(format: text(key), locale: Locale(identifier: languageCode), value)
+    }
+
     func chooseMode(_ mode: String) {
         commerce.setMode(mode)
     }
@@ -63,15 +82,29 @@ final class AppModel {
     }
 
     func feedPenguin(on day: String) -> Bool {
-        guard penguinFedDays.insert(day).inserted else { return false }
-        UserDefaults.standard.set(penguinFedDays.sorted(), forKey: "peel.penguin.fedDays")
+        guard !penguin.state.fedLog.contains(day) else { return false }
+        penguin.state.fedLog.append(day)
+        penguin.state.legacyMeals += 1
+        penguin.save()
         return true
     }
 
     func equipPenguin(_ outfit: PenguinOutfit) {
         guard penguinFedDays.count >= outfit.requiredMeals else { return }
-        penguinOutfit = outfit
-        UserDefaults.standard.set(outfit.rawValue, forKey: "peel.penguin.outfit")
+        penguin.state.outfit.removeValue(forKey: PenguinOutfitSlot.neck.rawValue)
+        penguin.state.outfit.removeValue(forKey: PenguinOutfitSlot.head.rawValue)
+        penguin.state.outfit.removeValue(forKey: PenguinOutfitSlot.aura.rawValue)
+        switch outfit {
+        case .classic:
+            break
+        case .scarf:
+            penguin.state.outfit[PenguinOutfitSlot.neck.rawValue] = "legacy_scarf"
+        case .bow:
+            penguin.state.outfit[PenguinOutfitSlot.head.rawValue] = "legacy_bow"
+        case .star:
+            penguin.state.outfit[PenguinOutfitSlot.aura.rawValue] = "legacy_star"
+        }
+        penguin.save()
     }
 
     func showToast(_ message: String) {
@@ -144,7 +177,7 @@ final class AppModel {
             )
         }
         return try ModelContainer(
-            for: CommerceProfile.self, OwnedPackRecord.self, FishLedgerRecord.self,
+            for: CommerceProfile.self, OwnedPackRecord.self, OwnedItemRecord.self, FishLedgerRecord.self,
             configurations: configuration
         )
     }

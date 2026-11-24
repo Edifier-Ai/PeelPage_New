@@ -78,6 +78,15 @@ struct RootView: View {
         .sheet(isPresented: Bindable(app).showLedger) {
             FishLedgerView()
         }
+        .sheet(isPresented: Bindable(app).showShop) {
+            ShopView { key in
+                app.showShop = false
+                app.shopStickerRequest = key
+            }
+        }
+        .onOpenURL { url in
+            handleDeepLink(url)
+        }
         .onChange(of: app.shopStickerRequest) { _, key in
             guard let key else { return }
             app.shopStickerRequest = nil
@@ -94,6 +103,7 @@ struct RootView: View {
         }
         .task {
             await app.commerce.refreshRemote()
+            app.penguin.reloadFromProfile()
             await Billing.refresh(app: app)
             app.reconcileCloudSync()
         }
@@ -167,6 +177,28 @@ struct RootView: View {
         openEntry = OpenEntry(id: id, stickerKey: stickerKey)
     }
 
+    private func handleDeepLink(_ url: URL) {
+        guard let link = DeepLink.parse(url) else { return }
+        switch link {
+        case .tab(let destination):
+            tab = destination
+        case .compose:
+            tab = .journal
+            compose()
+        case .paywall:
+            app.showPaywall = true
+        case .ledger:
+            app.showLedger = true
+        case .shop:
+            app.showShop = true
+        case .item(let id):
+            app.deepLinkItemID = id
+            app.showShop = true
+        case .sheet(let name):
+            app.deepLinkSheet = name
+        }
+    }
+
     private func dockButton(_ value: DockTab, asset: UIStickerAsset, title: String, tilt: Double) -> some View {
         Button { tab = value } label: {
             StickerImageView(asset: asset, size: CGSize(width: 52, height: 52), tiltDegrees: tilt)
@@ -228,26 +260,5 @@ struct ModePicker: View {
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
-    }
-}
-
-enum JournalStore {
-    @MainActor
-    static func createToday(in context: ModelContext, folder: JournalFolder? = nil) -> UUID {
-        create(on: DateKeys.day(Date(), timeZone: .current), in: context, folder: folder)
-    }
-
-    @MainActor
-    static func create(on key: String, in context: ModelContext, folder: JournalFolder? = nil) -> UUID {
-        let entry = JournalEntry(entryDateKey: key)
-        entry.isDraft = true
-        entry.folder = folder
-        context.insert(entry)
-        return entry.id
-    }
-
-    static func streak(entries: [JournalEntry]) -> Int {
-        let dates = Set(entries.filter(\.isRecorded).map(\.entryDateKey))
-        return DateKeys.currentStreak(entryDates: dates, today: DateKeys.day(Date(), timeZone: .current))
     }
 }

@@ -21,14 +21,32 @@ enum L10n {
     private static let table: [String: [String: String]] = load()
 
     private static func load() -> [String: [String: String]] {
-        let url = Bundle.main.url(forResource: "copy", withExtension: "tsv")
-            ?? Bundle.main.url(forResource: "copy", withExtension: "txt")
-        guard let url, let raw = try? String(contentsOf: url, encoding: .utf8) else {
-            return [:]
-        }
         var parsed: [String: [String: String]] = [:]
-        let lines = raw.components(separatedBy: "\n")
-        guard let header = lines.first else { return [:] }
+
+        if let baseURL = Bundle.main.url(forResource: "copy", withExtension: "tsv")
+            ?? Bundle.main.url(forResource: "copy", withExtension: "txt"),
+           let raw = try? String(contentsOf: baseURL, encoding: .utf8) {
+            parse(raw: raw, into: &parsed)
+        }
+
+        let tsvURLs = Bundle.main.urls(forResourcesWithExtension: "tsv", subdirectory: nil) ?? []
+        let txtURLs = Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: nil) ?? []
+        let areaURLs = (tsvURLs + txtURLs)
+            .filter { $0.lastPathComponent.hasPrefix("copy_") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for url in areaURLs {
+            guard let raw = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            parse(raw: raw, into: &parsed)
+        }
+
+        return parsed
+    }
+
+    private static func parse(raw: String, into parsed: inout [String: [String: String]]) {
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        guard let header = lines.first, !header.isEmpty else { return }
         let columns = header.components(separatedBy: "\t")
         for line in lines.dropFirst() where !line.isEmpty {
             let cells = line.components(separatedBy: "\t")
@@ -39,6 +57,5 @@ enum L10n {
             }
             parsed[cells[0]] = row
         }
-        return parsed
     }
 }

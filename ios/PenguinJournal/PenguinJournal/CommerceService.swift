@@ -26,7 +26,9 @@ final class CommerceService {
     let context: ModelContext
     private(set) var profile: CommerceProfile
     private(set) var catalog: [StickerPack] = []
+    private(set) var items: [ShopItem] = []
     private(set) var rules: EconomyRules = .p0Default
+    private(set) var rewardRules: RewardRules = .p0Default
     private(set) var shopError: String?
     private(set) var isLoadingShop = false
     var snapshot = 0
@@ -49,6 +51,7 @@ final class CommerceService {
             profile = created
         }
         catalog = (remote == nil ? nil : CatalogLoader.cachedRemote()) ?? CatalogLoader.bundled()
+        items = (remote == nil ? nil : CatalogLoader.cachedRemoteItems()) ?? CatalogLoader.bundledItems()
         grantWelcomeIfNeeded(remoteConfigured: remote != nil)
         claimFreePacks()
         try? context.save()
@@ -90,6 +93,144 @@ final class CommerceService {
 
     func quote(for pack: StickerPack) -> PurchaseQuote {
         DualPrice.quote(pack: pack.price, isPro: isPro, balance: balance, alreadyOwned: ownedPackIDs().contains(pack.id))
+    }
+
+    func quantity(of itemID: String) -> Int {
+        let rows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>(predicate: #Predicate {
+            $0.itemID == itemID
+        }))) ?? []
+        return rows.first?.quantity ?? 0
+    }
+
+    func ownedItemQuantities() -> [String: Int] {
+        let rows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
+        var result: [String: Int] = [:]
+        for row in rows where row.quantity > 0 {
+            result[row.itemID] = row.quantity
+        }
+        return result
+    }
+
+    func quote(for item: ShopItem, quantity: Int = 1) -> ItemPurchaseQuote {
+        ItemPricing.quote(
+            item: item,
+            quantity: quantity,
+            isPro: isPro,
+            balance: balance,
+            currentOwned: self.quantity(of: item.id)
+        )
+    }
+
+    @discardableResult
+    func purchase(item: ShopItem, quantity: Int = 1) async -> ItemPurchaseQuote {
+        let quote = quote(for: item, quantity: quantity)
+        guard quote.canPurchase else { return quote }
+        let idempotencyKey = "item:\(item.id):\(UUID().uuidString)"
+        if remote != nil {
+            await flushRewards()
+            do {
+                let result = try await remotePurchaseItem(itemID: item.id, quantity: quantity, idempotencyKey: idempotencyKey)
+                profile.fishBalance = result.balance
+                if result.status == "purchased" {
+                    setOwnedItemQuantity(item.id, quantity: result.quantity ?? (self.quantity(of: item.id) + quantity))
+                } else if result.status == "already_owned" {
+                    setOwnedItemQuantity(item.id, quantity: max(1, self.quantity(of: item.id)))
+                }
+                try? context.save()
+                try? await pullLedger()
+                note()
+                return ItemPurchaseQuote(
+                    status: result.status,
+                    unitPrice: quote.unitPrice,
+                    totalPrice: result.paid ?? quote.totalPrice,
+                    quantity: quantity,
+                    acquiredVia: result.acquiredVia ?? quote.acquiredVia,
+                    block: nil
+                )
+            } catch {
+                shopError = error.localizedDescription
+                return ItemPurchaseQuote(
+                    status: "blocked",
+                    unitPrice: quote.unitPrice,
+                    totalPrice: quote.totalPrice,
+                    quantity: quantity,
+                    acquiredVia: quote.acquiredVia,
+                    block: .unavailable
+                )
+            }
+        }
+        let grant = FishGrant(
+            delta: -quote.totalPrice,
+            reasonType: "item_purchase",
+            idempotencyKey: idempotencyKey,
+            refID: item.id
+        )
+        if quote.totalPrice > 0 {
+            applyLocal(grant, remoteSynced: true)
+        }
+        setOwnedItemQuantity(item.id, quantity: self.quantity(of: item.id) + quantity)
+        try? context.save()
+        note()
+        return quote
+    }
+
+    @discardableResult
+    func consume(item: ShopItem, quantity: Int = 1, context consumeContext: String = "") async -> Bool {
+        let current = self.quantity(of: item.id)
+        guard quantity >= 1, current >= quantity else { return false }
+        setOwnedItemQuantity(item.id, quantity: current - quantity)
+        try? context.save()
+        note()
+        if remote != nil {
+            do {
+                let remaining = try await remoteConsumeItem(
+                    itemID: item.id,
+                    quantity: quantity,
+                    idempotencyKey: "consume:\(item.id):\(UUID().uuidString)",
+                    refID: consumeContext
+                )
+                setOwnedItemQuantity(item.id, quantity: remaining)
+                try? context.save()
+                note()
+            } catch {
+                shopError = error.localizedDescription
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func claimReward(reason: String, ref: String) async -> FishGrant? {
+        let today = DateKeys.day(Date(), timeZone: .current)
+        let rows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+            $0.reasonType == reason
+        }))) ?? []
+        let earnedToday = rows
+            .filter { DateKeys.day($0.createdAt, timeZone: .current) == today }
+            .reduce(0) { $0 + max(0, $1.delta) }
+        let key = "reward:\(reason):\(today):\(ref)"
+        let alreadyClaimed = ledgerRow(key) != nil
+        guard let grant = rewardRules.decide(
+            reason: reason,
+            refID: ref,
+            earnedTodayForReason: earnedToday,
+            alreadyClaimed: alreadyClaimed,
+            idempotencyKey: key
+        ) else {
+            return nil
+        }
+        applyLocal(grant, remoteSynced: remote == nil)
+        do {
+            try context.save()
+            note()
+        } catch {
+            context.rollback()
+            return nil
+        }
+        if remote != nil {
+            await flushRewards()
+        }
+        return grant
     }
 
     func reward(entryID: String, dateKey: String, streakDays: Int, alreadyClaimed: Bool) -> JournalRewardDecision {
@@ -240,6 +381,7 @@ final class CommerceService {
             try await ensureSession()
             try await pullRules()
             try await pullCatalog()
+            try? await pullShopItems()
             await flushRewards()
             try await pullProfile()
             try await pullInventory()
@@ -254,24 +396,47 @@ final class CommerceService {
         guard remote != nil, !flushingRewards else { return }
         flushingRewards = true
         defer { flushingRewards = false }
-        let pending = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+        let allPending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
             predicate: #Predicate { !$0.remoteSynced },
             sortBy: [SortDescriptor(\.createdAt)]
-        ))) ?? []).filter { $0.reasonType == RewardCalculator.journalReason || $0.reasonType == RewardCalculator.streakReason }
+        ))) ?? []
+        let journalPending = allPending.filter {
+            $0.reasonType == RewardCalculator.journalReason || $0.reasonType == RewardCalculator.streakReason
+        }
         var seenEntries = Set<String>()
-        for row in pending where row.reasonType == RewardCalculator.journalReason {
+        for row in journalPending where row.reasonType == RewardCalculator.journalReason {
             let parts = row.idempotencyKey.split(separator: ":", maxSplits: 2).map(String.init)
             guard parts.count == 3 else { continue }
             let dateKey = parts[1]
             let entryID = parts[2]
             if seenEntries.contains(entryID) { continue }
             seenEntries.insert(entryID)
-            let streakRow = pending.first { $0.reasonType == RewardCalculator.streakReason && $0.idempotencyKey.hasPrefix("streak7:\(dateKey):") }
+            let streakRow = journalPending.first { $0.reasonType == RewardCalculator.streakReason && $0.idempotencyKey.hasPrefix("streak7:\(dateKey):") }
             let streakDays = streakRow.flatMap { Int($0.idempotencyKey.split(separator: ":").last.map(String.init) ?? "") } ?? 0
             do {
                 let balance = try await remoteClaim(dateKey: dateKey, entryID: entryID, streakDays: streakDays)
                 row.remoteSynced = true
                 streakRow?.remoteSynced = true
+                profile.fishBalance = balance
+            } catch {
+                shopError = error.localizedDescription
+            }
+        }
+
+        let genericPending = allPending.filter {
+            $0.reasonType != RewardCalculator.journalReason
+                && $0.reasonType != RewardCalculator.streakReason
+                && $0.delta > 0
+                && $0.idempotencyKey.hasPrefix("reward:")
+        }
+        for row in genericPending {
+            do {
+                let balance = try await remoteClaimReward(
+                    reason: row.reasonType,
+                    refID: row.refID,
+                    idempotencyKey: row.idempotencyKey
+                )
+                row.remoteSynced = true
                 profile.fishBalance = balance
             } catch {
                 shopError = error.localizedDescription
@@ -302,6 +467,34 @@ final class CommerceService {
     private func rememberOwned(packID: String, via: String, paid: Int) {
         guard !ownedPackIDs().contains(packID) else { return }
         context.insert(OwnedPackRecord(packID: packID, acquiredVia: via, paidFish: paid))
+    }
+
+    private func setOwnedItemQuantity(_ itemID: String, quantity: Int) {
+        let clamped = max(0, quantity)
+        let existing = (try? context.fetch(FetchDescriptor<OwnedItemRecord>(predicate: #Predicate {
+            $0.itemID == itemID
+        }))) ?? []
+        if let row = existing.first {
+            row.quantity = clamped
+            row.updatedAt = Date()
+        } else if clamped > 0 {
+            context.insert(OwnedItemRecord(itemID: itemID, quantity: clamped))
+        }
+    }
+
+    func savePenguinStateRemote(_ json: String) async {
+        guard remote != nil else { return }
+        do {
+            try await ensureSession()
+            guard let jsonData = json.data(using: .utf8),
+                  let stateObj = try? JSONSerialization.jsonObject(with: jsonData) else { return }
+            let payload = try JSONSerialization.data(withJSONObject: ["p_state": stateObj])
+            let request = try authorizedRequest(path: "rest/v1/rpc/save_penguin_state", method: "POST", body: payload)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try throwIfNeeded(data: data, response: response)
+        } catch {
+            shopError = error.localizedDescription
+        }
     }
 
     private func applyLocal(_ grant: FishGrant, remoteSynced: Bool) {
@@ -397,6 +590,14 @@ final class CommerceService {
         profile.isProFlag = row.isPro
         profile.proSource = row.proSource ?? profile.proSource
         profile.proExpiresAt = row.proExpiresAt
+        if let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+           let stateObj = rawArray.first?["penguin_state"],
+           !(stateObj is NSNull),
+           let stateData = try? JSONSerialization.data(withJSONObject: stateObj),
+           let stateStr = String(data: stateData, encoding: .utf8),
+           stateStr != "{}" {
+            profile.penguinStateJSON = stateStr
+        }
         profile.welcomeGranted = true
         try? context.save()
     }
@@ -407,6 +608,14 @@ final class CommerceService {
         try throwIfNeeded(data: data, response: response)
         for item in try Self.remoteDecoder().decode([RemoteInventory].self, from: data) {
             rememberOwned(packID: item.packId.lowercased(), via: item.acquiredVia, paid: item.paidFish)
+        }
+        if let itemsReq = try? authorizedRequest(path: "rest/v1/user_items?select=item_id,quantity"),
+           let (itemsData, itemsResp) = try? await URLSession.shared.data(for: itemsReq),
+           let http = itemsResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+           let remoteItems = try? Self.remoteDecoder().decode([RemoteUserItem].self, from: itemsData) {
+            for row in remoteItems {
+                setOwnedItemQuantity(row.itemId, quantity: row.quantity)
+            }
         }
         try context.save()
     }
@@ -456,6 +665,29 @@ final class CommerceService {
         if let row = try JSONDecoder().decode([Row].self, from: data).first {
             rules = row.configValue
         }
+
+        if let rewardReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.reward_rules"),
+           let (rewardData, rewardResp) = try? await URLSession.shared.data(for: rewardReq),
+           let http = rewardResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            struct RewardRow: Decodable {
+                var configValue: RewardRules
+                enum CodingKeys: String, CodingKey { case configValue = "config_value" }
+            }
+            if let row = try? JSONDecoder().decode([RewardRow].self, from: rewardData).first {
+                rewardRules = row.configValue
+            }
+        }
+    }
+
+    private func pullShopItems() async throws {
+        let request = try authorizedRequest(path: "rest/v1/shop_items?select=*")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        guard let remoteItems = CatalogLoader.decodeRemoteItems(data) else { return }
+        if !remoteItems.isEmpty {
+            CatalogLoader.cacheRemoteItems(data)
+            items = remoteItems
+        }
     }
 
     private func pullCatalog() async throws {
@@ -494,6 +726,48 @@ final class CommerceService {
         let (data, response) = try await URLSession.shared.data(for: request)
         try throwIfNeeded(data: data, response: response)
         return try JSONDecoder().decode(PurchaseResponse.self, from: data)
+    }
+
+    private func remotePurchaseItem(itemID: String, quantity: Int, idempotencyKey: String) async throws -> ItemPurchaseResponse {
+        try await ensureSession()
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_item_id": itemID,
+            "p_quantity": quantity,
+            "p_idempotency_key": idempotencyKey
+        ])
+        let request = try authorizedRequest(path: "rest/v1/rpc/purchase_item", method: "POST", body: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        return try JSONDecoder().decode(ItemPurchaseResponse.self, from: data)
+    }
+
+    private func remoteConsumeItem(itemID: String, quantity: Int, idempotencyKey: String, refID: String) async throws -> Int {
+        try await ensureSession()
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_item_id": itemID,
+            "p_quantity": quantity,
+            "p_idempotency_key": idempotencyKey,
+            "p_ref_id": refID
+        ])
+        let request = try authorizedRequest(path: "rest/v1/rpc/consume_item", method: "POST", body: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        let decoded = try JSONDecoder().decode(ConsumeResponse.self, from: data)
+        return decoded.quantity
+    }
+
+    private func remoteClaimReward(reason: String, refID: String, idempotencyKey: String) async throws -> Int {
+        try await ensureSession()
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_reason": reason,
+            "p_ref_id": refID,
+            "p_idempotency_key": idempotencyKey
+        ])
+        let request = try authorizedRequest(path: "rest/v1/rpc/claim_reward", method: "POST", body: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        let decoded = try JSONDecoder().decode(RewardResponse.self, from: data)
+        return decoded.fishBalance
     }
 
     private func throwIfNeeded(data: Data, response: URLResponse) throws {
@@ -541,6 +815,30 @@ private struct PurchaseResponse: Decodable {
         case acquiredVia = "acquired_via"
         case balance = "fish_balance"
     }
+}
+
+private struct ItemPurchaseResponse: Decodable {
+    var status: String
+    var paid: Int?
+    var acquiredVia: String?
+    var balance: Int
+    var quantity: Int?
+    enum CodingKeys: String, CodingKey {
+        case status
+        case paid = "paid_fish"
+        case acquiredVia = "acquired_via"
+        case balance = "fish_balance"
+        case quantity
+    }
+}
+
+private struct ConsumeResponse: Decodable {
+    var quantity: Int
+}
+
+private struct RemoteUserItem: Decodable {
+    let itemId: String
+    let quantity: Int
 }
 
 private struct RemoteInventory: Decodable {

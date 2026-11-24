@@ -68,6 +68,10 @@ struct CatalogFile: Codable {
     var packs: [StickerPack]
 }
 
+struct ShopItemsFile: Codable {
+    var items: [ShopItem]
+}
+
 enum CatalogLoader {
     static func bundled() -> [StickerPack] {
         let decoder = JSONDecoder()
@@ -77,6 +81,61 @@ enum CatalogLoader {
             return []
         }
         return file.packs.sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    static func bundledItems() -> [ShopItem] {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("seed-items-") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let decoder = itemDecoder()
+        var byID: [String: ShopItem] = [:]
+        for url in urls {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            if let file = try? decoder.decode(ShopItemsFile.self, from: data) {
+                for item in file.items { byID[item.id] = item }
+            } else if let list = try? decoder.decode([ShopItem].self, from: data) {
+                for item in list { byID[item.id] = item }
+            }
+        }
+        return byID.values.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.id < $1.id
+        }
+    }
+
+    private static var itemsCacheURL: URL {
+        URL.cachesDirectory.appending(path: "PeelPage-shop-items.json")
+    }
+
+    static func cachedRemoteItems() -> [ShopItem]? {
+        guard let data = try? Data(contentsOf: itemsCacheURL) else { return nil }
+        return decodeRemoteItems(data)
+    }
+
+    static func cacheRemoteItems(_ data: Data) {
+        try? data.write(to: itemsCacheURL, options: .atomic)
+    }
+
+    static func decodeRemoteItems(_ data: Data) -> [ShopItem]? {
+        guard let rows = try? itemDecoder().decode([ShopItem].self, from: data) else { return nil }
+        return rows.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.id < $1.id
+        }
+    }
+
+    private static func itemDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer().decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: value) { return date }
+            formatter.formatOptions = [.withInternetDateTime]
+            if let date = formatter.date(from: value) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid timestamp"))
+        }
+        return decoder
     }
 
     private static var cacheURL: URL {
