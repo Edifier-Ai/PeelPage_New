@@ -10,3 +10,6 @@
 | E4, E5 | `admin` | done | `f8eea12` | `admin/app/{items,quests,events,announcements,templates,analytics}`, `0007_admin.sql` |
 | A6, D1, D2, D5 | `social` | done | `0f96ae7` | `FriendsService.swift`, `FriendsView.swift`, `ShareCardView.swift`, `ExportRenderer.swift`, `ReadingModeView.swift`, `0005_social.sql` |
 | A5, F1, F3, Shelf, Paywall | `platform` | done | `9d63359` | `PeelPageWidgets/`, `NotificationScheduler.swift`, `AnalyticsService.swift`, `WidgetSnapshotStore.swift`, `ShelfView.swift`, `PaywallView.swift`, `0006_platform.sql` |
+| G2 batch 2 (8 stickers) | `artist` | done | `7060ef1` | 8 progress gacha/achievement `.imageset`s |
+| B3, B9, C1, C2, C5 | `world` | done | `64e15ab` | `World.swift`, `PenguinRoomView.swift`, `RoomAtmosphereView.swift`, `RoomDecorView.swift`, `WorldMapView.swift`, `EventViews.swift`, `MailboxView.swift`, `0004_world.sql` |
+| A2, A9, A10, C4, C6, G5 | `editor` | done | `6c4ed6c` | `EditorScreen.swift` split, `Template*.swift`, `DictationService.swift`, `SoundPlayer.swift`, `EditorUndoManager.swift`, `EditorSaveCeremonyView.swift` |
