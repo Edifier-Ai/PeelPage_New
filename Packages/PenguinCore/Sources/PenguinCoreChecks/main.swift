@@ -221,6 +221,41 @@ func checkPenguinState() {
     expect(PenguinState.decodeJSON("not json").version == PenguinState.currentVersion, "bad penguin json fallback")
 }
 
+func checkPenguinCareAndLeveling() {
+    let lv1 = PenguinLeveling.progress(forXP: 0)
+    expect(lv1.level == 1 && lv1.stage == .chick && lv1.neededForNext == 25, "level 1 chick")
+
+    let lv2 = PenguinLeveling.progress(forXP: 25)
+    expect(lv2.level == 2 && lv2.stage == .chick && lv2.currentInLevel == 0, "level 2 threshold")
+
+    let lv6 = PenguinLeveling.progress(forXP: 25 + 40 + 55 + 70 + 85)
+    expect(lv6.level == 6 && lv6.stage == .junior, "level 6 junior")
+
+    let lvMax = PenguinLeveling.progress(forXP: 100_000)
+    expect(lvMax.level == 20 && lvMax.stage == .explorer && lvMax.fraction == 1.0, "level 20 cap")
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let tenHoursAgo = now.addingTimeInterval(-10 * 3600)
+    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: tenHoursAgo, now: now) == 60, "gentle hunger decay 2/hr")
+
+    let weekAgo = now.addingTimeInterval(-168 * 3600)
+    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: weekAgo, now: now) == PenguinCare.minimumGentleHunger, "never starves below floor")
+
+    var state = PenguinState(hunger: 80, hungerUpdatedAt: weekAgo, mood: "happy")
+    expect(PenguinCare.effectiveMood(state: state, now: now) == .hungry, "hungry when decayed below 35")
+    state.hunger = 90
+    state.hungerUpdatedAt = now
+    expect(PenguinCare.effectiveMood(state: state, now: now) == .happy, "retains mood when fed")
+
+    expect(!PenguinCare.shouldOfferReturnGift(lastOpenedAt: now.addingTimeInterval(-2 * 86_400), now: now), "2 days no return gift")
+    expect(PenguinCare.shouldOfferReturnGift(lastOpenedAt: now.addingTimeInterval(-3 * 86_400), now: now), "3 days triggers return gift")
+
+    let food = PenguinFoodMetadata.parse(from: "{\"hunger_gain\":35,\"affection_gain\":20,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.salmon\"}")
+    expect(food.hungerGain == 35 && food.affectionGain == 20 && food.pose == "cheer", "food metadata parse")
+    let outfit = PenguinOutfitMetadata.parse(from: "{\"slot\":\"head\",\"unlock_level\":3}")
+    expect(outfit?.slot == .head && outfit?.unlockLevel == 3, "outfit metadata parse")
+}
+
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed }
@@ -239,6 +274,7 @@ checkDatesAndCanvas()
 checkPolicies()
 checkItemsAndRewardRules()
 checkPenguinState()
+checkPenguinCareAndLeveling()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")
