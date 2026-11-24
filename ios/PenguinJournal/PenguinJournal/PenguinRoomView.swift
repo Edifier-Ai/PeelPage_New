@@ -18,46 +18,6 @@ enum PenguinOutfit: String, CaseIterable, Identifiable {
     }
 }
 
-struct PenguinAvatar: View {
-    let outfit: PenguinOutfit
-    let side: CGFloat
-
-    var body: some View {
-        ZStack {
-            StickerImageView(asset: .penguinIdle, size: CGSize(width: side, height: side))
-            switch outfit {
-            case .classic:
-                EmptyView()
-            case .scarf:
-                ZStack(alignment: .trailing) {
-                    RoundedRectangle(cornerRadius: side * 0.024)
-                        .frame(width: side * 0.09, height: side * 0.17)
-                        .rotationEffect(.degrees(-13))
-                        .offset(x: -side * 0.035, y: side * 0.05)
-                    Capsule().frame(width: side * 0.43, height: side * 0.073)
-                }
-                .foregroundStyle(Palette.coral)
-                .shadow(color: Palette.shadow.opacity(0.25), radius: 1, y: 1)
-                .offset(y: -side * 0.06)
-            case .bow:
-                Image(systemName: "bow.fill")
-                    .font(.system(size: side * 0.25, weight: .semibold))
-                    .foregroundStyle(Palette.lavender)
-                    .rotationEffect(.degrees(18))
-                    .offset(x: side * 0.20, y: -side * 0.29)
-            case .star:
-                Image(systemName: "star.fill")
-                    .font(.system(size: side * 0.23, weight: .semibold))
-                    .foregroundStyle(Palette.fish)
-                    .rotationEffect(.degrees(-15))
-                    .offset(x: -side * 0.18, y: -side * 0.27)
-            }
-        }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
-    }
-}
-
 struct PenguinRoomView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

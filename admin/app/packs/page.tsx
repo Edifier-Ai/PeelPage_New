@@ -1,7 +1,7 @@
 import { savePack, uploadCover } from "@/app/actions";
 import { Banner, Shell } from "@/components/Shell";
-import { listPacks } from "@/lib/backend";
-import { LOCALES, type Pack } from "@/lib/types";
+import { listPackSales, listPacks } from "@/lib/backend";
+import { LOCALES, type Pack, type PackSalesStat } from "@/lib/types";
 
 export default async function PacksPage({
   searchParams,
@@ -9,37 +9,49 @@ export default async function PacksPage({
   searchParams: Promise<{ error?: string; saved?: string }>;
 }) {
   const params = await searchParams;
-  const packs = await listPacks();
+  const [packs, sales] = await Promise.all([listPacks(), listPackSales()]);
   return (
     <Shell>
       <h1 className="text-3xl font-semibold">贴纸商店</h1>
-      <p className="mt-1 text-sm text-mute">改价格、文案、上下架和封面。日记不会经过这里。</p>
+      <p className="mt-1 text-sm text-mute">改价格、文案、创作者署名、上下架和封面。日记不会经过这里。</p>
       <div className="mt-4">
         <Banner error={params.error} saved={params.saved} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         {packs.map((pack) => (
-          <PackCard key={pack.id} pack={pack} />
+          <PackCard key={pack.id} pack={pack} stat={sales[pack.id]} />
         ))}
       </div>
     </Shell>
   );
 }
 
-function PackCard({ pack }: { pack: Pack }) {
+function PackCard({ pack, stat }: { pack: Pack; stat?: PackSalesStat }) {
+  const count = stat?.purchase_count ?? 0;
+  const fish = stat?.total_fish ?? 0;
   return (
     <article className="rounded-card border border-line bg-surface p-4">
-      <div className="flex gap-3">
-        {pack.cover_image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={pack.cover_image_url} alt="" className="h-16 w-16 rounded-2xl object-cover" />
-        ) : (
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-elevated text-xs text-mute">无封面</div>
-        )}
-        <div>
-          <p className="text-xs text-mute">{pack.category}</p>
-          <h2 className="text-lg font-semibold">{pack.title_i18n.zh || pack.title_i18n.en}</h2>
-          <p className="text-sm text-mute">普通 {pack.regular_price_fish} · Pro {pack.pro_price_fish}</p>
+      <div className="flex justify-between gap-3">
+        <div className="flex gap-3">
+          {pack.cover_image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pack.cover_image_url} alt="" className="h-16 w-16 rounded-2xl object-cover" />
+          ) : (
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-elevated text-xs text-mute">无封面</div>
+          )}
+          <div>
+            <p className="text-xs text-mute">{pack.category}</p>
+            <h2 className="text-lg font-semibold">{pack.title_i18n.zh || pack.title_i18n.en}</h2>
+            <p className="text-sm text-mute">普通 {pack.regular_price_fish} · Pro {pack.pro_price_fish}</p>
+            {pack.author_name ? (
+              <p className="text-xs text-mute">画师：{pack.author_name}</p>
+            ) : null}
+          </div>
+        </div>
+        <div className="shrink-0 rounded-2xl bg-elevated px-3 py-2 text-right">
+          <p className="text-xs text-mute">销量统计</p>
+          <p className="text-sm font-semibold">{count} 次获取</p>
+          <p className="text-xs text-mute">{fish} 鱼干</p>
         </div>
       </div>
       <form action={savePack} className="mt-4 space-y-3">
@@ -53,6 +65,16 @@ function PackCard({ pack }: { pack: Pack }) {
           <label className="text-sm">
             Pro 鱼干价
             <input name="pro" type="number" min={0} step={1} defaultValue={pack.pro_price_fish} required />
+          </label>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-sm">
+            画师 / 创作者名称
+            <input name="author_name" defaultValue={pack.author_name} placeholder="PeelPage Studio" />
+          </label>
+          <label className="text-sm">
+            创作者主页 URL
+            <input name="author_url" type="url" defaultValue={pack.author_url} placeholder="https://..." />
           </label>
         </div>
         <label className="text-sm">

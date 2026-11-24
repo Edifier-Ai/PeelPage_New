@@ -102,10 +102,24 @@ function reasonLabel(reason: string) {
       return "连续 7 天";
     case "shop_purchase":
       return "贴纸商店";
+    case "item_purchase":
+      return "道具商店";
+    case "quest":
+      return "每日任务";
+    case "friend_greeting":
+      return "好友问候";
+    case "adventure_return":
+      return "企鹅探险";
+    case "mood_jar":
+      return "心情罐";
+    case "return_gift":
+      return "回归礼物";
+    case "announcement_gift":
+      return "企鹅来信赠礼";
     case "admin_adjust":
       return "客服调整";
     default:
-      return "其他";
+      return reason || "其他";
   }
 }
 

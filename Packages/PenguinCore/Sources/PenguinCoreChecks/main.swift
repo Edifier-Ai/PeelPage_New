@@ -221,6 +221,41 @@ func checkPenguinState() {
     expect(PenguinState.decodeJSON("not json").version == PenguinState.currentVersion, "bad penguin json fallback")
 }
 
+func checkPenguinCareAndLeveling() {
+    let lv1 = PenguinLeveling.progress(forXP: 0)
+    expect(lv1.level == 1 && lv1.stage == .chick && lv1.neededForNext == 25, "level 1 chick")
+
+    let lv2 = PenguinLeveling.progress(forXP: 25)
+    expect(lv2.level == 2 && lv2.stage == .chick && lv2.currentInLevel == 0, "level 2 threshold")
+
+    let lv6 = PenguinLeveling.progress(forXP: 25 + 40 + 55 + 70 + 85)
+    expect(lv6.level == 6 && lv6.stage == .junior, "level 6 junior")
+
+    let lvMax = PenguinLeveling.progress(forXP: 100_000)
+    expect(lvMax.level == 20 && lvMax.stage == .explorer && lvMax.fraction == 1.0, "level 20 cap")
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let tenHoursAgo = now.addingTimeInterval(-10 * 3600)
+    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: tenHoursAgo, now: now) == 60, "gentle hunger decay 2/hr")
+
+    let weekAgo = now.addingTimeInterval(-168 * 3600)
+    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: weekAgo, now: now) == PenguinCare.minimumGentleHunger, "never starves below floor")
+
+    var state = PenguinState(hunger: 80, hungerUpdatedAt: weekAgo, mood: "happy")
+    expect(PenguinCare.effectiveMood(state: state, now: now) == .hungry, "hungry when decayed below 35")
+    state.hunger = 90
+    state.hungerUpdatedAt = now
+    expect(PenguinCare.effectiveMood(state: state, now: now) == .happy, "retains mood when fed")
+
+    expect(!PenguinCare.shouldOfferReturnGift(lastOpenedAt: now.addingTimeInterval(-2 * 86_400), now: now), "2 days no return gift")
+    expect(PenguinCare.shouldOfferReturnGift(lastOpenedAt: now.addingTimeInterval(-3 * 86_400), now: now), "3 days triggers return gift")
+
+    let food = PenguinFoodMetadata.parse(from: "{\"hunger_gain\":35,\"affection_gain\":20,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.salmon\"}")
+    expect(food.hungerGain == 35 && food.affectionGain == 20 && food.pose == "cheer", "food metadata parse")
+    let outfit = PenguinOutfitMetadata.parse(from: "{\"slot\":\"head\",\"unlock_level\":3}")
+    expect(outfit?.slot == .head && outfit?.unlockLevel == 3, "outfit metadata parse")
+}
+
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed }
@@ -233,12 +268,77 @@ struct SplitMix64: RandomNumberGenerator {
     }
 }
 
+func checkProgress() {
+    // B4: Daily 3 quests (10-15 fish each, <= 45/day) & achievements
+    let quests = QuestCatalog.dailyQuests(for: "2026-11-24")
+    expect(quests.count == 3, "daily quests count is 3")
+    expect(quests.allSatisfy { (10...15).contains($0.rewardFish) }, "quest rewards 10-15")
+    expect(quests.reduce(0) { $0 + $1.rewardFish } <= 45, "quest daily sum <= 45")
+
+    let achInput = AchievementProgressInput(
+        totalEntries: 12, uniqueMoodCount: 5, currentStreak: 7, hasMidnightEntry: true, ownedCollectionCount: 5
+    )
+    let firstAch = QuestCatalog.achievements.first { $0.id == "ten_pages" }!
+    expect(QuestCatalog.progressValue(for: firstAch, input: achInput) == 12, "ten_pages progress")
+    let owlAch = QuestCatalog.achievements.first { $0.id == "night_owl" }!
+    expect(QuestCatalog.progressValue(for: owlAch, input: achInput) == 1, "night_owl progress")
+
+    // B5: Streak freeze auto-apply + yesterday backfill
+    let entriesWithGap: Set<String> = ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-24"]
+    let evalNoFreeze = StreakCalculator.evaluate(
+        entryDates: entriesWithGap, frozenDates: [], availableFreezes: 0, today: "2026-11-24"
+    )
+    expect(evalNoFreeze.streakDays == 1 && evalNoFreeze.newlyFrozenDates.isEmpty, "gap without freeze breaks")
+
+    let evalWithFreeze = StreakCalculator.evaluate(
+        entryDates: entriesWithGap, frozenDates: [], availableFreezes: 1, today: "2026-11-24"
+    )
+    expect(evalWithFreeze.streakDays == 5, "freeze bridges 2026-11-23 -> streak 5, got \(evalWithFreeze.streakDays)")
+    expect(evalWithFreeze.newlyFrozenDates == ["2026-11-23"], "newly frozen 2026-11-23")
+
+    // Missed yesterday, has freeze, bridges to 2026-11-22
+    let missedYesterday: Set<String> = ["2026-11-21", "2026-11-22"]
+    let evalMissedYesterday = StreakCalculator.evaluate(
+        entryDates: missedYesterday, frozenDates: [], availableFreezes: 1, today: "2026-11-24"
+    )
+    expect(evalMissedYesterday.streakDays == 3 && evalMissedYesterday.newlyFrozenDates == ["2026-11-23"], "freeze bridges yesterday")
+
+    // Do not waste freeze if no earlier entries exist
+    let evalIsolated = StreakCalculator.evaluate(
+        entryDates: ["2026-11-24"], frozenDates: [], availableFreezes: 2, today: "2026-11-24"
+    )
+    expect(evalIsolated.streakDays == 1 && evalIsolated.newlyFrozenDates.isEmpty, "no wasted freeze on isolated day")
+
+    // Yesterday backfill counts naturally
+    let backfilled = StreakCalculator.evaluate(
+        entryDates: ["2026-11-21", "2026-11-22", "2026-11-23"], frozenDates: [], availableFreezes: 0, today: "2026-11-24"
+    )
+    expect(backfilled.streakDays == 3, "yesterday backfill counts")
+
+    // B6: Gacha draw + duplicate refund (15-20 fish)
+    let firstDraw = GachaEngine.draw(ownedIDs: [], seed: 42)
+    expect(firstDraw != nil && !firstDraw!.isDuplicate && firstDraw!.refundFish == 0, "fresh gacha draw")
+    let dupDraw = GachaEngine.draw(ownedIDs: [firstDraw!.entry.id], seed: 42)
+    expect(dupDraw != nil && dupDraw!.isDuplicate && (15...20).contains(dupDraw!.refundFish), "duplicate gacha refund 15-20")
+
+    // E2 & E3: Pro perks & timed sales
+    expect(ProPerks.canClaimMonthlyGift(isPro: true, monthKey: "2026-11", claimedMonths: []), "pro can claim monthly gift")
+    expect(!ProPerks.canClaimMonthlyGift(isPro: false, monthKey: "2026-11", claimedMonths: []), "free cannot claim pro gift")
+    expect(!ProPerks.canClaimMonthlyFreeze(isPro: true, monthKey: "2026-11", claimedMonths: [], ownedFreezes: 2), "freeze cap 2 blocks free claim")
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    expect(SalePricing.isSaleActive(salePriceFish: 90, saleUntil: now.addingTimeInterval(3600), regularOrProBase: 120, now: now), "active sale")
+    expect(!SalePricing.isSaleActive(salePriceFish: 90, saleUntil: now.addingTimeInterval(-10), regularOrProBase: 120, now: now), "expired sale")
+}
+
 checkRewards()
 checkPrices()
 checkDatesAndCanvas()
 checkPolicies()
 checkItemsAndRewardRules()
 checkPenguinState()
+checkProgress()
+checkPenguinCareAndLeveling()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")
