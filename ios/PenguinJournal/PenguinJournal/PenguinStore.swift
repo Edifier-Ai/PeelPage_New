@@ -191,10 +191,12 @@ final class PenguinStore {
 
     func setQuietMode(_ enabled: Bool) {
         state.quietMode = enabled
+        PeelHaptics.isQuietMode = enabled
         save()
     }
 
     func save() {
+        PeelHaptics.isQuietMode = state.quietMode
         let json = state.encodeJSON()
         commerce.profile.penguinStateJSON = json
         try? commerce.context.save()
@@ -211,6 +213,7 @@ final class PenguinStore {
         if decoded != state {
             state = decoded
         }
+        PeelHaptics.isQuietMode = state.quietMode
     }
 
     private func migrateLegacyUserDefaultsIfNeeded() {

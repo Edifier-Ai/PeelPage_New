@@ -6,6 +6,11 @@
 	<string>PeelPage uses the microphone for on-device voice dictation.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>PeelPage transcribes your voice on-device to write journal entries.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>bgCanvas</string>
+	</dict>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
