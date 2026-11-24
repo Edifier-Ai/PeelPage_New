@@ -4,8 +4,14 @@ import { usingRemote } from "@/lib/store";
 
 const links = [
   { href: "/packs", label: "贴纸商店" },
-  { href: "/users", label: "用户与资产" },
+  { href: "/items", label: "商品目录" },
   { href: "/economy", label: "经济数值" },
+  { href: "/quests", label: "任务与成就" },
+  { href: "/events", label: "季节活动" },
+  { href: "/announcements", label: "公告与企鹅信" },
+  { href: "/templates", label: "精选模板" },
+  { href: "/analytics", label: "数据概览" },
+  { href: "/users", label: "用户与资产" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -28,7 +34,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <Link
               key={link.href}
               href={link.href}
-              className="mb-2 inline-flex h-11 shrink-0 items-center rounded-full px-4 text-sm font-semibold hover:bg-elevated md:flex"
+              className="mb-1 inline-flex h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold hover:bg-elevated md:flex"
             >
               {link.label}
             </Link>
