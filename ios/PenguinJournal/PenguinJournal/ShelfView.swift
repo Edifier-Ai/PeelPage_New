@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CryptoKit
+import PenguinCore
 import Security
 import SwiftData
 import SwiftUI
@@ -10,6 +11,8 @@ import FoundationModels
 struct ShelfView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var showShop = false
     @State private var shopStickerKey: String?
     @State private var showPrivacy = false
@@ -31,59 +34,28 @@ struct ShelfView: View {
         ("zh", "中文")
     ]
 
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
     var body: some View {
         let _ = app.commerce.snapshot
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(app.text("shelf.title"))
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                Button {
-                    UIPasteboard.general.string = app.commerce.profile.displayCode
-                    app.showToast(app.text("shelf.copied"))
-                } label: {
-                    row(app.text("shelf.code"), detail: app.commerce.profile.displayCode, asset: .badgeFishCoin)
+
+        ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5348_4C46))
+                .ignoresSafeArea()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    headerRow
+                    companionSettingsSection
+                    stallAndTreasurySection
+                    journalAndCloudSection
+                    localDataSection
                 }
-                .buttonStyle(.plain)
-                languageRow
-                companionSettingsSection
-                rowButton(app.text("shelf.privacy"), detail: UserDefaults.standard.bool(forKey: "peel.lock.on") ? app.text("privacy.enable") : nil, asset: .navJournal) {
-                    showPrivacy = true
-                }
-                rowButton(app.text("shelf.ledger"), detail: app.format("shop.balance", app.commerce.balance), asset: .badgeFishCoin) {
-                    app.showLedger = true
-                }
-                rowButton(app.text("shelf.pro"), detail: app.commerce.isPro ? app.text("paywall.current") : app.text("cloud.upgrade"), asset: .badgeProCrown) {
-                    app.showPaywall = true
-                }
-                appleRow
-                icloudRow
-                rowButton(app.text("shop.title"), detail: nil, asset: .shopStorefront) {
-                    showShop = true
-                }
-                if let syncError = app.syncError {
-                    Text(syncError)
-                        .font(.system(.caption, design: .rounded))
-                        .foregroundStyle(Palette.coral)
-                }
-                Button(app.text("shelf.deleteAll"), role: .destructive) {
-                    confirmErase = true
-                }
-                .buttonStyle(PaperButtonStyle(role: .danger))
-                .padding(.top, 8)
-                #if DEBUG
-                Toggle(isOn: Binding(
-                    get: { app.commerce.profile.proSource == "debug" && app.commerce.isPro },
-                    set: { app.commerce.setPreviewPro($0) }
-                )) {
-                    Text(app.text("shelf.previewPro"))
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Palette.ink)
-                }
-                .tint(Palette.lavender)
-                #endif
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
             }
-            .padding(16)
         }
         .task {
             await scheduler.refreshAuthorizationStatus()
@@ -99,11 +71,11 @@ struct ShelfView: View {
                     shopStickerKey = key
                     showShop = false
                 })
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(app.text("common.close")) { showShop = false }
-                        }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(app.text("common.close")) { showShop = false }
                     }
+                }
             }
         }
         .sheet(isPresented: $showPrivacy) {
@@ -140,27 +112,82 @@ struct ShelfView: View {
         }
     }
 
+    // MARK: - Handwritten Header
+
+    private var headerRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(app.text("shelf.title"))
+                .font(PeelTypography.displayTitle)
+                .foregroundStyle(Palette.ink)
+            Spacer()
+            FishChip(amount: app.commerce.balance) {
+                app.showLedger = true
+            }
+        }
+    }
+
+    private func sectionHeader(_ key: String) -> some View {
+        Text(app.text(key))
+            .font(PeelTypography.sectionTitle)
+            .foregroundStyle(Palette.ink)
+            .padding(.leading, 4)
+    }
+
+    // MARK: - Section 1: Companion & Preferences (Live Mini Skeletal Pip!)
+
     private var companionSettingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(app.text("platform.shelf.companionSection"))
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(Palette.inkSecondary)
+            sectionHeader("platform.shelf.companionSection")
 
-            rowButton(
-                app.text("platform.shelf.renamePenguin"),
-                detail: app.penguin.state.name,
-                asset: .penguinIdle
-            ) {
-                renameDraft = app.penguin.state.name
+            // Penguin Name Row with live mini animated PenguinRigView!
+            Button {
+                PeelHaptics.soft(quietMode: quietMode)
+                renameDraft = app.penguin.displayName
                 showRenameAlert = true
-            }
+            } label: {
+                stationeryCard {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Palette.butterSoft.opacity(0.7))
+                                .frame(width: 50, height: 50)
+                                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
 
-            settingsCard {
+                            PenguinRigView(
+                                state: .waving,
+                                outfitSlots: app.penguin.state.outfit,
+                                stage: app.penguin.levelProgress.stage,
+                                size: 46,
+                                isInteractive: false,
+                                showGroundShadow: false
+                            )
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("platform.shelf.renamePenguin"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.penguin.displayName)
+                                .font(PeelTypography.handwrittenNote)
+                                .foregroundStyle(Palette.woodDark)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Palette.woodDark.opacity(0.65))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            // Quiet Mode
+            stationeryCard {
                 Toggle(isOn: Binding(
                     get: { app.penguin.state.quietMode },
                     set: { enabled in
                         app.penguin.state.quietMode = enabled
                         app.penguin.save()
+                        PeelHaptics.isQuietMode = enabled
                         var snap = WidgetSnapshotStore.load()
                         snap.quietMode = enabled
                         WidgetSnapshotStore.save(snap)
@@ -176,19 +203,25 @@ struct ShelfView: View {
                         }
                     }
                 )) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(app.text("platform.shelf.quietMode"))
-                            .font(.system(.body, design: .rounded).weight(.semibold))
-                            .foregroundStyle(Palette.ink)
-                        Text(app.text("platform.shelf.quietModeHint"))
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
+                    HStack(spacing: 10) {
+                        StickerArtwork(name: "stk_mood_sleepy", label: "", tint: Palette.lavenderSoft)
+                            .frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("platform.shelf.quietMode"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.text("platform.shelf.quietModeHint"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .tint(Palette.lavender)
             }
 
-            settingsCard {
+            // Daily Reminders
+            stationeryCard {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle(isOn: Binding(
                         get: { scheduler.isEnabled },
@@ -203,18 +236,25 @@ struct ShelfView: View {
                             }
                         }
                     )) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(app.text("platform.shelf.notifications"))
-                                .font(.system(.body, design: .rounded).weight(.semibold))
-                                .foregroundStyle(Palette.ink)
-                            Text(app.text("platform.shelf.notificationsHint"))
-                                .font(.system(.caption, design: .rounded))
-                                .foregroundStyle(Palette.inkSecondary)
+                        HStack(spacing: 10) {
+                            StickerArtwork(name: "stk_mood_star", label: "", tint: Palette.butterSoft)
+                                .frame(width: 32, height: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(app.text("platform.shelf.notifications"))
+                                    .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                Text(app.text("platform.shelf.notificationsHint"))
+                                    .font(PeelTypography.caption)
+                                    .foregroundStyle(Palette.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     .tint(Palette.lavender)
 
                     if scheduler.isEnabled {
+                        Divider().overlay(Palette.stitchLine.opacity(0.5))
+
                         DatePicker(
                             app.text("platform.shelf.notificationsTime"),
                             selection: Binding(
@@ -233,31 +273,37 @@ struct ShelfView: View {
                             ),
                             displayedComponents: .hourAndMinute
                         )
-                        .font(.system(.subheadline, design: .rounded))
+                        .font(PeelTypography.body(size: 14.5, weight: .medium))
                         .foregroundStyle(Palette.ink)
 
                         Toggle(app.text("platform.shelf.notificationsAdventure"), isOn: $scheduler.adventureEnabled)
-                            .font(.system(.subheadline, design: .rounded))
+                            .font(PeelTypography.body(size: 14.5, weight: .medium))
                             .tint(Palette.lavender)
                     }
 
                     if scheduler.authorizationStatus == .denied {
                         Text(app.text("platform.shelf.notificationsDenied"))
-                            .font(.system(.caption, design: .rounded))
+                            .font(PeelTypography.caption)
                             .foregroundStyle(Palette.coral)
                     }
                 }
             }
 
-            settingsCard {
+            // Privacy-safe Analytics Opt-out
+            stationeryCard {
                 Toggle(isOn: $analytics.isOptedOut) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(app.text("platform.shelf.analyticsOptOut"))
-                            .font(.system(.body, design: .rounded).weight(.semibold))
-                            .foregroundStyle(Palette.ink)
-                        Text(app.text("platform.shelf.analyticsHint"))
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
+                    HStack(spacing: 10) {
+                        StickerArtwork(name: "stk_ui_paperclip_report", label: "", tint: Palette.sageSoft)
+                            .frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("platform.shelf.analyticsOptOut"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.text("platform.shelf.analyticsHint"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .tint(Palette.lavender)
@@ -271,15 +317,20 @@ struct ShelfView: View {
     private var appleIntelligenceRow: some View {
         #if canImport(FoundationModels)
         if #available(iOS 26, *), SystemLanguageModel.default.availability == .available {
-            settingsCard {
+            stationeryCard {
                 Toggle(isOn: $appleIntelligenceEnabled) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(app.text("platform.shelf.appleIntelligence"))
-                            .font(.system(.body, design: .rounded).weight(.semibold))
-                            .foregroundStyle(Palette.ink)
-                        Text(app.text("platform.shelf.appleIntelligenceHint"))
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
+                    HStack(spacing: 10) {
+                        StickerArtwork(name: "stk_mood_writing", label: "", tint: Palette.glacierSoft)
+                            .frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("platform.shelf.appleIntelligence"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.text("platform.shelf.appleIntelligenceHint"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .tint(Palette.lavender)
@@ -291,127 +342,281 @@ struct ShelfView: View {
         #endif
     }
 
-    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+    // MARK: - Section 2: Stall & Treasury
+
+    private var stallAndTreasurySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("shelfv2.section.stall")
+
+            rowButton(
+                app.text("shopv2.stallTitle"),
+                detail: app.text("shopv2.gachaBanner.title"),
+                assetName: UIStickerAsset.shopStorefront.rawValue,
+                tint: Palette.butterSoft
+            ) {
+                showShop = true
+            }
+
+            rowButton(
+                app.text("shelf.ledger"),
+                detail: app.format("shop.balance", app.commerce.balance),
+                assetName: UIStickerAsset.badgeFishCoin.rawValue,
+                tint: Palette.butterSoft
+            ) {
+                app.showLedger = true
+            }
+
+            rowButton(
+                app.text("shelf.pro"),
+                detail: app.commerce.isPro ? app.text("paywall.current") : app.text("cloud.upgrade"),
+                assetName: UIStickerAsset.badgeProCrown.rawValue,
+                tint: Palette.lavenderSoft
+            ) {
+                app.showPaywall = true
+            }
+        }
+    }
+
+    // MARK: - Section 3: Journal & Cloud
+
+    private var journalAndCloudSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("shelfv2.section.stationery")
+
+            languageRow
+
+            icloudRow
+
+            rowButton(
+                app.text("shelf.privacy"),
+                detail: UserDefaults.standard.bool(forKey: "peel.lock.on") ? app.text("privacy.enable") : nil,
+                assetName: UIStickerAsset.navJournal.rawValue,
+                tint: Palette.sageSoft
+            ) {
+                showPrivacy = true
+            }
+
+            Button {
+                PeelHaptics.soft(quietMode: quietMode)
+                UIPasteboard.general.string = app.commerce.profile.displayCode
+                app.showToast(app.text("shelf.copied"))
+            } label: {
+                stationeryRow(
+                    title: app.text("shelf.code"),
+                    detail: app.commerce.profile.displayCode,
+                    assetName: "stk_ui_paperclip_report",
+                    tint: Palette.butterSoft
+                )
+            }
+            .buttonStyle(.plain)
+
+            appleRow
+
+            if let syncError = app.syncError {
+                Text(syncError)
+                    .font(PeelTypography.caption)
+                    .foregroundStyle(Palette.coral)
+                    .padding(.horizontal, 4)
+            }
+        }
     }
 
     private var languageRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(app.text("shelf.language"))
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(Palette.inkSecondary)
-            ScrollView(.horizontal, showsIndicators: false) {
+        stationeryCard {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    ForEach(languages, id: \.0) { code, name in
-                        Button(name) { app.setLanguage(code) }
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                            .foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(app.languageCode == code ? Palette.lavender.opacity(0.35) : Palette.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                    StickerArtwork(name: "stk_ui_world_map", label: "", tint: Palette.glacierSoft)
+                        .frame(width: 28, height: 28)
+                    Text(app.text("shelf.language"))
+                        .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(languages, id: \.0) { code, name in
+                            let selected = app.languageCode == code
+                            Button {
+                                PeelHaptics.selection(quietMode: quietMode)
+                                app.setLanguage(code)
+                            } label: {
+                                Text(name)
+                                    .font(PeelTypography.body(size: 13.5, weight: selected ? .bold : .semibold))
+                                    .foregroundStyle(selected ? Palette.stickerWhite : Palette.ink)
+                                    .padding(.horizontal, 13)
+                                    .frame(minHeight: 36)
+                                    .background(selected ? Palette.lavender : Palette.canvas, in: Capsule())
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            selected ? Palette.stickerWhite.opacity(0.55) : Palette.stitchLine.opacity(0.8),
+                                            style: selected ? StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]) : StrokeStyle(lineWidth: 1)
+                                        )
+                                    )
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
         }
-        .padding(12)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-    }
-
-    private var appleRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if app.commerce.profile.appleSub.isEmpty {
-                SignInWithAppleButton(.signIn) { request in
-                    let raw = AppleNonce.random()
-                    appleNonce = raw
-                    request.requestedScopes = []
-                    request.nonce = AppleNonce.sha256(raw)
-                } onCompletion: { result in
-                    guard case .success(let auth) = result,
-                          let credential = auth.credential as? ASAuthorizationAppleIDCredential,
-                          let tokenData = credential.identityToken,
-                          let token = String(data: tokenData, encoding: .utf8) else { return }
-                    let nonce = appleNonce
-                    Task { await app.commerce.linkApple(sub: credential.user, identityToken: token, nonce: nonce) }
-                }
-                .signInWithAppleButtonStyle(.black)
-                .frame(height: 44)
-            } else {
-                Text(app.text("shelf.appleOn"))
-                    .font(.system(.body, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                Text(app.text("shelf.linkedNote"))
-                    .font(.system(.caption, design: .rounded))
-                    .foregroundStyle(Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
     private var icloudRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(
-                get: { app.cloudSyncOn },
-                set: { app.setCloudSync($0) }
-            )) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.text("shelf.icloud"))
-                        .font(.system(.body, design: .rounded).weight(.semibold))
-                        .foregroundStyle(Palette.ink)
-                    Text(app.cloudSyncOn ? app.text("shelf.icloudOn") : app.text("shelf.icloudOff"))
-                        .font(.system(.caption, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
+        stationeryCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: Binding(
+                    get: { app.cloudSyncOn },
+                    set: { app.setCloudSync($0) }
+                )) {
+                    HStack(spacing: 10) {
+                        StickerArtwork(name: "stk_ui_cloud_sync", label: "", tint: Palette.glacierSoft)
+                            .frame(width: 32, height: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("shelf.icloud"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.cloudSyncOn ? app.text("shelf.icloudOn") : app.text("shelf.icloudOff"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .tint(Palette.lavender)
+                if let error = app.syncError {
+                    Text(error)
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.coral)
                 }
             }
-            .tint(Palette.lavender)
-            if let error = app.syncError {
-                Text(error).font(.footnote).foregroundStyle(Palette.coral)
-            }
         }
-        .padding(12)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
-    private func rowButton(_ title: String, detail: String?, asset: UIStickerAsset, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            row(title, detail: detail, asset: asset)
+    private var appleRow: some View {
+        stationeryCard {
+            VStack(alignment: .leading, spacing: 8) {
+                if app.commerce.profile.appleSub.isEmpty {
+                    SignInWithAppleButton(.signIn) { request in
+                        let raw = AppleNonce.random()
+                        appleNonce = raw
+                        request.requestedScopes = []
+                        request.nonce = AppleNonce.sha256(raw)
+                    } onCompletion: { result in
+                        guard case .success(let auth) = result,
+                              let credential = auth.credential as? ASAuthorizationAppleIDCredential,
+                              let tokenData = credential.identityToken,
+                              let token = String(data: tokenData, encoding: .utf8) else { return }
+                        let nonce = appleNonce
+                        Task { await app.commerce.linkApple(sub: credential.user, identityToken: token, nonce: nonce) }
+                    }
+                    .signInWithAppleButtonStyle(.black)
+                    .frame(height: 44)
+                    .clipShape(Capsule())
+                } else {
+                    HStack(spacing: 10) {
+                        StickerImageView(asset: .badgeCloudSynced, size: CGSize(width: 30, height: 30))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("shelf.appleOn"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.text("shelf.linkedNote"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Section 4: Local Data & Debug
+
+    private var localDataSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("shelfv2.section.danger")
+
+            StitchedPillButton(app.text("shelf.deleteAll"), role: .danger, fullWidth: true) {
+                confirmErase = true
+            }
+
+            #if DEBUG
+            stationeryCard {
+                Toggle(isOn: Binding(
+                    get: { app.commerce.profile.proSource == "debug" && app.commerce.isPro },
+                    set: { app.commerce.setPreviewPro($0) }
+                )) {
+                    HStack(spacing: 10) {
+                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 26, height: 26))
+                        Text(app.text("shelf.previewPro"))
+                            .font(PeelTypography.body(size: 14.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                    }
+                }
+                .tint(Palette.lavender)
+            }
+            #endif
+        }
+    }
+
+    // MARK: - Warm Tactile Stationery Primitives
+
+    private func stationeryCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Palette.paperCream)
+                    PaperGrainOverlay(opacity: 0.04, seed: 0x4341_5244)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .inset(by: 3.5)
+                        .strokeBorder(
+                            Palette.stitchLine.opacity(0.42),
+                            style: StrokeStyle(lineWidth: 0.85, dash: [4, 3])
+                        )
+                }
+                .shadow(color: Palette.shadow.opacity(0.09), radius: 6, x: 0, y: 2.5)
+            }
+    }
+
+    private func rowButton(_ title: String, detail: String?, assetName: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            action()
+        } label: {
+            stationeryRow(title: title, detail: detail, assetName: assetName, tint: tint)
         }
         .buttonStyle(.plain)
     }
 
-    private func row(_ title: String, detail: String?, asset: UIStickerAsset) -> some View {
-        HStack(spacing: 12) {
-            StickerImageView(asset: asset, size: CGSize(width: 32, height: 32))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.body, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                if let detail {
-                    Text(detail)
-                        .font(.system(.caption, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(2)
+    private func stationeryRow(title: String, detail: String?, assetName: String, tint: Color) -> some View {
+        stationeryCard {
+            HStack(spacing: 12) {
+                StickerArtwork(name: assetName, label: "", tint: tint)
+                    .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(PeelTypography.caption)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .lineLimit(2)
+                    }
                 }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Palette.woodDark.opacity(0.65))
             }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.inkTertiary)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
     private func eraseJournal() {
@@ -455,48 +660,61 @@ private struct PrivacySheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Toggle(app.text("privacy.enable"), isOn: $lockOn)
-                    .font(.system(.body, design: .rounded))
-                    .tint(Palette.lavender)
-                    .onChange(of: lockOn) { _, enabled in
-                        if !enabled {
-                            PrivacyPIN.clear()
-                            UserDefaults.standard.set(false, forKey: "peel.lock.on")
-                            UserDefaults.standard.set(false, forKey: "peel.face.on")
-                            faceOn = false
-                            app.isLocked = false
-                        }
-                    }
-                if lockOn {
-                    SecureField(app.text("privacy.set"), text: $first)
-                        .keyboardType(.numberPad)
-                        .fieldChrome()
-                    SecureField(app.text("privacy.confirm"), text: $second)
-                        .keyboardType(.numberPad)
-                        .fieldChrome()
-                    if mismatch {
-                        Text(app.text("privacy.mismatch"))
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.coral)
-                    }
-                    Button(app.text("common.save")) { savePIN() }
-                        .buttonStyle(PaperButtonStyle())
-                    Toggle(app.text("privacy.face"), isOn: $faceOn)
-                        .font(.system(.body, design: .rounded))
-                        .tint(Palette.lavender)
-                        .onChange(of: faceOn) { _, enabled in
-                            guard PrivacyPIN.hasPIN else {
-                                faceOn = false
-                                return
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055))
+                    .ignoresSafeArea()
+
+                VStack(alignment: .leading, spacing: 16) {
+                    DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16), seed: 13) {
+                        Toggle(app.text("privacy.enable"), isOn: $lockOn)
+                            .font(PeelTypography.body(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .tint(Palette.lavender)
+                            .onChange(of: lockOn) { _, enabled in
+                                if !enabled {
+                                    PrivacyPIN.clear()
+                                    UserDefaults.standard.set(false, forKey: "peel.lock.on")
+                                    UserDefaults.standard.set(false, forKey: "peel.face.on")
+                                    faceOn = false
+                                    app.isLocked = false
+                                }
                             }
-                            UserDefaults.standard.set(enabled, forKey: "peel.face.on")
+                    }
+
+                    if lockOn {
+                        SecureField(app.text("privacy.set"), text: $first)
+                            .keyboardType(.numberPad)
+                            .fieldChrome()
+                        SecureField(app.text("privacy.confirm"), text: $second)
+                            .keyboardType(.numberPad)
+                            .fieldChrome()
+                        if mismatch {
+                            Text(app.text("privacy.mismatch"))
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.coral)
                         }
+                        StitchedPillButton(app.text("common.save"), role: .primary, fullWidth: true) {
+                            savePIN()
+                        }
+                        DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16), seed: 17) {
+                            Toggle(app.text("privacy.face"), isOn: $faceOn)
+                                .font(PeelTypography.body(size: 15.5, weight: .medium))
+                                .foregroundStyle(Palette.ink)
+                                .tint(Palette.lavender)
+                                .onChange(of: faceOn) { _, enabled in
+                                    guard PrivacyPIN.hasPIN else {
+                                        faceOn = false
+                                        return
+                                    }
+                                    UserDefaults.standard.set(enabled, forKey: "peel.face.on")
+                                }
+                        }
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
-            .background(Palette.canvas)
             .navigationTitle(app.text("privacy.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -525,10 +743,10 @@ private struct PrivacySheet: View {
 private extension View {
     func fieldChrome() -> some View {
         self
-            .font(.system(.body, design: .rounded).monospacedDigit())
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .font(PeelTypography.fishDigits(size: 16, weight: .medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.stitchLine, lineWidth: 1.1))
     }
 }
