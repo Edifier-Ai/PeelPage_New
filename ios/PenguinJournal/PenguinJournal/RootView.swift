@@ -13,6 +13,7 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var tab: DockTab = .journal
     @State private var openEntry: OpenEntry?
+    @State private var returnGiftDays: Int?
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -40,8 +41,10 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 dock
             }
-            if app.mode.isEmpty {
-                ModePicker()
+            if app.penguin.needsOnboarding {
+                OnboardingView {
+                    compose(stickerKey: "stk_mood_cozy")
+                }
             }
             if app.isLocked, openEntry == nil {
                 LockScreen()
@@ -84,6 +87,16 @@ struct RootView: View {
                 app.shopStickerRequest = key
             }
         }
+        .sheet(isPresented: Binding(
+            get: { returnGiftDays != nil },
+            set: { if !$0 { returnGiftDays = nil } }
+        )) {
+            if let days = returnGiftDays {
+                PenguinReturnLetterSheet(daysAway: days) {
+                    returnGiftDays = nil
+                }
+            }
+        }
         .onOpenURL { url in
             handleDeepLink(url)
         }
@@ -104,6 +117,11 @@ struct RootView: View {
         .task {
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
+            if let days = app.penguin.pendingReturnGiftDays() {
+                returnGiftDays = days
+            } else {
+                app.penguin.markOpened()
+            }
             await Billing.refresh(app: app)
             app.reconcileCloudSync()
         }
@@ -216,49 +234,4 @@ struct RootView: View {
 struct OpenEntry: Identifiable {
     let id: UUID
     var stickerKey: String? = nil
-}
-
-struct ModePicker: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        ZStack {
-            Palette.canvas.opacity(0.96).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 20) {
-                Text(app.text("mode.title"))
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                modeCard(mode: "minimal", title: "mode.minimal", bodyKey: "mode.minimal.body", asset: .navJournal)
-                modeCard(mode: "penguin", title: "mode.penguin", bodyKey: "mode.penguin.body", asset: .navPenguinRoom)
-            }
-            .padding(24)
-            .frame(maxWidth: 520)
-        }
-    }
-
-    private func modeCard(mode: String, title: String, bodyKey: String, asset: UIStickerAsset) -> some View {
-        Button {
-            app.chooseMode(mode)
-        } label: {
-            HStack(alignment: .top, spacing: 16) {
-                StickerImageView(asset: asset, size: CGSize(width: 64, height: 64), tiltDegrees: -2)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(app.text(title))
-                        .font(.system(.headline, design: .rounded))
-                        .foregroundStyle(Palette.ink)
-                    Text(app.text(bodyKey))
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
 }

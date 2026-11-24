@@ -1,0 +1,434 @@
+{
+  "items": [
+    {
+      "id": "food_dried_fish",
+      "kind": "food",
+      "title_i18n": {
+        "en": "Dried Anchovy",
+        "ja": "煮干しおやつ",
+        "ko": "말린 멸치",
+        "de": "Getrocknete Sardelle",
+        "fr": "Anchois séché",
+        "es": "Anchoa seca",
+        "zh": "香酥小鱼干"
+      },
+      "description_i18n": {
+        "en": "A crisp bite-sized snack. +20 hunger, +10 affection.",
+        "ja": "カリッと軽いおやつ。おなか+20、なかよし+10。",
+        "ko": "바삭한 한입 간식. 배고픔+20, 애정+10.",
+        "de": "Ein knuspriger Snack. +20 Hunger, +10 Zuneigung.",
+        "fr": "Une petite bouchée croquante. +20 faim, +10 affection.",
+        "es": "Un bocadito crujiente. +20 hambre, +10 cariño.",
+        "zh": "酥脆一口小零食。饱腹+20，亲密度+10。"
+      },
+      "asset_key": "stk_food_dried_fish",
+      "regular_price_fish": 10,
+      "pro_price_fish": 8,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 10,
+      "metadata_json": "{\"hunger_gain\":20,\"affection_gain\":10,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.dried_fish\"}"
+    },
+    {
+      "id": "food_cocoa",
+      "kind": "food",
+      "title_i18n": {
+        "en": "Warm Cocoa",
+        "ja": "ホットココア",
+        "ko": "따뜻한 코코아",
+        "de": "Warmer Kakao",
+        "fr": "Chocolat chaud",
+        "es": "Cacao caliente",
+        "zh": "热可可"
+      },
+      "description_i18n": {
+        "en": "Steaming mug with a tiny marshmallow. +25 hunger, +18 affection.",
+        "ja": "マシュマロ浮かぶ温かいココア。おなか+25、なかよし+18。",
+        "ko": "마시멜로가 동동 뜬 코코아. 배고픔+25, 애정+18.",
+        "de": "Dampfende Tasse mit Marshmallow. +25 Hunger, +18 Zuneigung.",
+        "fr": "Tasse fumante avec guimauve. +25 faim, +18 affection.",
+        "es": "Taza humeante con nube dulce. +25 hambre, +18 cariño.",
+        "zh": "飘着棉花糖的热可可。饱腹+25，亲密度+18。"
+      },
+      "asset_key": "stk_food_cocoa",
+      "regular_price_fish": 20,
+      "pro_price_fish": 15,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 20,
+      "metadata_json": "{\"hunger_gain\":25,\"affection_gain\":18,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.cocoa\"}"
+    },
+    {
+      "id": "food_berry_tart",
+      "kind": "food",
+      "title_i18n": {
+        "en": "Polar Berry Tart",
+        "ja": "極地ベリータルト",
+        "ko": "극지 베리 타르트",
+        "de": "Polarbeerentarte",
+        "fr": "Tartelette aux baies",
+        "es": "Tartaleta polar",
+        "zh": "极地浆果挞"
+      },
+      "description_i18n": {
+        "en": "Sweet baked tartlet. +35 hunger, +22 affection.",
+        "ja": "甘酸っぱい焼きタルト。おなか+35、なかよし+22。",
+        "ko": "달콤한 베리 타르트. 배고픔+35, 애정+22.",
+        "de": "Süßes Beerentörtchen. +35 Hunger, +22 Zuneigung.",
+        "fr": "Douce tartelette dorée. +35 faim, +22 affection.",
+        "es": "Dulce tartaleta horneada. +35 hambre, +22 cariño.",
+        "zh": "香甜浆果小挞。饱腹+35，亲密度+22。"
+      },
+      "asset_key": "stk_food_berry_tart",
+      "regular_price_fish": 30,
+      "pro_price_fish": 20,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 30,
+      "metadata_json": "{\"hunger_gain\":35,\"affection_gain\":22,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.berry_tart\"}"
+    },
+    {
+      "id": "food_salmon",
+      "kind": "food",
+      "title_i18n": {
+        "en": "Salmon Sashimi",
+        "ja": "サーモンお刺身",
+        "ko": "연어 사시미",
+        "de": "Lachssashimi",
+        "fr": "Sashimi de saumon",
+        "es": "Sashimi de salmón",
+        "zh": "三文鱼刺身"
+      },
+      "description_i18n": {
+        "en": "A penguin's favorite feast! +45 hunger, +30 affection.",
+        "ja": "ペンギンの大好物！おなか+45、なかよし+30。",
+        "ko": "펭귄이 가장 좋아하는 특식! 배고픔+45, 애정+30.",
+        "de": "Das Lieblingsfestmahl! +45 Hunger, +30 Zuneigung.",
+        "fr": "Son festin préféré ! +45 faim, +30 affection.",
+        "es": "¡Su festín favorito! +45 hambre, +30 cariño.",
+        "zh": "小企鹅最爱的盛宴！饱腹+45，亲密度+30。"
+      },
+      "asset_key": "stk_food_salmon",
+      "regular_price_fish": 40,
+      "pro_price_fish": 28,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "sort_order": 40,
+      "metadata_json": "{\"hunger_gain\":45,\"affection_gain\":30,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.salmon\"}"
+    },
+    {
+      "id": "outfit_head_bow",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Lavender Ribbon Bow",
+        "ja": "ラベンダーリボン",
+        "ko": "라벤더 리본",
+        "de": "Lavendelschleife",
+        "fr": "Ruban lavande",
+        "es": "Lazo lavanda",
+        "zh": "薰衣草蝴蝶结"
+      },
+      "description_i18n": {
+        "en": "Head slot · Soft pastel bow.",
+        "ja": "あたま枠・やさしい色のリボン。",
+        "ko": "머리 슬롯 · 파스텔 리본.",
+        "de": "Kopf-Slot · Pastellschleife.",
+        "fr": "Tête · Ruban pastel doux.",
+        "es": "Cabeza · Lazo pastel suave.",
+        "zh": "头饰 · 温柔薰衣草蝴蝶结。"
+      },
+      "asset_key": "stk_outfit_head_bow",
+      "regular_price_fish": 80,
+      "pro_price_fish": 50,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 110,
+      "metadata_json": "{\"slot\":\"head\"}"
+    },
+    {
+      "id": "outfit_head_beanie",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Cozy Knit Beanie",
+        "ja": "ぽかぽかニット帽",
+        "ko": "포근한 비니",
+        "de": "Kuschelige Mütze",
+        "fr": "Bonnet tricoté",
+        "es": "Gorro tejido",
+        "zh": "暖暖针织帽"
+      },
+      "description_i18n": {
+        "en": "Head slot · Hand-knitted winter beanie.",
+        "ja": "あたま枠・手編みのニット帽。",
+        "ko": "머리 슬롯 · 손뜨개 겨울 비니.",
+        "de": "Kopf-Slot · Handgestrickte Mütze.",
+        "fr": "Tête · Bonnet tricoté d'hiver.",
+        "es": "Cabeza · Gorro de lana cálido.",
+        "zh": "头饰 · 手工针织冬日毛线帽。"
+      },
+      "asset_key": "stk_outfit_head_beanie",
+      "regular_price_fish": 140,
+      "pro_price_fish": 95,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 120,
+      "metadata_json": "{\"slot\":\"head\"}"
+    },
+    {
+      "id": "outfit_neck_scarf",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Coral Knit Scarf",
+        "ja": "コーラルマフラー",
+        "ko": "코랄 목도리",
+        "de": "Korallenschal",
+        "fr": "Écharpe corail",
+        "es": "Bufanda coral",
+        "zh": "珊瑚绒围巾"
+      },
+      "description_i18n": {
+        "en": "Neck slot · Warm coral-tinted scarf.",
+        "ja": "くび枠・あたたかいマフラー。",
+        "ko": "목 슬롯 · 따뜻한 코랄 목도리.",
+        "de": "Hals-Slot · Warmer Korallenschal.",
+        "fr": "Cou · Écharpe chaude corail.",
+        "es": "Cuello · Bufanda cálida coral.",
+        "zh": "颈饰 · 暖呼呼珊瑚色围巾。"
+      },
+      "asset_key": "stk_outfit_neck_scarf",
+      "regular_price_fish": 90,
+      "pro_price_fish": 60,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 130,
+      "metadata_json": "{\"slot\":\"neck\"}"
+    },
+    {
+      "id": "outfit_neck_bell",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Golden Jingle Bell",
+        "ja": "きんの鈴リボン",
+        "ko": "황금 방울 목걸이",
+        "de": "Goldenes Glöckchen",
+        "fr": "Grelot doré",
+        "es": "Cascabel dorado",
+        "zh": "金色小铃铛"
+      },
+      "description_i18n": {
+        "en": "Neck slot · Rings softly when hopping.",
+        "ja": "くび枠・歩くとちりん♪",
+        "ko": "목 슬롯 · 걸을 때마다 딸랑거려요.",
+        "de": "Hals-Slot · Klingelt leise beim Hüpfen.",
+        "fr": "Cou · Tinte doucement en marchant.",
+        "es": "Cuello · Suena suave al saltar.",
+        "zh": "颈饰 · 蹦跳时会轻轻响。"
+      },
+      "asset_key": "stk_outfit_neck_bell",
+      "regular_price_fish": 120,
+      "pro_price_fish": 80,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 140,
+      "metadata_json": "{\"slot\":\"neck\"}"
+    },
+    {
+      "id": "outfit_body_sweater",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Sage Cable Sweater",
+        "ja": "セージのセーター",
+        "ko": "세이지 니트 스웨터",
+        "de": "Salbei-Strickpullover",
+        "fr": "Pull torsadé sauge",
+        "es": "Suéter tejido salvia",
+        "zh": "鼠尾草麻花毛衣"
+      },
+      "description_i18n": {
+        "en": "Body slot · Cozy knitted sweater.",
+        "ja": "からだ枠・ゆったりセーター。",
+        "ko": "몸통 슬롯 · 포근한 니트 스웨터.",
+        "de": "Körper-Slot · Gemütlicher Pullover.",
+        "fr": "Corps · Pull en maille douillet.",
+        "es": "Cuerpo · Suéter cómodo.",
+        "zh": "服饰 · 温柔鼠尾草绿毛衣。"
+      },
+      "asset_key": "stk_outfit_body_sweater",
+      "regular_price_fish": 180,
+      "pro_price_fish": 120,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 150,
+      "metadata_json": "{\"slot\":\"body\"}"
+    },
+    {
+      "id": "outfit_body_raincoat",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Butter Raincoat",
+        "ja": "バター色のレインコート",
+        "ko": "버터빛 우비",
+        "de": "Buttergelber Regenmantel",
+        "fr": "Imperméable beurre",
+        "es": "Chubasquero mantequilla",
+        "zh": "奶油黄小雨衣"
+      },
+      "description_i18n": {
+        "en": "Body slot · Ready for snowy or rainy days.",
+        "ja": "からだ枠・雨の日も雪の日も安心。",
+        "ko": "몸통 슬롯 · 비 오는 날도 끄떡없어요.",
+        "de": "Körper-Slot · Bereit für Regen und Schnee.",
+        "fr": "Corps · Parfait sous la pluie ou la neige.",
+        "es": "Cuerpo · Listo para días de lluvia.",
+        "zh": "服饰 · 下雨下雪都不怕。"
+      },
+      "asset_key": "stk_outfit_body_raincoat",
+      "regular_price_fish": 220,
+      "pro_price_fish": 150,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 160,
+      "metadata_json": "{\"slot\":\"body\"}"
+    },
+    {
+      "id": "outfit_hand_pencil",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Tiny Sketch Pencil",
+        "ja": "ちいさな色鉛筆",
+        "ko": "작은 색연필",
+        "de": "Kleiner Zeichenstift",
+        "fr": "Petit crayon",
+        "es": "Lápiz pequeño",
+        "zh": "迷你小铅笔"
+      },
+      "description_i18n": {
+        "en": "Hand slot · Loves journaling beside you.",
+        "ja": "もちもの枠・いっしょにメモを書くよ。",
+        "ko": "손 슬롯 · 옆에서 함께 일기를 적어요.",
+        "de": "Hand-Slot · Schreibt gern neben dir.",
+        "fr": "Main · Adore écrire à tes côtés.",
+        "es": "Mano · Le encanta escribir contigo.",
+        "zh": "手持 · 陪你一起记笔记的小铅笔。"
+      },
+      "asset_key": "stk_outfit_hand_pencil",
+      "regular_price_fish": 110,
+      "pro_price_fish": 75,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 170,
+      "metadata_json": "{\"slot\":\"hand\"}"
+    },
+    {
+      "id": "outfit_hand_lantern",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Polar Paper Lantern",
+        "ja": "極地の紙ランタン",
+        "ko": "극지 종이 등불",
+        "de": "Polar-Papierlaterne",
+        "fr": "Lanterne polaire",
+        "es": "Farolillo polar",
+        "zh": "极地小灯笼"
+      },
+      "description_i18n": {
+        "en": "Hand slot · Warm glow for late-night pages.",
+        "ja": "もちもの枠・夜の手帳をやさしく照らす。",
+        "ko": "손 슬롯 · 밤 일기를 은은하게 밝혀요.",
+        "de": "Hand-Slot · Warmes Licht für späte Seiten.",
+        "fr": "Main · Douce lueur pour écrire la nuit.",
+        "es": "Mano · Luz cálida para páginas nocturnas.",
+        "zh": "手持 · 照亮深夜手账的暖光灯笼。"
+      },
+      "asset_key": "stk_outfit_hand_lantern",
+      "regular_price_fish": 160,
+      "pro_price_fish": 110,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 180,
+      "metadata_json": "{\"slot\":\"hand\"}"
+    },
+    {
+      "id": "outfit_aura_star",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Twinkle Star Aura",
+        "ja": "きらきら星オーラ",
+        "ko": "반짝 별 아우라",
+        "de": "Funkelstern-Aura",
+        "fr": "Aura d'étoiles",
+        "es": "Aura de estrellas",
+        "zh": "闪闪星光环"
+      },
+      "description_i18n": {
+        "en": "Aura slot · Soft golden sparkles.",
+        "ja": "オーラ枠・やさしい星のきらめき。",
+        "ko": "아우라 슬롯 · 부드러운 금빛 별빛.",
+        "de": "Aura-Slot · Sanftes goldenes Funkeln.",
+        "fr": "Aura · Douces étincelles dorées.",
+        "es": "Aura · Destellos dorados suaves.",
+        "zh": "光环 · 柔和金色小星星。"
+      },
+      "asset_key": "stk_outfit_aura_star",
+      "regular_price_fish": 200,
+      "pro_price_fish": 135,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 190,
+      "metadata_json": "{\"slot\":\"aura\"}"
+    },
+    {
+      "id": "outfit_aura_snow",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Snowflake Aura",
+        "ja": "雪の結晶オーラ",
+        "ko": "눈꽃 아우라",
+        "de": "Schneeflocken-Aura",
+        "fr": "Aura flocons",
+        "es": "Aura de nieve",
+        "zh": "雪花光环"
+      },
+      "description_i18n": {
+        "en": "Aura slot · Gentle drifting snow.",
+        "ja": "オーラ枠・ひらひら舞う雪。",
+        "ko": "아우라 슬롯 · 살랑이는 눈꽃.",
+        "de": "Aura-Slot · Leise rieselnder Schnee.",
+        "fr": "Aura · Flocons légers autour de toi.",
+        "es": "Aura · Copos de nieve suaves.",
+        "zh": "光环 · 轻柔飘落的雪花。"
+      },
+      "asset_key": "stk_outfit_aura_snow",
+      "regular_price_fish": 240,
+      "pro_price_fish": 160,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 200,
+      "metadata_json": "{\"slot\":\"aura\"}"
+    }
+  ]
+}
