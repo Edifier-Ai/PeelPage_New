@@ -14,7 +14,7 @@ export default async function EventsPage({
   return (
     <Shell>
       <h1 className="text-3xl font-semibold">季节与主题活动</h1>
-      <p className="mt-1 text-sm text-mute">配置限时主题活动时间窗口、主色调与免费 / Pro 双轨奖励阶梯。</p>
+      <p className="mt-1 text-sm text-mute">配置限时主题活动时间窗口、徽章资源键与奖励阶梯 (`tiers`)。</p>
       <div className="mt-4">
         <Banner error={params.error} saved={params.saved} />
       </div>
@@ -57,31 +57,25 @@ function EventForm({ event }: { event?: SeasonalEvent }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">
           活动 ID
-          <input name="id" defaultValue={event?.id || ""} readOnly={Boolean(event)} required placeholder="winter_hotpot_2026" />
+          <input name="id" defaultValue={event?.id || ""} readOnly={Boolean(event)} required placeholder="evt_winter_hotpot_s2" />
         </label>
         <label className="text-sm">
           Slug
           <input name="slug" defaultValue={event?.slug || ""} required placeholder="winter-hotpot" />
         </label>
       </div>
+      <label className="block text-sm">
+        徽章资源键 (badge_asset_key)
+        <input name="badge_asset_key" defaultValue={event?.badge_asset_key || "stk_ui_event_lantern"} />
+      </label>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">
-          主题色
-          <input name="theme_color" defaultValue={event?.theme_color || "#9b8cc4"} />
+          开始时间 (available_from)
+          <input name="available_from" type="datetime-local" defaultValue={localValue(event?.available_from ?? null)} required />
         </label>
         <label className="text-sm">
-          横幅资源键
-          <input name="banner_asset_key" defaultValue={event?.banner_asset_key || ""} placeholder="stk_ui_event_banner" />
-        </label>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="text-sm">
-          开始时间
-          <input name="starts_at" type="datetime-local" defaultValue={localValue(event?.starts_at ?? null)} required />
-        </label>
-        <label className="text-sm">
-          结束时间
-          <input name="ends_at" type="datetime-local" defaultValue={localValue(event?.ends_at ?? null)} required />
+          结束时间 (available_until)
+          <input name="available_until" type="datetime-local" defaultValue={localValue(event?.available_until ?? null)} required />
         </label>
       </div>
       <label className="flex min-h-10 items-center gap-2 text-sm">
@@ -89,12 +83,8 @@ function EventForm({ event }: { event?: SeasonalEvent }) {
         启用活动
       </label>
       <label className="block text-sm">
-        免费奖励阶梯 JSON (reward_tiers)
-        <textarea name="reward_tiers" rows={2} defaultValue={JSON.stringify(event?.reward_tiers ?? [], null, 2)} />
-      </label>
-      <label className="block text-sm">
-        Pro 奖励阶梯 JSON (pro_reward_tiers)
-        <textarea name="pro_reward_tiers" rows={2} defaultValue={JSON.stringify(event?.pro_reward_tiers ?? [], null, 2)} />
+        奖励阶梯 JSON (tiers)
+        <textarea name="tiers" rows={4} defaultValue={JSON.stringify(event?.tiers ?? [], null, 2)} />
       </label>
       <details>
         <summary className="cursor-pointer text-sm font-semibold">多语言标题与说明</summary>

@@ -133,13 +133,11 @@ export type SeasonalEvent = {
   slug: string;
   title_i18n: Record<string, string>;
   description_i18n: Record<string, string>;
-  theme_color: string;
-  banner_asset_key: string;
-  starts_at: string;
-  ends_at: string;
+  available_from: string;
+  available_until: string;
+  tiers: unknown[];
+  badge_asset_key: string;
   is_active: boolean;
-  reward_tiers: unknown[];
-  pro_reward_tiers: unknown[];
 };
 
 export type AnnouncementKind = "announcement" | "penguin_letter" | "compensation";
@@ -174,7 +172,7 @@ export type AnalyticsEvent = {
   id: string;
   user_id: string | null;
   event_name: string;
-  props: Record<string, unknown>;
+  properties: Record<string, unknown>;
   app_version: string | null;
   platform: string;
   created_at: string;

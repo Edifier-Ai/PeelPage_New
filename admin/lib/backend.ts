@@ -497,12 +497,12 @@ export async function saveAchievements(achievements: AchievementDef[]) {
 // ============================================================
 export async function listEvents(): Promise<SeasonalEvent[]> {
   if (!usingRemote()) return loadStore().events;
-  return (await supabase("/rest/v1/seasonal_events?select=*&order=starts_at.desc")) as SeasonalEvent[];
+  return (await supabase("/rest/v1/seasonal_events?select=*&order=available_from.desc")) as SeasonalEvent[];
 }
 
 export async function upsertEvent(input: SeasonalEvent) {
   if (!input.id.trim() || !input.slug.trim()) throw new AdminError("活动 ID 和 slug 不能为空");
-  if (new Date(input.ends_at).getTime() <= new Date(input.starts_at).getTime()) {
+  if (new Date(input.available_until).getTime() <= new Date(input.available_from).getTime()) {
     throw new AdminError("结束时间必须晚于开始时间");
   }
   if (!usingRemote()) {
@@ -642,7 +642,7 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
       delta: number;
     }>;
     events = (await supabase(
-      `/rest/v1/analytics_events?created_at=gte.${encodeURIComponent(since7d)}&select=id,user_id,event_name,props,app_version,platform,created_at&limit=5000`
+      `/rest/v1/analytics_events?created_at=gte.${encodeURIComponent(since7d)}&select=id,user_id,event_name,properties,app_version,platform,created_at&limit=5000`
     )) as AnalyticsEvent[];
   }
 

@@ -201,20 +201,21 @@ export const defaultAchievements: AchievementDef[] = [
 
 export const defaultEvents: SeasonalEvent[] = [
   {
-    id: "aurora_festival_2026",
-    slug: "aurora-festival",
-    title_i18n: { en: "Aurora Night Festival", zh: "极光夜祭" },
-    description_i18n: { en: "Journal under the shimmering southern lights.", zh: "在南极极光下写下温暖手账，解锁限定装扮。" },
-    theme_color: "#7c6fb0",
-    banner_asset_key: "stk_ui_aurora_banner",
-    starts_at: new Date(Date.now() - 86400_000 * 2).toISOString(),
-    ends_at: new Date(Date.now() + 86400_000 * 12).toISOString(),
-    is_active: true,
-    reward_tiers: [
-      { points: 30, item_id: "food_hot_cocoa" },
-      { points: 100, item_id: "decor_rug_cloud" },
+    id: "evt_aurora_lantern_s1",
+    slug: "aurora-lantern",
+    title_i18n: { en: "Aurora Lantern Festival", zh: "极光灯笼节", ja: "オーロラランタン祭" },
+    description_i18n: {
+      en: "Journal daily during the 14-day festival to earn lantern points and cozy cottage rewards.",
+      zh: "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。",
+    },
+    available_from: new Date(Date.now() - 86400_000 * 3).toISOString(),
+    available_until: new Date(Date.now() + 86400_000 * 11).toISOString(),
+    tiers: [
+      { index: 0, points_required: 30, free_fish: 20, pro_fish: 30 },
+      { index: 1, points_required: 80, free_item_id: "food_hot_cocoa", pro_item_id: "decor_rug_cloud" },
     ],
-    pro_reward_tiers: [{ points: 60, item_id: "outfit_head_beret" }],
+    badge_asset_key: "stk_ui_event_lantern",
+    is_active: true,
   },
 ];
 
@@ -269,7 +270,7 @@ function seedAnalyticsEvents(now: string): AnalyticsEvent[] {
       id: "e1000000-0000-4000-8000-000000000001",
       user_id: "b1000000-0000-4000-8000-000000000001",
       event_name: "editor_open",
-      props: { source: "today_card" },
+      properties: { source: "today_card" },
       app_version: "1.1.0",
       platform: "ios",
       created_at: now,
@@ -278,7 +279,7 @@ function seedAnalyticsEvents(now: string): AnalyticsEvent[] {
       id: "e1000000-0000-4000-8000-000000000002",
       user_id: "b1000000-0000-4000-8000-000000000001",
       event_name: "penguin_feed",
-      props: { item_id: "food_small_fish" },
+      properties: { item_id: "food_small_fish" },
       app_version: "1.1.0",
       platform: "ios",
       created_at: now,
@@ -287,7 +288,7 @@ function seedAnalyticsEvents(now: string): AnalyticsEvent[] {
       id: "e1000000-0000-4000-8000-000000000003",
       user_id: "b1000000-0000-4000-8000-000000000002",
       event_name: "jar_open",
-      props: { month: "2026-11" },
+      properties: { month: "2026-11" },
       app_version: "1.1.0",
       platform: "ios",
       created_at: now,
