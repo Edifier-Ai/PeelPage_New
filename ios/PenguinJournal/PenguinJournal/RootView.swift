@@ -115,6 +115,11 @@ struct RootView: View {
             if phase == .active, openEntry == nil { app.reconcileCloudSync() }
         }
         .task {
+            #if DEBUG
+            if let routeURL = DemoSeeder.launchRouteURL {
+                handleDeepLink(routeURL)
+            }
+            #endif
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
             if let days = app.penguin.pendingReturnGiftDays() {
