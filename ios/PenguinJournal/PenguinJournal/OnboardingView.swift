@@ -15,7 +15,9 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            Palette.canvas.opacity(0.98).ignoresSafeArea()
+            Palette.paperCream.ignoresSafeArea()
+            PaperGrainOverlay(opacity: 0.045).ignoresSafeArea()
+
             VStack(spacing: 22) {
                 Spacer()
                 if step == 0 {
@@ -29,7 +31,7 @@ struct OnboardingView: View {
                 HStack(spacing: 8) {
                     ForEach(0..<3, id: \.self) { idx in
                         Capsule()
-                            .fill(idx == step ? Palette.lavender : Palette.line)
+                            .fill(idx == step ? Palette.lavender : Palette.stitchLine)
                             .frame(width: idx == step ? 22 : 8, height: 8)
                     }
                 }
@@ -49,7 +51,7 @@ struct OnboardingView: View {
                 baseState: greetState,
                 outfitSlots: [:],
                 stage: .chick,
-                size: 156,
+                size: 162,
                 allowDrag: false,
                 allowWander: false,
                 onTap: {
@@ -57,42 +59,51 @@ struct OnboardingView: View {
                 }
             )
             Text(app.text("penguin.onboarding.adoptTitle"))
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
             Text(app.text("penguin.onboarding.adoptBody"))
-                .font(.system(.subheadline, design: .rounded))
+                .font(PeelTypography.body)
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
 
             TextField(app.text("penguin.onboarding.namePlaceholder"), text: $name)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(.headline, design: .rounded))
+                .font(PeelTypography.cardTitle)
+                .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: 260, minHeight: 46)
+                .background(Palette.stickerWhite, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Palette.stitchLine, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                )
 
             HStack(spacing: 8) {
                 ForEach(suggestedNames, id: \.self) { candidate in
                     Button(candidate) {
                         name = candidate
+                        PeelHaptics.selection(quietMode: app.penguin.state.quietMode)
                         triggerWelcomeBounce()
                     }
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .padding(.horizontal, 12)
+                    .font(PeelTypography.handwrittenNote)
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 14)
                     .frame(minHeight: 44)
-                    .background(name == candidate ? Color("lavenderSoft") : Palette.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                    .background(name == candidate ? Palette.lavenderSoft : Palette.stickerWhite, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.stitchLine, lineWidth: 1))
                     .buttonStyle(.plain)
                 }
             }
 
             Button(app.text("penguin.onboarding.next")) {
                 app.penguin.grantWelcomeFish(50)
-                withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
+                PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
+                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 1
                 }
             }
-            .buttonStyle(PaperButtonStyle())
+            .buttonStyle(StitchedPillButtonStyle(role: .primary))
         }
     }
 
@@ -104,24 +115,24 @@ struct OnboardingView: View {
                     baseState: .happyBounce,
                     outfitSlots: [:],
                     stage: .chick,
-                    size: 112
+                    size: 118
                 )
-                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 72, height: 72))
+                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 74, height: 74))
             }
             Text(app.format("penguin.onboarding.giftTitle", chosenName))
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
             Text(app.text("penguin.onboarding.giftBody"))
-                .font(.system(.subheadline, design: .rounded))
+                .font(PeelTypography.body)
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
             Button(app.text("penguin.onboarding.next")) {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
+                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 2
                 }
             }
-            .buttonStyle(PaperButtonStyle())
+            .buttonStyle(StitchedPillButtonStyle(role: .primary))
         }
     }
 
@@ -131,26 +142,26 @@ struct OnboardingView: View {
             InteractivePenguinView(
                 penguinState: app.penguin.state,
                 baseState: .writing,
-                size: 146,
+                size: 150,
                 propOverride: .writing
             )
             Text(app.text("penguin.onboarding.writeTitle"))
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
             Text(app.format("penguin.onboarding.writeBody", chosenName))
-                .font(.system(.subheadline, design: .rounded))
+                .font(PeelTypography.body)
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
             Button(app.text("penguin.onboarding.writeButton")) {
                 app.penguin.adopt(name: chosenName)
                 onWriteFirstPage()
             }
-            .buttonStyle(PaperButtonStyle())
+            .buttonStyle(StitchedPillButtonStyle(role: .primary))
             Button(app.text("penguin.onboarding.skipToJournal")) {
                 app.penguin.adopt(name: chosenName)
             }
-            .buttonStyle(PaperButtonStyle(role: .quiet))
+            .buttonStyle(StitchedPillButtonStyle(role: .cream))
         }
     }
 

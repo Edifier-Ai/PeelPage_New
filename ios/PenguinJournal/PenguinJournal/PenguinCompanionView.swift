@@ -95,7 +95,7 @@ struct PenguinCompanionView: View {
             if let onTap {
                 onTap()
             } else {
-                withAnimation(animateMotion ? .spring(response: 0.28, dampingFraction: 0.78) : nil) {
+                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     showBubble.toggle()
                 }
             }
@@ -133,7 +133,7 @@ struct PenguinCompanionView: View {
         .onChange(of: activity) { _, newActivity in
             if newActivity == .stickerAdded || newActivity == .saved {
                 impulseToken += 1
-                withAnimation(animateMotion ? .spring(response: 0.30, dampingFraction: 0.68) : nil) {
+                PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     showBubble = true
                 }
             }
@@ -148,9 +148,7 @@ struct PenguinCompanionView: View {
         cheerTask?.cancel()
         impulseToken += 1
         cheerOverride = .happyBounce
-        if !app.penguin.state.quietMode {
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.6)
-        }
+        PeelHaptics.soft(intensity: 0.6, quietMode: app.penguin.state.quietMode)
         cheerTask = Task {
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled else { return }

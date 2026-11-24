@@ -82,18 +82,18 @@ public enum PenguinBoneID: String, CaseIterable, Codable, Hashable, Sendable {
         case .leftFoot:     return RigPoint(x: -0.14, y: 0.11)
         case .rightFoot:    return RigPoint(x: 0.14, y: 0.11)
         case .torso:        return RigPoint(x: 0.00, y: -0.22)
-        case .leftFlipper:  return RigPoint(x: -0.245, y: -0.025)
-        case .rightFlipper: return RigPoint(x: 0.245, y: -0.025)
+        case .leftFlipper:  return RigPoint(x: -0.235, y: -0.025)
+        case .rightFlipper: return RigPoint(x: 0.235, y: -0.025)
         case .head:         return RigPoint(x: 0.00, y: -0.18)
         case .eyes:         return RigPoint(x: 0.00, y: -0.012)
         case .beak:         return RigPoint(x: 0.00, y: 0.036)
         case .blush:        return RigPoint(x: 0.00, y: 0.040)
-        case .headSocket:   return RigPoint(x: 0.00, y: -0.215)
+        case .headSocket:   return RigPoint(x: 0.00, y: -0.195)
         case .neckSocket:   return RigPoint(x: 0.00, y: -0.056)
         case .scarfNeck:    return RigPoint(x: 0.00, y: 0.00)
         case .scarfTail1:   return RigPoint(x: 0.135, y: 0.030)
-        case .scarfTail2:   return RigPoint(x: 0.008, y: 0.135)
-        case .bodySocket:   return RigPoint(x: 0.00, y: 0.125)
+        case .scarfTail2:   return RigPoint(x: 0.000, y: 0.134)
+        case .bodySocket:   return RigPoint(x: 0.00, y: 0.105)
         case .handSocket:   return RigPoint(x: 0.055, y: 0.115)
         case .auraSocket:   return RigPoint(x: 0.00, y: -0.44)
         }
@@ -949,9 +949,9 @@ public enum SkeletonClipEvaluator {
             rotationDeg: 26.0 + scribble * 13.0
         ))
         pose.set(.handSocket, BoneTransform(
-            dx: -0.22 + scribble * 0.012,
-            dy: 0.04 + abs(scribble) * 0.008,
-            rotationDeg: -22.0 + scribble * 8.0
+            dx: -0.24 + scribble * 0.012,
+            dy: 0.06 + abs(scribble) * 0.008,
+            rotationDeg: -16.0 + scribble * 7.0
         ))
         pose.set(.leftFoot, BoneTransform(
             rotationDeg: 8.0 + footSwing * 6.5

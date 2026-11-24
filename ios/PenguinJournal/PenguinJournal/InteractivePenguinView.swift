@@ -264,7 +264,7 @@ struct InteractivePenguinView: View {
                     let now = Date()
                     if now.timeIntervalSince(lastPurrHaptic) >= 0.26 {
                         lastPurrHaptic = now
-                        fireSoftHaptic(intensity: 0.35)
+                        PeelHaptics.petPurr(quietMode: quietMode)
                         onPetTick?()
                     }
                     if now.timeIntervalSince(lastHeartSpawn) >= 0.34 {
@@ -281,14 +281,14 @@ struct InteractivePenguinView: View {
 
                 if isLifted {
                     isLifted = false
-                    let dropAnim: Animation? = motionDisabled ? nil : .spring(response: 0.38, dampingFraction: 0.62)
+                    let dropAnim = PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode)
                     withAnimation(dropAnim) {
                         dragOffset = .zero
                     }
                     interactionState = nil
                     squashImpulse = -2.4
                     impulseToken += 1
-                    fireSoftHaptic(intensity: 0.8)
+                    PeelHaptics.soft(intensity: 0.8, quietMode: quietMode)
                     spawnParticles(count: 2, includeSparkle: true)
                     onDrop?()
                 } else if isRubbing {
@@ -416,8 +416,7 @@ struct InteractivePenguinView: View {
     }
 
     private func fireSoftHaptic(intensity: CGFloat) {
-        guard !quietMode else { return }
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: intensity)
+        PeelHaptics.soft(intensity: intensity, quietMode: quietMode)
     }
 }
 
@@ -531,20 +530,20 @@ struct PenguinStorySpeechBubble: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(text)
-                .font(.system(.caption, design: .rounded, weight: .semibold))
+                .font(PeelTypography.bubbleText)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 13)
                 .padding(.vertical, 7)
-                .background(Palette.stickerWhite.opacity(0.96), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Palette.paperCream.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .strokeBorder(Palette.ink.opacity(0.55), lineWidth: 1.2)
                 )
             BubbleTailShape()
-                .fill(Palette.stickerWhite.opacity(0.96))
+                .fill(Palette.paperCream.opacity(0.97))
                 .overlay(BubbleTailShape().stroke(Palette.ink.opacity(0.55), lineWidth: 1.2))
                 .frame(width: 12, height: 7)
                 .offset(y: -1.5)

@@ -119,3 +119,37 @@ Redesign Proposal: `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-46
     - `app.flights.launchSticker(asset: String, from: FlightAnchorID, to: FlightAnchorID = .dockJournal, size: CGFloat = 48, onArrive: (() -> Void)? = nil)`
     - `app.flights.triggerDockBounce(_ tab: DockTab)`
   - Active Dock tab in `RootView` renders a warm golden `Palette.cottageGlow` radial halo glow and bounces with `PeelMotion.bouncy` when a flying sticker arrives.
+
+### rig APIs
+
+- **Pure-Swift Skeletal Core (`Packages/PenguinCore/Sources/PenguinCore/SkeletonRig.swift`)**:
+  - `PenguinBoneID` (19 hierarchical bones in `topologicalOrder`): `root`, `pelvis`, `torso`, `leftFoot`, `rightFoot`, `leftFlipper`, `rightFlipper`, `head`, `eyes`, `beak`, `blush`, `headSocket`, `neckSocket`, `scarfNeck`, `scarfTail1`, `scarfTail2`, `bodySocket`, `handSocket`, `auraSocket`.
+  - `BoneTransform(dx:dy:rotationDeg:scaleX:scaleY:)`, `WorldBoneTransform`, `RigPoint`, `EyeExpression` (`open`, `happy`, `blink`, `sleepy`, `bliss`, `focused`, `pleading`), `BeakExpression` (`closed`, `smileOpen`, `chomp`, `oMouth`), `RigPose`.
+  - `PenguinAnimState` (12 states): `idle`, `walking`, `waving`, `happyBounce`, `eating`, `pettedBliss`, `sleepyNod`, `hungryPlead`, `writing`, `shopkeeper`, `royalPose`, `draggedDangle` — plus `PenguinAnimState.from(pose:)` and `PenguinAnimState.from(mood:)`.
+  - `SkeletonFK.evaluateWorldTransforms(for pose:)` computes full parent-to-child FK transforms.
+  - `SkeletonClipEvaluator`: `evaluate(state:time:enableBlink:blinkSeed:)`, `blend(from:to:progress:eased:)`, `blinkFactor(at:seed:)` (deterministic intervals strictly in `[2.8, 5.5]s`, `0.14s` duration), `staticPose(for:)`.
+  - `SpringBoneState`: coupled 2-bone damped scarf tail spring (`angle1Deg`, `angle2Deg`), volume-preserving body squash-and-stretch impulse (`triggerSquashImpulse(_:)`, `triggerScarfImpulse(_:)`), smooth gaze tracking, `step(dt:horizontalAccel:verticalAccel:windDeg:targetGaze:)`, `apply(to:)`.
+
+- **SwiftUI Cutout Rig Renderer (`PenguinSkeletonRig.swift`)**:
+  - `PenguinRigView(state:outfitSlots:stage:size:gazeTarget:isInteractive:animated:facingLeft:showGroundShadow:showDieCutOutline:impulseToken:squashImpulse:horizontalAccel:verticalAccel:propOverride:)`
+    - 60/120fps `TimelineView(.animation)` renderer with automatic crossfade blending, 2-bone spring scarf physics (`rig_penguin_scarf_neck` + articulated upper/lower `rig_penguin_scarf_tail`), modular colored-pencil parts (`rig_penguin_torso`, `flipper_l/r`, `foot`, `apron`, `crown`, `pencil_pad`) with unified outer warm die-cut sticker outline + soft ground shadow, and automatic fallback to hand-painted `stk_penguin_*` stickers if any part is absent.
+    - Respects `accessibilityReduceMotion` and `app.penguin.state.quietMode` (freezes cleanly to `staticPose`).
+    - Auto-mounts `outfitSlots` (`head`/`neck`/`body`/`hand`/`aura`) onto live FK sockets and auto-applies `rig_penguin_apron` in `.shopkeeper`, `rig_penguin_crown` in `.royalPose`, and `rig_penguin_pencil_pad` in `.writing`.
+  - `PenguinRigPropOverride` presets: `.shopkeeper`, `.royal`, `.writing`.
+  - `ExternalPenguinRigAdapter` protocol + `PenguinRigAdapterRegistry.shared.adapter` slot for future `.riv` Rive drop-in.
+
+- **Tactile Interactive Wrapper (`InteractivePenguinView.swift`)**:
+  - `InteractivePenguinView(baseState:outfitSlots:stage:size:allowDrag:allowWander:wanderRange:speechBubble:showGroundShadow:showDieCutOutline:propOverride:onTap:onPetTick:onDrop:)` and convenience `init(penguinState:baseState:size:allowDrag:allowWander:wanderRange:speechBubble:showGroundShadow:propOverride:onTap:onPetTick:onDrop:)`.
+  - Built-in gestures: tap poke (`happyBounce` + hand-drawn hearts/sparkles), long-press/rub drag (`pettedBliss` + `PeelHaptics.petPurr`), optional `allowDrag` lift-and-dangle (`draggedDangle` + landing squash impulse), optional `allowWander` autonomous cottage rug stroll (`idle` <-> `walking`), and live finger gaze tracking.
+  - `PenguinStorySpeechBubble(text:)` using `PeelTypography.bubbleText` & `Palette.paperCream`.
+
+- **Upgraded Shared Components (Wave 2 Drop-In Ready)**:
+  - `PenguinAvatar` (`animated: Bool = true` flag; set `animated: false` for PDF/export snapshots) now renders live skeletal `PenguinRigView` everywhere.
+  - `PenguinCompanionView(activity:size:showBubbleByDefault:onTap:)` sits directly on the editor pencil-pouch rim (no boxy capsule frame) in live `.writing` skeletal animation with floating storybook whisper bubble.
+  - `OnboardingView` greets the user with live `.waving` + `.happyBounce` + `.writing` `InteractivePenguinView`.
+  - **Screen Presets for Wave 2**:
+    - Cottage (`cottage-home`): `InteractivePenguinView(penguinState: app.penguin.state, size: 154, allowDrag: true, allowWander: true, wanderRange: 54, speechBubble: ..., onTap: ...)`
+    - Home banner peek (`cottage-home`): `PenguinRigView(state: .waving, outfitSlots: app.penguin.state.outfit, size: 84, showGroundShadow: false)`
+    - Editor pencil pouch (`calendar-editor`): `PenguinCompanionView(activity: companionActivity)`
+    - Sticker Stall counter (`shop-paywall`): `PenguinRigView(state: .shopkeeper, outfitSlots: app.penguin.state.outfit, size: 118, showGroundShadow: false, propOverride: .shopkeeper)`
+    - Paywall aurora arch (`shop-paywall`): `PenguinRigView(state: .royalPose, outfitSlots: app.penguin.state.outfit, size: 148, propOverride: .royal)`

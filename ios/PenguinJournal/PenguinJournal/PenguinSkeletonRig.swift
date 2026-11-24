@@ -408,8 +408,8 @@ struct PenguinRigView: View {
                     name: bodyKey,
                     label: "body",
                     tint: Color("sageSoft"),
-                    width: baseSide * (isApron ? 0.54 : 0.54),
-                    height: baseSide * (isApron ? 0.48 : 0.52),
+                    width: baseSide * (isApron ? 0.50 : 0.54),
+                    height: baseSide * (isApron ? 0.45 : 0.52),
                     pivot: .center,
                     world: bodyW,
                     baseSide: baseSide
@@ -419,6 +419,22 @@ struct PenguinRigView: View {
             // Neck socket & 2-bone spring-physics scarf
             neckAndScarfLayer(world: world, baseSide: baseSide)
 
+            // Writing pad sits snugly between belly/scarf and tucked flippers
+            let handKey = resolvedHandAssetKey()
+            let isPencilPad = (handKey == PenguinRigAsset.pencilPad)
+            if isPencilPad, let key = handKey, let handW = world[.handSocket] {
+                bonePositionedAsset(
+                    name: key,
+                    label: "hand",
+                    tint: Color("butterSoft"),
+                    width: baseSide * 0.34,
+                    height: baseSide * 0.28,
+                    pivot: .center,
+                    world: handW,
+                    baseSide: baseSide
+                )
+            }
+
             // Front-tucked flippers (hugging belly, eating, holding pencil/pad)
             if leftFlipTucked {
                 flipperView(isLeft: true, world: world, baseSide: baseSide)
@@ -427,15 +443,14 @@ struct PenguinRigView: View {
                 flipperView(isLeft: false, world: world, baseSide: baseSide)
             }
 
-            // Hand socket prop (writing pencil & pad, lantern, etc.)
-            if let handKey = resolvedHandAssetKey(), let handW = world[.handSocket] {
-                let isPencilPad = (handKey == PenguinRigAsset.pencilPad)
+            // Handheld socket prop (lantern, pencil, etc.)
+            if !isPencilPad, let key = handKey, let handW = world[.handSocket] {
                 bonePositionedAsset(
-                    name: handKey,
+                    name: key,
                     label: "hand",
                     tint: Color("butterSoft"),
-                    width: baseSide * (isPencilPad ? 0.34 : 0.32),
-                    height: baseSide * (isPencilPad ? 0.28 : 0.32),
+                    width: baseSide * 0.32,
+                    height: baseSide * 0.32,
                     pivot: .center,
                     world: handW,
                     baseSide: baseSide
@@ -449,8 +464,8 @@ struct PenguinRigView: View {
                     name: headKey,
                     label: "head",
                     tint: Color("lavenderSoft"),
-                    width: baseSide * (isCrown ? 0.32 : 0.42),
-                    height: baseSide * (isCrown ? 0.27 : 0.38),
+                    width: baseSide * (isCrown ? 0.28 : 0.40),
+                    height: baseSide * (isCrown ? 0.23 : 0.36),
                     pivot: UnitPoint(x: 0.5, y: isCrown ? 0.88 : 0.78),
                     world: headSockW,
                     baseSide: baseSide
