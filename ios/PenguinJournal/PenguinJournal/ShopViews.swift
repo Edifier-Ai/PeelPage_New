@@ -1,6 +1,8 @@
 import PenguinCore
 import SwiftUI
 
+// MARK: - Shop Tabs
+
 enum ShopTab: String, CaseIterable, Identifiable {
     case stickers
     case food
@@ -11,7 +13,7 @@ enum ShopTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var titleKey: String { "progress.shop.tab.\(rawValue)" }
+    var titleKey: String { "shopv2.tab.\(rawValue)" }
 
     var itemKinds: [ShopItemKind] {
         switch self {
@@ -24,19 +26,33 @@ enum ShopTab: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Screen 5: Antarctic Sticker Stall
+
 struct ShopView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var trySticker: ((String) -> Void)? = nil
+
     @State private var tab: ShopTab = .stickers
-    @State private var category = "all"
     @State private var selectedPack: StickerPack?
     @State private var selectedItem: ShopItem?
     @State private var selectedStickerKey: String?
+    @State private var unboxingPack: StickerPack?
     @State private var showQuests = false
+    @State private var shopkeeperBounceToken = 0
 
-    private var packs: [StickerPack] {
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
+    private var orderedPacks: [StickerPack] {
         let _ = app.commerce.snapshot
-        return app.commerce.catalog.filter { category == "all" || $0.category == category }
+        let owned = app.commerce.ownedPackIDs()
+        return app.commerce.catalog.sorted { lhs, rhs in
+            let lOwned = owned.contains(lhs.id)
+            let rOwned = owned.contains(rhs.id)
+            if lOwned != rOwned { return !lOwned }
+            return lhs.sortOrder < rhs.sortOrder
+        }
     }
 
     private var tabItems: [ShopItem] {
@@ -45,23 +61,54 @@ struct ShopView: View {
         return app.commerce.items.filter { $0.isAvailable && kinds.contains($0.kind) }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
-            topTabsBar
-            contentBody
+    private var segmentItems: [WashiSegmentItem<ShopTab>] {
+        ShopTab.allCases.map { entry in
+            WashiSegmentItem(value: entry, title: app.text(entry.titleKey))
         }
-        .padding(.top, 12)
+    }
+
+    var body: some View {
+        ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5348_4F50))
+                .ignoresSafeArea()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    stallHeaderSection
+                    hangingTabsRail
+                    contentBody
+                        .padding(.top, 14)
+                        .padding(.bottom, 32)
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
         .sheet(item: $selectedPack, onDismiss: {
             if let key = selectedStickerKey {
                 selectedStickerKey = nil
                 trySticker?(key)
             }
         }) { pack in
-            PackDetail(pack: pack, trySticker: trySticker == nil ? nil : { key in
-                selectedStickerKey = key
-                selectedPack = nil
-            })
+            PackDetail(
+                pack: pack,
+                trySticker: trySticker == nil ? nil : { key in
+                    selectedStickerKey = key
+                    selectedPack = nil
+                },
+                onPurchased: { purchasedPack in
+                    selectedPack = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(260))
+                        unboxingPack = purchasedPack
+                    }
+                }
+            )
+        }
+        .sheet(item: $unboxingPack) { pack in
+            StickerPackUnboxingModal(pack: pack) {
+                unboxingPack = nil
+            }
         }
         .sheet(item: $selectedItem) { item in
             ShopItemDetail(item: item)
@@ -74,44 +121,132 @@ struct ShopView: View {
         }
     }
 
-    private var headerRow: some View {
-        HStack(spacing: 8) {
-            Text(app.text("shop.title"))
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
-                .foregroundStyle(Palette.ink)
-            Spacer()
-            Button {
-                showQuests = true
-            } label: {
-                StickerImageView(asset: .badgeStreak, size: CGSize(width: 24, height: 24))
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel(app.text("progress.quests.title"))
-            if app.commerce.isPro {
-                StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
-            }
-            FishChip(amount: app.commerce.balance) { app.showLedger = true }
-        }
-        .padding(.horizontal, 16)
-    }
+    // MARK: - Snowy Wooden Market Stall Header
 
-    private var topTabsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ShopTab.allCases) { entry in
-                    Button(app.text(entry.titleKey)) { tab = entry }
-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(tab == entry ? Palette.lavender.opacity(0.35) : Palette.elevated, in: Capsule())
+    private var stallHeaderSection: some View {
+        let stallHeight: CGFloat = 212
+
+        return ZStack(alignment: .top) {
+            // Snowy wooden stall with live skeletal shopkeeper Pip behind the counter
+            ZStack(alignment: .top) {
+                if let stallImage = UIImage(named: "scene_shop_stall") {
+                    Image(uiImage: stallImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: stallHeight)
+                } else {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Palette.woodWarm.opacity(0.45))
+                        .frame(height: stallHeight)
+                }
+
+                // Live skeletal shopkeeper Pip peeking cheerfully behind the wooden counter
+                GeometryReader { geo in
+                    let h = geo.size.height
+                    let counterTopY = h * 0.822
+                    let rigSize = min(max(h * 0.56, 108), 126)
+
+                    ZStack(alignment: .top) {
+                        Button {
+                            shopkeeperBounceToken += 1
+                            PeelHaptics.soft(quietMode: quietMode)
+                        } label: {
+                            PenguinRigView(
+                                state: .shopkeeper,
+                                outfitSlots: app.penguin.state.outfit,
+                                stage: app.penguin.levelProgress.stage,
+                                size: rigSize,
+                                isInteractive: false,
+                                showGroundShadow: false,
+                                impulseToken: shopkeeperBounceToken,
+                                propOverride: .shopkeeper
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(app.penguin.displayName)
+                        .position(x: geo.size.width * 0.5, y: counterTopY - rigSize * 0.25)
+                    }
+                    .frame(width: geo.size.width, height: counterTopY, alignment: .top)
+                    .clipped()
+                }
+                .frame(height: stallHeight)
+            }
+            .padding(.top, 20)
+            .padding(.horizontal, 10)
+
+            // Flanking handwritten display title (left) + quest flame & FishChip (right)
+            HStack(alignment: .top, spacing: 6) {
+                Text(app.text("shopv2.stallTitle"))
+                    .font(PeelTypography.displayTitle)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .shadow(color: Palette.canvas.opacity(0.85), radius: 3, x: 0, y: 1)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 4) {
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        showQuests = true
+                    } label: {
+                        StickerImageView(asset: .badgeStreak, size: CGSize(width: 24, height: 24))
+                            .frame(width: 36, height: 36)
+                            .background(Palette.paperCream.opacity(0.95), in: Circle())
+                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(StickerPressStyle())
+                    .accessibilityLabel(app.text("progress.quests.title"))
+
+                    if app.commerce.isPro {
+                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
+                    }
+
+                    FishChip(amount: app.commerce.balance) {
+                        app.showLedger = true
+                    }
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.top, 14)
         }
     }
+
+    // MARK: - Hanging Wooden Tag Category Tabs
+
+    private var hangingTabsRail: some View {
+        ZStack(alignment: .top) {
+            // Subtle warm wooden counter bar spanning edge-to-edge behind the twine hangers
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [Palette.woodWarm, Palette.woodDark.opacity(0.75)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(height: 5)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Palette.woodDark.opacity(0.55)).frame(height: 1)
+                }
+                .offset(y: 1)
+
+            WashiSegmentBar(
+                selection: $tab,
+                items: segmentItems,
+                style: .woodTag,
+                quietMode: quietMode
+            )
+            .padding(.horizontal, 10)
+        }
+        .padding(.top, -8)
+    }
+
+    // MARK: - Active Tab Content
 
     @ViewBuilder
     private var contentBody: some View {
@@ -119,91 +254,293 @@ struct ShopView: View {
         case .stickers:
             stickersContent
         case .gacha:
-            GachaView()
+            GachaView(embeddedInScroll: true)
         case .food, .outfits, .decor, .items:
             itemsContent
         }
     }
 
+    // MARK: - Stickers Stall (Mystery Capsule Card + Wooden Shelf of Kraft Packets)
+
     private var stickersContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    filter("all", "shop.category.all")
-                    filter("mood_set", "shop.category.mood_set")
-                    filter("sticker_pack", "shop.category.sticker_pack")
-                    filter("washi_tape", "shop.category.washi_tape")
-                    filter("polaroid_frame", "shop.category.polaroid_frame")
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            mysteryCapsuleBanner
                 .padding(.horizontal, 16)
-            }
+
             if let error = app.commerce.shopError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(app.text("shop.offline")).foregroundStyle(Palette.inkSecondary)
-                    Text(error).font(.system(.caption, design: .rounded)).foregroundStyle(Palette.inkTertiary).lineLimit(3)
-                    Button(app.text("shop.retry")) { Task { await app.commerce.refreshRemote() } }
-                        .buttonStyle(PaperButtonStyle(role: .quiet))
+                DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14), seed: 11) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(app.text("shop.offline"))
+                            .font(PeelTypography.body)
+                            .foregroundStyle(Palette.inkSecondary)
+                        Text(error)
+                            .font(PeelTypography.caption)
+                            .foregroundStyle(Palette.inkTertiary)
+                            .lineLimit(2)
+                        StitchedPillButton(app.text("shop.retry"), role: .cream, compact: true) {
+                            Task { await app.commerce.refreshRemote() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 16)
             }
-            if app.commerce.isLoadingShop && packs.isEmpty {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(0..<4, id: \.self) { _ in SkeletonBlock() }
+
+            if app.commerce.isLoadingShop && orderedPacks.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in SkeletonBlock(height: 146) }
                 }
                 .padding(.horizontal, 16)
-            } else if packs.isEmpty {
+            } else if orderedPacks.isEmpty {
                 EmptyStage(asset: .emptyShop, title: app.text("shop.empty.title"), bodyText: app.text("shop.empty.body"))
             } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(packs) { pack in
-                            Button { selectedPack = pack } label: { ShopCard(pack: pack) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
-                }
+                woodenStickerShelf(packs: orderedPacks)
+                    .padding(.horizontal, 14)
             }
         }
     }
+
+    private var mysteryCapsuleBanner: some View {
+        ZStack(alignment: .leading) {
+            // Dashed warm cream stationery card
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Palette.paperCream)
+                .overlay(
+                    PaperGrainOverlay(opacity: 0.055, seed: 0x4741_4348)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(
+                            Palette.stitchLine.opacity(0.85),
+                            style: StrokeStyle(lineWidth: 1.3, lineCap: .round, dash: [6, 4])
+                        )
+                )
+                .shadow(color: Palette.shadow.opacity(0.12), radius: 9, x: 0, y: 4)
+
+            HStack(spacing: 12) {
+                // Spacer slot for protruding illustrated gacha machine
+                Color.clear
+                    .frame(width: 82, height: 108)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(app.text("shopv2.gachaBanner.title"))
+                        .font(PeelTypography.sectionTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                    Text(app.text("shopv2.gachaBanner.subtitle"))
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 18, height: 18))
+                            Text(app.format("shopv2.gachaBanner.price", GachaEngine.pullPriceFish))
+                                .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .background(Palette.butterSoft, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.woodWarm.opacity(0.65), lineWidth: 1))
+
+                        StitchedPillButton(
+                            app.text("shopv2.gachaBanner.spin"),
+                            role: .primary,
+                            compact: true,
+                            action: {
+                                PeelHaptics.selection(quietMode: quietMode)
+                                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                    tab = .gacha
+                                }
+                            }
+                        )
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(.vertical, 12)
+                .padding(.trailing, 14)
+            }
+
+            // Illustrated vintage gacha machine slightly overlapping card top & bottom like concept_05
+            Group {
+                if let gachaImg = UIImage(named: "obj_gacha_machine") {
+                    Image(uiImage: gachaImg)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    StickerArtwork(name: "stk_item_gacha_box", label: "gacha", tint: Palette.lavenderSoft)
+                }
+            }
+            .frame(width: 84, height: 132)
+            .shadow(color: Palette.shadow.opacity(0.16), radius: 5, x: 0, y: 3)
+            .offset(x: 10, y: -3)
+            .allowsHitTesting(false)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            PeelHaptics.selection(quietMode: quietMode)
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                tab = .gacha
+            }
+        }
+    }
+
+    private func woodenStickerShelf(packs: [StickerPack]) -> some View {
+        let rows = stride(from: 0, to: packs.count, by: 2).map { index in
+            Array(packs[index..<min(index + 2, packs.count)])
+        }
+
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowPacks in
+                // Dark warm wood cubby interior holding 2 crinkle kraft pouches
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(rowPacks) { pack in
+                        Button {
+                            PeelHaptics.soft(quietMode: quietMode)
+                            selectedPack = pack
+                        } label: {
+                            ShopCard(pack: pack)
+                        }
+                        .buttonStyle(StickerPressStyle())
+                    }
+                    if rowPacks.count == 1 {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+                .background {
+                    LinearGradient(
+                        colors: [
+                            Palette.woodDark.opacity(0.92),
+                            Palette.woodDark.opacity(0.76),
+                            Palette.woodWarm.opacity(0.55)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+
+                // Warm wooden shelf plank separating rows
+                woodenShelfPlank(isBottom: rowIndex == rows.count - 1)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(7)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Palette.woodWarm, Palette.woodWarm.opacity(0.86)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Palette.woodDark.opacity(0.78), lineWidth: 1.6)
+                )
+                .shadow(color: Palette.shadow.opacity(0.22), radius: 10, x: 0, y: 5)
+        }
+    }
+
+    private func woodenShelfPlank(isBottom: Bool) -> some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Palette.cottageGlow.opacity(0.32))
+                .frame(height: 1.5)
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [Palette.woodWarm, Palette.woodDark.opacity(0.85)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(height: isBottom ? 8 : 10)
+            if !isBottom {
+                Rectangle()
+                    .fill(Palette.ink.opacity(0.18))
+                    .frame(height: 2)
+            }
+        }
+    }
+
+    // MARK: - Treats / Outfits / Cottage / Items Shelf
 
     private var itemsContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if tab == .items && app.commerce.isPro {
-                    ProMonthlyPerksCard()
-                        .padding(.horizontal, 16)
-                }
-                if tabItems.isEmpty {
-                    EmptyStage(asset: .emptyShop, title: app.text("shop.empty.title"), bodyText: app.text("shop.empty.body"))
-                } else {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(tabItems) { item in
-                            Button { selectedItem = item } label: { ShopItemCard(item: item) }
-                                .buttonStyle(.plain)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            if tab == .items && app.commerce.isPro {
+                ProMonthlyPerksCard()
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
-                }
+            }
+            if tabItems.isEmpty {
+                EmptyStage(asset: .emptyShop, title: app.text("shop.empty.title"), bodyText: app.text("shop.empty.body"))
+            } else {
+                woodenItemsShelf(items: tabItems)
+                    .padding(.horizontal, 14)
             }
         }
     }
 
-    private var columns: [GridItem] {
-        [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-    }
+    private func woodenItemsShelf(items: [ShopItem]) -> some View {
+        let rows = stride(from: 0, to: items.count, by: 2).map { index in
+            Array(items[index..<min(index + 2, items.count)])
+        }
 
-    private func filter(_ id: String, _ key: String) -> some View {
-        Button(app.text(key)) { category = id }
-            .font(.system(.subheadline, design: .rounded).weight(.semibold))
-            .foregroundStyle(Palette.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(category == id ? Palette.lavender.opacity(0.35) : Palette.elevated, in: Capsule())
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowItems in
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(rowItems) { item in
+                        Button {
+                            PeelHaptics.soft(quietMode: quietMode)
+                            selectedItem = item
+                        } label: {
+                            ShopItemCard(item: item)
+                        }
+                        .buttonStyle(StickerPressStyle())
+                    }
+                    if rowItems.count == 1 {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            Palette.woodDark.opacity(0.88),
+                            Palette.woodDark.opacity(0.70),
+                            Palette.woodWarm.opacity(0.45)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                woodenShelfPlank(isBottom: rowIndex == rows.count - 1)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(7)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Palette.woodWarm)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Palette.woodDark.opacity(0.75), lineWidth: 1.5)
+                )
+                .shadow(color: Palette.shadow.opacity(0.20), radius: 10, x: 0, y: 5)
+        }
     }
 
     private func handleDeepLinkIfNeeded() {
@@ -221,6 +558,469 @@ struct ShopView: View {
     }
 }
 
+// MARK: - Crinkle Kraft Sticker Packet Tile (`ShopCard`)
+
+struct ShopCard: View {
+    @Environment(AppModel.self) private var app
+    let pack: StickerPack
+
+    var body: some View {
+        let _ = app.commerce.snapshot
+        let owned = app.commerce.ownedPackIDs().contains(pack.id)
+        let showProRibbon = !owned && (pack.isProExclusive || pack.proPriceFish < pack.regularPriceFish)
+
+        ZStack(alignment: .topTrailing) {
+            // Crinkle-edge kraft paper pouch base (sized strictly to grid cell width so it never overflows)
+            VStack(spacing: 4) {
+                Text(pack.title(language: app.languageCode))
+                    .font(PeelTypography.handwritten(size: 16.5, relativeTo: .headline, uiStyle: .headline))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 22)
+                    .padding(.trailing, owned ? 18 : 54)
+                    .padding(.top, 12)
+
+                Spacer(minLength: 0)
+
+                // Fanned die-cut stickers printed/peeking on the pouch
+                ZStack {
+                    ForEach(Array(pack.items.prefix(3).enumerated()), id: \.element.id) { index, item in
+                        let count = min(pack.items.count, 3)
+                        let spread: CGFloat = count == 1 ? 0 : (count == 2 ? (index == 0 ? -22 : 22) : CGFloat(index - 1) * 24)
+                        let tilt: Double = count == 1 ? -3 : (count == 2 ? (index == 0 ? -8 : 7) : Double(index - 1) * 9)
+                        let liftY: CGFloat = (count == 3 && index == 1) ? -5 : 2
+
+                        StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.glacierSoft)
+                            .frame(width: count == 1 ? 62 : 52, height: count == 1 ? 62 : 52)
+                            .shadow(color: Palette.shadow.opacity(0.22), radius: 3, x: 0, y: 2)
+                            .rotationEffect(.degrees(tilt))
+                            .offset(x: spread - (showProRibbon ? 8 : 0), y: liftY)
+                    }
+                }
+                .frame(height: 72)
+                .padding(.bottom, 10)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(height: 132)
+            .background {
+                if let packetImg = UIImage(named: "obj_sticker_packet") {
+                    Image(uiImage: packetImg)
+                        .resizable()
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Palette.kraft)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Palette.woodDark.opacity(0.5), lineWidth: 1)
+                        )
+                }
+            }
+            .shadow(color: Palette.ink.opacity(0.26), radius: 5, x: 0, y: 3)
+
+            // Paper corner price tag + hanging lavender Pro bookmark ribbon
+            VStack(alignment: .trailing, spacing: -2) {
+                if owned {
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(app.text("shop.owned"))
+                            .font(PeelTypography.body(size: 10.5, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Palette.paperCream)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Palette.waxSage, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.paperCream.opacity(0.6), lineWidth: 1))
+                    .shadow(color: Palette.shadow.opacity(0.18), radius: 2.5, x: 0, y: 1.5)
+                } else {
+                    if !pack.isProExclusive {
+                        CornerPriceTagBadge(
+                            text: pack.regularPriceFish == 0 ? app.text("shop.free") : "\(pack.regularPriceFish)"
+                        )
+                    }
+
+                    if showProRibbon {
+                        ProRibbonBookmark(
+                            topText: "Pro",
+                            bottomText: proRibbonBottomLabel
+                        )
+                        .padding(.trailing, 4)
+                    }
+                }
+            }
+            .offset(x: 2, y: -4)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var proRibbonBottomLabel: String {
+        if pack.isProExclusive { return app.text("shopv2.proOnlyShort") }
+        if pack.proPriceFish == 0 { return app.text("shop.free").lowercased() }
+        return "\(pack.proPriceFish)"
+    }
+}
+
+// MARK: - Paper Corner Price Tag & Lavender Bookmark Ribbon
+
+private struct CornerPriceTagBadge: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .strokeBorder(Palette.woodDark, lineWidth: 1.2)
+                .background(Circle().fill(Palette.woodDark.opacity(0.22)))
+                .frame(width: 6, height: 6)
+
+            Text(text)
+                .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.leading, 11)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4.5)
+        .background(
+            LeftPointingTagShape()
+                .fill(
+                    LinearGradient(
+                        colors: [Palette.cottageGlow, Palette.butterSoft],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        )
+        .overlay(
+            LeftPointingTagShape()
+                .stroke(Palette.woodDark.opacity(0.8), lineWidth: 1.2)
+        )
+        .shadow(color: Palette.shadow.opacity(0.24), radius: 3, x: 0, y: 2)
+    }
+}
+
+private struct LeftPointingTagShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let chamfer = min(9, rect.height * 0.38)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + chamfer, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - 3, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + 3), control: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 3))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - 3, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + chamfer, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct ProRibbonBookmark: View {
+    let topText: String
+    let bottomText: String
+
+    var body: some View {
+        VStack(spacing: -1.5) {
+            Text(topText)
+                .font(PeelTypography.body(size: 10.5, weight: .bold))
+            Text(bottomText)
+                .font(PeelTypography.body(size: 10.5, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 6)
+        .padding(.top, 5)
+        .padding(.bottom, 10)
+        .frame(minWidth: 36)
+        .background(
+            RibbonTailShape()
+                .fill(Palette.lavenderSoft)
+        )
+        .overlay(
+            RibbonTailShape()
+                .stroke(Palette.lavender, lineWidth: 1.1)
+        )
+        .shadow(color: Palette.shadow.opacity(0.18), radius: 2, x: 0, y: 1.5)
+    }
+}
+
+private struct RibbonTailShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let notch = min(6, rect.height * 0.2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - notch))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Swipe-to-Rip Sticker Pack Unboxing Modal
+
+struct StickerPackUnboxingModal: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let pack: StickerPack
+    let onDone: () -> Void
+
+    @State private var ripProgress: CGFloat = 0
+    @State private var lastRipTickStep = 0
+    @State private var isRipped = false
+    @State private var stickersBursted = false
+    @State private var packetCenterPoint: CGPoint = .zero
+
+    private var quietMode: Bool { app.penguin.state.quietMode }
+    private var allowMotion: Bool { PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode) }
+
+    var body: some View {
+        ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.06, seed: 0x554E_4258))
+                .ignoresSafeArea()
+
+            VStack(spacing: 20) {
+                VStack(spacing: 6) {
+                    Text(isRipped ? app.text("shopv2.unbox.revealed") : app.text("shopv2.unbox.title"))
+                        .font(PeelTypography.pageTitle)
+                        .foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.center)
+                    Text(pack.title(language: app.languageCode))
+                        .font(PeelTypography.handwrittenNote)
+                        .foregroundStyle(Palette.inkSecondary)
+                }
+                .padding(.top, 24)
+
+                Spacer(minLength: 10)
+
+                // Interactive rip-open pouch stage
+                ZStack {
+                    if stickersBursted {
+                        burstedStickersFan
+                    }
+
+                    pouchInteractiveBody
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.onAppear {
+                                    let f = geo.frame(in: .named(PeelFlightSpace.name))
+                                    packetCenterPoint = CGPoint(x: f.midX, y: f.midY)
+                                }
+                            }
+                        )
+                }
+                .frame(height: 310)
+
+                Spacer(minLength: 10)
+
+                if isRipped {
+                    StitchedPillButton(
+                        app.text("shopv2.unbox.keep"),
+                        role: .primary,
+                        fullWidth: true,
+                        action: { tuckIntoJournalAndDismiss() }
+                    )
+                    .padding(.horizontal, 24)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                } else {
+                    VStack(spacing: 10) {
+                        Text(app.text("shopv2.unbox.hint"))
+                            .font(PeelTypography.body(size: 14, weight: .medium))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .multilineTextAlignment(.center)
+
+                        StitchedPillButton(
+                            app.text("shopv2.unbox.tapFallback"),
+                            role: .cream,
+                            compact: true,
+                            action: { triggerRipComplete() }
+                        )
+                    }
+                    .padding(.horizontal, 24)
+                }
+            }
+            .padding(.bottom, 28)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var pouchInteractiveBody: some View {
+        let pouchW: CGFloat = 250
+        let pouchH: CGFloat = 190
+
+        return ZStack(alignment: .top) {
+            // Main kraft pouch body
+            ZStack {
+                if let img = UIImage(named: "obj_sticker_packet") {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Palette.kraft)
+                }
+
+                VStack(spacing: 6) {
+                    Spacer()
+                    Text(pack.title(language: app.languageCode))
+                        .font(PeelTypography.sectionTitle)
+                        .foregroundStyle(Palette.ink)
+                    Text("\(pack.items.count) stickers")
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                    Spacer()
+                }
+            }
+            .frame(width: pouchW, height: pouchH)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: Palette.shadow.opacity(0.24), radius: 12, x: 0, y: 6)
+            .offset(y: isRipped ? 58 : 14)
+            .opacity(isRipped ? 0.55 : 1.0)
+            .scaleEffect(isRipped ? 0.92 : 1.0)
+
+            // Rip-open top crimp strip with dashed tear line + pull handle
+            if !isRipped {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Palette.woodWarm.opacity(0.92))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(Palette.woodDark.opacity(0.75), lineWidth: 1.2)
+                            )
+
+                        // Progress tear slit highlight
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Palette.lavenderSoft.opacity(0.7))
+                            .frame(width: max(46, pouchW * ripProgress))
+
+                        // Dashed crimp tear line
+                        Path { p in
+                            p.move(to: CGPoint(x: 12, y: 36))
+                            p.addLine(to: CGPoint(x: pouchW - 12, y: 36))
+                        }
+                        .stroke(Palette.woodDark, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+
+                        // Pull handle tab sliding right along the seam
+                        HStack(spacing: 4) {
+                            Image(systemName: "scissors")
+                                .font(.system(size: 13, weight: .bold))
+                            Image(systemName: "chevron.right.2")
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundStyle(Palette.stickerWhite)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .background(Palette.lavender, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.stickerWhite.opacity(0.65), lineWidth: 1))
+                        .shadow(color: Palette.shadow.opacity(0.22), radius: 4, x: 0, y: 2)
+                        .offset(x: 6 + ripProgress * (pouchW - 76))
+                    }
+                    .frame(width: pouchW, height: 42)
+                    .rotationEffect(.degrees(Double(-ripProgress) * 14), anchor: .topTrailing)
+                    .offset(x: ripProgress * 14, y: -ripProgress * 18)
+                }
+                .offset(y: 4)
+                .contentShape(Rectangle().inset(by: -16))
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { value in
+                            let dx = max(0, value.translation.width)
+                            let next = min(1, dx / (pouchW * 0.78))
+                            ripProgress = next
+                            let step = Int(next * 6)
+                            if step > lastRipTickStep {
+                                lastRipTickStep = step
+                                PeelHaptics.ratchetTick(quietMode: quietMode)
+                            }
+                            if next >= 0.72 {
+                                triggerRipComplete()
+                            }
+                        }
+                        .onEnded { _ in
+                            if !isRipped {
+                                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                    ripProgress = 0
+                                    lastRipTickStep = 0
+                                }
+                            }
+                        }
+                )
+            }
+        }
+    }
+
+    private var burstedStickersFan: some View {
+        let items = Array(pack.items.prefix(6))
+        let count = max(items.count, 1)
+
+        return ZStack {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let normalized = count == 1 ? 0.0 : (Double(index) / Double(count - 1)) - 0.5
+                let fanAngle = normalized * 34.0
+                let offsetX = CGFloat(normalized) * min(CGFloat(count) * 44, 188)
+                let offsetY = -72 + abs(CGFloat(normalized)) * 34
+
+                StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.butterSoft)
+                    .frame(width: 82, height: 82)
+                    .shadow(color: Palette.shadow.opacity(0.24), radius: 8, x: 0, y: 4)
+                    .rotationEffect(.degrees(fanAngle))
+                    .offset(x: offsetX, y: offsetY)
+                    .transition(.scale(scale: 0.25).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func triggerRipComplete() {
+        guard !isRipped else { return }
+        PeelHaptics.solid(intensity: 0.9, quietMode: quietMode)
+        ShopSoundFX.shared.play(.pagePeel, quietMode: quietMode)
+
+        PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            ripProgress = 1
+            isRipped = true
+            stickersBursted = true
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(160))
+            ShopSoundFX.shared.play(.chime, quietMode: quietMode)
+            PeelHaptics.celebrate(quietMode: quietMode)
+        }
+    }
+
+    private func tuckIntoJournalAndDismiss() {
+        PeelHaptics.soft(quietMode: quietMode)
+        let origin = packetCenterPoint == .zero ? CGPoint(x: 196, y: 380) : packetCenterPoint
+        if let dest = app.flights.anchorPoint(for: .dockJournal) {
+            for (index, item) in pack.items.prefix(3).enumerated() {
+                let start = CGPoint(x: origin.x + CGFloat(index - 1) * 32, y: origin.y - 40)
+                app.flights.launchSticker(
+                    asset: item.itemKey,
+                    from: start,
+                    to: dest,
+                    size: 44,
+                    targetDockTab: index == 0 ? .journal : nil
+                )
+            }
+        } else {
+            app.flights.triggerDockBounce(.journal)
+        }
+        onDone()
+    }
+}
+
+// MARK: - Pro Monthly Perks Card
+
 struct ProMonthlyPerksCard: View {
     @Environment(AppModel.self) private var app
     @State private var claimedMonths: Set<String> = []
@@ -234,31 +1034,35 @@ struct ProMonthlyPerksCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                StickerImageView(asset: .badgeProCrown, size: CGSize(width: 18, height: 18))
-                Text(app.text("progress.shop.proPerks.title"))
-                    .font(.system(.headline, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-            }
-            Text(app.text("progress.shop.proPerks.body"))
-                .font(.system(.caption, design: .rounded))
-                .foregroundStyle(Palette.inkSecondary)
-            if canClaim {
-                Button(app.text("progress.shop.proPerks.claim")) {
-                    claimPerks()
+        DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16), seed: 19) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
+                    Text(app.text("progress.shop.proPerks.title"))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
                 }
-                .buttonStyle(PaperButtonStyle())
-            } else {
-                Text(app.text("progress.shop.proPerks.claimed"))
-                    .font(.system(.caption, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Palette.sage)
+                Text(app.text("progress.shop.proPerks.body"))
+                    .font(PeelTypography.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if canClaim {
+                    StitchedPillButton(app.text("progress.shop.proPerks.claim"), role: .primary, compact: true) {
+                        claimPerks()
+                    }
+                    .padding(.top, 4)
+                } else {
+                    Text(app.text("progress.shop.proPerks.claimed"))
+                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.waxSage)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.elevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.lavender, lineWidth: 1))
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .lavender, width: 72, height: 18, rotationDegrees: 2)
+                .offset(y: -8)
+        }
         .onAppear {
             claimedMonths = ProgressLocalStore.claimedProMonths()
         }
@@ -296,10 +1100,13 @@ struct ProMonthlyPerksCard: View {
             }
             ProgressLocalStore.markProMonthClaimed(currentMonth)
             claimedMonths.insert(currentMonth)
+            PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
             app.showToast(app.text("progress.shop.proPerks.success"))
         }
     }
 }
+
+// MARK: - Shop Item Card & Detail (Treats, Outfits, Cottage, Items)
 
 struct ShopItemCard: View {
     @Environment(AppModel.self) private var app
@@ -316,60 +1123,68 @@ struct ShopItemCard: View {
             regularOrProBase: basePrice
         )
 
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                StickerArtwork(name: item.assetKey, label: item.id, tint: Color("glacierSoft"))
-                    .frame(width: 72, height: 72)
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                StickerArtwork(name: item.assetKey, label: item.id, tint: Palette.glacierSoft)
+                    .frame(width: 68, height: 68)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 96)
-                    .background(Palette.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                if onSale {
-                    Text(app.text("progress.shop.sale"))
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(Palette.surface)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Palette.coral, in: Capsule())
-                        .padding(6)
-                }
-            }
+                    .frame(height: 82)
+                    .background(Palette.elevated.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            Text(item.title(language: app.languageCode))
-                .font(.system(.headline, design: .rounded))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                Text(item.title(language: app.languageCode))
+                    .font(PeelTypography.handwritten(size: 16.5, relativeTo: .headline, uiStyle: .headline))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
-            HStack(spacing: 6) {
-                if !item.stackable && owned >= 1 {
-                    Text(app.text("shop.owned"))
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Palette.sage)
-                } else {
-                    HStack(spacing: 4) {
-                        StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 16, height: 16))
-                        Text(quote.unitPrice == 0 ? app.text("shop.free") : "\(quote.unitPrice)")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(onSale ? Palette.coral : Palette.ink)
-                        if onSale {
-                            Text("\(basePrice)")
-                                .font(.system(size: 11, design: .rounded).monospacedDigit())
-                                .strikethrough()
-                                .foregroundStyle(Palette.inkTertiary)
+                HStack(spacing: 5) {
+                    if !item.stackable && owned >= 1 {
+                        Text(app.text("shop.owned"))
+                            .font(PeelTypography.body(size: 11.5, weight: .bold))
+                            .foregroundStyle(Palette.waxSage)
+                    } else {
+                        HStack(spacing: 3) {
+                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 15, height: 15))
+                            Text(quote.unitPrice == 0 ? app.text("shop.free") : "\(quote.unitPrice)")
+                                .font(PeelTypography.fishDigits(size: 13, weight: .bold))
+                                .foregroundStyle(onSale ? Palette.coral : Palette.ink)
+                            if onSale {
+                                Text("\(basePrice)")
+                                    .font(PeelTypography.fishDigits(size: 11, weight: .regular))
+                                    .strikethrough()
+                                    .foregroundStyle(Palette.inkTertiary)
+                            }
+                        }
+                        Spacer(minLength: 2)
+                        if item.stackable && owned > 0 {
+                            Text("×\(owned)")
+                                .font(PeelTypography.fishDigits(size: 11, weight: .semibold))
+                                .foregroundStyle(Palette.inkSecondary)
                         }
                     }
-                    Spacer()
-                    if item.stackable && owned > 0 {
-                        Text(app.format("progress.shop.ownedCount", owned))
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
-                    }
                 }
             }
+            .padding(10)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Palette.paperCream)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Palette.stitchLine.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    )
+                    .shadow(color: Palette.shadow.opacity(0.18), radius: 5, x: 0, y: 3)
+            }
+
+            if onSale {
+                Text(app.text("progress.shop.sale"))
+                    .font(PeelTypography.body(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.stickerWhite)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Palette.coral, in: Capsule())
+                    .offset(x: -6, y: 6)
+            }
         }
-        .padding(8)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
 
@@ -392,225 +1207,220 @@ struct ShopItemDetail: View {
         )
 
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    StickerArtwork(name: item.assetKey, label: item.id, tint: Color("glacierSoft"))
-                        .frame(width: 120, height: 120)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Palette.elevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055))
+                    .ignoresSafeArea()
 
-                    if onSale, let until = item.saleUntil, let left = SalePricing.remainingText(until: until) {
-                        HStack(spacing: 6) {
-                            Text(app.text("progress.shop.sale"))
-                                .font(.system(.caption, design: .rounded).weight(.bold))
-                                .foregroundStyle(Palette.surface)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Palette.coral, in: Capsule())
-                            Text(app.format("progress.shop.saleEnds", left))
-                                .font(.system(.caption, design: .rounded).weight(.semibold))
-                                .foregroundStyle(Palette.coral)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18), seed: 29) {
+                            StickerArtwork(name: item.assetKey, label: item.id, tint: Palette.glacierSoft)
+                                .frame(width: 124, height: 124)
+                                .frame(maxWidth: .infinity)
                         }
-                    }
 
-                    Text(item.detail(language: app.languageCode))
-                        .font(.system(.body, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-
-                    if item.stackable && owned > 0 {
-                        Text(app.format("progress.shop.ownedCount", owned))
-                            .font(.system(.footnote, design: .rounded).weight(.semibold))
-                            .foregroundStyle(Palette.sage)
-                    }
-
-                    if quote.status == "already_owned" {
-                        Text(app.text("shop.owned")).foregroundStyle(Palette.sage)
-                    } else if quote.block == .maxOwnedReached {
-                        Text(app.text("progress.shop.maxed")).foregroundStyle(Palette.sage)
-                    } else if quote.block == .proRequired {
-                        Button(app.text("shop.exclusive")) { showMembership = true }
-                            .buttonStyle(PaperButtonStyle())
-                    } else {
-                        Button(quote.totalPrice == 0 ? app.text("shop.free") : app.format("progress.shop.buyCount", quote.totalPrice)) {
-                            guard !working else { return }
-                            working = true
-                            Task {
-                                let result = await app.commerce.purchase(item: item, quantity: 1)
-                                working = false
-                                if result.canPurchase || result.status == "already_owned" {
-                                    app.showToast(app.text("shop.success"))
-                                    dismiss()
-                                } else if result.block == .insufficientFish {
-                                    app.showToast(app.text("shop.insufficient"))
-                                } else if result.block == .proRequired {
-                                    showMembership = true
-                                } else {
-                                    app.showToast(app.text("shop.offline"))
-                                }
+                        if onSale, let until = item.saleUntil, let left = SalePricing.remainingText(until: until) {
+                            HStack(spacing: 6) {
+                                Text(app.text("progress.shop.sale"))
+                                    .font(PeelTypography.body(size: 11, weight: .bold))
+                                    .foregroundStyle(Palette.stickerWhite)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Palette.coral, in: Capsule())
+                                Text(app.format("progress.shop.saleEnds", left))
+                                    .font(PeelTypography.body(size: 12, weight: .semibold))
+                                    .foregroundStyle(Palette.coral)
                             }
                         }
-                        .buttonStyle(PaperButtonStyle())
-                        .disabled(working || quote.block == .insufficientFish)
+
+                        Text(item.detail(language: app.languageCode))
+                            .font(PeelTypography.body)
+                            .foregroundStyle(Palette.inkSecondary)
+
+                        if item.stackable && owned > 0 {
+                            Text(app.format("progress.shop.ownedCount", owned))
+                                .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Palette.waxSage)
+                        }
+
+                        if quote.status == "already_owned" {
+                            Text(app.text("shop.owned"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.waxSage)
+                        } else if quote.block == .maxOwnedReached {
+                            Text(app.text("progress.shop.maxed"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.waxSage)
+                        } else if quote.block == .proRequired {
+                            StitchedPillButton(app.text("shop.exclusive"), role: .primary, fullWidth: true) {
+                                showMembership = true
+                            }
+                        } else {
+                            StitchedPillButton(
+                                quote.totalPrice == 0 ? app.text("shop.free") : app.format("progress.shop.buyCount", quote.totalPrice),
+                                role: .primary,
+                                fullWidth: true,
+                                action: {
+                                    guard !working else { return }
+                                    working = true
+                                    Task {
+                                        let result = await app.commerce.purchase(item: item, quantity: 1)
+                                        working = false
+                                        if result.canPurchase || result.status == "already_owned" {
+                                            PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
+                                            ShopSoundFX.shared.play(.chime, quietMode: app.penguin.state.quietMode)
+                                            app.showToast(app.text("shop.success"))
+                                            dismiss()
+                                        } else if result.block == .insufficientFish {
+                                            app.showToast(app.text("shop.insufficient"))
+                                        } else if result.block == .proRequired {
+                                            showMembership = true
+                                        } else {
+                                            app.showToast(app.text("shop.offline"))
+                                        }
+                                    }
+                                }
+                            )
+                            .disabled(working || quote.block == .insufficientFish)
+                            .opacity(working || quote.block == .insufficientFish ? 0.65 : 1)
+                        }
                     }
+                    .padding(20)
                 }
-                .padding(20)
             }
             .navigationTitle(item.title(language: app.languageCode))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(app.text("common.close")) { dismiss() } } }
         }
         .sheet(isPresented: $showMembership) { PaywallView() }
     }
 }
 
-struct ShopCard: View {
-    @Environment(AppModel.self) private var app
-    let pack: StickerPack
-
-    var body: some View {
-        let _ = app.commerce.snapshot
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                ForEach(Array(pack.items.prefix(3).enumerated()), id: \.element.id) { index, item in
-                    StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Color("glacierSoft"))
-                        .frame(width: 64, height: 64)
-                        .rotationEffect(.degrees(Double(index * 6 - 6)))
-                        .offset(x: CGFloat(index * 14 - 14), y: CGFloat(index % 2 == 0 ? -4 : 6))
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 96)
-            .padding(8)
-            .background(Palette.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(pack.title(language: app.languageCode))
-                .font(.system(.headline, design: .rounded))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-            priceRow
-        }
-        .padding(8)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-    }
-
-    private var priceRow: some View {
-        let owned = app.commerce.ownedPackIDs().contains(pack.id)
-        return HStack(spacing: 6) {
-            if owned {
-                Text(app.text("shop.owned"))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.sage)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            } else {
-                if !pack.isProExclusive {
-                    HStack(spacing: 4) {
-                        StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 16, height: 16))
-                        Text(pack.regularPriceFish == 0 ? app.text("shop.free") : "\(pack.regularPriceFish)")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(pack.regularPriceFish == 0 ? Palette.sage : Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
-                HStack(spacing: 3) {
-                    StickerImageView(asset: .badgeProCrown, size: CGSize(width: 14, height: 14))
-                    Text(proLabel)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 28)
-                .background(Palette.lavender.opacity(0.25), in: Capsule())
-            }
-        }
-    }
-
-    private var proLabel: String {
-        if pack.isProExclusive { return app.text("shop.exclusive") }
-        if pack.proPriceFish == 0 { return app.text("shop.proFree") }
-        return "\(pack.proPriceFish)"
-    }
-}
+// MARK: - Pack Detail Sheet (Triggers Swipe-to-Rip Unboxing on Purchase!)
 
 struct PackDetail: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let pack: StickerPack
     var trySticker: ((String) -> Void)? = nil
+    var onPurchased: ((StickerPack) -> Void)? = nil
+
     @State private var working = false
     @State private var showMembership = false
 
     var body: some View {
         let _ = app.commerce.snapshot
         let quote = app.commerce.quote(for: pack)
+
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(pack.detail(language: app.languageCode))
-                        .font(.system(.body, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let cover = pack.coverImageURL, !cover.isEmpty {
-                        StickerArtwork(name: pack.slug, label: pack.title(language: app.languageCode),
-                                       tint: Color("glacierSoft"), source: cover)
-                            .frame(height: 124)
-                    }
-                    HStack(spacing: 12) {
-                        if !pack.isProExclusive {
-                            Text(app.format("shop.regularAmount", pack.regularPriceFish))
-                                .font(.system(.footnote, design: .rounded, weight: .semibold))
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055))
+                    .ignoresSafeArea()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(pack.detail(language: app.languageCode))
+                            .font(PeelTypography.body)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack(spacing: 10) {
+                            if !pack.isProExclusive {
+                                HStack(spacing: 4) {
+                                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 16, height: 16))
+                                    Text(app.format("shop.regularAmount", pack.regularPriceFish))
+                                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Palette.butterSoft, in: Capsule())
+                            }
+                            Button {
+                                showMembership = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    StickerImageView(asset: .badgeProCrown, size: CGSize(width: 15, height: 15))
+                                    Text(app.format("shop.memberAmount", pack.proPriceFish))
+                                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 36)
+                                .background(Palette.lavenderSoft, in: Capsule())
+                                .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(app.commerce.isPro)
                         }
-                        Button(app.format("shop.memberAmount", pack.proPriceFish)) {
-                            showMembership = true
-                        }
-                        .disabled(app.commerce.isPro)
-                        .frame(minHeight: 44)
-                        .font(.system(.footnote, design: .rounded, weight: .semibold))
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96))], spacing: 12) {
-                        ForEach(pack.items) { item in
-                            StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Color("glacierSoft"))
-                                .frame(width: 88, height: 88)
-                        }
-                    }
-                    if quote.status == "already_owned" {
-                        Text(app.text("shop.owned")).foregroundStyle(Palette.sage)
-                    } else if let block = quote.block, block == .proRequired {
-                        Button(app.text("shop.exclusive")) { showMembership = true }
-                            .buttonStyle(PaperButtonStyle())
-                    } else {
-                        Button(quote.finalPrice == 0 ? app.text("shop.free") : app.format("shop.buy", quote.finalPrice)) {
-                            guard !working else { return }
-                            working = true
-                            Task {
-                                let result = await app.commerce.purchase(pack)
-                                working = false
-                                if result.canPurchase || result.status == "already_owned" {
-                                    app.showToast(app.text("shop.success"))
-                                    dismiss()
-                                } else if result.block == .insufficientFish {
-                                    app.showToast(app.text("shop.insufficient"))
-                                } else if result.block == .proRequired {
-                                    showMembership = true
-                                } else {
-                                    app.showToast(app.text("shop.offline"))
+
+                        DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 16, leading: 14, bottom: 16, trailing: 14), seed: 31) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 12) {
+                                ForEach(pack.items) { item in
+                                    StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.glacierSoft)
+                                        .frame(width: 82, height: 82)
                                 }
                             }
                         }
-                        .buttonStyle(PaperButtonStyle())
-                        .disabled(working || quote.block == .insufficientFish)
+
+                        if quote.status == "already_owned" {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .foregroundStyle(Palette.waxSage)
+                                Text(app.text("shop.owned"))
+                                    .font(PeelTypography.cardTitle)
+                                    .foregroundStyle(Palette.waxSage)
+                            }
+                        } else if let block = quote.block, block == .proRequired {
+                            StitchedPillButton(app.text("shop.exclusive"), role: .primary, fullWidth: true) {
+                                showMembership = true
+                            }
+                        } else {
+                            StitchedPillButton(
+                                quote.finalPrice == 0 ? app.text("shop.free") : app.format("shop.buy", quote.finalPrice),
+                                role: .primary,
+                                fullWidth: true,
+                                action: {
+                                    guard !working else { return }
+                                    working = true
+                                    Task {
+                                        let result = await app.commerce.purchase(pack)
+                                        working = false
+                                        if result.canPurchase || result.status == "already_owned" {
+                                            PeelHaptics.solid(quietMode: app.penguin.state.quietMode)
+                                            if let onPurchased {
+                                                onPurchased(pack)
+                                            } else {
+                                                app.showToast(app.text("shop.success"))
+                                                dismiss()
+                                            }
+                                        } else if result.block == .insufficientFish {
+                                            app.showToast(app.text("shop.insufficient"))
+                                        } else if result.block == .proRequired {
+                                            showMembership = true
+                                        } else {
+                                            app.showToast(app.text("shop.offline"))
+                                        }
+                                    }
+                                }
+                            )
+                            .disabled(working || quote.block == .insufficientFish)
+                            .opacity(working || quote.block == .insufficientFish ? 0.65 : 1)
+                        }
+
+                        if let trySticker, let key = pack.items.first?.itemKey {
+                            StitchedPillButton(app.text("shop.try"), role: .cream, fullWidth: true) {
+                                trySticker(key)
+                            }
+                        }
                     }
-                    if let trySticker, let key = pack.items.first?.itemKey {
-                        Button(app.text("shop.try")) { trySticker(key) }
-                            .buttonStyle(PaperButtonStyle(role: .quiet))
-                    }
+                    .padding(20)
                 }
-                .padding(20)
             }
             .navigationTitle(pack.title(language: app.languageCode))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(app.text("common.close")) { dismiss() } } }
         }
         .sheet(isPresented: $showMembership) { PaywallView() }
