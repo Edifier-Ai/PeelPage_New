@@ -45,6 +45,8 @@ struct EditorScreen: View {
     @State private var showEditorPaywall = false
     @State private var ceremonyFishEarned: Int?
     @State private var ceremonyIsPending = false
+    @State private var companionActivity: PenguinCompanionActivity = .idle
+    @State private var companionResetTask: Task<Void, Never>?
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -122,7 +124,11 @@ struct EditorScreen: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                toolbar
+                VStack(alignment: .trailing, spacing: 6) {
+                    PenguinCompanionView(activity: companionActivity)
+                        .padding(.trailing, 14)
+                    toolbar
+                }
             }
         }
         .overlay {
@@ -418,6 +424,9 @@ struct EditorScreen: View {
         bridge.onBeforeCanvasMutation = {
             undoStack.record(previous: bridge.currentCanvas())
         }
+        bridge.onTextActivity = {
+            setCompanion(.typing, revertTo: .paused, after: .seconds(3))
+        }
         bridge.onChange = {
             canvas = bridge.currentCanvas()
             scheduleSave()
@@ -555,6 +564,7 @@ struct EditorScreen: View {
         bridge.replace(canvas: canvas)
         bridge.bouncePiece(id: piece.id)
         soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
+        setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(2))
         scheduleSave()
     }
 
@@ -576,6 +586,7 @@ struct EditorScreen: View {
         bridge.replace(canvas: canvas)
         bridge.bouncePiece(id: piece.id)
         soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
+        setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(2))
         scheduleSave()
     }
 
@@ -750,6 +761,7 @@ struct EditorScreen: View {
                 soundPlayer.playSFX(.fishChime, quietMode: app.penguin.state.quietMode)
             }
             ceremonyIsPending = app.commerce.remote != nil
+            companionActivity = .saved
             ceremonyFishEarned = fishEarned
             let bodyText = bridge.plain()
             let moodId = entry.moodStickerId
@@ -765,8 +777,23 @@ struct EditorScreen: View {
         finishDismiss()
     }
 
+    private func setCompanion(
+        _ activity: PenguinCompanionActivity,
+        revertTo fallback: PenguinCompanionActivity,
+        after delay: Duration
+    ) {
+        companionActivity = activity
+        companionResetTask?.cancel()
+        companionResetTask = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            companionActivity = fallback
+        }
+    }
+
     private func finishDismiss() {
         closing = true
+        companionResetTask?.cancel()
         saveTask?.cancel()
         dictation.stop()
         soundPlayer.stopAmbient()

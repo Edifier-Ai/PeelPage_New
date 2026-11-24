@@ -76,7 +76,7 @@ struct TemplatePickerSheet: View {
                 }
             }
             .task {
-                await service.refreshRemote()
+                await service.refreshRemote(accessToken: app.commerce.profile.accessToken)
             }
         }
         .presentationDetents([.medium, .large])

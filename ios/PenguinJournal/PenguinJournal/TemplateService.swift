@@ -19,7 +19,7 @@ final class TemplateService {
         loadCachedOrBundled()
     }
 
-    func refreshRemote() async {
+    func refreshRemote(accessToken: String? = nil) async {
         guard let endpoint = RemoteEndpoint.load() else { return }
         isLoading = true
         defer { isLoading = false }
@@ -28,13 +28,14 @@ final class TemplateService {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "select", value: "*"),
-            URLQueryItem(name: "is_published", value: "eq.true"),
+            URLQueryItem(name: "is_active", value: "eq.true"),
             URLQueryItem(name: "order", value: "sort_order.asc")
         ]
         guard let finalURL = components?.url else { return }
         var request = URLRequest(url: finalURL)
         request.setValue(endpoint.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(endpoint.anonKey)", forHTTPHeaderField: "Authorization")
+        let bearer = (accessToken?.isEmpty == false) ? accessToken! : endpoint.anonKey
+        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -77,46 +78,40 @@ final class TemplateService {
 
 private struct RemoteTemplateRow: Decodable {
     let id: String
+    let category: String?
     let titleI18n: [String: String]?
     let descriptionI18n: [String: String]?
-    let category: String?
-    let assetKey: String?
-    let paperThemeId: String?
-    let moodStickerId: String?
-    let promptTextI18n: [String: String]?
-    let canvasJSON: String?
-    let canvasLayoutJSON: String?
-    let isPro: Bool?
+    let previewAssetKey: String?
+    let promptI18n: [String: String]?
+    let canvasJSON: CanvasDocument?
+    let isProOnly: Bool?
     let sortOrder: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case category
         case titleI18n = "title_i18n"
         case descriptionI18n = "description_i18n"
-        case category
-        case assetKey = "asset_key"
-        case paperThemeId = "paper_theme_id"
-        case moodStickerId = "mood_sticker_id"
-        case promptTextI18n = "prompt_text_i18n"
+        case previewAssetKey = "preview_asset_key"
+        case promptI18n = "prompt_i18n"
         case canvasJSON = "canvas_json"
-        case canvasLayoutJSON = "canvas_layout_json"
-        case isPro = "is_pro"
+        case isProOnly = "is_pro_only"
         case sortOrder = "sort_order"
     }
 
     func toTemplate() -> JournalTemplate {
-        let rawCanvas = canvasJSON ?? canvasLayoutJSON ?? ""
+        let asset = (previewAssetKey?.isEmpty == false) ? previewAssetKey! : "stk_mood_writing"
         return JournalTemplate(
             id: id,
             titleI18n: titleI18n ?? ["en": id],
             descriptionI18n: descriptionI18n ?? [:],
             category: category ?? "daily",
-            assetKey: assetKey ?? "stk_mood_writing",
-            paperThemeId: paperThemeId ?? PaperPolicy.freeThemeID,
-            moodStickerId: moodStickerId ?? "stk_mood_calm",
-            promptTextI18n: promptTextI18n ?? [:],
-            canvas: rawCanvas.isEmpty ? .empty : CanvasItem.decodeJSON(rawCanvas),
-            isPro: isPro ?? false,
+            assetKey: asset,
+            paperThemeId: PaperPolicy.freeThemeID,
+            moodStickerId: "stk_mood_calm",
+            promptTextI18n: promptI18n ?? [:],
+            canvas: (canvasJSON ?? .empty).normalized(),
+            isPro: isProOnly ?? false,
             sortOrder: sortOrder ?? 100
         )
     }
