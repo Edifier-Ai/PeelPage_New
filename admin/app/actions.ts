@@ -342,13 +342,11 @@ export async function saveEventAction(formData: FormData) {
       slug: String(formData.get("slug") || "").trim(),
       title_i18n: readI18n(formData, "title"),
       description_i18n: readI18n(formData, "desc"),
-      theme_color: String(formData.get("theme_color") || "#9b8cc4").trim(),
-      banner_asset_key: String(formData.get("banner_asset_key") || "").trim(),
-      starts_at: new Date(String(formData.get("starts_at") || "")).toISOString(),
-      ends_at: new Date(String(formData.get("ends_at") || "")).toISOString(),
+      available_from: new Date(String(formData.get("available_from") || "")).toISOString(),
+      available_until: new Date(String(formData.get("available_until") || "")).toISOString(),
+      tiers: parseJSON<unknown[]>(formData.get("tiers"), [], "奖励阶梯 tiers"),
+      badge_asset_key: String(formData.get("badge_asset_key") || "stk_ui_event_lantern").trim(),
       is_active: formData.get("is_active") === "on",
-      reward_tiers: parseJSON<unknown[]>(formData.get("reward_tiers"), [], "免费奖励阶梯"),
-      pro_reward_tiers: parseJSON<unknown[]>(formData.get("pro_reward_tiers"), [], "Pro 奖励阶梯"),
     });
   } catch (error) {
     bounce("/events", error);

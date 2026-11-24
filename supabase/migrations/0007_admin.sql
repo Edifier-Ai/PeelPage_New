@@ -1,5 +1,6 @@
--- PeelPage Admin, Creator Attribution, Events, Announcements, Curated Templates, and Privacy-Safe Analytics.
+-- PeelPage Admin, Creator Attribution, Announcements, Curated Templates, and Quest/Achievement Remote Config.
 -- Diary text, photos, and moods NEVER land in this database.
+-- Note: seasonal_events is created by 0004_world.sql and analytics_events by 0006_platform.sql.
 
 -- ============================================================
 -- 1. E5: Creator fields on sticker_packs
@@ -9,33 +10,7 @@ alter table public.sticker_packs
     add column if not exists author_url text not null default '';
 
 -- ============================================================
--- 2. E4: Seasonal events
--- ============================================================
-create table if not exists public.seasonal_events (
-    id text primary key,
-    slug text unique not null,
-    title_i18n jsonb not null default '{}'::jsonb,
-    description_i18n jsonb not null default '{}'::jsonb,
-    theme_color text not null default '#9b8cc4',
-    banner_asset_key text not null default '',
-    starts_at timestamptz not null,
-    ends_at timestamptz not null,
-    is_active boolean not null default true,
-    reward_tiers jsonb not null default '[]'::jsonb,
-    pro_reward_tiers jsonb not null default '[]'::jsonb,
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now(),
-    check (ends_at > starts_at)
-);
-
-create index if not exists idx_seasonal_events_active on public.seasonal_events(is_active, starts_at, ends_at);
-
-drop trigger if exists seasonal_events_touch on public.seasonal_events;
-create trigger seasonal_events_touch before update on public.seasonal_events
-for each row execute function public.touch_updated_at();
-
--- ============================================================
--- 3. E4: Announcements & Penguin Letters
+-- 2. E4: Announcements & Penguin Letters
 -- ============================================================
 create table if not exists public.announcements (
     id uuid primary key default gen_random_uuid(),
@@ -123,7 +98,7 @@ end;
 $$;
 
 -- ============================================================
--- 4. E4: Admin-curated Templates (replaces D4)
+-- 3. E4: Admin-curated Templates (replaces D4)
 -- ============================================================
 create table if not exists public.templates (
     id text primary key,
@@ -147,23 +122,7 @@ create trigger templates_touch before update on public.templates
 for each row execute function public.touch_updated_at();
 
 -- ============================================================
--- 5. E4: Privacy-Safe Analytics Events (no diary content)
--- ============================================================
-create table if not exists public.analytics_events (
-    id uuid primary key default gen_random_uuid(),
-    user_id uuid references public.user_profiles(id) on delete set null,
-    event_name text not null check (length(trim(event_name)) between 1 and 80),
-    props jsonb not null default '{}'::jsonb,
-    app_version text,
-    platform text not null default 'ios',
-    created_at timestamptz not null default now()
-);
-
-create index if not exists idx_analytics_events_name_time on public.analytics_events(event_name, created_at desc);
-create index if not exists idx_analytics_events_time on public.analytics_events(created_at desc);
-
--- ============================================================
--- 6. Quest & Achievement remote config seeds
+-- 4. Quest & Achievement remote config seeds
 -- ============================================================
 insert into public.app_remote_config (config_key, config_value, description) values
 ('quest_definitions', '[
@@ -179,16 +138,10 @@ insert into public.app_remote_config (config_key, config_value, description) val
 on conflict (config_key) do nothing;
 
 -- ============================================================
--- 7. RLS & Permissions
+-- 5. RLS & Permissions
 -- ============================================================
-alter table public.seasonal_events enable row level security;
 alter table public.announcements enable row level security;
 alter table public.templates enable row level security;
-alter table public.analytics_events enable row level security;
-
-drop policy if exists seasonal_events_read on public.seasonal_events;
-create policy seasonal_events_read on public.seasonal_events
-for select to authenticated using (is_active = true);
 
 drop policy if exists announcements_read on public.announcements;
 create policy announcements_read on public.announcements
@@ -198,18 +151,13 @@ drop policy if exists templates_read on public.templates;
 create policy templates_read on public.templates
 for select to authenticated using (is_active = true);
 
-drop policy if exists analytics_events_insert on public.analytics_events;
-create policy analytics_events_insert on public.analytics_events
-for insert to authenticated with check (user_id is null or user_id = auth.uid());
-
 drop policy if exists config_read on public.app_remote_config;
 create policy config_read on public.app_remote_config
 for select to authenticated using (
     config_key in ('economy_rules', 'paywall_config', 'reward_rules', 'quest_definitions', 'achievement_definitions')
 );
 
-grant select on public.seasonal_events, public.announcements, public.templates to authenticated;
-grant insert on public.analytics_events to authenticated;
+grant select on public.announcements, public.templates to authenticated;
 
 revoke all on function public.claim_announcement_gift(uuid, text) from public, anon, authenticated;
 grant execute on function public.claim_announcement_gift(uuid, text) to authenticated;
