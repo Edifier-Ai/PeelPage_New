@@ -15,6 +15,10 @@ struct EditorScreen: View {
     @State private var entry: JournalEntry?
     @State private var canvas = CanvasDocument.empty
     @State private var bridge = ComposerBridge()
+    @State private var undoStack = CanvasUndoStack()
+    @State private var dictation = DictationService()
+    @State private var penguinNoteService = EditorPenguinNoteService()
+    @State private var soundPlayer = SoundPlayer.shared
     @State private var saveTask: Task<Void, Never>?
     @State private var showStickers = false
     @State private var showType = false
@@ -22,6 +26,9 @@ struct EditorScreen: View {
     @State private var showPrompts = false
     @State private var showMood = false
     @State private var showCheckout = false
+    @State private var showTemplates = false
+    @State private var showCombos = false
+    @State private var showSounds = false
     @State private var confirmDelete = false
     @State private var photoItem: PhotosPickerItem?
     @State private var photoNote = false
@@ -36,6 +43,8 @@ struct EditorScreen: View {
     @State private var stickerImages: [String: UIImage] = [:]
     @State private var customStickers: [CustomStickerEntry] = []
     @State private var showEditorPaywall = false
+    @State private var ceremonyFishEarned: Int?
+    @State private var ceremonyIsPending = false
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -45,6 +54,9 @@ struct EditorScreen: View {
                     .ignoresSafeArea()
                 if let entry {
                     VStack(spacing: 0) {
+                        if dictation.isListening {
+                            dictationBanner
+                        }
                         TextField(app.text("editor.titleField"), text: Binding(
                             get: { entry.title },
                             set: { entry.title = $0; scheduleSave() }
@@ -62,18 +74,24 @@ struct EditorScreen: View {
                         .padding(.horizontal, 12)
                         .padding(.bottom, 8)
                     }
+                    .modifier(PagePeelOpenModifier(
+                        reduceMotion: reduceMotion,
+                        quietMode: app.penguin.state.quietMode
+                    ))
                 }
             }
             .navigationTitle(entry.map { displayDate($0.entryDateKey) } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.close")) { close(reward: false) }.disabled(importingPhoto || purchasing)
+                    Button(app.text("common.close")) { close(reward: false) }
+                        .disabled(importingPhoto || purchasing || ceremonyFishEarned != nil)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(app.text("editor.done")) { attemptSave() }.disabled(importingPhoto || purchasing || entry == nil)
+                    Button(app.text("editor.done")) { attemptSave() }
+                        .disabled(importingPhoto || purchasing || entry == nil || ceremonyFishEarned != nil)
                 }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button {
                         showMood = true
                     } label: {
@@ -85,6 +103,22 @@ struct EditorScreen: View {
                         .frame(width: 28, height: 28)
                     }
                     .accessibilityLabel(app.text("editor.mood"))
+
+                    Button {
+                        performUndo()
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward.circle")
+                    }
+                    .disabled(!undoStack.canUndo)
+                    .accessibilityLabel(app.text("editor.undo"))
+
+                    Button {
+                        performRedo()
+                    } label: {
+                        Image(systemName: "arrow.uturn.forward.circle")
+                    }
+                    .disabled(!undoStack.canRedo)
+                    .accessibilityLabel(app.text("editor.redo"))
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -92,18 +126,36 @@ struct EditorScreen: View {
             }
         }
         .overlay {
+            if let fish = ceremonyFishEarned, let entry {
+                EditorSaveCeremonyView(
+                    moodStickerId: entry.moodStickerId,
+                    fishEarned: fish,
+                    isRemotePending: ceremonyIsPending,
+                    penguinNote: penguinNoteService.noteText
+                ) {
+                    finishDismiss()
+                }
+            }
             if app.isLocked { LockScreen() }
             if app.shield { Palette.canvas.ignoresSafeArea() }
         }
         .onAppear {
             app.editorOpen = true
             customStickers = EditorCustomStickerStore.shared.list()
-            if entry == nil { load() }
+            if entry == nil {
+                load()
+                soundPlayer.playSFX(.pagePeel, quietMode: app.penguin.state.quietMode)
+            }
         }
         .onDisappear {
             app.editorOpen = false
+            dictation.stop()
+            soundPlayer.stopAmbient()
             saveTask?.cancel()
             persistNow()
+        }
+        .onChange(of: app.penguin.state.quietMode) { _, quiet in
+            soundPlayer.syncQuietMode(quiet)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { persistNow() }
@@ -115,10 +167,17 @@ struct EditorScreen: View {
                 showPrompts = false
                 showMood = false
                 showCheckout = false
+                showTemplates = false
+                showCombos = false
+                showSounds = false
+                dictation.stop()
             }
         }
         .onChange(of: app.isLocked) { _, locked in
-            if locked { bridge.view?.endEditing(true) }
+            if locked {
+                bridge.view?.endEditing(true)
+                dictation.stop()
+            }
         }
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -126,7 +185,10 @@ struct EditorScreen: View {
         }
         .task(id: stickerSources) { await loadStickerImages() }
         .sheet(isPresented: Binding(
-            get: { showEditorPaywall && !showType && !showPaper && !showPrompts && !showCheckout && !showStickers },
+            get: {
+                showEditorPaywall && !showType && !showPaper && !showPrompts
+                    && !showCheckout && !showStickers && !showTemplates
+            },
             set: { showEditorPaywall = $0 }
         )) { PaywallView() }
         .sheet(isPresented: $showLayers) {
@@ -159,6 +221,22 @@ struct EditorScreen: View {
                 }
             )
             .sheet(isPresented: $showEditorPaywall) { PaywallView() }
+        }
+        .sheet(isPresented: $showTemplates) {
+            TemplatePickerSheet(isPresented: $showTemplates, showPaywall: $showEditorPaywall) { template in
+                applyTemplate(template)
+            }
+            .sheet(isPresented: $showEditorPaywall) { PaywallView() }
+        }
+        .sheet(isPresented: $showCombos) {
+            EditorCombosSheet(
+                isPresented: $showCombos,
+                currentCanvas: canvas,
+                onApplyCombo: { combo in applyCombo(combo) }
+            )
+        }
+        .sheet(isPresented: $showSounds) {
+            EditorSoundSheet(isPresented: $showSounds)
         }
         .sheet(isPresented: $showType) {
             EditorTypeSheet(entry: entry, showPaywall: $showEditorPaywall) { face, size, spacing in
@@ -196,6 +274,7 @@ struct EditorScreen: View {
                 needed: packsNeedingPurchase(),
                 onUnlocked: unlock,
                 onRemoveLockedAndClose: {
+                    undoStack.record(previous: canvas)
                     canvas = canvas.removingLockedItems()
                     bridge.replace(canvas: canvas)
                     showCheckout = false
@@ -225,6 +304,26 @@ struct EditorScreen: View {
         }
     }
 
+    private var dictationBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform")
+                .foregroundStyle(Palette.coral)
+            Text(dictation.liveTranscript.isEmpty ? app.text("editor.dictation.listening") : dictation.liveTranscript)
+                .font(.system(.caption, design: .rounded))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            Spacer()
+            Button(app.text("editor.dictation.stop")) {
+                dictation.stop()
+            }
+            .font(.system(.caption, design: .rounded).weight(.semibold))
+            .foregroundStyle(Palette.coral)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color("coralSoft").opacity(0.35))
+    }
+
     private var toolbar: some View {
         HStack(spacing: 4) {
             tool(.toolFont, "editor.font") { showType = true }
@@ -238,19 +337,38 @@ struct EditorScreen: View {
             tool(.toolPaper, "editor.paper") { showPaper = true }
             tool(.toolPrompt, "editor.prompt") { showPrompts = true }
             Button {
-                bridge.toggleChecklist()
-                scheduleSave()
+                dictation.toggle(languageCode: app.languageCode) { delta in
+                    bridge.insert(delta)
+                    scheduleSave()
+                }
+                if case .unavailable(let key) = dictation.state {
+                    app.showToast(app.text(key))
+                }
             } label: {
-                Text(app.text("editor.checklist"))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                Image(systemName: dictation.isListening ? "mic.fill" : "mic")
+                    .font(.body)
+                    .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
                     .frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel(app.text("editor.dictation"))
             Menu {
+                Button(app.text("editor.templates"), systemImage: "doc.richtext") { showTemplates = true }
+                Button(app.text("editor.combos.title"), systemImage: "square.stack.3d.up") { showCombos = true }
+                Button(app.text("editor.checklist"), systemImage: "checklist") {
+                    bridge.toggleChecklist()
+                    scheduleSave()
+                }
                 Button(app.text("editor.addNote"), systemImage: "note.text") { showNote = true }
                 Button(app.text("editor.layers"), systemImage: "square.3.layers.3d") { showLayers = true }
+                Button(app.text("editor.sound.title"), systemImage: soundPlayer.activeAmbient == nil ? "speaker.wave.2" : "speaker.wave.2.fill") {
+                    showSounds = true
+                }
+                if EditorPenguinNoteService.isAvailable {
+                    Toggle(app.text("editor.ai.toggle"), isOn: Binding(
+                        get: { penguinNoteService.isOptedIn },
+                        set: { penguinNoteService.isOptedIn = $0 }
+                    ))
+                }
                 Button(app.text("editor.delete"), systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -278,6 +396,7 @@ struct EditorScreen: View {
     }
 
     private func unlock(_ pack: StickerPack) {
+        undoStack.record(previous: canvas)
         let keys = Set(pack.items.map(\.itemKey))
         canvas = canvas.clearingLocks(for: keys)
         bridge.replace(canvas: canvas)
@@ -295,6 +414,10 @@ struct EditorScreen: View {
         attachmentImages = photoImages(entry)
         canvas = CanvasItem.decodeJSON(entry.canvasLayoutJSON)
             .clearingLocks(for: app.commerce.ownedStickerIDs())
+        undoStack.reset()
+        bridge.onBeforeCanvasMutation = {
+            undoStack.record(previous: bridge.currentCanvas())
+        }
         bridge.onChange = {
             canvas = bridge.currentCanvas()
             scheduleSave()
@@ -305,10 +428,74 @@ struct EditorScreen: View {
         }
     }
 
+    private func performUndo() {
+        guard let restored = undoStack.undo(current: canvas) else { return }
+        canvas = restored
+        bridge.replace(canvas: canvas)
+        scheduleSave()
+    }
+
+    private func performRedo() {
+        guard let restored = undoStack.redo(current: canvas) else { return }
+        canvas = restored
+        bridge.replace(canvas: canvas)
+        scheduleSave()
+    }
+
+    private func applyTemplate(_ template: JournalTemplate) {
+        guard let entry else { return }
+        undoStack.record(previous: canvas)
+        if !PaperPolicy.isLocked(themeID: template.paperThemeId, isPro: app.commerce.isPro) {
+            entry.paperThemeId = template.paperThemeId
+        }
+        entry.moodStickerId = template.moodStickerId
+        let prompt = template.promptText(language: app.languageCode)
+        if !prompt.isEmpty {
+            let prefix = bridge.plain().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "\n\n"
+            bridge.insert(prefix + prompt)
+        }
+        let owned = app.commerce.ownedStickerIDs()
+        let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
+        for (offset, item) in template.canvas.items.enumerated() {
+            var copy = item
+            copy.id = UUID().uuidString
+            copy.zIndex = baseZ + offset
+            if let stickerId = copy.stickerId {
+                copy.isPreviewLocked = !owned.contains(stickerId)
+            }
+            canvas.items.append(copy)
+        }
+        updateCanvas()
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
+    }
+
+    private func applyCombo(_ combo: SavedCollageCombo) {
+        undoStack.record(previous: canvas)
+        let owned = app.commerce.ownedStickerIDs()
+        let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
+        var addedIDs: [String] = []
+        for (offset, item) in combo.items.enumerated() {
+            var copy = item
+            copy.id = UUID().uuidString
+            copy.zIndex = baseZ + offset
+            if let stickerId = copy.stickerId, !stickerId.hasPrefix("custom_") {
+                copy.isPreviewLocked = !owned.contains(stickerId)
+            }
+            canvas.items.append(copy)
+            addedIDs.append(copy.id)
+        }
+        updateCanvas()
+        for id in addedIDs {
+            bridge.bouncePiece(id: id)
+        }
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
+    }
+
     private func addNote() {
         let caption = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
         noteText = ""
         guard !caption.isEmpty else { return }
+        undoStack.record(previous: canvas)
         let piece = CanvasItem(
             id: UUID().uuidString,
             type: "sticky_note",
@@ -322,16 +509,19 @@ struct EditorScreen: View {
         canvas.items.append(piece)
         updateCanvas()
         bridge.bouncePiece(id: piece.id)
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
     }
 
     private func moveLayer(_ id: String, front: Bool) {
         guard let index = canvas.items.firstIndex(where: { $0.id == id }) else { return }
+        undoStack.record(previous: canvas)
         let depths = canvas.items.map(\.zIndex)
         canvas.items[index].zIndex = front ? (depths.max() ?? 0) + 1 : (depths.min() ?? 0) - 1
         updateCanvas()
     }
 
     private func removeLayer(_ item: CanvasItem) {
+        undoStack.record(previous: canvas)
         canvas.items.removeAll { $0.id == item.id }
         if let attachment = entry?.attachments?.first(where: { $0.id.uuidString == item.attachmentId }),
            !canvas.items.contains(where: { $0.attachmentId == item.attachmentId }) {
@@ -347,6 +537,7 @@ struct EditorScreen: View {
     }
 
     private func addSticker(_ item: StickerItem, locked: Bool) {
+        undoStack.record(previous: canvas)
         let kind = item.itemKey.hasPrefix("tape_") ? "washi_tape" : "sticker"
         let piece = CanvasItem(
             id: UUID().uuidString,
@@ -363,10 +554,12 @@ struct EditorScreen: View {
         canvas.items.append(piece)
         bridge.replace(canvas: canvas)
         bridge.bouncePiece(id: piece.id)
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
         scheduleSave()
     }
 
     private func addCustomSticker(_ custom: CustomStickerEntry) {
+        undoStack.record(previous: canvas)
         let piece = CanvasItem(
             id: UUID().uuidString,
             type: "sticker",
@@ -382,6 +575,7 @@ struct EditorScreen: View {
         canvas.items.append(piece)
         bridge.replace(canvas: canvas)
         bridge.bouncePiece(id: piece.id)
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
         scheduleSave()
     }
 
@@ -409,6 +603,7 @@ struct EditorScreen: View {
               let thumb = ImageSizing.thumbnail(image) else {
             return
         }
+        undoStack.record(previous: canvas)
         let attachment = JournalMediaAttachment()
         attachment.originalData = image.jpegData(compressionQuality: 0.86)
         attachment.thumbnailData = thumb
@@ -432,6 +627,7 @@ struct EditorScreen: View {
         bridge.view?.images = attachmentImages.merging(stickerImages) { photo, _ in photo }
         updateCanvas()
         bridge.bouncePiece(id: piece.id)
+        soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
     }
 
     private func photoImages(_ entry: JournalEntry) -> [String: UIImage] {
@@ -527,11 +723,15 @@ struct EditorScreen: View {
         if entry.isDraft && !entry.hasContent {
             context.delete(entry)
             guard saveContext() else { return }
-        } else if reward && entry.hasContent {
+            finishDismiss()
+            return
+        }
+        if reward && entry.hasContent {
             if entry.isDraft {
                 entry.isDraft = false
                 guard saveContext() else { entry.isDraft = true; return }
             }
+            var fishEarned = 0
             let today = DateKeys.day(Date(), timeZone: .current)
             if !entry.rewardClaimed, entry.entryDateKey == today {
                 let entries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
@@ -543,15 +743,33 @@ struct EditorScreen: View {
                 )
                 entry.rewardClaimed = true
                 if !saveContext() { entry.rewardClaimed = false }
-                if decision.totalFish > 0 {
-                    app.showToast(app.commerce.remote == nil
-                                  ? app.format("fish.gained", decision.totalFish) : app.text("fish.pending"))
-                }
+                fishEarned = decision.totalFish
                 Task { await app.commerce.flushRewards() }
             }
+            if fishEarned > 0 {
+                soundPlayer.playSFX(.fishChime, quietMode: app.penguin.state.quietMode)
+            }
+            ceremonyIsPending = app.commerce.remote != nil
+            ceremonyFishEarned = fishEarned
+            let bodyText = bridge.plain()
+            let moodId = entry.moodStickerId
+            Task {
+                await penguinNoteService.generateNoteIfEnabled(
+                    entryText: bodyText,
+                    moodKey: moodId,
+                    languageCode: app.languageCode
+                )
+            }
+            return
         }
+        finishDismiss()
+    }
+
+    private func finishDismiss() {
         closing = true
         saveTask?.cancel()
+        dictation.stop()
+        soundPlayer.stopAmbient()
         dismiss()
     }
 

@@ -17,6 +17,7 @@ enum ImageSizing {
 final class ComposerBridge: ObservableObject {
     weak var view: ComposerView?
     var onChange: (() -> Void)?
+    var onBeforeCanvasMutation: (() -> Void)?
     var onTextActivity: (() -> Void)?
     var isDirty = false
 
@@ -55,6 +56,9 @@ struct ComposerRepresentable: UIViewRepresentable {
             bridge.isDirty = true
             bridge.onChange?()
         }
+        view.onBeforeCanvasMutation = {
+            bridge.onBeforeCanvasMutation?()
+        }
         view.onTextActivity = {
             bridge.onTextActivity?()
         }
@@ -77,6 +81,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let placeholder = UILabel()
     var canvas = CanvasDocument.empty
     var onChange: (() -> Void)?
+    var onBeforeCanvasMutation: (() -> Void)?
     var onTextActivity: (() -> Void)?
     var gestureActive = false
     var images: [String: UIImage] = [:]
@@ -332,6 +337,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
         guard let view = gesture.view, bounds.width > 0, var item = item(for: view) else { return }
+        if gesture.state == .began { onBeforeCanvasMutation?() }
         gestureActive = gesture.state != .ended && gesture.state != .cancelled
         let translation = gesture.translation(in: self)
         view.center = CGPoint(x: view.center.x + translation.x, y: view.center.y + translation.y)
@@ -347,6 +353,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
         guard let view = gesture.view, bounds.width > 0, var item = item(for: view) else { return }
+        if gesture.state == .began { onBeforeCanvasMutation?() }
         gestureActive = true
         let next = view.bounds.width * gesture.scale
         let ratio = min(0.8, max(0.12, next / bounds.width))
@@ -365,6 +372,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
 
     @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {
         guard let view = gesture.view, var item = item(for: view) else { return }
+        if gesture.state == .began { onBeforeCanvasMutation?() }
         gestureActive = true
         var degrees = item.rotationDeg + gesture.rotation * 180 / .pi
         if abs(degrees) < 2.5 {
