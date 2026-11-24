@@ -56,6 +56,16 @@ struct FishLedgerView: View {
         case RewardCalculator.streakReason: return app.text("reason.streak")
         case RewardCalculator.welcomeReason: return app.text("reason.welcome")
         case "shop_purchase": return app.text("reason.shop")
+        case "item_purchase": return app.text("progress.reason.item_purchase")
+        case "quest": return app.text("progress.reason.quest")
+        case "achievement": return app.text("progress.reason.achievement")
+        case "gacha_pull": return app.text("progress.reason.gacha_pull")
+        case "gacha_refund": return app.text("progress.reason.gacha_refund")
+        case "friend_greeting": return app.text("progress.reason.friend_greeting")
+        case "adventure_return": return app.text("progress.reason.adventure_return")
+        case "mood_jar": return app.text("progress.reason.mood_jar")
+        case "return_gift": return app.text("progress.reason.return_gift")
+        case "feed_penguin": return app.text("progress.reason.feed_penguin")
         default: return app.text("reason.admin")
         }
     }
