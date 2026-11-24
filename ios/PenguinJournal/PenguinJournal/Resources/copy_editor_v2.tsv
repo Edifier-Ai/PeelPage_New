@@ -1,0 +1,14 @@
+key	en	ja	ko	de	fr	es	zh
+cal.lens.moods	Moods	気分	기분	Stimmungen	Humeurs	Ánimos	心情
+cal.jarTag	%@ Jar	%@の瓶	%@ 병	%@-Glas	Bocal de %@	Frasco de %@	%@罐子
+cal.reportSummary	Mood Report · %d days	気分レポート · %d日	기분 리포트 · %d일	Stimmungsbericht · %d Tage	Bilan · %d jours	Informe · %d días	情绪报告 · %d天
+cal.prevMonth	Previous month	前の月	이전 달	Vorheriger Monat	Mois précédent	Mes anterior	上个月
+cal.nextMonth	Next month	次の月	다음 달	Nächster Monat	Mois suivant	Mes siguiente	下个月
+cal.daySheet.entries	Saved on this day	この日の記録	이 날의 기록	An diesem Tag gespeichert	Enregistré ce jour	Guardado este día	这一天的记录
+cal.daySheet.empty	No pages on this day yet.	この日はまだページがありません。	이 날에는 아직 기록이 없어요.	Noch keine Seite an diesem Tag.	Aucune page ce jour-là.	Aún no hay páginas este día.	这一天还没有写下日记。
+cal.jar.openHint	Tap the jar to shake & peek inside	瓶をタップして中をのぞく	병을 눌러 안을 들여다보세요	Tippe aufs Glas, um hineinzusehen	Touche le bocal pour regarder dedans	Toca el frasco para mirar dentro	点一下玻璃罐，看看这个月的心情
+cal.report.openHint	Open monthly mood report	月間気分レポートを開く	월간 기분 리포트 열기	Monatsbericht öffnen	Ouvrir le bilan mensuel	Abrir informe mensual	打开本月情绪报告
+editor.ceremony.stamped	Stamped & tucked into your journal!	スタンプを押して手帳に収めました！	도장을 꾹 찍어 일기장에 담았어요!	Abgestempelt und im Heft bewahrt!	Tamponné et rangé dans ton journal !	¡Sellado y guardado en tu diario!	盖好印章，收进手账本啦！
+editor.pouch.label	Pencil pouch	ペンケース	필통	Federmäppchen	Trousse	Estuche	笔袋工具栏
+editor.more.tools	Stationery Drawer	文具の引き出し	문구 서랍	Schreibwaren-Schublade	Tiroir papeterie	Cajón de papelería	文具抽屉
+editor.sound.active	Playing	再生中	재생 중	Läuft	En cours	Sonando	播放中
