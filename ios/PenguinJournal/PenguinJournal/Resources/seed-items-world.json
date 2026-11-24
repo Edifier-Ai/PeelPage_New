@@ -1,0 +1,407 @@
+{
+  "items": [
+    {
+      "id": "decor_wallpaper_aurora",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Aurora Night Wallpaper",
+        "zh": "极光夜色壁纸",
+        "ja": "オーロラ壁紙",
+        "ko": "오로라 벽지",
+        "de": "Polarlicht-Tapete",
+        "fr": "Papier peint Aurore",
+        "es": "Papel tapiz Aurora"
+      },
+      "description_i18n": {
+        "en": "Soft pastel ribbons drifting across the cottage walls.",
+        "zh": "温柔的粉紫极光流动在小屋墙面上。",
+        "ja": "やさしいオーロラが揺れる壁紙。",
+        "ko": "부드러운 오로라가 감도는 벽지.",
+        "de": "Sanfte Polarlichter an der Wand.",
+        "fr": "Douces aurores boréales sur les murs.",
+        "es": "Suaves auroras en la pared."
+      },
+      "asset_key": "stk_decor_wallpaper_aurora",
+      "regular_price_fish": 240,
+      "pro_price_fish": 160,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 301,
+      "metadata_json": "{\"slot\":\"wallpaper\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "decor_wallpaper_cozy_wood",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Cozy Cream Paneling",
+        "zh": "暖奶油木饰墙",
+        "ja": "クリーム木壁",
+        "ko": "크림 우드 벽지",
+        "de": "Creme-Holzvertäfelung",
+        "fr": "Boiserie crème",
+        "es": "Panel de madera crema"
+      },
+      "description_i18n": {
+        "en": "Warm cream and sage wainscoting for quiet journaling.",
+        "zh": "温暖奶油与鼠尾草绿的木质护墙板。",
+        "ja": "あたたかなクリーム色の木壁。",
+        "ko": "따뜻한 크림 톤 원목 벽지.",
+        "de": "Warme Creme-Holzwand.",
+        "fr": "Boiserie chaleureuse crème et sauge.",
+        "es": "Panel cálido color crema."
+      },
+      "asset_key": "stk_decor_wallpaper_cozy_wood",
+      "regular_price_fish": 180,
+      "pro_price_fish": 120,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 302,
+      "metadata_json": "{\"slot\":\"wallpaper\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_floor_ice",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Glacier Tile Floor",
+        "zh": "冰川浅蓝地板",
+        "ja": "氷河タイル床",
+        "ko": "빙하 타일 바닥",
+        "de": "Gletscherfliesen",
+        "fr": "Sol carreaux glacier",
+        "es": "Suelo glaciar"
+      },
+      "description_i18n": {
+        "en": "Smooth pale glacier tiles that shimmer gently.",
+        "zh": "泛着柔光的浅蓝冰川方砖。",
+        "ja": "ほのかに輝く氷河の床。",
+        "ko": "은은하게 빛나는 빙하 바닥.",
+        "de": "Sanft schimmernde Eisfliesen.",
+        "fr": "Carreaux glacier doux.",
+        "es": "Baldosas de glaciar suaves."
+      },
+      "asset_key": "stk_decor_floor_ice",
+      "regular_price_fish": 140,
+      "pro_price_fish": 90,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 303,
+      "metadata_json": "{\"slot\":\"floor\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "decor_floor_oak",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Honey Oak Floor",
+        "zh": "蜂蜜橡木地板",
+        "ja": "ハニーオーク床",
+        "ko": "허니 오크 바닥",
+        "de": "Honig-Eichenboden",
+        "fr": "Parquet chêne miel",
+        "es": "Suelo roble miel"
+      },
+      "description_i18n": {
+        "en": "Toasty oak planks that warm up snowy evenings.",
+        "zh": "让雪夜小屋瞬间暖融融的橡木地板。",
+        "ja": "ぬくもりのあるオークの床。",
+        "ko": "포근한 오크 원목 바닥.",
+        "de": "Warmer Eichenholzboden.",
+        "fr": "Parquet chaleureux en chêne.",
+        "es": "Tarima cálida de roble."
+      },
+      "asset_key": "stk_decor_floor_oak",
+      "regular_price_fish": 160,
+      "pro_price_fish": 110,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 304,
+      "metadata_json": "{\"slot\":\"floor\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_window_arch",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Arched Sky Window",
+        "zh": "拱形观景窗",
+        "ja": "アーチ窓",
+        "ko": "아치형 창문",
+        "de": "Bogenfenster",
+        "fr": "Fenêtre cintrée",
+        "es": "Ventana en arco"
+      },
+      "description_i18n": {
+        "en": "Frames the live sky, aurora, and snowfall outside.",
+        "zh": "把窗外的昼夜天光与雪景框成一幅画。",
+        "ja": "空や雪景色を映すアーチ窓。",
+        "ko": "바깥 하늘과 눈을 담는 아치형 창.",
+        "de": "Zeigt Himmel und Schnee draußen.",
+        "fr": "Encadre le ciel et la neige.",
+        "es": "Enmarca el cielo y la nieve."
+      },
+      "asset_key": "stk_decor_window_arch",
+      "regular_price_fish": 220,
+      "pro_price_fish": 150,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 305,
+      "metadata_json": "{\"slot\":\"window\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "decor_window_porthole",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Brass Porthole Window",
+        "zh": "黄铜舷窗",
+        "ja": "丸い真鍮窓",
+        "ko": "황동 둥근 창",
+        "de": "Messing-Bullauge",
+        "fr": "Hublot en laiton",
+        "es": "Ojo de buey"
+      },
+      "description_i18n": {
+        "en": "A cozy explorer porthole overlooking Antarctica.",
+        "zh": "像极地探险船一样的圆圆黄铜舷窗。",
+        "ja": "南極を望む丸い探検窓。",
+        "ko": "남극을 내다보는 둥근 탐험 창.",
+        "de": "Gemütliches Entdecker-Bullauge.",
+        "fr": "Hublot d'explorateur polaire.",
+        "es": "Ventana redonda de explorador."
+      },
+      "asset_key": "stk_decor_window_porthole",
+      "regular_price_fish": 260,
+      "pro_price_fish": 170,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 306,
+      "metadata_json": "{\"slot\":\"window\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_rug_cream",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Woven Cream Rug",
+        "zh": "奶油编织地毯",
+        "ja": "クリームラグ",
+        "ko": "크림 러그",
+        "de": "Gewebter Teppich",
+        "fr": "Tapis tissé crème",
+        "es": "Alfombra tejida crema"
+      },
+      "description_i18n": {
+        "en": "Soft oval rug right under your penguin's feet.",
+        "zh": "踩上去软绵绵的椭圆编织地毯。",
+        "ja": "ふわふわの丸いラグ。",
+        "ko": "폭신한 크림색 원형 러그.",
+        "de": "Weicher ovaler Teppich.",
+        "fr": "Doux tapis ovale.",
+        "es": "Suave alfombra ovalada."
+      },
+      "asset_key": "stk_decor_rug_cream",
+      "regular_price_fish": 90,
+      "pro_price_fish": 60,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 307,
+      "metadata_json": "{\"slot\":\"rug\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_desk_birch",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Birch Writing Desk",
+        "zh": "白桦手账书桌",
+        "ja": "白樺の机",
+        "ko": "자작나무 책상",
+        "de": "Birkenschreibtisch",
+        "fr": "Bureau en bouleau",
+        "es": "Escritorio de abedul"
+      },
+      "description_i18n": {
+        "en": "A tidy little desk for fountain pens and postcards.",
+        "zh": "摆满钢笔和明信片的小巧白桦书桌。",
+        "ja": "ペンと葉書を置く小さな机。",
+        "ko": "만년필과 엽서를 두는 작은 책상.",
+        "de": "Kleiner Schreibtisch für Postkarten.",
+        "fr": "Petit bureau pour vos cartes postales.",
+        "es": "Pequeño escritorio para postales."
+      },
+      "asset_key": "stk_decor_desk_birch",
+      "regular_price_fish": 200,
+      "pro_price_fish": 140,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 308,
+      "metadata_json": "{\"slot\":\"desk\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_lamp_warm",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Warm Table Lamp",
+        "zh": "暖光小台灯",
+        "ja": "あたたかいランプ",
+        "ko": "따뜻한 탁상 스탠드",
+        "de": "Warme Tischlampe",
+        "fr": "Lampe de chevet douce",
+        "es": "Lámpara cálida"
+      },
+      "description_i18n": {
+        "en": "Casts a gentle honey glow after sunset.",
+        "zh": "天黑后自动点亮温柔的琥珀光晕。",
+        "ja": "夜にやさしく灯るランプ。",
+        "ko": "밤이 되면 은은하게 켜지는 조명.",
+        "de": "Leuchtet abends sanft.",
+        "fr": "Diffuse une lumière dorée le soir.",
+        "es": "Ilumina suavemente al anochecer."
+      },
+      "asset_key": "stk_decor_lamp_warm",
+      "regular_price_fish": 120,
+      "pro_price_fish": 80,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 309,
+      "metadata_json": "{\"slot\":\"lamp\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "decor_plant_fern",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Potted Frost Fern",
+        "zh": "霜叶小蕨盆栽",
+        "ja": "シダの鉢植え",
+        "ko": "작은 고사리 화분",
+        "de": "Topffarn",
+        "fr": "Fougère en pot",
+        "es": "Helecho en maceta"
+      },
+      "description_i18n": {
+        "en": "A cheerful touch of sage green in the corner.",
+        "zh": "给角落增添一抹清新鼠尾草绿。",
+        "ja": "お部屋に彩りを添える観葉植物。",
+        "ko": "방 구석에 생기를 더하는 화분.",
+        "de": "Frisches Grün für die Ecke.",
+        "fr": "Une touche de verdure apaisante.",
+        "es": "Un toque verde para tu rincón."
+      },
+      "asset_key": "stk_decor_plant_fern",
+      "regular_price_fish": 80,
+      "pro_price_fish": 60,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 310,
+      "metadata_json": "{\"slot\":\"plant\",\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "decor_shelf_jar",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Mood Jar Display Shelf",
+        "zh": "心情罐陈列架",
+        "ja": "ムード瓶の棚",
+        "ko": "감정 병 선반",
+        "de": "Stimmungsglas-Regal",
+        "fr": "Étagère à bocaux",
+        "es": "Estante de frascos"
+      },
+      "description_i18n": {
+        "en": "Showcases miniature mood jars and travel keepsakes.",
+        "zh": "把迷你心情罐和南极纪念品摆在墙上。",
+        "ja": "思い出の瓶を飾る棚。",
+        "ko": "감정 병과 기념품을 진열하는 선반.",
+        "de": "Präsentiert Erinnerungsgläser.",
+        "fr": "Expose vos bocaux d'humeur.",
+        "es": "Muestra tus frascos de ánimo."
+      },
+      "asset_key": "stk_decor_shelf_jar",
+      "regular_price_fish": 520,
+      "pro_price_fish": 360,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 311,
+      "metadata_json": "{\"slot\":\"shelf\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "bundle_aurora_cottage",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Aurora Cottage Set",
+        "zh": "极光小屋主题套装",
+        "ja": "オーロラコテージセット",
+        "ko": "오로라 오두막 세트",
+        "de": "Polarlicht-Hütten-Set",
+        "fr": "Pack Chalet Aurore",
+        "es": "Set Cabaña Aurora"
+      },
+      "description_i18n": {
+        "en": "Complete set: Aurora Wallpaper, Glacier Floor, Arched Window, Warm Lamp & Shelf.",
+        "zh": "整套包含极光壁纸、冰川地板、拱形窗、暖光台灯与陈列架。",
+        "ja": "オーロラ壁紙・床・窓・ランプ・棚のフルセット。",
+        "ko": "오로라 벽지, 바닥, 창문, 조명, 선반 풀세트.",
+        "de": "Komplettset mit Tapete, Boden, Fenster, Lampe & Regal.",
+        "fr": "Ensemble complet chalet aurore.",
+        "es": "Conjunto completo Cabaña Aurora."
+      },
+      "asset_key": "stk_decor_wallpaper_aurora",
+      "regular_price_fish": 980,
+      "pro_price_fish": 800,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 320,
+      "metadata_json": "{\"item_ids\":[\"decor_wallpaper_aurora\",\"decor_floor_ice\",\"decor_window_arch\",\"decor_lamp_warm\",\"decor_shelf_jar\"],\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "bundle_woodland_hygge",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Hygge Cabin Set",
+        "zh": "暖木小屋主题套装",
+        "ja": "ヒュッゲキャビンセット",
+        "ko": "휘게 오두막 세트",
+        "de": "Hygge-Hütten-Set",
+        "fr": "Pack Cabane Hygge",
+        "es": "Set Cabaña Hygge"
+      },
+      "description_i18n": {
+        "en": "Complete set: Cream Paneling, Honey Oak Floor, Porthole, Cream Rug, Birch Desk & Fern.",
+        "zh": "整套包含木饰墙、橡木地板、黄铜舷窗、编织地毯、白桦书桌与小蕨盆栽。",
+        "ja": "木壁・オーク床・丸窓・ラグ・机・鉢植えのセット。",
+        "ko": "원목 벽지, 오크 바닥, 둥근 창, 러그, 책상, 화분 세트.",
+        "de": "Gemütliches Holz-Komplettset.",
+        "fr": "Ensemble complet cabane chaleureuse.",
+        "es": "Conjunto completo Cabaña Hygge."
+      },
+      "asset_key": "stk_decor_wallpaper_cozy_wood",
+      "regular_price_fish": 880,
+      "pro_price_fish": 800,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 321,
+      "metadata_json": "{\"item_ids\":[\"decor_wallpaper_cozy_wood\",\"decor_floor_oak\",\"decor_window_porthole\",\"decor_rug_cream\",\"decor_desk_birch\",\"decor_plant_fern\"],\"theme_tag\":\"hygge\"}"
+    }
+  ]
+}

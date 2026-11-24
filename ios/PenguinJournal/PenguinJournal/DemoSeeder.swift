@@ -16,6 +16,12 @@ enum DemoSeeder {
         return true
     }
 
+    static var launchRouteURL: URL? {
+        let args = CommandLine.arguments
+        guard let idx = args.firstIndex(of: "-peelRoute"), idx + 1 < args.count else { return nil }
+        return URL(string: args[idx + 1])
+    }
+
     @MainActor
     static func seedIfNeeded(app: AppModel) {
         guard isDemoLaunch else { return }
