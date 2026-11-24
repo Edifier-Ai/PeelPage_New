@@ -14,6 +14,7 @@ struct CalendarScreen: View {
     @State private var month = Date()
     @State private var lens = 0
     @State private var showJar = false
+    @State private var showReport = false
     @State private var selectedDay: String?
     @State private var nextEntry: UUID?
 
@@ -33,6 +34,16 @@ struct CalendarScreen: View {
                         .font(.system(size: 34, weight: .semibold, design: .rounded))
                         .foregroundStyle(Palette.ink)
                     Spacer()
+                    Button { showReport = true } label: {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(width: 44, height: 44)
+                            .background(Palette.surface, in: Circle())
+                            .overlay(Circle().strokeBorder(Palette.line))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(app.text("journal.report.title"))
                     FishChip(amount: app.commerce.balance) { app.showLedger = true }
                 }
                 .padding(.horizontal, 16)
@@ -66,14 +77,23 @@ struct CalendarScreen: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                Button(app.text("cal.jar")) { showJar = true }
-                    .buttonStyle(PaperButtonStyle())
-                    .padding(.horizontal, 16)
+                HStack(spacing: 10) {
+                    Button(app.text("cal.jar")) { showJar = true }
+                        .buttonStyle(PaperButtonStyle())
+                    Button(app.text("journal.report.title")) { showReport = true }
+                        .buttonStyle(PaperButtonStyle(role: .quiet))
+                }
+                .padding(.horizontal, 16)
                 if monthEntries.isEmpty {
-                    Text(app.text("cal.empty"))
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .padding(.horizontal, 16)
+                    EmptyStage(
+                        asset: .emptyJournal,
+                        title: app.text("journal.cal.emptyTitle"),
+                        bodyText: app.text("cal.empty"),
+                        actionTitle: app.text("journal.cal.writeToday")
+                    ) {
+                        open(JournalStore.createToday(in: context))
+                    }
+                    .padding(.horizontal, 16)
                 }
                 Spacer()
             }
@@ -84,6 +104,7 @@ struct CalendarScreen: View {
                 nextEntry = nil
                 selectedDay = nil
                 showJar = false
+                showReport = false
             }
         }
         .sheet(isPresented: Binding(get: { selectedDay != nil }, set: { if !$0 { selectedDay = nil } }), onDismiss: {
@@ -127,7 +148,13 @@ struct CalendarScreen: View {
             }
         }
         .sheet(isPresented: $showJar) {
-            StickerJarView(monthKey: monthKey, entries: monthEntries)
+            StickerJarView(monthKey: monthKey, entries: monthEntries) { entryID in
+                showJar = false
+                open(entryID)
+            }
+        }
+        .sheet(isPresented: $showReport) {
+            ReportView(entries: entries, selectedMonth: month)
         }
     }
 
@@ -229,30 +256,206 @@ struct StickerJarView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let monthKey: String
     let entries: [JournalEntry]
+    var onOpenEntry: ((UUID) -> Void)? = nil
+
     @Query private var records: [StickerJarRecord]
     @State private var motion = CMMotionManager()
+    @State private var tappedEntry: JournalEntry?
+    @State private var showMonthCard = false
+    @State private var claiming = false
+
+    private static let claimedMonthsKey = "peel.jar.claimedMonths"
+
+    private var isMonthClaimed: Bool {
+        let claimed = UserDefaults.standard.stringArray(forKey: Self.claimedMonthsKey) ?? []
+        return claimed.contains(monthKey)
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 10) {
                 if jarItems.isEmpty {
                     EmptyStage(asset: .emptyJournal, title: app.text("cal.jar"), bodyText: app.text("cal.jarEmpty"))
                 } else {
-                    JarRepresentable(items: jarItems, motion: motion, paused: app.editorOpen || reduceMotion) { settled in
-                        save(settled)
+                    Text(app.text("journal.jar.tapHint"))
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .padding(.top, 4)
+
+                    JarRepresentable(
+                        items: jarItems,
+                        motion: motion,
+                        paused: app.editorOpen || reduceMotion,
+                        onTapEntry: { id in
+                            if let match = entries.first(where: { $0.id == id }) {
+                                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                                tappedEntry = match
+                            }
+                        },
+                        onSettle: { settled in
+                            save(settled)
+                        }
+                    )
+
+                    if let preview = tappedEntry {
+                        snippetPreviewCard(preview)
+                            .padding(.horizontal, 16)
                     }
+
+                    HStack(spacing: 10) {
+                        Button(app.text("journal.jar.monthCard")) {
+                            showMonthCard = true
+                        }
+                        .buttonStyle(PaperButtonStyle(role: .quiet))
+
+                        if entries.count >= 5 {
+                            Button(app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward")) {
+                                Task { await claimMonthlyReward() }
+                            }
+                            .buttonStyle(PaperButtonStyle())
+                            .disabled(isMonthClaimed || claiming)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
                 }
             }
+            .background(Palette.canvas)
             .navigationTitle(app.text("cal.jar"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { dismiss() }
                 }
             }
+            .sheet(isPresented: $showMonthCard) {
+                monthlyJarCardSheet
+            }
         }
         .onDisappear { motion.stopDeviceMotionUpdates() }
+    }
+
+    private func snippetPreviewCard(_ entry: JournalEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                StickerArtwork(
+                    name: entry.moodStickerId,
+                    label: "",
+                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                )
+                .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.entryDateKey)
+                        .font(.system(.caption, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Palette.inkSecondary)
+                    Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                        .font(.system(.headline, design: .rounded))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button {
+                    tappedEntry = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Palette.inkTertiary)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !entry.plainTextPreview.isEmpty {
+                Text(entry.plainTextPreview)
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(3)
+            }
+
+            if let onOpenEntry {
+                Button(app.text("journal.jar.openEntry")) {
+                    onOpenEntry(entry.id)
+                }
+                .font(.system(.footnote, design: .rounded, weight: .semibold))
+                .foregroundStyle(Palette.lavender)
+            }
+        }
+        .padding(14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
+    }
+
+    private var monthlyJarCardSheet: some View {
+        let topMood = Dictionary(grouping: entries, by: \.moodStickerId)
+            .max { $0.value.count < $1.value.count }?.key ?? "stk_mood_happy"
+        let uniqueMoods = Array(Set(entries.map(\.moodStickerId)))
+
+        return NavigationStack {
+            VStack(spacing: 18) {
+                VStack(spacing: 12) {
+                    Text(monthKey)
+                        .font(.system(.caption, design: .rounded, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Palette.inkSecondary)
+                    StickerArtwork(
+                        name: topMood,
+                        label: "",
+                        tint: Color(MoodCatalog.colorName(for: topMood))
+                    )
+                    .frame(width: 76, height: 76)
+                    Text(String(format: app.text("journal.jar.count"), locale: Locale(identifier: app.languageCode), entries.count))
+                        .font(.system(.title3, design: .rounded, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                    HStack(spacing: 8) {
+                        ForEach(uniqueMoods.prefix(6), id: \.self) { moodID in
+                            StickerArtwork(
+                                name: moodID,
+                                label: "",
+                                tint: Color(MoodCatalog.colorName(for: moodID))
+                            )
+                            .frame(width: 34, height: 34)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .background(Color("butterSoft"), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line))
+
+                Button(app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward")) {
+                    Task { await claimMonthlyReward() }
+                }
+                .buttonStyle(PaperButtonStyle())
+                .disabled(isMonthClaimed || claiming)
+
+                Spacer()
+            }
+            .padding(20)
+            .background(Palette.canvas)
+            .navigationTitle(app.text("journal.jar.monthCard"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) { showMonthCard = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func claimMonthlyReward() async {
+        guard !isMonthClaimed, !claiming else { return }
+        claiming = true
+        defer { claiming = false }
+        if let grant = await app.commerce.claimReward(reason: "mood_jar", ref: monthKey) {
+            var claimed = UserDefaults.standard.stringArray(forKey: Self.claimedMonthsKey) ?? []
+            if !claimed.contains(monthKey) {
+                claimed.append(monthKey)
+                UserDefaults.standard.set(claimed, forKey: Self.claimedMonthsKey)
+            }
+            app.showToast(app.format("fish.gained", grant.delta))
+        }
     }
 
     private var jarItems: [JarPiece] {
@@ -299,6 +502,7 @@ struct JarRepresentable: UIViewRepresentable {
     var items: [JarPiece]
     var motion: CMMotionManager
     var paused: Bool
+    var onTapEntry: (UUID) -> Void
     var onSettle: ([JarPiece]) -> Void
 
     func makeUIView(context: Context) -> SKView {
@@ -306,6 +510,7 @@ struct JarRepresentable: UIViewRepresentable {
         let scene = JarScene(size: CGSize(width: 390, height: 640))
         scene.scaleMode = .resizeFill
         scene.backgroundColor = .clear
+        scene.onTapEntry = onTapEntry
         view.presentScene(scene)
         scene.drop(items)
         return view
@@ -314,6 +519,7 @@ struct JarRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: SKView, context: Context) {
         guard let scene = uiView.scene as? JarScene else { return }
         scene.isPaused = paused
+        scene.onTapEntry = onTapEntry
         if paused {
             motion.stopDeviceMotionUpdates()
         } else if motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive {
@@ -340,6 +546,21 @@ struct JarRepresentable: UIViewRepresentable {
 }
 
 final class JarScene: SKScene {
+    var onTapEntry: ((UUID) -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first else { return }
+        let location = touch.location(in: self)
+        for node in nodes(at: location) {
+            if let name = node.name,
+               let idString = name.split(separator: "|", maxSplits: 1).first,
+               let uuid = UUID(uuidString: String(idString)) {
+                onTapEntry?(uuid)
+                return
+            }
+        }
+    }
+
     func drop(_ items: [JarPiece]) {
         removeAllChildren()
         physicsBody = SKPhysicsBody(edgeLoopFrom: CGRect(x: 24, y: 40, width: size.width - 48, height: size.height - 120))
