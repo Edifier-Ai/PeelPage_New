@@ -6,6 +6,35 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		BB0000000000000000000001 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000002 /* WidgetSnapshotStore.swift */; };
+		BB0000000000000000000003 /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000004 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		BB0000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA000000000000000000000B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BB0000000000000000000006;
+			remoteInfo = PeelPageWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		BB0000000000000000000007 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BB0000000000000000000003 /* PeelPageWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		AA0000000000000000000006 /* PenguinJournal.app */ = {
 			isa = PBXFileReference;
@@ -13,6 +42,19 @@
 			includeInIndex = 0;
 			path = PenguinJournal.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		BB0000000000000000000004 /* PeelPageWidgets.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = PeelPageWidgets.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		BB0000000000000000000002 /* WidgetSnapshotStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PenguinJournal/WidgetSnapshotStore.swift;
+			sourceTree = "<group>";
 		};
 /* End PBXFileReference section */
 
@@ -23,6 +65,14 @@
 				PenguinJournal.entitlements,
 			);
 			target = AA0000000000000000000002 /* PenguinJournal */;
+		};
+		BB0000000000000000000008 /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				PeelPageWidgets.entitlements,
+			);
+			target = BB0000000000000000000006 /* PeelPageWidgets */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -35,10 +85,25 @@
 			path = PenguinJournal;
 			sourceTree = "<group>";
 		};
+		BB0000000000000000000009 /* PeelPageWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BB0000000000000000000008 /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */,
+			);
+			path = PeelPageWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		AA0000000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB0000000000000000000010 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -52,6 +117,8 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000001 /* PenguinJournal */,
+				BB0000000000000000000009 /* PeelPageWidgets */,
+				BB0000000000000000000002 /* WidgetSnapshotStore.swift */,
 				AA0000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -60,6 +127,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000006 /* PenguinJournal.app */,
+				BB0000000000000000000004 /* PeelPageWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -74,10 +142,12 @@
 				AA0000000000000000000008 /* Sources */,
 				AA0000000000000000000003 /* Frameworks */,
 				AA0000000000000000000009 /* Resources */,
+				BB0000000000000000000007 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				BB0000000000000000000011 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				AA0000000000000000000001 /* PenguinJournal */,
@@ -90,6 +160,28 @@
 			productReference = AA0000000000000000000006 /* PenguinJournal.app */;
 			productType = "com.apple.product-type.application";
 		};
+		BB0000000000000000000006 /* PeelPageWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB0000000000000000000012 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */;
+			buildPhases = (
+				BB0000000000000000000013 /* Sources */,
+				BB0000000000000000000010 /* Frameworks */,
+				BB0000000000000000000014 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				BB0000000000000000000009 /* PeelPageWidgets */,
+			);
+			name = PeelPageWidgets;
+			packageProductDependencies = (
+			);
+			productName = PeelPageWidgets;
+			productReference = BB0000000000000000000004 /* PeelPageWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -100,6 +192,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					AA0000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					BB0000000000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -128,12 +223,20 @@
 			projectRoot = "";
 			targets = (
 				AA0000000000000000000002 /* PenguinJournal */,
+				BB0000000000000000000006 /* PeelPageWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		AA0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB0000000000000000000014 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -150,7 +253,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB0000000000000000000013 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0000000000000000000001 /* WidgetSnapshotStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BB0000000000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BB0000000000000000000006 /* PeelPageWidgets */;
+			targetProxy = BB0000000000000000000005 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		AA0000000000000000000010 /* Debug */ = {
@@ -255,9 +374,76 @@
 			};
 			name = Release;
 		};
+		BB0000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		BB0000000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		BB0000000000000000000012 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0000000000000000000015 /* Debug */,
+				BB0000000000000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "PenguinJournal" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

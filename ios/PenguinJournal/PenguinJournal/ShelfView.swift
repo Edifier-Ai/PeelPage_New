@@ -3,6 +3,9 @@ import CryptoKit
 import Security
 import SwiftData
 import SwiftUI
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 struct ShelfView: View {
     @Environment(AppModel.self) private var app
@@ -11,7 +14,12 @@ struct ShelfView: View {
     @State private var shopStickerKey: String?
     @State private var showPrivacy = false
     @State private var confirmErase = false
+    @State private var showRenameAlert = false
+    @State private var renameDraft = ""
     @State private var appleNonce = ""
+    @State private var scheduler = NotificationScheduler.shared
+    @State private var analytics = AnalyticsService.shared
+    @State private var appleIntelligenceEnabled = UserDefaults.standard.bool(forKey: "peel.ai.penguinNote.enabled")
 
     private let languages: [(String, String)] = [
         ("en", "English"),
@@ -38,6 +46,7 @@ struct ShelfView: View {
                 }
                 .buttonStyle(.plain)
                 languageRow
+                companionSettingsSection
                 rowButton(app.text("shelf.privacy"), detail: UserDefaults.standard.bool(forKey: "peel.lock.on") ? app.text("privacy.enable") : nil, asset: .navJournal) {
                     showPrivacy = true
                 }
@@ -76,6 +85,9 @@ struct ShelfView: View {
             }
             .padding(16)
         }
+        .task {
+            await scheduler.refreshAuthorizationStatus()
+        }
         .sheet(isPresented: $showShop, onDismiss: {
             if let key = shopStickerKey {
                 shopStickerKey = nil
@@ -97,12 +109,194 @@ struct ShelfView: View {
         .sheet(isPresented: $showPrivacy) {
             PrivacySheet()
         }
+        .alert(app.text("platform.shelf.renameTitle"), isPresented: $showRenameAlert) {
+            TextField(app.text("platform.shelf.renamePlaceholder"), text: $renameDraft)
+            Button(app.text("common.save")) {
+                let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                app.penguin.state.name = String(trimmed.prefix(24))
+                app.penguin.save()
+                var snap = WidgetSnapshotStore.load()
+                snap.penguinName = app.penguin.state.name
+                WidgetSnapshotStore.save(snap)
+                if scheduler.isEnabled {
+                    Task {
+                        _ = await scheduler.setDailyReminder(
+                            enabled: true,
+                            penguinName: app.penguin.state.name,
+                            languageCode: app.languageCode,
+                            quietMode: app.penguin.state.quietMode
+                        )
+                    }
+                }
+            }
+            Button(app.text("common.cancel"), role: .cancel) {}
+        }
         .confirmationDialog(app.text("shelf.deleteAll"), isPresented: $confirmErase, titleVisibility: .visible) {
             Button(app.text("common.delete"), role: .destructive) { eraseJournal() }
             Button(app.text("common.cancel"), role: .cancel) {}
         } message: {
             Text(app.text("shelf.deleteAllBody"))
         }
+    }
+
+    private var companionSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(app.text("platform.shelf.companionSection"))
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .foregroundStyle(Palette.inkSecondary)
+
+            rowButton(
+                app.text("platform.shelf.renamePenguin"),
+                detail: app.penguin.state.name,
+                asset: .penguinIdle
+            ) {
+                renameDraft = app.penguin.state.name
+                showRenameAlert = true
+            }
+
+            settingsCard {
+                Toggle(isOn: Binding(
+                    get: { app.penguin.state.quietMode },
+                    set: { enabled in
+                        app.penguin.state.quietMode = enabled
+                        app.penguin.save()
+                        var snap = WidgetSnapshotStore.load()
+                        snap.quietMode = enabled
+                        WidgetSnapshotStore.save(snap)
+                        if scheduler.isEnabled {
+                            Task {
+                                _ = await scheduler.setDailyReminder(
+                                    enabled: true,
+                                    penguinName: app.penguin.state.name,
+                                    languageCode: app.languageCode,
+                                    quietMode: enabled
+                                )
+                            }
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.text("platform.shelf.quietMode"))
+                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(app.text("platform.shelf.quietModeHint"))
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+                .tint(Palette.lavender)
+            }
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(isOn: Binding(
+                        get: { scheduler.isEnabled },
+                        set: { enabled in
+                            Task {
+                                _ = await scheduler.setDailyReminder(
+                                    enabled: enabled,
+                                    penguinName: app.penguin.state.name,
+                                    languageCode: app.languageCode,
+                                    quietMode: app.penguin.state.quietMode
+                                )
+                            }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(app.text("platform.shelf.notifications"))
+                                .font(.system(.body, design: .rounded).weight(.semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(app.text("platform.shelf.notificationsHint"))
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    .tint(Palette.lavender)
+
+                    if scheduler.isEnabled {
+                        DatePicker(
+                            app.text("platform.shelf.notificationsTime"),
+                            selection: Binding(
+                                get: { scheduler.reminderDate },
+                                set: { newDate in
+                                    scheduler.reminderDate = newDate
+                                    Task {
+                                        _ = await scheduler.setDailyReminder(
+                                            enabled: true,
+                                            penguinName: app.penguin.state.name,
+                                            languageCode: app.languageCode,
+                                            quietMode: app.penguin.state.quietMode
+                                        )
+                                    }
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundStyle(Palette.ink)
+
+                        Toggle(app.text("platform.shelf.notificationsAdventure"), isOn: $scheduler.adventureEnabled)
+                            .font(.system(.subheadline, design: .rounded))
+                            .tint(Palette.lavender)
+                    }
+
+                    if scheduler.authorizationStatus == .denied {
+                        Text(app.text("platform.shelf.notificationsDenied"))
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Palette.coral)
+                    }
+                }
+            }
+
+            settingsCard {
+                Toggle(isOn: $analytics.isOptedOut) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.text("platform.shelf.analyticsOptOut"))
+                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(app.text("platform.shelf.analyticsHint"))
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+                .tint(Palette.lavender)
+            }
+
+            appleIntelligenceRow
+        }
+    }
+
+    @ViewBuilder
+    private var appleIntelligenceRow: some View {
+        #if canImport(FoundationModels)
+        if #available(iOS 26, *), SystemLanguageModel.default.availability == .available {
+            settingsCard {
+                Toggle(isOn: $appleIntelligenceEnabled) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.text("platform.shelf.appleIntelligence"))
+                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(app.text("platform.shelf.appleIntelligenceHint"))
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+                .tint(Palette.lavender)
+                .onChange(of: appleIntelligenceEnabled) { _, newValue in
+                    UserDefaults.standard.set(newValue, forKey: "peel.ai.penguinNote.enabled")
+                }
+            }
+        }
+        #endif
+    }
+
+    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
     private var languageRow: some View {
