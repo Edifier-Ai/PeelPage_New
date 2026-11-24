@@ -12,6 +12,7 @@ final class AppModel {
     private(set) var cloudSyncOn = false
     var commerce: CommerceService
     var penguin: PenguinStore
+    var flights = FlightCoordinator()
     var languageCode: String
     var editorOpen = false
     var isLocked = false
@@ -45,6 +46,7 @@ final class AppModel {
         commerce = service
         penguin = penguinStore
         languageCode = code
+        PeelHaptics.isQuietMode = penguinStore.state.quietMode
         if UserDefaults.standard.bool(forKey: "peel.lock.on"), PrivacyPIN.hasPIN {
             isLocked = true
         }

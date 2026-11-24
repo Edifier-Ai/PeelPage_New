@@ -18,6 +18,16 @@ enum Palette {
     static let line = Color("borderSubtle")
     static let shadow = Color("shadowWarm")
     static let kraft = Color("paperKraft")
+    static let paperCream = Color("paperCream")
+    static let woodWarm = Color("woodWarm")
+    static let woodDark = Color("woodDark")
+    static let stitchLine = Color("stitchLine")
+    static let waxSage = Color("waxSage")
+    static let cottageGlow = Color("cottageGlow")
+    static let butterSoft = Color("butterSoft")
+    static let lavenderSoft = Color("lavenderSoft")
+    static let sageSoft = Color("sageSoft")
+    static let glacierSoft = Color("glacierSoft")
 }
 
 enum UIStickerAsset: String, CaseIterable, Identifiable {
@@ -177,10 +187,13 @@ struct StickerPressStyle: ButtonStyle {
             .rotationEffect(.degrees(configuration.isPressed ? 0 : 0))
             .saturation(dimWhenIdle && !selected ? 0.55 : 1)
             .opacity(dimWhenIdle && !selected ? 0.72 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.65), value: configuration.isPressed)
+            .animation(
+                PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: PeelHaptics.isQuietMode),
+                value: configuration.isPressed
+            )
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed {
-                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                    PeelHaptics.soft()
                 }
             }
     }
@@ -299,16 +312,17 @@ struct FishChip: View {
             HStack(spacing: 6) {
                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 22, height: 22))
                 Text("\(amount)")
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit())
+                    .font(PeelTypography.fishDigits)
                     .foregroundStyle(Palette.ink)
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
-            .background(Palette.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+            .background(Palette.paperCream, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.7), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)
+        .flightAnchor(.fishChip)
         .accessibilityLabel("\(amount)")
     }
 }
@@ -317,38 +331,66 @@ struct PaperBackground: View {
     let themeID: String
 
     var body: some View {
-        Canvas { context, size in
-            let base: Color = themeID == "paper_kraft" ? Palette.kraft : Palette.surface
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
-            if themeID == "paper_sage_grid" {
-                var path = Path()
-                let step: CGFloat = 28
-                var x: CGFloat = 0
-                while x <= size.width {
-                    path.move(to: CGPoint(x: x, y: 0))
-                    path.addLine(to: CGPoint(x: x, y: size.height))
-                    x += step
-                }
-                var y: CGFloat = 0
-                while y <= size.height {
-                    path.move(to: CGPoint(x: 0, y: y))
-                    path.addLine(to: CGPoint(x: size.width, y: y))
-                    y += step
-                }
-                context.stroke(path, with: .color(Palette.sage.opacity(0.35)), lineWidth: 0.6)
-            } else if themeID == "paper_polar_dots" {
-                let step: CGFloat = 22
-                var y: CGFloat = 16
-                while y < size.height {
-                    var x: CGFloat = 16
-                    while x < size.width {
-                        let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 3, height: 3))
-                        context.fill(dot, with: .color(Palette.polar.opacity(0.45)))
+        ZStack {
+            Canvas { context, size in
+                let base: Color = themeID == "paper_kraft" ? Palette.kraft : Palette.paperCream
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
+
+                if themeID == "paper_sage_grid" {
+                    var path = Path()
+                    let step: CGFloat = 28
+                    var x: CGFloat = 0
+                    while x <= size.width {
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: size.height))
                         x += step
                     }
-                    y += step
+                    var y: CGFloat = 0
+                    while y <= size.height {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: size.width, y: y))
+                        y += step
+                    }
+                    context.stroke(path, with: .color(Palette.waxSage.opacity(0.28)), lineWidth: 0.65)
+                } else if themeID == "paper_polar_dots" {
+                    let step: CGFloat = 22
+                    var y: CGFloat = 16
+                    while y < size.height {
+                        var x: CGFloat = 16
+                        while x < size.width {
+                            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.8, height: 2.8))
+                            context.fill(dot, with: .color(Palette.polar.opacity(0.42)))
+                            x += step
+                        }
+                        y += step
+                    }
+                } else if themeID == "paper_kraft" {
+                    var lines = Path()
+                    let step: CGFloat = 30
+                    var y: CGFloat = 28
+                    while y < size.height {
+                        lines.move(to: CGPoint(x: 0, y: y))
+                        lines.addLine(to: CGPoint(x: size.width, y: y))
+                        y += step
+                    }
+                    context.stroke(lines, with: .color(Palette.woodDark.opacity(0.14)), lineWidth: 0.6)
+                } else {
+                    // Warm cotton cream default (`paper_cream_default`): gentle tactile dot grid
+                    let step: CGFloat = 22
+                    var y: CGFloat = 16
+                    while y < size.height {
+                        var x: CGFloat = 16
+                        while x < size.width {
+                            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.3, height: 2.3))
+                            context.fill(dot, with: .color(Palette.stitchLine.opacity(0.42)))
+                            x += step
+                        }
+                        y += step
+                    }
                 }
             }
+
+            PaperGrainOverlay(opacity: themeID == "paper_kraft" ? 0.08 : 0.055)
         }
     }
 }

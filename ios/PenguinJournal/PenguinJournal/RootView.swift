@@ -18,7 +18,9 @@ struct RootView: View {
     var body: some View {
         let _ = app.commerce.snapshot
         ZStack {
-            Palette.canvas.ignoresSafeArea()
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.04))
+                .ignoresSafeArea()
             VStack(spacing: 0) {
                 Group {
                     switch tab {
@@ -59,19 +61,34 @@ struct RootView: View {
             if let toast = app.toast {
                 VStack {
                     Text(toast)
-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .font(PeelTypography.body(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
-                        .background(Palette.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                        .background(Palette.paperCream, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                        .shadow(color: Palette.shadow.opacity(0.14), radius: 8, y: 3)
                         .padding(.top, 8)
                     Spacer()
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
+            PeelFlightOverlay(coordinator: app.flights)
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: app.toast)
+        .coordinateSpace(name: PeelFlightSpace.name)
+        .onPreferenceChange(FlightAnchorPreferenceKey.self) { anchors in
+            app.flights.registerAnchors(anchors)
+        }
+        .onAppear {
+            PeelHaptics.isQuietMode = app.penguin.state.quietMode
+        }
+        .onChange(of: app.penguin.state.quietMode) { _, quiet in
+            PeelHaptics.isQuietMode = quiet
+        }
+        .animation(
+            PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode),
+            value: app.toast
+        )
         .fullScreenCover(item: $openEntry, onDismiss: { app.reconcileCloudSync() }) { route in
             EditorScreen(entryID: route.id, initialStickerKey: route.stickerKey)
         }
@@ -134,10 +151,10 @@ struct RootView: View {
 
     private var dock: some View {
         HStack(alignment: .center, spacing: 0) {
-            dockButton(.journal, asset: .navJournal, title: app.text("tab.journal"), tilt: -6)
-            dockButton(.calendar, asset: .navCalendar, title: app.text("tab.calendar"), tilt: 4)
+            dockButton(.journal, asset: .navJournal, anchor: .dockJournal, title: app.text("tab.journal"), tilt: -6)
+            dockButton(.calendar, asset: .navCalendar, anchor: .dockCalendar, title: app.text("tab.calendar"), tilt: 4)
             Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                PeelHaptics.soft()
                 compose()
             } label: {
                 StickerImageView(asset: .navComposePlus, size: CGSize(width: 76, height: 104))
@@ -145,9 +162,10 @@ struct RootView: View {
                     .frame(width: 84, height: 80)
             }
             .buttonStyle(StickerPressStyle())
+            .flightAnchor(.dockCompose)
             .accessibilityLabel(app.text("home.newEntry"))
-            dockButton(.penguin, asset: .navPenguinRoom, title: app.text("tab.penguin"), tilt: -3)
-            dockButton(.shelf, asset: .navMoreShelf, title: app.text("tab.shelf"), tilt: 5)
+            dockButton(.penguin, asset: .navPenguinRoom, anchor: .dockPenguin, title: app.text("tab.penguin"), tilt: -3)
+            dockButton(.shelf, asset: .navMoreShelf, anchor: .dockShelf, title: app.text("tab.shelf"), tilt: 5)
         }
         .padding(.horizontal, 8)
         .frame(height: 80)
@@ -163,9 +181,9 @@ struct RootView: View {
             .fill(dockTrayFill)
             .overlay {
                 Capsule()
-                    .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.65), lineWidth: 1.5)
+                    .strokeBorder(Palette.stickerWhite.opacity(colorScheme == .dark ? 0.08 : 0.65), lineWidth: 1.5)
                     .mask(
-                        LinearGradient(colors: [.white, .white.opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [Palette.stickerWhite, Palette.stickerWhite.opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
                     )
             }
             .shadow(color: Palette.shadow.opacity(colorScheme == .dark ? 0.4 : 0.14), radius: 14, y: 8)
@@ -177,8 +195,8 @@ struct RootView: View {
         if colorScheme == .dark {
             return LinearGradient(
                 colors: [
-                    Color(red: 0.24, green: 0.22, blue: 0.19),
-                    Color(red: 0.16, green: 0.15, blue: 0.13)
+                    Palette.elevated,
+                    Palette.paperCream
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -186,9 +204,9 @@ struct RootView: View {
         }
         return LinearGradient(
             colors: [
-                Color(red: 0.973, green: 0.949, blue: 0.910),
-                Color(red: 0.945, green: 0.918, blue: 0.859),
-                Color(red: 0.910, green: 0.875, blue: 0.804)
+                Palette.paperCream,
+                Palette.elevated,
+                Palette.woodWarm.opacity(0.26)
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -222,17 +240,59 @@ struct RootView: View {
         }
     }
 
-    private func dockButton(_ value: DockTab, asset: UIStickerAsset, title: String, tilt: Double) -> some View {
-        Button { tab = value } label: {
-            StickerImageView(asset: asset, size: CGSize(width: 52, height: 52), tiltDegrees: tilt)
-                .frame(maxWidth: .infinity)
-                .frame(height: 80)
+    private func dockButton(_ value: DockTab, asset: UIStickerAsset, anchor: FlightAnchorID, title: String, tilt: Double) -> some View {
+        let isSelected = tab == value
+        let isBouncing = app.flights.bouncingDockTab == value
+        let quiet = app.penguin.state.quietMode
+
+        return Button {
+            PeelHaptics.selection(quietMode: quiet)
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quiet) {
+                tab = value
+            }
+        } label: {
+            ZStack {
+                if isSelected {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Palette.cottageGlow.opacity(colorScheme == .dark ? 0.65 : 0.95),
+                                    Palette.fish.opacity(colorScheme == .dark ? 0.25 : 0.36),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 6,
+                                endRadius: 34
+                            )
+                        )
+                        .frame(width: 68, height: 68)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(Palette.cottageGlow.opacity(colorScheme == .dark ? 0.45 : 0.8), lineWidth: 1.5)
+                                .frame(width: 58, height: 58)
+                                .blur(radius: 1.5)
+                        }
+                        .transition(.scale(scale: 0.75).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+
+                StickerImageView(asset: asset, size: CGSize(width: 52, height: 52), tiltDegrees: isSelected ? 0 : tilt)
+                    .scaleEffect(isBouncing ? 1.18 : 1.0)
+                    .animation(
+                        PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quiet),
+                        value: isBouncing
+                    )
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 80)
         }
-        .buttonStyle(StickerPressStyle(selected: tab == value))
+        .buttonStyle(StickerPressStyle(selected: isSelected))
+        .flightAnchor(anchor)
         .frame(maxWidth: .infinity)
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(title)
-        .accessibilityAddTraits(tab == value ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

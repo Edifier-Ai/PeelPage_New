@@ -5,6 +5,10 @@ import SwiftUI
 struct PenguinJournalApp: App {
     @State private var appModel = AppModel()
 
+    init() {
+        PeelTypography.registerBundledFonts()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
