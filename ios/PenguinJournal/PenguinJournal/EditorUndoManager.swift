@@ -1,0 +1,177 @@
+import Foundation
+import PenguinCore
+import SwiftUI
+
+@MainActor
+@Observable
+final class CanvasUndoStack {
+    private(set) var undoStack: [CanvasDocument] = []
+    private(set) var redoStack: [CanvasDocument] = []
+    private let maxDepth = 40
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+
+    func record(previous: CanvasDocument) {
+        if undoStack.last == previous { return }
+        undoStack.append(previous)
+        if undoStack.count > maxDepth {
+            undoStack.removeFirst(undoStack.count - maxDepth)
+        }
+        redoStack.removeAll()
+    }
+
+    func undo(current: CanvasDocument) -> CanvasDocument? {
+        guard let previous = undoStack.popLast() else { return nil }
+        redoStack.append(current)
+        return previous
+    }
+
+    func redo(current: CanvasDocument) -> CanvasDocument? {
+        guard let next = redoStack.popLast() else { return nil }
+        undoStack.append(current)
+        return next
+    }
+
+    func reset() {
+        undoStack.removeAll()
+        redoStack.removeAll()
+    }
+}
+
+struct SavedCollageCombo: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var items: [CanvasItem]
+    var createdAt: Date
+}
+
+@MainActor
+@Observable
+final class CollageComboStore {
+    static let shared = CollageComboStore()
+
+    private(set) var combos: [SavedCollageCombo] = []
+
+    private let fileURL: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("collage_combos.json")
+    }()
+
+    private init() {
+        load()
+    }
+
+    func saveCombo(name: String, from canvas: CanvasDocument) {
+        let reusable = canvas.items.filter { $0.attachmentId == nil && $0.isPreviewLocked != true }
+        guard !reusable.isEmpty else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let combo = SavedCollageCombo(
+            id: UUID().uuidString,
+            name: trimmed.isEmpty ? "Combo \(combos.count + 1)" : trimmed,
+            items: reusable,
+            createdAt: Date()
+        )
+        combos.insert(combo, at: 0)
+        persist()
+    }
+
+    func deleteCombo(id: String) {
+        combos.removeAll { $0.id == id }
+        persist()
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([SavedCollageCombo].self, from: data) else {
+            return
+        }
+        combos = decoded
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(combos) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+}
+
+struct EditorCombosSheet: View {
+    @Environment(AppModel.self) private var app
+    @Binding var isPresented: Bool
+    let currentCanvas: CanvasDocument
+    let onApplyCombo: (SavedCollageCombo) -> Void
+
+    @State private var store = CollageComboStore.shared
+    @State private var comboName = ""
+    @State private var showSavePrompt = false
+
+    private var hasReusableItems: Bool {
+        currentCanvas.items.contains { $0.attachmentId == nil && $0.isPreviewLocked != true }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        comboName = ""
+                        showSavePrompt = true
+                    } label: {
+                        Label(app.text("editor.combos.saveCurrent"), systemImage: "square.stack.3d.up.badge.a")
+                            .foregroundStyle(hasReusableItems ? Palette.sage : Palette.inkTertiary)
+                    }
+                    .disabled(!hasReusableItems)
+                }
+
+                Section(app.text("editor.combos.saved")) {
+                    if store.combos.isEmpty {
+                        Text(app.text("editor.combos.empty"))
+                            .foregroundStyle(Palette.inkSecondary)
+                    } else {
+                        ForEach(store.combos) { combo in
+                            Button {
+                                onApplyCombo(combo)
+                                isPresented = false
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(combo.name)
+                                            .font(.system(.body, design: .rounded).weight(.medium))
+                                            .foregroundStyle(Palette.ink)
+                                        Text(app.format("editor.combos.count", combo.items.count))
+                                            .font(.system(.caption, design: .rounded))
+                                            .foregroundStyle(Palette.inkSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "plus.circle")
+                                        .foregroundStyle(Palette.sage)
+                                }
+                            }
+                            .swipeActions {
+                                Button(app.text("common.delete"), role: .destructive) {
+                                    store.deleteCombo(id: combo.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(app.text("editor.combos.title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) { isPresented = false }
+                }
+            }
+            .alert(app.text("editor.combos.nameTitle"), isPresented: $showSavePrompt) {
+                TextField(app.text("editor.combos.namePlaceholder"), text: $comboName)
+                Button(app.text("common.cancel"), role: .cancel) {}
+                Button(app.text("common.save")) {
+                    store.saveCombo(name: comboName, from: currentCanvas)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
