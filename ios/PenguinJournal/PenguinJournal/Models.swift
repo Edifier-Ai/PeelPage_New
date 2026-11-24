@@ -41,6 +41,8 @@ final class JournalEntry {
     var fontID: String = "rounded"
     var fontSize: Double = 16
     var lineSpacing: Double = 8
+    var tags: [String] = []
+    var activities: [String] = []
 
     var folder: JournalFolder?
 
@@ -51,6 +53,8 @@ final class JournalEntry {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || moodStickerId != "stk_mood_calm"
+            || !activities.isEmpty
+            || !tags.isEmpty
             || !(attachments ?? []).isEmpty
             || !CanvasItem.decodeJSON(canvasLayoutJSON).items.isEmpty
     }
