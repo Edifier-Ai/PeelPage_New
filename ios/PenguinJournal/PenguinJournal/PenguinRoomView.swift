@@ -2,6 +2,7 @@ import PenguinCore
 import SwiftData
 import SwiftUI
 
+// MARK: - Temporary until penguin merges PenguinAvatar.swift
 enum PenguinOutfit: String, CaseIterable, Identifiable {
     case classic, scarf, bow, star
 
@@ -63,11 +64,16 @@ struct PenguinRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
     @State private var showShop = false
+    @State private var showDecor = false
+    @State private var showWorldMap = false
+    @State private var showEvent = false
+    @State private var showMailbox = false
     @State private var shopStickerKey: String?
     @State private var reacting = false
 
     private var today: String { DateKeys.day(Date(), timeZone: .current) }
     private var recordedToday: Bool { entries.contains { $0.entryDateKey == today && $0.isRecorded } }
+    private var latestMoodStickerID: String? { entries.first(where: { $0.isRecorded })?.moodStickerId }
     private var fedToday: Bool { app.penguinFedDays.contains(today) }
     private var meals: Int { app.penguinFedDays.count }
     private var nextOutfit: PenguinOutfit? { PenguinOutfit.allCases.first { $0.requiredMeals > meals } }
@@ -76,14 +82,17 @@ struct PenguinRoomView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
-                    Text(app.text("penguin.title"))
+                    Text(app.penguin.state.name.isEmpty ? app.text("penguin.title") : app.penguin.state.name)
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 4)
                     FishChip(amount: app.commerce.balance) { app.showLedger = true }
                 }
+
                 habitat
+                worldActionBar
                 wardrobe
+
                 Button { showShop = true } label: {
                     Label(app.text("shop.title"), systemImage: "bag")
                 }
@@ -93,6 +102,18 @@ struct PenguinRoomView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 24)
+        }
+        .sheet(isPresented: $showDecor) {
+            RoomDecorSheet()
+        }
+        .sheet(isPresented: $showWorldMap) {
+            WorldMapSheet()
+        }
+        .sheet(isPresented: $showEvent) {
+            SeasonalEventSheet()
+        }
+        .sheet(isPresented: $showMailbox) {
+            MailboxSheet()
         }
         .sheet(isPresented: $showShop, onDismiss: {
             if let key = shopStickerKey {
@@ -116,27 +137,11 @@ struct PenguinRoomView: View {
 
     private var habitat: some View {
         VStack(spacing: 12) {
-            ZStack {
-                Capsule()
-                    .fill(Color("sageSoft"))
-                    .frame(width: 156, height: 24)
-                    .offset(y: 72)
-                Button(action: react) {
-                    PenguinAvatar(outfit: app.penguinOutfit, side: 164)
-                        .rotationEffect(.degrees(reacting ? -8 : 0))
-                        .scaleEffect(reacting ? 1.07 : 1)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(app.text("penguin.pet"))
-                if reacting {
-                    Image(systemName: "heart.fill")
-                        .foregroundStyle(Palette.coral)
-                        .offset(x: 83, y: -51)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
+            RoomSceneView(
+                latestMoodStickerID: latestMoodStickerID,
+                reacting: reacting,
+                onPet: react
+            )
 
             Text(app.format("penguin.meals", meals))
                 .font(.system(.headline, design: .rounded).monospacedDigit())
@@ -159,6 +164,59 @@ struct PenguinRoomView: View {
         .padding(16)
         .background(Color("glacierSoft"), in: RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Palette.line))
+    }
+
+    private var worldActionBar: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            worldActionTile(
+                title: app.text("world.cottage.decorate"),
+                systemImage: "sofa.fill",
+                tint: Color("sageSoft")
+            ) { showDecor = true }
+
+            worldActionTile(
+                title: app.text("world.cottage.map"),
+                systemImage: "map.fill",
+                tint: Color("glacierSoft")
+            ) { showWorldMap = true }
+
+            worldActionTile(
+                title: app.text("world.cottage.event"),
+                systemImage: "sparkles",
+                tint: Color("lavenderSoft")
+            ) { showEvent = true }
+
+            worldActionTile(
+                title: app.text("world.cottage.mailbox"),
+                systemImage: "envelope.fill",
+                tint: Color("butterSoft")
+            ) { showMailbox = true }
+        }
+    }
+
+    private func worldActionTile(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                Text(title)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+        }
+        .buttonStyle(.plain)
     }
 
     private var wardrobe: some View {
@@ -205,10 +263,11 @@ struct PenguinRoomView: View {
 
     private func react() {
         guard !reacting else { return }
-        withAnimation(reduceMotion ? nil : .spring(response: 0.3)) { reacting = true }
+        let anim: Animation? = (reduceMotion || app.penguin.state.quietMode) ? nil : .spring(response: 0.3)
+        withAnimation(anim) { reacting = true }
         Task {
             try? await Task.sleep(for: .milliseconds(700))
-            withAnimation(reduceMotion ? nil : .spring(response: 0.3)) { reacting = false }
+            withAnimation(anim) { reacting = false }
         }
     }
 }

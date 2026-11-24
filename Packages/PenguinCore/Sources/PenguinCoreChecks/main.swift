@@ -221,6 +221,45 @@ func checkPenguinState() {
     expect(PenguinState.decodeJSON("not json").version == PenguinState.currentVersion, "bad penguin json fallback")
 }
 
+func checkWorld() {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(secondsFromGMT: 0)!
+    let morning = Date(timeIntervalSince1970: 1_700_042_400) // 10:00 UTC
+    let night = Date(timeIntervalSince1970: 1_700_082_000)   // 21:00 UTC
+    expect(DayPhase.from(date: morning, calendar: cal) == .morning, "morning phase")
+    expect(DayPhase.from(date: night, calendar: cal) == .night, "night phase")
+    expect(RoomWeather.from(moodStickerID: "stk_mood_rainy", dayPhase: .morning) == .snow, "rainy mood -> snow")
+    expect(RoomWeather.from(moodStickerID: "stk_mood_happy", dayPhase: .night) == .aurora, "night happy -> aurora")
+
+    var layout = PenguinRoomLayout()
+    RoomLayoutHelper.equip(itemID: "decor_wp_aurora", slot: .wallpaper, into: &layout)
+    RoomLayoutHelper.equip(itemID: "decor_lamp_warm", slot: .lamp, into: &layout)
+    expect(RoomLayoutHelper.equippedItemID(for: .wallpaper, in: layout) == "decor_wp_aurora", "equip wallpaper")
+    expect(RoomLayoutHelper.equippedItemID(for: .lamp, in: layout) == "decor_lamp_warm", "equip lamp")
+
+    let decorItem = ShopItem(id: "decor_floor_oak", kind: .decor, regularPriceFish: 120, proPriceFish: 80, metadataJSON: #"{"slot":"floor"}"#)
+    let bundleItem = ShopItem(id: "bundle_cozy_cottage", kind: .bundle, regularPriceFish: 900, proPriceFish: 600, metadataJSON: #"{"item_ids":["decor_floor_oak"]}"#)
+    let applied = RoomLayoutHelper.applyThemeSet(bundle: bundleItem, catalog: [decorItem], into: &layout)
+    expect(applied == 1 && layout.floor == "decor_floor_oak", "apply room theme bundle")
+
+    expect(AdventureCatalog.landmarks.count == 8, "8 antarctica landmarks")
+    let advFree = AdventureEngine.start(destinationID: "glacier_post", isPro: false, now: morning, seed: 42)!
+    let advPro = AdventureEngine.start(destinationID: "glacier_post", isPro: true, now: morning, seed: 42)!
+    expect(advPro.returnsAt.timeIntervalSince(morning) == 3600, "pro half duration")
+    expect(advFree.returnsAt.timeIntervalSince(morning) == 7200, "free full duration")
+    expect(!AdventureEngine.isReadyToClaim(adventure: advPro, now: morning.addingTimeInterval(1800)), "not ready before return")
+    expect(AdventureEngine.isReadyToClaim(adventure: advPro, now: morning.addingTimeInterval(3600)), "ready at return")
+    expect(AdventureEngine.collectedLandmarkCount(postcards: ["glacier_post", "glacier_post:2", "whale_bay"]) == 2, "landmark count")
+
+    let event = SeasonalEventEngine.defaultActiveEvent(anchorDate: morning, calendar: cal)
+    expect(event.isActive(at: morning), "seasonal event active")
+    let progress = SeasonalEventProgress(eventID: event.id, points: 55, claimedFreeTiers: [1], claimedProTiers: [])
+    expect(!SeasonalEventEngine.canClaimFree(tier: event.tiers[0], progress: progress), "tier 1 already claimed")
+    expect(SeasonalEventEngine.canClaimFree(tier: event.tiers[1], progress: progress), "tier 2 free claimable")
+    expect(!SeasonalEventEngine.canClaimPro(tier: event.tiers[0], progress: progress, isPro: false), "pro track gated")
+    expect(SeasonalEventEngine.canClaimPro(tier: event.tiers[0], progress: progress, isPro: true), "pro track claimable")
+}
+
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed }
@@ -239,6 +278,7 @@ checkDatesAndCanvas()
 checkPolicies()
 checkItemsAndRewardRules()
 checkPenguinState()
+checkWorld()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")
