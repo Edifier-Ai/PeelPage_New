@@ -17,10 +17,16 @@ struct RoomDecorSheet: View {
         }
     }
 
+    private var slotSegmentItems: [WashiSegmentItem<RoomSlot>] {
+        RoomSlot.allCases.map { slot in
+            WashiSegmentItem(value: slot, title: app.text("world.decor.slot." + slot.rawValue))
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 22) {
                     if !bundles.isEmpty {
                         setsSection
                     }
@@ -28,7 +34,11 @@ struct RoomDecorSheet: View {
                 }
                 .padding(20)
             }
-            .background(Palette.canvas.ignoresSafeArea())
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.05))
+                    .ignoresSafeArea()
+            }
             .navigationTitle(app.text("world.decor.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -43,9 +53,10 @@ struct RoomDecorSheet: View {
     }
 
     private var setsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(app.text("world.decor.sets"))
-                .font(.system(.title3, design: .rounded, weight: .bold))
+                .font(PeelTypography.sectionTitle)
+                .foregroundStyle(Palette.ink)
             ForEach(bundles) { bundle in
                 let owned = app.commerce.quantity(of: bundle.id) > 0
                 let quote = app.commerce.quote(for: bundle)
@@ -53,35 +64,44 @@ struct RoomDecorSheet: View {
                     StickerArtwork(
                         name: bundle.assetKey,
                         label: bundle.title(language: app.languageCode),
-                        tint: Color("lavenderSoft")
+                        tint: Palette.lavenderSoft
                     )
                     .frame(width: 56, height: 56)
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(bundle.title(language: app.languageCode))
-                            .font(.system(.headline, design: .rounded))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
                         Text(bundle.detail(language: app.languageCode))
-                            .font(.system(.caption, design: .rounded))
+                            .font(PeelTypography.caption)
                             .foregroundStyle(Palette.inkSecondary)
                             .lineLimit(2)
                     }
                     Spacer(minLength: 4)
                     if owned {
-                        Button(app.text("world.decor.applySet")) {
+                        StitchedPillButton(app.text("world.decor.applySet"), role: .sage, compact: true) {
                             applyBundle(bundle)
                         }
-                        .buttonStyle(PaperButtonStyle())
                     } else {
-                        Button(app.format("world.decor.buy", quote.unitPrice)) {
+                        StitchedPillButton(role: .primary, compact: true) {
                             buyBundle(bundle)
+                        } label: {
+                            HStack(spacing: 4) {
+                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 15, height: 15))
+                                Text("\(quote.unitPrice)")
+                                    .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
+                            }
                         }
-                        .buttonStyle(PaperButtonStyle())
                         .disabled(!quote.canPurchase || busyID == bundle.id)
                     }
                 }
                 .padding(14)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
+                .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1)
+                )
+                .shadow(color: Palette.shadow.opacity(0.08), radius: 5, y: 2)
             }
         }
     }
@@ -89,24 +109,16 @@ struct RoomDecorSheet: View {
     private var itemsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(app.text("world.decor.items"))
-                .font(.system(.title3, design: .rounded, weight: .bold))
+                .font(PeelTypography.sectionTitle)
+                .foregroundStyle(Palette.ink)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(RoomSlot.allCases) { slot in
-                        Button {
-                            selectedSlot = slot
-                        } label: {
-                            Text(app.text("world.decor.slot." + slot.rawValue))
-                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 38)
-                                .background(selectedSlot == slot ? Color("sageSoft") : Palette.surface, in: Capsule())
-                                .overlay(Capsule().strokeBorder(selectedSlot == slot ? Palette.sage : Palette.line))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                WashiSegmentBar(
+                    selection: $selectedSlot,
+                    items: slotSegmentItems,
+                    style: .paperPill,
+                    quietMode: app.penguin.state.quietMode
+                )
             }
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 12)], spacing: 12) {
@@ -122,44 +134,59 @@ struct RoomDecorSheet: View {
         let equipped = RoomLayoutHelper.equippedItemID(for: selectedSlot, in: app.penguin.state.room) == item.id
         let quote = app.commerce.quote(for: item)
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 10) {
             StickerArtwork(
                 name: item.assetKey,
                 label: item.title(language: app.languageCode),
-                tint: Color("glacierSoft")
+                tint: Palette.glacierSoft
             )
-            .frame(width: 64, height: 64)
+            .frame(width: 66, height: 66)
 
             Text(item.title(language: app.languageCode))
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .font(PeelTypography.cardTitle)
+                .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
             if owned {
-                Button(app.text(equipped ? "world.decor.remove" : "world.decor.equip")) {
+                StitchedPillButton(
+                    app.text(equipped ? "world.decor.remove" : "world.decor.equip"),
+                    role: equipped ? .cream : .sage,
+                    fullWidth: true,
+                    compact: true
+                ) {
                     RoomLayoutHelper.equip(
                         itemID: equipped ? nil : item.id,
                         slot: selectedSlot,
                         into: &app.penguin.state.room
                     )
                     app.penguin.save()
+                    PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
                 }
-                .buttonStyle(PaperButtonStyle(role: equipped ? .quiet : .primary))
             } else {
-                Button(app.format("world.decor.buy", quote.unitPrice)) {
+                StitchedPillButton(role: .primary, fullWidth: true, compact: true) {
                     buyDecor(item)
+                } label: {
+                    HStack(spacing: 4) {
+                        StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 15, height: 15))
+                        Text("\(quote.unitPrice)")
+                            .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
+                    }
                 }
-                .buttonStyle(PaperButtonStyle())
                 .disabled(!quote.canPurchase || busyID == item.id)
             }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity)
-        .background(equipped ? Color("sageSoft") : Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(equipped ? Palette.sage : Palette.line)
+        .background(
+            equipped ? Palette.sageSoft.opacity(0.65) : Palette.paperCream,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(equipped ? Palette.waxSage : Palette.stitchLine.opacity(0.6), lineWidth: 1)
+        )
+        .shadow(color: Palette.shadow.opacity(0.08), radius: 5, y: 2)
     }
 
     private func buyDecor(_ item: ShopItem) {
@@ -170,6 +197,7 @@ struct RoomDecorSheet: View {
             if result.status == "purchased" || result.status == "already_owned" {
                 RoomLayoutHelper.equip(itemID: item.id, slot: selectedSlot, into: &app.penguin.state.room)
                 app.penguin.save()
+                PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
             } else if let error = app.commerce.shopError {
                 app.showToast(error)
             }
@@ -197,6 +225,7 @@ struct RoomDecorSheet: View {
         )
         if count > 0 {
             app.penguin.save()
+            PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
             app.showToast(bundle.title(language: app.languageCode))
         }
     }
