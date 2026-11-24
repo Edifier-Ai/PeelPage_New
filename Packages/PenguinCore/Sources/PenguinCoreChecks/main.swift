@@ -370,6 +370,152 @@ func checkProgress() {
     expect(!SalePricing.isSaleActive(salePriceFish: 90, saleUntil: now.addingTimeInterval(-10), regularOrProBase: 120, now: now), "expired sale")
 }
 
+func checkSkeletonRig() {
+    // 1. Bone tree topological order & hierarchy integrity
+    let order = PenguinBoneID.topologicalOrder
+    expect(order.count == PenguinBoneID.allCases.count, "topologicalOrder has all \(PenguinBoneID.allCases.count) bones, got \(order.count)")
+    expect(Set(order).count == PenguinBoneID.allCases.count, "topologicalOrder has no duplicates")
+    var seen = Set<PenguinBoneID>()
+    for bone in order {
+        if let parent = bone.parent {
+            expect(seen.contains(parent), "parent \(parent.rawValue) must precede child \(bone.rawValue)")
+        } else {
+            expect(bone == .root, "only root has nil parent")
+        }
+        seen.insert(bone)
+    }
+
+    // 2. FK rest pose & rotation propagation
+    let restWorld = SkeletonFK.evaluateWorldTransforms(for: .rest)
+    expect(restWorld.count == PenguinBoneID.allCases.count, "FK evaluates every bone")
+    let rootW = restWorld[.root]!
+    let torsoW = restWorld[.torso]!
+    let headSocketW = restWorld[.headSocket]!
+    expect(abs(rootW.x - 0.0) < 1e-6 && abs(rootW.y - 0.40) < 1e-6, "root anchored at (0, 0.40)")
+    expect(abs(torsoW.y - 0.04) < 1e-6, "torso rest y == 0.04, got \(torsoW.y)")
+    expect(headSocketW.y < torsoW.y, "headSocket sits above torso")
+
+    var rotatedPose = RigPose.rest
+    rotatedPose.set(.torso, BoneTransform(rotationDeg: 90))
+    let rotWorld = SkeletonFK.evaluateWorldTransforms(for: rotatedPose)
+    let rotHead = rotWorld[.head]!
+    // Head rest offset from torso is (0, -0.18); rotating +90° clockwise maps (0, -0.18) -> (+0.18, 0)
+    expect(abs(rotHead.x - (torsoW.x + 0.18)) < 1e-5 && abs(rotHead.y - torsoW.y) < 1e-5,
+           "90deg torso rotation moves head to (0.18, 0.04), got (\(rotHead.x), \(rotHead.y))")
+    expect(abs(rotWorld[.headSocket]!.rotationDeg - 90.0) < 1e-5, "headSocket inherits torso 90deg rotation")
+
+    var squashedPose = RigPose.rest
+    squashedPose.set(.root, BoneTransform(scaleX: 1.15, scaleY: 0.85))
+    let squashWorld = SkeletonFK.evaluateWorldTransforms(for: squashedPose)
+    expect(abs(squashWorld[.root]!.y - 0.40) < 1e-6, "squash keeps root pinned at rug y=0.40")
+    expect(squashWorld[.head]!.y > restWorld[.head]!.y, "squash brings head closer to rug")
+
+    // 3. Crossfade blending bounds & interpolation
+    let poseA = SkeletonClipEvaluator.evaluate(state: .idle, time: 0.5, enableBlink: false)
+    let poseB = SkeletonClipEvaluator.evaluate(state: .waving, time: 0.5, enableBlink: false)
+    let blend0 = SkeletonClipEvaluator.blend(from: poseA, to: poseB, progress: -0.5)
+    let blend1 = SkeletonClipEvaluator.blend(from: poseA, to: poseB, progress: 1.5)
+    let blendMid = SkeletonClipEvaluator.blend(from: poseA, to: poseB, progress: 0.5, eased: false)
+    expect(blend0.eyes == poseA.eyes && abs(blend0.transform(for: .rightFlipper).rotationDeg - poseA.transform(for: .rightFlipper).rotationDeg) < 1e-6, "blend clamps progress <= 0")
+    expect(blend1.eyes == poseB.eyes && abs(blend1.transform(for: .rightFlipper).rotationDeg - poseB.transform(for: .rightFlipper).rotationDeg) < 1e-6, "blend clamps progress >= 1")
+    let expectedMidFlipper = (poseA.transform(for: .rightFlipper).rotationDeg + poseB.transform(for: .rightFlipper).rotationDeg) * 0.5
+    expect(abs(blendMid.transform(for: .rightFlipper).rotationDeg - expectedMidFlipper) < 1e-6, "blend midpoint interpolates bones accurately")
+
+    // 4. Autonomous blink determinism & interval/duration bounds (2.8..5.5s, 0.14s duration)
+    let b1 = SkeletonClipEvaluator.blinkFactor(at: 4.15, seed: 12345)
+    let b2 = SkeletonClipEvaluator.blinkFactor(at: 4.15, seed: 12345)
+    expect(b1 == b2, "blinkFactor is deterministic")
+
+    var blinkStarts: [Double] = []
+    var blinkDurations: [Double] = []
+    var inBlink = false
+    var currentStart = 0.0
+    let dtSample = 0.01
+    for i in 0..<12_000 {
+        let t = Double(i) * dtSample
+        let v = SkeletonClipEvaluator.blinkFactor(at: t, seed: 0x5049_5032)
+        expect(v >= 0.0 && v <= 1.0, "blink factor in [0,1]")
+        if v > 0.01 && !inBlink {
+            inBlink = true
+            currentStart = t
+            blinkStarts.append(t)
+        } else if v <= 0.01 && inBlink {
+            inBlink = false
+            blinkDurations.append(t - currentStart)
+        }
+    }
+    expect(blinkStarts.count >= 20, "found at least 20 blinks in 120s, got \(blinkStarts.count)")
+    for i in 1..<blinkStarts.count {
+        let gap = blinkStarts[i] - blinkStarts[i - 1]
+        expect(gap >= 2.78 && gap <= 5.52, "blink interval \(gap) within [2.8, 5.5]s")
+    }
+    for dur in blinkDurations {
+        expect(dur >= 0.12 && dur <= 0.16, "blink duration \(dur) approx 0.14s")
+    }
+    // Large timestamp safety
+    let epochBlink = SkeletonClipEvaluator.blinkFactor(at: 1_700_000_000.5, seed: 99)
+    expect(epochBlink >= 0.0 && epochBlink <= 1.0 && !epochBlink.isNaN, "epoch timestamp blink safe")
+
+    // 5. 2-bone damped spring physics convergence & stability
+    var spring = SpringBoneState()
+    spring.triggerScarfImpulse(180.0)
+    spring.triggerSquashImpulse(-2.2)
+    spring.step(dt: 0.05, horizontalAccel: 1.5, verticalAccel: 0.5, windDeg: 6.0, targetGaze: RigPoint(x: 0.8, y: -0.4))
+    expect(abs(spring.angle1Deg) > 1.0 && abs(spring.squashOffset) > 0.01, "spring reacts to impulse")
+    expect(spring.gazeX > 0.1 && spring.gazeY < -0.05, "gaze smoothly tracks target")
+
+    // Let spring settle with zero external forcing over 3.5s
+    for _ in 0..<210 {
+        spring.step(dt: 1.0 / 60.0, horizontalAccel: 0, verticalAccel: 0, windDeg: 0, targetGaze: .zero)
+    }
+    expect(abs(spring.angle1Deg) < 0.05 && abs(spring.angle2Deg) < 0.05, "2-bone scarf spring converges: \(spring.angle1Deg), \(spring.angle2Deg)")
+    expect(abs(spring.squashOffset) < 0.005 && abs(spring.squashVelocity) < 0.05, "squash spring converges: \(spring.squashOffset)")
+    expect(abs(spring.gazeX) < 0.01 && abs(spring.gazeY) < 0.01, "gaze returns to center")
+
+    // Large dt stability guard
+    var spikeSpring = SpringBoneState()
+    spikeSpring.triggerScarfImpulse(120)
+    spikeSpring.step(dt: 5.0)
+    expect(!spikeSpring.angle1Deg.isNaN && !spikeSpring.angle2Deg.isNaN && !spikeSpring.squashOffset.isNaN, "large dt never produces NaN")
+
+    // Apply preserves approximate root area
+    var appliedPose = RigPose.rest
+    var squashOnly = SpringBoneState(squashOffset: -0.15)
+    squashOnly.apply(to: &appliedPose)
+    let rootT = appliedPose.transform(for: .root)
+    expect(abs(rootT.scaleX * rootT.scaleX * rootT.scaleY - 1.0) < 1e-5, "squash-and-stretch preserves volume")
+    squashOnly.step(dt: 0.016)
+
+    // 6. All 12 PenguinAnimState clips evaluate cleanly
+    expect(PenguinAnimState.allCases.count == 12, "exactly 12 animation states")
+    for animState in PenguinAnimState.allCases {
+        for sampleT in [0.0, 0.25, 0.68, 2.35, 11.4] {
+            let p = SkeletonClipEvaluator.evaluate(state: animState, time: sampleT)
+            let w = SkeletonFK.evaluateWorldTransforms(for: p)
+            expect(w.count == PenguinBoneID.allCases.count, "\(animState.rawValue) evaluates all bones")
+            for (_, wt) in w {
+                expect(!wt.x.isNaN && !wt.y.isNaN && !wt.rotationDeg.isNaN && !wt.scaleX.isNaN && !wt.scaleY.isNaN,
+                       "\(animState.rawValue) finite FK at t=\(sampleT)")
+            }
+        }
+    }
+
+    // Specific clip motion signatures
+    let walkA = SkeletonClipEvaluator.evaluate(state: .walking, time: 0.17, enableBlink: false)
+    let walkB = SkeletonClipEvaluator.evaluate(state: .walking, time: 0.51, enableBlink: false)
+    expect(walkA.transform(for: .leftFoot).dy < -0.01 && walkB.transform(for: .rightFoot).dy < -0.01, "walking alternates feet")
+
+    let wavePose = SkeletonClipEvaluator.evaluate(state: .waving, time: 0.2, enableBlink: false)
+    expect(wavePose.transform(for: .rightFlipper).rotationDeg < -70.0 && wavePose.eyes == .happy, "waving raises right flipper")
+
+    let eatOpen = SkeletonClipEvaluator.evaluate(state: .eating, time: 0.105, enableBlink: false)
+    let eatClose = SkeletonClipEvaluator.evaluate(state: .eating, time: 0.315, enableBlink: false)
+    expect(eatOpen.beak == .chomp && eatClose.beak == .closed, "eating alternates chomp/closed")
+
+    let danglePose = SkeletonClipEvaluator.evaluate(state: .draggedDangle, time: 0.06, enableBlink: false)
+    expect(danglePose.beak == .oMouth && abs(danglePose.transform(for: .leftFoot).rotationDeg) > 15.0, "draggedDangle kicks feet")
+}
+
 checkRewards()
 checkPrices()
 checkDatesAndCanvas()
@@ -379,6 +525,7 @@ checkPenguinState()
 checkWorld()
 checkProgress()
 checkPenguinCareAndLeveling()
+checkSkeletonRig()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")

@@ -3,10 +3,13 @@ import SwiftUI
 
 struct OnboardingView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var onWriteFirstPage: () -> Void
 
     @State private var step = 0
     @State private var name = "Pip"
+    @State private var greetState: PenguinAnimState = .waving
+    @State private var bounceResetTask: Task<Void, Never>? = nil
 
     private let suggestedNames = ["Pip", "Mochi", "Pebble", "Snowy"]
 
@@ -35,11 +38,24 @@ struct OnboardingView: View {
             .padding(24)
             .frame(maxWidth: 520)
         }
+        .onDisappear {
+            bounceResetTask?.cancel()
+        }
     }
 
     private var adoptStep: some View {
         VStack(spacing: 16) {
-            PenguinAvatar(outfitSlots: [:], pose: .waving, stage: .chick, side: 148)
+            InteractivePenguinView(
+                baseState: greetState,
+                outfitSlots: [:],
+                stage: .chick,
+                size: 156,
+                allowDrag: false,
+                allowWander: false,
+                onTap: {
+                    triggerWelcomeBounce()
+                }
+            )
             Text(app.text("penguin.onboarding.adoptTitle"))
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -59,6 +75,7 @@ struct OnboardingView: View {
                 ForEach(suggestedNames, id: \.self) { candidate in
                     Button(candidate) {
                         name = candidate
+                        triggerWelcomeBounce()
                     }
                     .font(.system(.caption, design: .rounded, weight: .semibold))
                     .padding(.horizontal, 12)
@@ -71,7 +88,9 @@ struct OnboardingView: View {
 
             Button(app.text("penguin.onboarding.next")) {
                 app.penguin.grantWelcomeFish(50)
-                step = 1
+                withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
+                    step = 1
+                }
             }
             .buttonStyle(PaperButtonStyle())
         }
@@ -81,9 +100,13 @@ struct OnboardingView: View {
         let chosenName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Pip" : name.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(spacing: 16) {
             HStack(spacing: 16) {
-                StickerArtwork(name: "stk_mood_cozy", label: "Cozy", tint: Color("butterSoft"))
-                    .frame(width: 76, height: 76)
-                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 76, height: 76))
+                InteractivePenguinView(
+                    baseState: .happyBounce,
+                    outfitSlots: [:],
+                    stage: .chick,
+                    size: 112
+                )
+                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 72, height: 72))
             }
             Text(app.format("penguin.onboarding.giftTitle", chosenName))
                 .font(.system(.title2, design: .rounded, weight: .bold))
@@ -94,7 +117,9 @@ struct OnboardingView: View {
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
             Button(app.text("penguin.onboarding.next")) {
-                step = 2
+                withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
+                    step = 2
+                }
             }
             .buttonStyle(PaperButtonStyle())
         }
@@ -103,7 +128,12 @@ struct OnboardingView: View {
     private var firstPageStep: some View {
         let chosenName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Pip" : name.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(spacing: 16) {
-            PenguinAvatar(state: app.penguin.state, pose: .writing, side: 136)
+            InteractivePenguinView(
+                penguinState: app.penguin.state,
+                baseState: .writing,
+                size: 146,
+                propOverride: .writing
+            )
             Text(app.text("penguin.onboarding.writeTitle"))
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -121,6 +151,16 @@ struct OnboardingView: View {
                 app.penguin.adopt(name: chosenName)
             }
             .buttonStyle(PaperButtonStyle(role: .quiet))
+        }
+    }
+
+    private func triggerWelcomeBounce() {
+        bounceResetTask?.cancel()
+        greetState = .happyBounce
+        bounceResetTask = Task {
+            try? await Task.sleep(for: .milliseconds(1050))
+            guard !Task.isCancelled else { return }
+            greetState = .waving
         }
     }
 }

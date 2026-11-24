@@ -1,5 +1,6 @@
 import PenguinCore
 import SwiftUI
+import UIKit
 
 enum PenguinCompanionActivity: Equatable {
     case idle
@@ -18,6 +19,16 @@ enum PenguinCompanionActivity: Equatable {
         }
     }
 
+    var animState: PenguinAnimState {
+        switch self {
+        case .idle: return .writing
+        case .typing: return .writing
+        case .paused: return .idle
+        case .stickerAdded: return .happyBounce
+        case .saved: return .happyBounce
+        }
+    }
+
     var lineKey: String {
         switch self {
         case .idle: return "penguin.companion.idle"
@@ -29,56 +40,121 @@ enum PenguinCompanionActivity: Equatable {
     }
 }
 
+/// Editor writing companion perched directly on top of the canvas pencil-pouch rim
+/// (no boxy capsule border), animated live in `.writing`, glancing up and cheering
+/// on sticker drops and journal saves.
 struct PenguinCompanionView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var activity: PenguinCompanionActivity = .idle
+    var size: CGFloat = 78
+    var showBubbleByDefault: Bool = true
     var onTap: (() -> Void)? = nil
 
-    @State private var collapsed = false
+    @State private var showBubble = true
+    @State private var cheerOverride: PenguinAnimState? = nil
+    @State private var impulseToken = 0
+    @State private var cheerTask: Task<Void, Never>? = nil
 
     private var animateMotion: Bool {
         !reduceMotion && !app.penguin.state.quietMode
     }
 
+    private var stage: PenguinGrowthStage {
+        PenguinLeveling.progress(forXP: app.penguin.state.affectionXP).stage
+    }
+
+    private var activeAnimState: PenguinAnimState {
+        cheerOverride ?? activity.animState
+    }
+
+    private var companionGaze: CGPoint? {
+        switch activity {
+        case .typing, .idle:
+            return CGPoint(x: -0.35, y: 0.30)
+        case .paused:
+            return CGPoint(x: -0.45, y: -0.45)
+        case .stickerAdded, .saved:
+            return CGPoint(x: -0.25, y: -0.55)
+        }
+    }
+
+    private var propOverride: PenguinRigPropOverride? {
+        switch activeAnimState {
+        case .writing:
+            return .writing
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         Button {
+            triggerCheerTap()
             if let onTap {
                 onTap()
             } else {
-                withAnimation(animateMotion ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
-                    collapsed.toggle()
+                withAnimation(animateMotion ? .spring(response: 0.28, dampingFraction: 0.78) : nil) {
+                    showBubble.toggle()
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                PenguinAvatar(
-                    state: app.penguin.state,
-                    pose: activity.pose,
-                    side: collapsed ? 34 : 44
-                )
-                if !collapsed {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(app.penguin.displayName)
-                            .font(.system(.caption, design: .rounded, weight: .bold))
-                            .foregroundStyle(Palette.ink)
-                        Text(app.text(activity.lineKey))
-                            .font(.system(.caption2, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.trailing, 6)
+            VStack(alignment: .trailing, spacing: 2) {
+                if showBubble {
+                    PenguinStorySpeechBubble(text: app.text(activity.lineKey))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 168, alignment: .trailing)
+                        .transition(.scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity))
                 }
+
+                PenguinRigView(
+                    state: activeAnimState,
+                    outfitSlots: app.penguin.state.outfit,
+                    stage: stage,
+                    size: size,
+                    gazeTarget: companionGaze,
+                    isInteractive: false,
+                    animated: true,
+                    showGroundShadow: false,
+                    showDieCutOutline: true,
+                    impulseToken: impulseToken,
+                    squashImpulse: -1.5,
+                    propOverride: propOverride
+                )
             }
-            .padding(.horizontal, collapsed ? 6 : 10)
-            .padding(.vertical, 5)
             .frame(minWidth: 44, minHeight: 44)
-            .background(Palette.surface.opacity(0.94), in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-            .shadow(color: Palette.shadow.opacity(0.10), radius: 6, y: 2)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onAppear {
+            showBubble = showBubbleByDefault
+        }
+        .onChange(of: activity) { _, newActivity in
+            if newActivity == .stickerAdded || newActivity == .saved {
+                impulseToken += 1
+                withAnimation(animateMotion ? .spring(response: 0.30, dampingFraction: 0.68) : nil) {
+                    showBubble = true
+                }
+            }
+        }
+        .onDisappear {
+            cheerTask?.cancel()
+        }
         .accessibilityLabel("\(app.penguin.displayName): \(app.text(activity.lineKey))")
+    }
+
+    private func triggerCheerTap() {
+        cheerTask?.cancel()
+        impulseToken += 1
+        cheerOverride = .happyBounce
+        if !app.penguin.state.quietMode {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.6)
+        }
+        cheerTask = Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            cheerOverride = nil
+        }
     }
 }
