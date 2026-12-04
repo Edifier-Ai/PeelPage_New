@@ -29,6 +29,8 @@ struct EditorScreen: View {
     @State private var showTemplates = false
     @State private var showCombos = false
     @State private var showSounds = false
+    @State private var showShareCard = false
+    @State private var showExportSheet = false
     @State private var confirmDelete = false
     @State private var photoItem: PhotosPickerItem?
     @State private var photoNote = false
@@ -47,9 +49,41 @@ struct EditorScreen: View {
     @State private var ceremonyIsPending = false
     @State private var companionActivity: PenguinCompanionActivity = .idle
     @State private var companionResetTask: Task<Void, Never>?
+    @State private var showQuickStickerTray = true
+    @State private var isKeyboardVisible = false
+    @State private var activePeelDrag: ActiveStickerPeelDrag?
+    @State private var peelGestureLockedAsScroll = false
+    @State private var tapJitterCounter = 0
+
+    // Non-inverting stationery tokens for elements sitting directly on static bright `obj_pencil_pouch`
+    private static let pouchDarkInk = Color(red: 0.17, green: 0.14, blue: 0.12)
+    private static let pouchLightPaper = Color(red: 0.985, green: 0.968, blue: 0.928)
+    private static let pouchStitchTan = Color(red: 0.66, green: 0.56, blue: 0.45)
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
+    }
+
+    private var bottomCanvasOverlayInset: CGFloat {
+        if isKeyboardVisible {
+            return 56
+        }
+        return showQuickStickerTray ? 252 : 156
+    }
+
+    private var composerBottomInset: CGFloat {
+        if isKeyboardVisible {
+            return 56
+        }
+        return showQuickStickerTray ? 296 : 204
+    }
+
+    private var selectionAccessibilityLabels: SelectionAccessibilityLabels {
+        SelectionAccessibilityLabels(
+            delete: app.text("editor.selection.delete"),
+            bringToFront: app.text("editor.selection.bringFront"),
+            resizeRotate: app.text("editor.selection.resizeRotate")
+        )
     }
 
     var body: some View {
@@ -76,8 +110,8 @@ struct EditorScreen: View {
                             .foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
-                            .padding(.top, 12)
-                            .padding(.bottom, 6)
+                            .padding(.top, isKeyboardVisible ? 8 : 12)
+                            .padding(.bottom, isKeyboardVisible ? 4 : 6)
 
                             ComposerRepresentable(
                                 bridge: bridge,
@@ -85,30 +119,47 @@ struct EditorScreen: View {
                                 entry: entry,
                                 images: attachmentImages.merging(stickerImages) { photo, _ in photo },
                                 placeholder: app.text("editor.placeholder"),
+                                bottomOverlayInset: composerBottomInset,
                                 reduceMotion: reduceMotion,
-                                quietMode: quietMode
+                                quietMode: quietMode,
+                                selectionLabels: selectionAccessibilityLabels
                             )
                             .padding(.horizontal, 10)
                         }
 
-                        // Living writing penguin perched directly on the stitched canvas pencil pouch rim
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-
-                            HStack(spacing: 0) {
+                        if isKeyboardVisible {
+                            compactKeyboardToolbar
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .zIndex(3)
+                        } else {
+                            // Living writing penguin perched directly on the Quick Peel Tray / stitched canvas pencil pouch rim
+                            VStack(spacing: 0) {
                                 Spacer(minLength: 0)
-                                PenguinCompanionView(
-                                    activity: companionActivity,
-                                    size: 98,
-                                    showBubbleByDefault: true
-                                )
-                                .padding(.trailing, 14)
-                                .offset(y: 26)
-                                .zIndex(2)
-                            }
 
-                            pencilPouchToolbar
-                                .zIndex(1)
+                                HStack(spacing: 0) {
+                                    Spacer(minLength: 0)
+                                    PenguinCompanionView(
+                                        activity: companionActivity,
+                                        size: showQuickStickerTray ? 78 : 98,
+                                        showBubbleByDefault: !showQuickStickerTray
+                                    )
+                                    .padding(.trailing, 14)
+                                    .offset(y: showQuickStickerTray ? 12 : 26)
+                                    .zIndex(2)
+                                }
+
+                                if showQuickStickerTray {
+                                    quickPeelStickerTray
+                                        .padding(.horizontal, 10)
+                                        .padding(.bottom, 4)
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                        .zIndex(1.5)
+                                }
+
+                                pencilPouchToolbar
+                                    .zIndex(1)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
                     .modifier(PagePeelOpenModifier(
@@ -118,6 +169,20 @@ struct EditorScreen: View {
                 } else {
                     Spacer()
                 }
+            }
+
+            if let drag = activePeelDrag {
+                GeometryReader { geo in
+                    let origin = geo.frame(in: .global).origin
+                    liftedStickerDragPreview(drag)
+                        .position(
+                            x: drag.globalLocation.x - origin.x,
+                            y: (drag.globalLocation.y - 20) - origin.y
+                        )
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .zIndex(50)
             }
         }
         .overlay {
@@ -149,6 +214,23 @@ struct EditorScreen: View {
             saveTask?.cancel()
             persistNow()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+            guard endFrame.height > 72 else { return }
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                isKeyboardVisible = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                isKeyboardVisible = false
+            }
+        }
+        .onChange(of: dictation.state) { _, newState in
+            if case .unavailable(let key) = newState {
+                app.showToast(app.text(key))
+            }
+        }
         .onChange(of: app.penguin.state.quietMode) { _, quiet in
             soundPlayer.syncQuietMode(quiet)
         }
@@ -165,12 +247,15 @@ struct EditorScreen: View {
                 showTemplates = false
                 showCombos = false
                 showSounds = false
+                showShareCard = false
+                showExportSheet = false
+                dismissKeyboard()
                 dictation.stop()
             }
         }
         .onChange(of: app.isLocked) { _, locked in
             if locked {
-                bridge.view?.endEditing(true)
+                dismissKeyboard()
                 dictation.stop()
             }
         }
@@ -193,6 +278,14 @@ struct EditorScreen: View {
                 onMoveLayer: moveLayer,
                 onRemoveLayer: removeLayer
             )
+        }
+        .sheet(isPresented: $showShareCard) {
+            if let entry {
+                ShareCardSheet(initialKind: .journalPage, entry: entry)
+            }
+        }
+        .sheet(isPresented: $showExportSheet) {
+            ExportSheet(entry: entry)
         }
         .alert(app.text("editor.addNote"), isPresented: $showNote) {
             TextField(app.text("editor.note"), text: $noteText)
@@ -387,6 +480,135 @@ struct EditorScreen: View {
         }
     }
 
+    // MARK: - Compact 44pt Paper Accessory Toolbar (Shown While Software Keyboard Is Open)
+
+    private var compactKeyboardToolbar: some View {
+        HStack(spacing: 4) {
+            compactBarButton(systemImage: "textformat.size", labelKey: "editor.font") {
+                dismissKeyboard()
+                showType = true
+            }
+
+            compactBarButton(systemImage: "checklist", labelKey: "editor.checklist") {
+                bridge.toggleChecklist()
+                scheduleSave()
+            }
+
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(importingPhoto)
+            .accessibilityLabel(app.text("editor.photo"))
+
+            compactBarButton(systemImage: "face.smiling", labelKey: "editor.stickers") {
+                dismissKeyboard()
+                showStickers = true
+            }
+
+            Button {
+                toggleDictation()
+            } label: {
+                Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic.fill")
+                    .font(.system(size: dictation.isListening ? 19 : 16, weight: .semibold))
+                    .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
+                    .frame(width: 40, height: 44)
+                    .background {
+                        if dictation.isListening {
+                            Circle()
+                                .fill(Palette.coral.opacity(0.18))
+                                .frame(width: 34, height: 34)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.text("editor.dictation"))
+
+            Spacer(minLength: 6)
+
+            if undoStack.canUndo {
+                compactBarButton(systemImage: "arrow.uturn.backward", labelKey: "editor.undo") {
+                    performUndo()
+                }
+            }
+
+            // Prominent Dismiss Keyboard pill button
+            Button {
+                PeelHaptics.soft(intensity: 0.45, quietMode: quietMode)
+                dismissKeyboard()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 46, minHeight: 34)
+                .background(Palette.lavenderSoft.opacity(0.75), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Palette.lavender.opacity(0.55), lineWidth: 1)
+                )
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.text("editor.keyboard.dismiss"))
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                Palette.paperCream.opacity(0.97)
+                PaperGrainOverlay(opacity: 0.04, seed: 41)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Palette.stitchLine.opacity(0.55))
+                .frame(height: 0.8)
+        }
+        .shadow(color: Palette.shadow.opacity(0.10), radius: 4, x: 0, y: -2)
+    }
+
+    private func compactBarButton(
+        systemImage: String,
+        labelKey: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(app.text(labelKey))
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        bridge.view?.endEditing(true)
+    }
+
+    private func toggleDictation() {
+        PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
+        dictation.toggle(languageCode: app.languageCode) { delta in
+            bridge.insert(delta)
+            scheduleSave()
+        }
+    }
+
     // MARK: - Dictation Banner
 
     private var dictationBanner: some View {
@@ -420,18 +642,18 @@ struct EditorScreen: View {
 
     private var pencilPouchToolbar: some View {
         ZStack(alignment: .top) {
-            // Illustrated stitched canvas zipper pouch background (full zipper & pocket rim uncropped)
+            // Illustrated stitched canvas zipper pouch background (static warm cream canvas in both Light & Dark Mode)
             Group {
                 if let pouchImage = UIImage(named: "obj_pencil_pouch") {
                     Image(uiImage: pouchImage)
                         .resizable()
                 } else {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Palette.paperCream)
+                        .fill(Self.pouchLightPaper)
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
                                 .inset(by: 4)
-                                .strokeBorder(Palette.stitchLine, style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
+                                .strokeBorder(Self.pouchStitchTan, style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
                         )
                 }
             }
@@ -447,12 +669,19 @@ struct EditorScreen: View {
                         showType = true
                     }
 
-                    pouchToolSticker(.toolSticker, tilt: 5, labelKey: "editor.stickers") {
-                        showStickers = true
+                    pouchToolSticker(.toolSticker, tilt: showQuickStickerTray ? 0 : 5, selected: showQuickStickerTray, labelKey: "editor.stickers") {
+                        dismissKeyboard()
+                        PeelHaptics.selection(quietMode: quietMode)
+                        soundPlayer.playSFX(.stickerPeel, quietMode: quietMode)
+                        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                            showQuickStickerTray.toggle()
+                        }
                     }
 
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         StickerImageView(asset: .toolPhoto, size: CGSize(width: 46, height: 46), tiltDegrees: -4)
+                            .environment(\.colorScheme, .light)
+                            .foregroundStyle(Self.pouchDarkInk)
                             .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .contentShape(Rectangle())
@@ -469,16 +698,9 @@ struct EditorScreen: View {
                         showPrompts = true
                     }
 
-                    // Retro die-cut microphone sticker for on-device dictation (NO black SF symbol)
+                    // Retro die-cut microphone sticker for on-device dictation
                     Button {
-                        PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
-                        dictation.toggle(languageCode: app.languageCode) { delta in
-                            bridge.insert(delta)
-                            scheduleSave()
-                        }
-                        if case .unavailable(let key) = dictation.state {
-                            app.showToast(app.text(key))
-                        }
+                        toggleDictation()
                     } label: {
                         ZStack {
                             if dictation.isListening {
@@ -495,6 +717,8 @@ struct EditorScreen: View {
                                 label: app.text("editor.dictation"),
                                 tint: Palette.butterSoft
                             )
+                            .environment(\.colorScheme, .light)
+                            .foregroundStyle(Self.pouchDarkInk)
                             .frame(width: 44, height: 48)
                             .rotationEffect(.degrees(5))
                             .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
@@ -508,7 +732,7 @@ struct EditorScreen: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 26)
 
-                // Lower stitched pouch pocket: stitched More drawer pill on left + wooden Undo/Redo on right
+                // Lower stitched pouch pocket: warm light paper More drawer pill on left + wooden Undo/Redo on right
                 HStack(spacing: 8) {
                     pouchMoreMenu
 
@@ -545,6 +769,7 @@ struct EditorScreen: View {
     private func pouchToolSticker(
         _ asset: UIStickerAsset,
         tilt: Double,
+        selected: Bool = false,
         labelKey: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -552,12 +777,242 @@ struct EditorScreen: View {
             action()
         } label: {
             StickerImageView(asset: asset, size: CGSize(width: 46, height: 46), tiltDegrees: tilt)
-                .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
+                .environment(\.colorScheme, .light)
+                .foregroundStyle(Self.pouchDarkInk)
+                .shadow(color: Palette.shadow.opacity(selected ? 0.24 : 0.16), radius: selected ? 4 : 2.5, x: 0, y: 1.5)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(StickerPressStyle())
+        .buttonStyle(StickerPressStyle(selected: selected))
         .accessibilityLabel(app.text(labelKey))
+    }
+
+    // MARK: - Quick Peel Sticker Tray & Drag-to-Peel Placement
+
+    private var quickPeelEntries: [QuickPeelPayload] {
+        let owned = app.commerce.ownedStickerIDs()
+        var entries: [QuickPeelPayload] = customStickers.map { .custom($0) }
+        let allCatalogItems = app.commerce.catalog.flatMap(\.items)
+        let ownedCatalog = allCatalogItems.filter { owned.contains($0.itemKey) }
+        let previewCatalog = allCatalogItems.filter { !owned.contains($0.itemKey) }
+        entries.append(contentsOf: ownedCatalog.map { .catalog($0, isLocked: false) })
+        entries.append(contentsOf: previewCatalog.map { .catalog($0, isLocked: true) })
+        return entries
+    }
+
+    private var quickPeelStickerTray: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                WashiTapeStrip(style: .sageGrid, width: 22, height: 12, rotationDegrees: -6)
+                    .allowsHitTesting(false)
+
+                Text(app.text("editor.peelTray.hint"))
+                    .font(PeelTypography.body(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    PeelHaptics.selection(quietMode: quietMode)
+                    showStickers = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(app.text("editor.peelTray.all"))
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Palette.waxSage)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Palette.sageSoft.opacity(0.65), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Palette.waxSage.opacity(0.45), lineWidth: 0.8)
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.text("editor.peelTray.all"))
+
+                Button {
+                    PeelHaptics.soft(intensity: 0.45, quietMode: quietMode)
+                    PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                        showQuickStickerTray = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(width: 28, height: 28)
+                        .background(Palette.canvas.opacity(0.65), in: Circle())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.text("common.close"))
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(quickPeelEntries) { entry in
+                        quickPeelCell(entry)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+            .scrollDisabled(activePeelDrag != nil)
+        }
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Palette.paperCream.opacity(0.96))
+                PaperGrainOverlay(opacity: 0.045, seed: 73)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Palette.stitchLine.opacity(0.68), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+        )
+        .shadow(color: Palette.shadow.opacity(0.14), radius: 7, x: 0, y: -2)
+    }
+
+    private func quickPeelCell(_ item: QuickPeelPayload) -> some View {
+        let isBeingPeeled = activePeelDrag?.payload.id == item.id
+        return Button {
+            guard activePeelDrag == nil else { return }
+            placeQuickPeelPayload(item, at: nil)
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                quickPeelArtwork(item, size: 42)
+                    .opacity(isBeingPeeled ? 0.22 : 1.0)
+                    .scaleEffect(isBeingPeeled ? 0.88 : 1.0)
+
+                if case .catalog(_, let isLocked) = item, isLocked {
+                    Circle()
+                        .fill(Palette.lavender)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().strokeBorder(Palette.stickerWhite, lineWidth: 1))
+                        .offset(x: 2, y: 2)
+                }
+            }
+            .frame(width: 52, height: 52)
+            .background(
+                Palette.canvas.opacity(isBeingPeeled ? 0.35 : 0.72),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        Palette.stitchLine.opacity(isBeingPeeled ? 0.85 : 0.48),
+                        style: StrokeStyle(lineWidth: 0.9, dash: isBeingPeeled ? [3, 2.5] : [])
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .simultaneousGesture(peelDragGesture(for: item))
+        .accessibilityLabel(item.accessibilityName(app: app))
+    }
+
+    @ViewBuilder
+    private func quickPeelArtwork(_ item: QuickPeelPayload, size: CGFloat) -> some View {
+        switch item {
+        case .catalog(let sticker, _):
+            let isTape = sticker.itemKey.hasPrefix("tape_")
+            if sticker.itemKey == "tape_sage_grid" {
+                WashiTapeStrip(style: .sageGrid, width: size * 1.08, height: size * 0.44, rotationDegrees: -4)
+            } else {
+                StickerArtwork(
+                    name: sticker.itemKey,
+                    label: sticker.itemKey,
+                    tint: Palette.sageSoft,
+                    source: sticker.thumbnailURL ?? sticker.imageURL
+                )
+                .frame(width: isTape ? size * 1.15 : size, height: isTape ? size * 0.48 : size)
+                .shadow(color: Palette.shadow.opacity(0.14), radius: 2, x: 0, y: 1.5)
+            }
+        case .custom(let custom):
+            if let uiImage = EditorCustomStickerStore.shared.image(for: custom) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .shadow(color: Palette.shadow.opacity(0.14), radius: 2, x: 0, y: 1.5)
+            } else {
+                StickerImageView(asset: .toolSticker, size: CGSize(width: size, height: size))
+            }
+        }
+    }
+
+    private func liftedStickerDragPreview(_ drag: ActiveStickerPeelDrag) -> some View {
+        let previewSide: CGFloat = drag.payload.isWashiTape ? 104 : 84
+        return quickPeelArtwork(drag.payload, size: previewSide)
+            .scaleEffect(reduceMotion || quietMode ? 1.04 : 1.14)
+            .rotationEffect(.degrees(drag.dragTiltDegrees))
+            .shadow(color: Palette.shadow.opacity(0.30), radius: 12, x: 3, y: 10)
+    }
+
+    private func peelDragGesture(for payload: QuickPeelPayload) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+
+                if activePeelDrag == nil {
+                    guard !peelGestureLockedAsScroll else { return }
+                    if abs(dx) > 14 && abs(dx) > abs(dy) * 1.15 {
+                        peelGestureLockedAsScroll = true
+                        return
+                    }
+                    // Start peeling once finger lifts upward off the wax backing rail
+                    guard dy < -10 && abs(dy) >= abs(dx) * 0.72 else { return }
+                    dismissKeyboard()
+                    PeelHaptics.soft(intensity: 0.58, quietMode: quietMode)
+                    soundPlayer.playSFX(.stickerPeel, quietMode: quietMode)
+                    let baseTilt = payload.isWashiTape ? -3.0 : -6.0
+                    activePeelDrag = ActiveStickerPeelDrag(
+                        payload: payload,
+                        globalLocation: value.location,
+                        dragTiltDegrees: baseTilt
+                    )
+                } else if activePeelDrag?.payload.id == payload.id {
+                    let dynamicTilt = min(14.0, max(-16.0, Double(dx * 0.08) - 5.0))
+                    activePeelDrag?.globalLocation = value.location
+                    activePeelDrag?.dragTiltDegrees = dynamicTilt
+                }
+            }
+            .onEnded { value in
+                peelGestureLockedAsScroll = false
+                guard let active = activePeelDrag, active.payload.id == payload.id else { return }
+                let dropVisualCenter = CGPoint(x: value.location.x, y: value.location.y - 20)
+                activePeelDrag = nil
+
+                if let normalized = bridge.normalizedCanvasPoint(
+                    fromGlobal: dropVisualCenter,
+                    visibleBottomInset: bottomCanvasOverlayInset
+                ) {
+                    placeQuickPeelPayload(payload, at: normalized)
+                } else {
+                    PeelHaptics.selection(quietMode: quietMode)
+                }
+            }
+    }
+
+    private func placeQuickPeelPayload(_ payload: QuickPeelPayload, at point: CGPoint?) {
+        switch payload {
+        case .catalog(let item, let isLocked):
+            addSticker(item, locked: isLocked, at: point)
+        case .custom(let entry):
+            addCustomSticker(entry, at: point)
+        }
     }
 
     private func woodenPouchButton(
@@ -571,6 +1026,8 @@ struct EditorScreen: View {
             action()
         } label: {
             StickerArtwork(name: assetName, label: label, tint: Palette.woodWarm)
+                .environment(\.colorScheme, .light)
+                .foregroundStyle(Self.pouchDarkInk)
                 .frame(width: 38, height: 38)
                 .shadow(color: Palette.shadow.opacity(enabled ? 0.20 : 0.06), radius: 2.5, x: 0, y: 1.5)
                 .opacity(enabled ? 1.0 : 0.42)
@@ -584,6 +1041,17 @@ struct EditorScreen: View {
 
     private var pouchMoreMenu: some View {
         Menu {
+            Button(app.text("editor.more.shareCard"), systemImage: "sparkles.rectangle.stack") {
+                persistNow()
+                showShareCard = true
+            }
+            Button(app.text("editor.more.export"), systemImage: "square.and.arrow.up") {
+                persistNow()
+                showExportSheet = true
+            }
+
+            Divider()
+
             Button(app.text("editor.templates"), systemImage: "doc.richtext") { showTemplates = true }
             Button(app.text("editor.combos.title"), systemImage: "square.stack.3d.up") { showCombos = true }
             Button(app.text("editor.checklist"), systemImage: "checklist") {
@@ -601,13 +1069,17 @@ struct EditorScreen: View {
                     set: { penguinNoteService.isOptedIn = $0 }
                 ))
             }
+
+            Divider()
+
             Button(app.text("editor.delete"), systemImage: "trash", role: .destructive) { confirmDelete = true }
         } label: {
+            // Warm light cotton paper backing + crisp dark dots so it never renders as a black hole on `obj_pencil_pouch` in Dark Mode!
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { _ in
                     Circle()
-                        .fill(Palette.woodDark)
-                        .frame(width: 4.5, height: 4.5)
+                        .fill(Self.pouchDarkInk)
+                        .frame(width: 5, height: 5)
                 }
                 if soundPlayer.activeAmbient != nil {
                     Circle()
@@ -618,14 +1090,14 @@ struct EditorScreen: View {
             }
             .padding(.horizontal, 14)
             .frame(minWidth: 48, minHeight: 36)
-            .background(Palette.paperCream.opacity(0.92), in: Capsule())
+            .background(Self.pouchLightPaper, in: Capsule())
             .overlay(
                 Capsule()
                     .inset(by: 2.5)
-                    .strokeBorder(Palette.stitchLine.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]))
+                    .strokeBorder(Self.pouchStitchTan.opacity(0.88), style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]))
             )
-            .overlay(Capsule().strokeBorder(Palette.woodDark.opacity(0.28), lineWidth: 0.8))
-            .shadow(color: Palette.shadow.opacity(0.14), radius: 2.5, x: 0, y: 1.5)
+            .overlay(Capsule().strokeBorder(Self.pouchDarkInk.opacity(0.24), lineWidth: 0.85))
+            .shadow(color: Color.black.opacity(0.14), radius: 2.5, x: 0, y: 1.5)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -658,11 +1130,14 @@ struct EditorScreen: View {
         entry = try? context.fetch(descriptor).first
         guard let entry else { return }
         attachmentImages = photoImages(entry)
-        canvas = CanvasItem.decodeJSON(entry.canvasLayoutJSON)
+        canvas = CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON)
             .clearingLocks(for: app.commerce.ownedStickerIDs())
         undoStack.reset()
         bridge.onBeforeCanvasMutation = {
             undoStack.record(previous: bridge.currentCanvas())
+        }
+        bridge.onDeletePiece = { removed in
+            cleanupAttachmentIfOrphaned(removed)
         }
         bridge.onTextActivity = {
             setCompanion(.typing, revertTo: .paused, after: .seconds(3))
@@ -679,6 +1154,16 @@ struct EditorScreen: View {
             addSticker(StickerItem(itemKey: key, isMoodEligible: false, sortOrder: 0, imageURL: nil),
                        locked: !app.commerce.ownedStickerIDs().contains(key))
         }
+    }
+
+    private func cleanupAttachmentIfOrphaned(_ removed: CanvasItem) {
+        guard let attachmentID = removed.attachmentId,
+              let attachment = entry?.attachments?.first(where: { $0.id.uuidString == attachmentID }),
+              !bridge.currentCanvas().items.contains(where: { $0.attachmentId == attachmentID }) else {
+            return
+        }
+        attachmentImages[attachment.id.uuidString] = nil
+        context.delete(attachment)
     }
 
     private func performUndo() {
@@ -709,9 +1194,11 @@ struct EditorScreen: View {
         }
         let owned = app.commerce.ownedStickerIDs()
         let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
+        let pageOffsetY = floor(max(0, bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset) - 0.55))
         for (offset, item) in template.canvas.items.enumerated() {
             var copy = item
             copy.id = UUID().uuidString
+            copy.y = min(CanvasDocument.maxLongStripNormalizedY, max(0.08, item.y + pageOffsetY))
             copy.zIndex = baseZ + offset
             if let stickerId = copy.stickerId {
                 copy.isPreviewLocked = !owned.contains(stickerId)
@@ -727,10 +1214,12 @@ struct EditorScreen: View {
         undoStack.record(previous: canvas)
         let owned = app.commerce.ownedStickerIDs()
         let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
+        let pageOffsetY = floor(max(0, bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset) - 0.55))
         var addedIDs: [String] = []
         for (offset, item) in combo.items.enumerated() {
             var copy = item
             copy.id = UUID().uuidString
+            copy.y = min(CanvasDocument.maxLongStripNormalizedY, max(0.08, item.y + pageOffsetY))
             copy.zIndex = baseZ + offset
             if let stickerId = copy.stickerId, !stickerId.hasPrefix("custom_") {
                 copy.isPreviewLocked = !owned.contains(stickerId)
@@ -752,18 +1241,21 @@ struct EditorScreen: View {
         noteText = ""
         guard !caption.isEmpty else { return }
         undoStack.record(previous: canvas)
-        let piece = CanvasItem(
+        let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
+        let spot = nextJitteredPlacement(baseX: 0.58, baseY: viewportY, baseRotation: -4)
+        let piece = CanvasItem.longStrip(
             id: UUID().uuidString,
             type: "sticky_note",
             caption: caption,
-            x: 0.58,
-            y: 0.5,
+            x: spot.x,
+            y: spot.y,
             widthRatio: 0.38,
-            rotationDeg: -4,
+            rotationDeg: spot.rotation,
             zIndex: (canvas.items.map(\.zIndex).max() ?? 0) + 1
         )
         canvas.items.append(piece)
         updateCanvas()
+        bridge.selectPiece(id: piece.id)
         bridge.bouncePiece(id: piece.id)
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
@@ -793,23 +1285,44 @@ struct EditorScreen: View {
         scheduleSave()
     }
 
-    private func addSticker(_ item: StickerItem, locked: Bool) {
+    private func nextJitteredPlacement(baseX: Double, baseY: Double, baseRotation: Double) -> (x: Double, y: Double, rotation: Double) {
+        let index = tapJitterCounter
+        tapJitterCounter += 1
+        if index == 0 && canvas.items.isEmpty {
+            return (baseX, baseY, baseRotation)
+        }
+        let offsetsX: [Double] = [0.0, -0.14, 0.11, -0.22, 0.06, -0.09, 0.15]
+        let offsetsY: [Double] = [0.0, 0.06, 0.11, -0.05, 0.14, -0.07, 0.04]
+        let rotDeltas: [Double] = [0.0, 7.0, -5.0, 9.0, -8.0, 4.0, -6.0]
+        let slot = index % offsetsX.count
+        let clampedX = min(0.84, max(0.16, baseX + offsetsX[slot]))
+        let clampedY = min(CanvasDocument.maxLongStripNormalizedY, max(0.10, baseY + offsetsY[slot]))
+        return (clampedX, clampedY, baseRotation + rotDeltas[slot])
+    }
+
+    private func addSticker(_ item: StickerItem, locked: Bool, at dropPoint: CGPoint? = nil) {
         undoStack.record(previous: canvas)
         let kind = item.itemKey.hasPrefix("tape_") ? "washi_tape" : "sticker"
-        let piece = CanvasItem(
+        let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
+        let defaultSpot = nextJitteredPlacement(baseX: 0.62, baseY: viewportY, baseRotation: -6)
+        let targetX = dropPoint.map { Double($0.x) } ?? defaultSpot.x
+        let targetY = dropPoint.map { Double($0.y) } ?? defaultSpot.y
+        let targetRot = dropPoint != nil ? Double.random(in: -7...7) : defaultSpot.rotation
+        let piece = CanvasItem.longStrip(
             id: UUID().uuidString,
             type: kind,
             stickerId: item.itemKey,
             stickerImageURL: app.commerce.stickerItem(item.itemKey)?.imageURL ?? item.imageURL,
-            x: 0.62,
-            y: 0.28,
+            x: targetX,
+            y: targetY,
             widthRatio: kind == "washi_tape" ? 0.34 : 0.26,
-            rotationDeg: -6,
+            rotationDeg: targetRot,
             zIndex: (canvas.items.map(\.zIndex).max() ?? 0) + 1,
             isPreviewLocked: locked
         )
         canvas.items.append(piece)
         bridge.replace(canvas: canvas)
+        bridge.selectPiece(id: piece.id)
         bridge.bouncePiece(id: piece.id)
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
@@ -817,22 +1330,33 @@ struct EditorScreen: View {
         scheduleSave()
     }
 
-    private func addCustomSticker(_ custom: CustomStickerEntry) {
+    private func addCustomSticker(_ custom: CustomStickerEntry, at dropPoint: CGPoint? = nil) {
         undoStack.record(previous: canvas)
-        let piece = CanvasItem(
-            id: UUID().uuidString,
+        let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
+        let defaultSpot = nextJitteredPlacement(baseX: 0.56, baseY: viewportY, baseRotation: -4)
+        let targetX = dropPoint.map { Double($0.x) } ?? defaultSpot.x
+        let targetY = dropPoint.map { Double($0.y) } ?? defaultSpot.y
+        let targetRot = dropPoint != nil ? Double.random(in: -6...6) : defaultSpot.rotation
+        let pieceID = UUID().uuidString
+        if let customImage = EditorCustomStickerStore.shared.image(for: custom) {
+            stickerImages[pieceID] = customImage
+            bridge.view?.images = attachmentImages.merging(stickerImages) { photo, _ in photo }
+        }
+        let piece = CanvasItem.longStrip(
+            id: pieceID,
             type: "sticker",
             stickerId: "custom_\(custom.id)",
             stickerImageURL: custom.localSourceURI,
-            x: 0.56,
-            y: 0.34,
+            x: targetX,
+            y: targetY,
             widthRatio: 0.26,
-            rotationDeg: -4,
+            rotationDeg: targetRot,
             zIndex: (canvas.items.map(\.zIndex).max() ?? 0) + 1,
             isPreviewLocked: false
         )
         canvas.items.append(piece)
         bridge.replace(canvas: canvas)
+        bridge.selectPiece(id: piece.id)
         bridge.bouncePiece(id: piece.id)
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
@@ -871,22 +1395,25 @@ struct EditorScreen: View {
         attachment.aspectRatio = Double(image.size.width / max(image.size.height, 1))
         attachment.entry = entry
         context.insert(attachment)
-        let piece = CanvasItem(
+        let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
+        let spot = nextJitteredPlacement(baseX: 0.44, baseY: viewportY, baseRotation: 3)
+        let piece = CanvasItem.longStrip(
             id: UUID().uuidString,
             type: "polaroid_photo",
             attachmentId: attachment.id.uuidString,
             frameStyleId: "frame_cream_tape",
             caption: "",
-            x: 0.42,
-            y: 0.46,
+            x: spot.x,
+            y: spot.y,
             widthRatio: 0.46,
-            rotationDeg: 3,
+            rotationDeg: spot.rotation,
             zIndex: (canvas.items.map(\.zIndex).max() ?? 0) + 1
         )
         canvas.items.append(piece)
         attachmentImages[attachment.id.uuidString] = UIImage(data: thumb)
         bridge.view?.images = attachmentImages.merging(stickerImages) { photo, _ in photo }
         updateCanvas()
+        bridge.selectPiece(id: piece.id)
         bridge.bouncePiece(id: piece.id)
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
@@ -942,7 +1469,7 @@ struct EditorScreen: View {
     @discardableResult
     private func persistNow() -> Bool {
         guard !closing, let entry, bridge.view != nil else { return false }
-        let encodedCanvas = CanvasItem.encodeJSON(canvas)
+        let encodedCanvas = CanvasDocument.encodeLongStrip(canvas)
         let preview = String(bridge.plain().prefix(180))
         if context.hasChanges || entry.canvasLayoutJSON != encodedCanvas || entry.plainTextPreview != preview || bridge.isDirty {
             entry.canvasLayoutJSON = encodedCanvas
@@ -967,7 +1494,8 @@ struct EditorScreen: View {
     }
 
     private func attemptSave() {
-        bridge.view?.endEditing(true)
+        dismissKeyboard()
+        bridge.selectPiece(id: nil)
         canvas = canvas.clearingLocks(for: app.commerce.ownedStickerIDs())
         bridge.replace(canvas: canvas)
         if canvas.lockedItemIDs.isEmpty {
@@ -1010,6 +1538,7 @@ struct EditorScreen: View {
                 fishEarned = decision.totalFish
                 Task { await app.commerce.flushRewards() }
             }
+            penguinNoteService.clear()
             ceremonyIsPending = app.commerce.remote != nil
             companionActivity = .saved
             ceremonyFishEarned = fishEarned
@@ -1062,4 +1591,42 @@ struct EditorScreen: View {
         guard let date = cal.date(from: comps) else { return key }
         return date.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: app.languageCode)))
     }
+}
+
+private enum QuickPeelPayload: Equatable, Identifiable {
+    case catalog(StickerItem, isLocked: Bool)
+    case custom(CustomStickerEntry)
+
+    var id: String {
+        switch self {
+        case .catalog(let item, _): return "cat_\(item.itemKey)"
+        case .custom(let entry): return "cus_\(entry.id)"
+        }
+    }
+
+    var isWashiTape: Bool {
+        if case .catalog(let item, _) = self {
+            return item.itemKey.hasPrefix("tape_")
+        }
+        return false
+    }
+
+    @MainActor
+    func accessibilityName(app: AppModel) -> String {
+        switch self {
+        case .catalog(let item, _):
+            if item.isMoodEligible {
+                return app.text(MoodLibrary.nameKey(for: item.itemKey))
+            }
+            return item.itemKey.replacingOccurrences(of: "stk_", with: "").replacingOccurrences(of: "_", with: " ")
+        case .custom:
+            return app.text("editor.customStickers.title")
+        }
+    }
+}
+
+private struct ActiveStickerPeelDrag: Equatable {
+    let payload: QuickPeelPayload
+    var globalLocation: CGPoint
+    var dragTiltDegrees: Double
 }

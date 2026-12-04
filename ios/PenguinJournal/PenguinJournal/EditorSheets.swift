@@ -28,34 +28,51 @@ struct EditorStickersSheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         customStickerSection
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 14) {
-                            ForEach(app.commerce.catalog) { pack in
-                                ForEach(pack.items) { item in
-                                    let isOwned = owned.contains(item.itemKey)
-                                    Button {
-                                        PeelHaptics.soft(quietMode: quietMode)
-                                        onSelectCatalogItem(item, !isOwned)
-                                        isPresented = false
-                                    } label: {
-                                        VStack(spacing: 6) {
-                                            StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.sageSoft)
-                                                .frame(width: 68, height: 68)
-                                                .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.5)
-                                            Text(isOwned ? app.text("editor.owned") : app.text("editor.preview"))
-                                                .font(PeelTypography.body(size: 11, weight: .semibold))
-                                                .foregroundStyle(isOwned ? Palette.waxSage : Palette.inkSecondary)
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.7)
-                                        }
-                                        .padding(8)
-                                        .frame(maxWidth: .infinity, minHeight: 96)
-                                        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
-                                        )
+                        ForEach(app.commerce.catalog) { pack in
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(spacing: 8) {
+                                    Text(pack.title(language: app.languageCode))
+                                        .font(PeelTypography.cardTitle)
+                                        .foregroundStyle(Palette.ink)
+                                    Spacer()
+                                    if app.commerce.ownedPackIDs().contains(pack.id) {
+                                        Text(app.text("editor.owned"))
+                                            .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(Palette.waxSage)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 3)
+                                            .background(Palette.sageSoft, in: Capsule())
                                     }
-                                    .buttonStyle(StickerPressStyle())
+                                }
+
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 12) {
+                                    ForEach(pack.items) { item in
+                                        let isOwned = owned.contains(item.itemKey)
+                                        Button {
+                                            PeelHaptics.soft(quietMode: quietMode)
+                                            onSelectCatalogItem(item, !isOwned)
+                                            isPresented = false
+                                        } label: {
+                                            VStack(spacing: 6) {
+                                                StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.sageSoft)
+                                                    .frame(width: 68, height: 68)
+                                                    .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.5)
+                                                Text(isOwned ? app.text("editor.owned") : app.text("editor.preview"))
+                                                    .font(PeelTypography.body(size: 11, weight: .semibold))
+                                                    .foregroundStyle(isOwned ? Palette.waxSage : Palette.inkSecondary)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.7)
+                                            }
+                                            .padding(8)
+                                            .frame(maxWidth: .infinity, minHeight: 96)
+                                            .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                    .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
+                                            )
+                                        }
+                                        .buttonStyle(StickerPressStyle())
+                                    }
                                 }
                             }
                         }
@@ -623,7 +640,16 @@ struct EditorLayersSheet: View {
                                     Button(app.text("common.delete"), role: .destructive) { onRemoveLayer(item) }
                                 } label: {
                                     HStack(spacing: 12) {
-                                        if let stickerId = item.stickerId {
+                                        if let uri = item.stickerImageURL, uri.hasPrefix("local-custom://"),
+                                           let customImg = EditorCustomStickerStore.shared.image(forURI: uri) {
+                                            Image(uiImage: customImg)
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(width: 34, height: 34)
+                                        } else if item.stickerId == "tape_sage_grid" {
+                                            WashiTapeStrip(style: .sageGrid, width: 34, height: 14, rotationDegrees: -4)
+                                                .frame(width: 34, height: 34)
+                                        } else if let stickerId = item.stickerId {
                                             StickerArtwork(name: stickerId, label: "", tint: Palette.sageSoft)
                                                 .frame(width: 34, height: 34)
                                         } else {
