@@ -1004,34 +1004,43 @@ struct StickerJarView: View {
                             let jarWidth = min(jarProxy.size.width - 24, jarHeight * (333.0 / 512.0))
 
                             ZStack {
-                                // Soft tinted glass body backing
-                                RoundedRectangle(cornerRadius: jarWidth * 0.14, style: .continuous)
-                                    .fill(Palette.glacierSoft.opacity(0.22))
-                                    .frame(width: jarWidth * 0.84, height: jarHeight * 0.72)
-                                    .offset(y: jarHeight * 0.09)
+                                // Soft tinted glass body backing aligned strictly to clear inner glass cavity (28.5%...89.0%)
+                                VStack(spacing: 0) {
+                                    Spacer().frame(height: jarHeight * 0.285)
+                                    RoundedRectangle(cornerRadius: jarWidth * 0.10, style: .continuous)
+                                        .fill(Palette.glacierSoft.opacity(0.22))
+                                        .frame(width: jarWidth * 0.78, height: jarHeight * 0.605)
+                                    Spacer().frame(height: jarHeight * 0.110)
+                                }
+                                .frame(width: jarWidth, height: jarHeight)
+                                .allowsHitTesting(false)
 
-                                // Transparent SpriteKit physics jar inside the glass walls
-                                JarRepresentable(
-                                    items: jarItems,
-                                    motion: motion,
-                                    isEditorOpen: app.editorOpen,
-                                    allowDeviceTilt: !app.editorOpen && !reduceMotion && !quietMode,
-                                    onTapEntry: { id in
-                                        if let match = entries.first(where: { $0.id == id }) {
-                                            PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
-                                            SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
-                                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
-                                                tappedEntry = match
+                                // Transparent SpriteKit physics jar positioned via real layout (no post-offset clip truncation)
+                                VStack(spacing: 0) {
+                                    Spacer().frame(height: jarHeight * 0.285)
+                                    JarRepresentable(
+                                        items: jarItems,
+                                        motion: motion,
+                                        isEditorOpen: app.editorOpen,
+                                        allowDeviceTilt: !app.editorOpen && !reduceMotion && !quietMode,
+                                        onTapEntry: { id in
+                                            if let match = entries.first(where: { $0.id == id }) {
+                                                PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
+                                                SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
+                                                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                                    tappedEntry = match
+                                                }
                                             }
+                                        },
+                                        onSettle: { settled in
+                                            save(settled)
                                         }
-                                    },
-                                    onSettle: { settled in
-                                        save(settled)
-                                    }
-                                )
-                                .frame(width: jarWidth * 0.86, height: jarHeight * 0.73)
-                                .offset(y: jarHeight * 0.09)
-                                .clipShape(RoundedRectangle(cornerRadius: jarWidth * 0.14, style: .continuous))
+                                    )
+                                    .frame(width: jarWidth * 0.78, height: jarHeight * 0.605)
+                                    .clipShape(RoundedRectangle(cornerRadius: jarWidth * 0.10, style: .continuous))
+                                    Spacer().frame(height: jarHeight * 0.110)
+                                }
+                                .frame(width: jarWidth, height: jarHeight)
 
                                 // Illustrated clear glass Mason jar & twine overlaid on top
                                 if let jarImage = UIImage(named: "obj_mood_jar") {
@@ -1528,7 +1537,14 @@ final class JarScene: SKScene {
 
     private var pendingItems: [JarPiece] = []
     private var spawnedSignature: String = ""
-    private let stickerRadius: CGFloat = 24
+
+    private var currentSpriteSide: CGFloat {
+        min(58, max(40, size.width * 0.225))
+    }
+
+    private var stickerRadius: CGFloat {
+        currentSpriteSide * 0.465
+    }
 
     private var hasValidJarBounds: Bool {
         size.width > 80 && size.height > 80
@@ -1575,13 +1591,14 @@ final class JarScene: SKScene {
     }
 
     private var wallInteriorRect: CGRect {
-        let insetX = max(10, size.width * 0.05)
-        let insetY: CGFloat = 12
+        let insetX = max(8, size.width * 0.045)
+        let bottomInset = max(14, size.height * 0.06)
+        let topInset: CGFloat = 10
         return CGRect(
             x: insetX,
-            y: insetY,
+            y: bottomInset,
             width: max(56, size.width - insetX * 2),
-            height: max(56, size.height - insetY * 2)
+            height: max(56, size.height - bottomInset - topInset)
         )
     }
 
@@ -1626,24 +1643,26 @@ final class JarScene: SKScene {
         rebuildWalls()
         physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
 
+        let spriteSide = currentSpriteSide
+        let radius = stickerRadius
         let rect = wallInteriorRect
-        let minX = rect.minX + stickerRadius + 2
-        let maxX = max(minX, rect.maxX - stickerRadius - 2)
-        let minY = rect.minY + stickerRadius + 2
-        let maxY = max(minY, rect.maxY - stickerRadius - 2)
+        let minX = rect.minX + radius + 2
+        let maxX = max(minX, rect.maxX - radius - 2)
+        let minY = rect.minY + radius + 2
+        let maxY = max(minY, rect.maxY - radius - 2)
 
         for (index, item) in items.enumerated() {
             let node: SKSpriteNode
             if let uiImage = UIImage(named: item.stickerID) {
                 node = SKSpriteNode(texture: SKTexture(image: uiImage))
-                node.size = CGSize(width: 58, height: 58)
+                node.size = CGSize(width: spriteSide, height: spriteSide)
             } else {
                 node = SKSpriteNode(imageNamed: item.stickerID)
                 if node.texture == nil {
                     node.color = UIColor(named: "accentPolarBlue") ?? .systemTeal
-                    node.size = CGSize(width: 52, height: 52)
+                    node.size = CGSize(width: spriteSide * 0.9, height: spriteSide * 0.9)
                 } else {
-                    node.size = CGSize(width: 58, height: 58)
+                    node.size = CGSize(width: spriteSide, height: spriteSide)
                 }
             }
 
@@ -1669,7 +1688,7 @@ final class JarScene: SKScene {
                 )
             }
 
-            let body = SKPhysicsBody(circleOfRadius: stickerRadius)
+            let body = SKPhysicsBody(circleOfRadius: radius)
             body.restitution = 0.30
             body.friction = 0.44
             body.linearDamping = 0.18
