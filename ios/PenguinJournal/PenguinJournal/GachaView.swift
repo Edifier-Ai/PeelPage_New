@@ -369,8 +369,9 @@ struct GachaView: View {
     private var gachaMachineStage: some View {
         let machineW: CGFloat = 176
         let machineH: CGFloat = 286
-        // Brass crank socket sits dead-center horizontally (0.50) and at ~0.705 vertically on obj_gacha_machine.png
-        let crankOffsetX: CGFloat = 0
+        // obj_gacha_machine.png (391x640) is illustrated in 3/4 view angled right;
+        // its brass crank socket sits at x ≈ 0.585 (228/391) and y ≈ 0.705.
+        let crankOffsetX = (0.585 - 0.5) * machineW
         let crankOffsetY = (0.705 - 0.5) * machineH
 
         return ZStack {

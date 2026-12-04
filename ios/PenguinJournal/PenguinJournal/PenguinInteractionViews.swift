@@ -811,7 +811,6 @@ struct PenguinWardrobeSheet: View {
     @State private var isBuying = false
     @State private var previewOutfit: [String: String] = [:]
     @State private var previewAnimState: PenguinAnimState = .idle
-    @State private var previewSpeech: String?
     @State private var previewAnimTask: Task<Void, Never>?
     @State private var showLedger = false
     @State private var showShareOutfit = false
@@ -865,7 +864,7 @@ struct PenguinWardrobeSheet: View {
                                     app.penguin.equip(slot: selectedSlot, itemID: nil)
                                 }
                                 previewOutfit.removeValue(forKey: selectedSlot.rawValue)
-                                triggerWardrobeReaction(showPreviewLine: isPreviewingChanges)
+                                triggerWardrobeReaction()
                             }
                         }
 
@@ -985,25 +984,25 @@ struct PenguinWardrobeSheet: View {
                         Ellipse()
                             .fill(Palette.sageSoft.opacity(0.75))
                             .frame(width: 148, height: 34)
-                            .offset(y: 52)
+                            .offset(y: 60)
 
                         InteractivePenguinView(
                             baseState: previewAnimState,
                             outfitSlots: previewOutfit,
                             stage: app.penguin.levelProgress.stage,
-                            size: 138,
+                            size: 134,
                             allowDrag: false,
                             allowWander: false,
-                            speechBubble: previewSpeech,
+                            speechBubble: nil,
                             showGroundShadow: true,
                             onTap: {
-                                triggerWardrobeReaction(showPreviewLine: isPreviewingChanges)
+                                triggerWardrobeReaction()
                             }
                         )
-                        .padding(.vertical, 8)
+                        .offset(y: 10)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 176)
+                    .frame(height: 192)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -1074,30 +1073,27 @@ struct PenguinWardrobeSheet: View {
                 previewOutfit[slotKey] = item.id
             }
         }
-        triggerWardrobeReaction(showPreviewLine: previewOutfit != app.penguin.state.outfit)
+        triggerWardrobeReaction()
     }
 
     private func resetWardrobePreview() {
         PeelHaptics.soft(quietMode: quietMode)
         PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
             previewOutfit = app.penguin.state.outfit
-            previewSpeech = nil
             previewAnimState = .idle
         }
     }
 
-    private func triggerWardrobeReaction(showPreviewLine: Bool) {
+    private func triggerWardrobeReaction() {
         previewAnimTask?.cancel()
         PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
             previewAnimState = .happyBounce
-            previewSpeech = showPreviewLine ? app.text("cottage.wardrobe.previewSpeech") : nil
         }
         previewAnimTask = Task {
             try? await Task.sleep(for: .milliseconds(1600))
             guard !Task.isCancelled else { return }
             PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
                 previewAnimState = .idle
-                previewSpeech = nil
             }
         }
     }
@@ -1157,7 +1153,7 @@ struct PenguinWardrobeSheet: View {
                     app.penguin.equip(slot: selectedSlot, itemID: item.id)
                     previewOutfit[selectedSlot.rawValue] = item.id
                     PeelHaptics.soft(quietMode: quietMode)
-                    triggerWardrobeReaction(showPreviewLine: false)
+                    triggerWardrobeReaction()
                 }
             } else {
                 HStack(spacing: 6) {
@@ -1210,7 +1206,7 @@ struct PenguinWardrobeSheet: View {
                 app.penguin.equip(slot: selectedSlot, itemID: item.id)
                 previewOutfit[selectedSlot.rawValue] = item.id
                 PeelHaptics.celebrate(quietMode: quietMode)
-                triggerWardrobeReaction(showPreviewLine: false)
+                triggerWardrobeReaction()
             } else if result.block == .proRequired {
                 app.showPaywall = true
             } else if result.block == .insufficientFish {
