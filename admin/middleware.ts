@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { ADMIN_COOKIE_NAME, verifyAdminSessionToken } from "@/lib/auth";
 
-export function middleware(request: NextRequest) {
-  const signedIn = request.cookies.get("peel_admin")?.value === "ok";
-  const login = request.nextUrl.pathname.startsWith("/login");
+export async function middleware(request: NextRequest) {
+  const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+  const session = await verifyAdminSessionToken(token);
+  const signedIn = session !== null;
+  const pathname = request.nextUrl.pathname;
+  const login = pathname.startsWith("/login");
+  const isApi = pathname.startsWith("/api/");
+
+  if (!signedIn && isApi) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!signedIn && !login) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
@@ -14,5 +23,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/uploads).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

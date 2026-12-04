@@ -1,6 +1,7 @@
 import PenguinCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 enum DockTab: Hashable {
     case journal, calendar, penguin, shelf
@@ -14,6 +15,12 @@ struct RootView: View {
     @State private var tab: DockTab = .journal
     @State private var openEntry: OpenEntry?
     @State private var returnGiftDays: Int?
+    @State private var deferredReturnGiftDays: Int?
+    @State private var pendingDeepLink: URL?
+
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -39,17 +46,23 @@ struct RootView: View {
                         ShelfView()
                     }
                 }
-                .frame(maxWidth: 720)
+                .frame(maxWidth: isPad ? 1080 : 720)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 dock
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
             }
+            .accessibilityHidden(app.isLocked || app.penguin.needsOnboarding)
+
             if app.penguin.needsOnboarding {
                 OnboardingView {
                     compose(stickerKey: "stk_mood_cozy")
                 }
+                .zIndex(40)
             }
-            if app.isLocked, openEntry == nil {
+            if app.isLocked {
                 LockScreen()
+                    .zIndex(50)
             }
             if app.shield {
                 Rectangle()
@@ -57,6 +70,7 @@ struct RootView: View {
                     .ignoresSafeArea()
                     .overlay(Palette.canvas.opacity(0.35))
                     .allowsHitTesting(false)
+                    .zIndex(60)
             }
             if let toast = app.toast {
                 VStack {
@@ -72,8 +86,10 @@ struct RootView: View {
                     Spacer()
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(70)
             }
             PeelFlightOverlay(coordinator: app.flights)
+                .zIndex(80)
         }
         .coordinateSpace(name: PeelFlightSpace.name)
         .onPreferenceChange(FlightAnchorPreferenceKey.self) { anchors in
@@ -81,15 +97,36 @@ struct RootView: View {
         }
         .onAppear {
             PeelHaptics.isQuietMode = app.penguin.state.quietMode
+            if app.isLocked {
+                enforceLockIsolation()
+            }
+            app.refreshWidgetSnapshot()
         }
         .onChange(of: app.penguin.state.quietMode) { _, quiet in
             PeelHaptics.isQuietMode = quiet
+        }
+        .onChange(of: app.isLocked) { _, locked in
+            if locked {
+                enforceLockIsolation()
+            } else {
+                if let url = pendingDeepLink {
+                    pendingDeepLink = nil
+                    handleDeepLink(url)
+                } else if let days = deferredReturnGiftDays {
+                    deferredReturnGiftDays = nil
+                    returnGiftDays = days
+                }
+            }
+            app.refreshWidgetSnapshot()
         }
         .animation(
             PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode),
             value: app.toast
         )
-        .fullScreenCover(item: $openEntry, onDismiss: { app.reconcileCloudSync() }) { route in
+        .fullScreenCover(item: $openEntry, onDismiss: {
+            app.reconcileCloudSync()
+            app.refreshWidgetSnapshot()
+        }) { route in
             EditorScreen(entryID: route.id, initialStickerKey: route.stickerKey)
         }
         .sheet(isPresented: Bindable(app).showPaywall) {
@@ -105,7 +142,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { returnGiftDays != nil },
+            get: { returnGiftDays != nil && !app.isLocked },
             set: { if !$0 { returnGiftDays = nil } }
         )) {
             if let days = returnGiftDays {
@@ -115,38 +152,92 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            handleDeepLink(url)
+            if app.isLocked {
+                pendingDeepLink = url
+            } else {
+                handleDeepLink(url)
+            }
         }
         .onChange(of: app.shopStickerRequest) { _, key in
             guard let key else { return }
             app.shopStickerRequest = nil
+            guard !app.isLocked else { return }
             tab = .journal
             compose(stickerKey: key)
         }
         .onChange(of: scenePhase) { _, phase in
             let lockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
             app.shield = lockOn && phase != .active
-            if phase == .background, lockOn, PrivacyPIN.hasPIN {
-                app.isLocked = true
+            if phase == .background {
+                if lockOn, PrivacyPIN.hasPIN {
+                    app.isLocked = true
+                    enforceLockIsolation()
+                }
+                app.refreshWidgetSnapshot()
+                Task {
+                    await AnalyticsService.shared.flush(commerce: app.commerce)
+                }
             }
-            if phase == .active, openEntry == nil { app.reconcileCloudSync() }
+            if phase == .active {
+                if openEntry == nil { app.reconcileCloudSync() }
+                Task {
+                    await syncActiveState()
+                }
+            }
         }
         .task {
-            #if DEBUG
-            if let routeURL = DemoSeeder.launchRouteURL {
-                handleDeepLink(routeURL)
+            if app.isLocked {
+                enforceLockIsolation()
             }
-            #endif
+            await syncActiveState()
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
             if let days = app.penguin.pendingReturnGiftDays() {
-                returnGiftDays = days
+                if app.isLocked {
+                    deferredReturnGiftDays = days
+                } else {
+                    returnGiftDays = days
+                }
             } else {
                 app.penguin.markOpened()
             }
+            #if DEBUG
+            if let routeURL = DemoSeeder.launchRouteURL {
+                try? await Task.sleep(for: .milliseconds(500))
+                if app.isLocked {
+                    pendingDeepLink = routeURL
+                } else {
+                    handleDeepLink(routeURL)
+                }
+            }
+            #endif
             await Billing.refresh(app: app)
             app.reconcileCloudSync()
+            app.refreshWidgetSnapshot()
+            await AnalyticsService.shared.flush(commerce: app.commerce)
         }
+    }
+
+    private func enforceLockIsolation() {
+        app.showPaywall = false
+        app.showLedger = false
+        app.showShop = false
+        returnGiftDays = nil
+        if openEntry != nil {
+            openEntry = nil
+        }
+    }
+
+    private func syncActiveState() async {
+        let pendingPets = WidgetSnapshotStore.consumePendingWidgetPets()
+        if pendingPets > 0 {
+            for _ in 0..<pendingPets {
+                _ = app.penguin.pet()
+            }
+        }
+        let allEntries = (try? app.journalContainer.mainContext.fetch(FetchDescriptor<JournalEntry>())) ?? []
+        _ = await JournalStore.evaluateAndApplyFreezes(entries: allEntries, commerce: app.commerce)
+        app.refreshWidgetSnapshot()
     }
 
     private var dock: some View {
@@ -226,17 +317,44 @@ struct RootView: View {
         case .compose:
             tab = .journal
             compose()
+        case .openToday:
+            tab = .journal
+            let todayKey = DateKeys.day(Date(), timeZone: .current)
+            let existing = try? app.journalContainer.mainContext.fetch(
+                FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.entryDateKey == todayKey })
+            )
+            if let first = existing?.first(where: \.isRecorded) ?? existing?.first {
+                openEntry = OpenEntry(id: first.id)
+            } else {
+                compose()
+            }
         case .paywall:
             app.showPaywall = true
         case .ledger:
             app.showLedger = true
         case .shop:
             app.showShop = true
+        case .shopTab(let tabName):
+            app.deepLinkSheet = "shoptab:\(tabName)"
+            app.showShop = true
         case .item(let id):
             app.deepLinkItemID = id
             app.showShop = true
         case .sheet(let name):
-            app.deepLinkSheet = name
+            let lower = name.lowercased()
+            switch lower {
+            case "checkin":
+                tab = .journal
+            case "moodjar", "report":
+                tab = .calendar
+            case "feed", "wardrobe", "decor", "worldmap", "event", "door", "mailbox", "friends", "profile":
+                tab = .penguin
+            case "quests":
+                app.showShop = true
+            default:
+                break
+            }
+            app.deepLinkSheet = lower
         }
     }
 

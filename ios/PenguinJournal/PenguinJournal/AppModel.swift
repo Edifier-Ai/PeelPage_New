@@ -35,14 +35,14 @@ final class AppModel {
     private var toastTask: Task<Void, Never>?
 
     init() {
-        let journal = Self.makeContainer(sync: false, journal: true)
-        let shop = Self.makeContainer(sync: false, journal: false)
-        let service = CommerceService(context: ModelContext(shop))
+        let journalOpen = Self.makeContainer(sync: false, journal: true)
+        let shopOpen = Self.makeContainer(sync: false, journal: false)
+        let service = CommerceService(context: ModelContext(shopOpen.container))
         let penguinStore = PenguinStore(commerce: service)
         let stored = UserDefaults.standard.string(forKey: "peel.language")
         let code = stored ?? service.profile.locale
-        journalContainer = journal
-        commerceContainer = shop
+        journalContainer = journalOpen.container
+        commerceContainer = shopOpen.container
         commerce = service
         penguin = penguinStore
         languageCode = code
@@ -50,16 +50,22 @@ final class AppModel {
         if UserDefaults.standard.bool(forKey: "peel.lock.on"), PrivacyPIN.hasPIN {
             isLocked = true
         }
+        service.onSnapshotChange = { [weak self] in
+            self?.refreshWidgetSnapshot()
+        }
+        penguinStore.onSave = { [weak self] in
+            self?.refreshWidgetSnapshot()
+        }
+        if journalOpen.recoveredFromBackup || shopOpen.recoveredFromBackup {
+            let message = L10n.text("shelf.storeRecoveredBackup", language: code)
+            syncError = message
+            showToast(message)
+        }
         #if DEBUG
         DemoSeeder.seedIfNeeded(app: self)
         #endif
+        refreshWidgetSnapshot()
     }
-
-    var mode: String {
-        commerce.profile.hasChosenMode ? commerce.profile.appMode : ""
-    }
-
-    var showsCottage: Bool { true }
 
     func text(_ key: String) -> String {
         L10n.text(key, language: languageCode)
@@ -73,14 +79,11 @@ final class AppModel {
         String(format: text(key), locale: Locale(identifier: languageCode), value)
     }
 
-    func chooseMode(_ mode: String) {
-        commerce.setMode(mode)
-    }
-
     func setLanguage(_ code: String) {
         languageCode = code
         UserDefaults.standard.set(code, forKey: "peel.language")
         commerce.setLanguage(code)
+        refreshWidgetSnapshot()
     }
 
     func feedPenguin(on day: String) -> Bool {
@@ -119,6 +122,107 @@ final class AppModel {
         }
     }
 
+    func refreshWidgetSnapshot() {
+        let now = Date()
+        let todayKey = DateKeys.day(now, timeZone: .current)
+        let allEntries = (try? journalContainer.mainContext.fetch(FetchDescriptor<JournalEntry>())) ?? []
+        let recorded = allEntries.filter(\.isRecorded)
+        let wroteToday = recorded.contains { $0.entryDateKey == todayKey }
+        let streakDays = JournalStore.streak(entries: recorded)
+
+        let weekMoods: [WidgetDayMood] = (0..<7).reversed().compactMap { offset in
+            guard let dayKey = DateKeys.addingDays(todayKey, -offset) else { return nil }
+            let dayDate = Self.parseDayKey(dayKey) ?? now.addingTimeInterval(Double(-offset) * 86_400)
+            let label = Self.shortWeekdayLabel(for: dayDate, language: languageCode)
+            let latest = recorded
+                .filter { $0.entryDateKey == dayKey }
+                .max { $0.updatedAt < $1.updatedAt }
+            if let latest {
+                return WidgetDayMood(
+                    dayKey: dayKey,
+                    weekdayLabel: label,
+                    moodEmoji: WidgetSnapshotStore.moodToken(for: latest.moodStickerId),
+                    hasEntry: true
+                )
+            }
+            return WidgetDayMood(
+                dayKey: dayKey,
+                weekdayLabel: label,
+                moodEmoji: "none",
+                hasEntry: false
+            )
+        }
+
+        let lockActive = UserDefaults.standard.bool(forKey: "peel.lock.on") && PrivacyPIN.hasPIN
+        let memoryLine: String
+        if lockActive {
+            memoryLine = text("widget.memoryLocked")
+        } else if let recent = recorded.max(by: { $0.updatedAt < $1.updatedAt }) {
+            let trimmedTitle = recent.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedBody = recent.plainTextPreview
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = !trimmedTitle.isEmpty ? trimmedTitle : trimmedBody
+            memoryLine = candidate.isEmpty ? text("widget.memoryFallback") : String(candidate.prefix(96))
+        } else {
+            memoryLine = text("widget.memoryFallback")
+        }
+
+        let existing = WidgetSnapshotStore.load()
+        let appPetCount = penguin.state.lastPetDay == todayKey ? penguin.state.petCountToday : 0
+        let widgetPetCount = existing.lastPetDay == todayKey ? existing.petCountToday : 0
+        let mergedPetCount = max(appPetCount, widgetPetCount)
+
+        let snapshot = WidgetSnapshot(
+            version: 2,
+            updatedAt: now,
+            penguinName: penguin.displayName,
+            penguinMood: penguin.currentMood.rawValue,
+            penguinLevel: penguin.levelProgress.level,
+            hunger: penguin.currentHunger,
+            fishBalance: commerce.balance,
+            wroteToday: wroteToday,
+            streakDays: streakDays,
+            petCountToday: mergedPetCount,
+            lastPetDay: todayKey,
+            weekMoods: weekMoods,
+            memoryLine: memoryLine,
+            quietMode: penguin.state.quietMode,
+            languageCode: languageCode
+        )
+        WidgetSnapshotStore.save(snapshot)
+    }
+
+    private static func parseDayKey(_ dayKey: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: dayKey)
+    }
+
+    private static func shortWeekdayLabel(for date: Date, language: String) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let weekdayIndex = max(0, min(6, calendar.component(.weekday, from: date) - 1))
+        switch String(language.prefix(2)).lowercased() {
+        case "zh":
+            return ["日", "一", "二", "三", "四", "五", "六"][weekdayIndex]
+        case "ja":
+            return ["日", "月", "火", "水", "木", "金", "土"][weekdayIndex]
+        case "ko":
+            return ["일", "월", "화", "수", "목", "금", "토"][weekdayIndex]
+        case "de":
+            return ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][weekdayIndex]
+        case "fr":
+            return ["D", "L", "M", "M", "J", "V", "S"][weekdayIndex]
+        case "es":
+            return ["D", "L", "M", "X", "J", "V", "S"][weekdayIndex]
+        default:
+            return ["S", "M", "T", "W", "T", "F", "S"][weekdayIndex]
+        }
+    }
+
     func setCloudSync(_ enabled: Bool) {
         guard !enabled || commerce.isPro else {
             showPaywall = true
@@ -139,11 +243,12 @@ final class AppModel {
         guard sync != cloudSyncOn else { return true }
         do {
             if journalContainer.mainContext.hasChanges { try journalContainer.mainContext.save() }
-            let updated = try Self.build(sync: sync, journal: true, memory: false)
+            let updated = try Self.build(sync: sync, journal: true)
             journalContainer = updated
             cloudSyncOn = sync
             journalEpoch += 1
             syncError = nil
+            refreshWidgetSnapshot()
             return true
         } catch {
             syncError = text("shelf.syncFailed")
@@ -151,27 +256,67 @@ final class AppModel {
         }
     }
 
-    private static func makeContainer(sync: Bool, journal: Bool) -> ModelContainer {
-        if let container = try? build(sync: sync && journal, journal: journal, memory: false) {
-            return container
+    private static func makeContainer(sync: Bool, journal: Bool) -> (container: ModelContainer, recoveredFromBackup: Bool) {
+        let wantSync = sync && journal
+        if let container = try? build(sync: wantSync, journal: journal) {
+            return (container, false)
         }
-        if let container = try? build(sync: false, journal: journal, memory: true) {
-            return container
+        if wantSync, let localContainer = try? build(sync: false, journal: journal) {
+            return (localContainer, false)
         }
-        fatalError("PeelPage could not open a store")
+
+        // Quarantine unreadable SQLite files into a timestamped backup in Application Support
+        // so zero user data is ever destroyed, then open a fresh on-disk SQLite store.
+        let quarantined = quarantineStoreFiles(journal: journal)
+        do {
+            let freshOnDisk = try build(sync: false, journal: journal)
+            return (freshOnDisk, quarantined)
+        } catch {
+            fatalError("PeelPage could not open on-disk SQLite store: \(error.localizedDescription)")
+        }
     }
 
-    private static func build(sync: Bool, journal: Bool, memory: Bool) throws -> ModelContainer {
-        let configuration: ModelConfiguration
-        if memory {
-            configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        } else {
-            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(journal ? "PenguinJournal.sqlite" : "PenguinCommerce.sqlite")
-            let cloud: ModelConfiguration.CloudKitDatabase = sync ? .private("iCloud.com.peelpage.penguinjournal") : .none
-            configuration = ModelConfiguration(url: url, cloudKitDatabase: cloud)
+    private static func storeBaseURL(journal: Bool) throws -> URL {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(journal ? "PenguinJournal.sqlite" : "PenguinCommerce.sqlite")
+    }
+
+    private static func quarantineStoreFiles(journal: Bool) -> Bool {
+        let fm = FileManager.default
+        guard let baseURL = try? storeBaseURL(journal: journal) else { return false }
+        let folder = baseURL.deletingLastPathComponent()
+        let baseName = baseURL.lastPathComponent
+
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: Date())
+
+        var preservedAny = false
+        for suffix in ["", "-wal", "-shm"] {
+            let src = folder.appendingPathComponent(baseName + suffix)
+            guard fm.fileExists(atPath: src.path) else { continue }
+            let dst = folder.appendingPathComponent("\(baseName).backup-\(stamp)\(suffix)")
+            do {
+                try fm.moveItem(at: src, to: dst)
+                preservedAny = true
+            } catch {
+                if (try? fm.copyItem(at: src, to: dst)) != nil, fm.fileExists(atPath: dst.path) {
+                    try? fm.removeItem(at: src)
+                    preservedAny = true
+                }
+            }
         }
+        return preservedAny
+    }
+
+    private static func build(sync: Bool, journal: Bool) throws -> ModelContainer {
+        let url = try storeBaseURL(journal: journal)
+        let cloud: ModelConfiguration.CloudKitDatabase = sync ? .private("iCloud.com.peelpage.penguinjournal") : .none
+        let configuration = ModelConfiguration(url: url, cloudKitDatabase: cloud)
         if journal {
             return try ModelContainer(
                 for: JournalFolder.self, JournalEntry.self, JournalMediaAttachment.self, StickerJarRecord.self,
@@ -187,10 +332,16 @@ final class AppModel {
 
 enum PrivacyPIN {
     private static let service = "com.peelpage.penguinjournal.pin"
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var memoryPIN: String?
 
     static var hasPIN: Bool { read() != nil }
 
     static func set(_ pin: String) {
+        lock.lock()
+        memoryPIN = pin
+        lock.unlock()
+
         let data = Data(pin.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -200,14 +351,23 @@ enum PrivacyPIN {
         SecItemDelete(query as CFDictionary)
         var add = query
         add[kSecValueData as String] = data
-        SecItemAdd(add as CFDictionary, nil)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status != errSecSuccess && status != errSecMissingEntitlement {
+            // memoryPIN preserves session lock capability when simulator keychain is unavailable.
+        }
     }
 
     static func matches(_ pin: String) -> Bool {
-        read() == pin
+        guard !pin.isEmpty else { return false }
+        return read() == pin
     }
 
     static func clear() {
+        lock.lock()
+        memoryPIN = nil
+        lock.unlock()
+
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -221,11 +381,22 @@ enum PrivacyPIN {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: "pin",
-            kSecReturnData as String: true
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data,
+           let value = String(data: data, encoding: .utf8),
+           !value.isEmpty {
+            lock.lock()
+            memoryPIN = value
+            lock.unlock()
+            return value
+        }
+        lock.lock()
+        let fallback = memoryPIN
+        lock.unlock()
+        return fallback
     }
 }

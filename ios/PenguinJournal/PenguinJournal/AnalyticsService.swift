@@ -69,7 +69,11 @@ final class AnalyticsService {
 
     func flush(commerce: CommerceService) async {
         guard !isOptedOut, !isFlushing, !buffer.isEmpty, let remote = commerce.remote else { return }
-        guard let token = UserDefaults.standard.string(forKey: "peel.supabase.accessToken"), !token.isEmpty else { return }
+        if commerce.accessToken.isEmpty {
+            try? await commerce.ensureAuthenticatedSession()
+        }
+        let token = commerce.accessToken.isEmpty ? remote.anonKey : commerce.accessToken
+        guard !token.isEmpty else { return }
 
         isFlushing = true
         defer { isFlushing = false }

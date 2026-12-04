@@ -26,20 +26,93 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var weekMoods: [WidgetDayMood]
     var memoryLine: String
     var quietMode: Bool
+    var languageCode: String = "en"
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case updatedAt
+        case penguinName
+        case penguinMood
+        case penguinLevel
+        case hunger
+        case fishBalance
+        case wroteToday
+        case streakDays
+        case petCountToday
+        case lastPetDay
+        case weekMoods
+        case memoryLine
+        case quietMode
+        case languageCode
+    }
+
+    init(
+        version: Int,
+        updatedAt: Date,
+        penguinName: String,
+        penguinMood: String,
+        penguinLevel: Int,
+        hunger: Int,
+        fishBalance: Int,
+        wroteToday: Bool,
+        streakDays: Int,
+        petCountToday: Int,
+        lastPetDay: String,
+        weekMoods: [WidgetDayMood],
+        memoryLine: String,
+        quietMode: Bool,
+        languageCode: String = "en"
+    ) {
+        self.version = version
+        self.updatedAt = updatedAt
+        self.penguinName = penguinName
+        self.penguinMood = penguinMood
+        self.penguinLevel = penguinLevel
+        self.hunger = hunger
+        self.fishBalance = fishBalance
+        self.wroteToday = wroteToday
+        self.streakDays = streakDays
+        self.petCountToday = petCountToday
+        self.lastPetDay = lastPetDay
+        self.weekMoods = weekMoods
+        self.memoryLine = memoryLine
+        self.quietMode = quietMode
+        self.languageCode = languageCode
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        penguinName = try container.decodeIfPresent(String.self, forKey: .penguinName) ?? "Pip"
+        penguinMood = try container.decodeIfPresent(String.self, forKey: .penguinMood) ?? "cozy"
+        penguinLevel = try container.decodeIfPresent(Int.self, forKey: .penguinLevel) ?? 1
+        hunger = try container.decodeIfPresent(Int.self, forKey: .hunger) ?? 80
+        fishBalance = try container.decodeIfPresent(Int.self, forKey: .fishBalance) ?? 0
+        wroteToday = try container.decodeIfPresent(Bool.self, forKey: .wroteToday) ?? false
+        streakDays = try container.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0
+        petCountToday = try container.decodeIfPresent(Int.self, forKey: .petCountToday) ?? 0
+        lastPetDay = try container.decodeIfPresent(String.self, forKey: .lastPetDay) ?? WidgetSnapshotStore.dayKey(for: Date())
+        weekMoods = try container.decodeIfPresent([WidgetDayMood].self, forKey: .weekMoods) ?? []
+        memoryLine = try container.decodeIfPresent(String.self, forKey: .memoryLine) ?? ""
+        quietMode = try container.decodeIfPresent(Bool.self, forKey: .quietMode) ?? false
+        languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? "en"
+    }
 
     static var placeholder: WidgetSnapshot {
         let today = WidgetSnapshotStore.dayKey(for: Date())
         let labels = ["M", "T", "W", "T", "F", "S", "S"]
+        let sampleTokens = ["happy", "cozy", "calm", "coffee", "star", "none", "none"]
         let moods = labels.enumerated().map { idx, label in
             WidgetDayMood(
                 dayKey: "sample-\(idx)",
                 weekdayLabel: label,
-                moodEmoji: idx < 5 ? "🐧" : "·",
+                moodEmoji: sampleTokens[idx],
                 hasEntry: idx < 5
             )
         }
         return WidgetSnapshot(
-            version: 1,
+            version: 2,
             updatedAt: Date(),
             penguinName: "Pip",
             penguinMood: "cozy",
@@ -52,7 +125,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
             lastPetDay: today,
             weekMoods: moods,
             memoryLine: "A quiet page waiting for today's small moment.",
-            quietMode: false
+            quietMode: false,
+            languageCode: "en"
         )
     }
 }
@@ -72,6 +146,19 @@ enum WidgetSnapshotStore {
 
     static var isAppGroupAvailable: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) != nil
+    }
+
+    static func moodToken(for stickerID: String) -> String {
+        let lower = stickerID.lowercased()
+        if lower.contains("happy") || lower.contains("joy") || lower.contains("wave") { return "happy" }
+        if lower.contains("cozy") || lower.contains("scarf") || lower.contains("warm") { return "cozy" }
+        if lower.contains("coffee") || lower.contains("cocoa") || lower.contains("tea") { return "coffee" }
+        if lower.contains("rain") || lower.contains("cloud") || lower.contains("blue") { return "rainy" }
+        if lower.contains("star") || lower.contains("spark") || lower.contains("excited") { return "star" }
+        if lower.contains("sleep") || lower.contains("tired") || lower.contains("night") { return "sleepy" }
+        if lower.contains("writ") || lower.contains("note") || lower.contains("read") { return "writing" }
+        if lower.contains("calm") || lower.contains("peace") { return "calm" }
+        return lower.isEmpty ? "calm" : "calm"
     }
 
     static func load() -> WidgetSnapshot {
