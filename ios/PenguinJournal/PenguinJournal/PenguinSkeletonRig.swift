@@ -39,13 +39,28 @@ enum PenguinRigAsset {
     static let apron = "rig_penguin_apron"
     static let crown = "rig_penguin_crown"
     static let pencilPad = "rig_penguin_pencil_pad"
+    static let pencil = "rig_penguin_pencil"
 
+    @MainActor
+    private static var cache: [String: UIImage] = [:]
+    @MainActor
+    private static var missingKeys: Set<String> = []
+
+    @MainActor
     static func image(_ name: String) -> UIImage? {
-        UIImage(named: name)
+        if let hit = cache[name] { return hit }
+        if missingKeys.contains(name) { return nil }
+        if let loaded = UIImage(named: name) {
+            cache[name] = loaded
+            return loaded
+        }
+        missingKeys.insert(name)
+        return nil
     }
 
+    @MainActor
     static var hasModularRigParts: Bool {
-        image(torso) != nil || (image(body) != nil && image(head) != nil)
+        (image(body) != nil && image(head) != nil) || image(torso) != nil
     }
 }
 
@@ -59,9 +74,9 @@ struct PenguinRigPropOverride: Equatable {
     var auraAsset: String? = nil
     var useSpringScarf: Bool? = nil
 
-    static let shopkeeper = PenguinRigPropOverride(bodyAsset: PenguinRigAsset.apron)
+    static let shopkeeper = PenguinRigPropOverride(bodyAsset: PenguinRigAsset.apron, useSpringScarf: false)
     static let royal = PenguinRigPropOverride(headAsset: PenguinRigAsset.crown, useSpringScarf: true)
-    static let writing = PenguinRigPropOverride(handAsset: PenguinRigAsset.pencilPad)
+    static let writing = PenguinRigPropOverride(handAsset: PenguinRigAsset.pencilPad, useSpringScarf: true)
 }
 
 // MARK: - Live Rig Simulation Driver (Non-Observed to Avoid SwiftUI Update Loops)
@@ -69,9 +84,10 @@ struct PenguinRigPropOverride: Equatable {
 @MainActor
 private final class RigSimulationDriver {
     var activeState: PenguinAnimState
-    var previousState: PenguinAnimState
+    var transitionSnapshot: RigPose? = nil
+    var lastEvaluatedRawPose: RigPose? = nil
     var transitionStart: TimeInterval = 0
-    let transitionDuration: TimeInterval = 0.26
+    let transitionDuration: TimeInterval = 0.30
     var lastTick: TimeInterval? = nil
     var spring = SpringBoneState()
     var lastImpulseToken: Int = 0
@@ -79,7 +95,6 @@ private final class RigSimulationDriver {
 
     init(initialState: PenguinAnimState) {
         self.activeState = initialState
-        self.previousState = initialState
         self.blinkSeed = UInt64.random(in: 1...UInt64.max)
     }
 
@@ -103,20 +118,22 @@ private final class RigSimulationDriver {
         lastTick = now
 
         if targetState != activeState {
-            previousState = activeState
+            // Capture the exact current blended pose so rapid state switches NEVER snap!
+            transitionSnapshot = lastEvaluatedRawPose
+                ?? SkeletonClipEvaluator.evaluate(state: activeState, time: now, enableBlink: false, blinkSeed: blinkSeed)
             activeState = targetState
             transitionStart = now
             switch targetState {
             case .happyBounce:
-                spring.triggerSquashImpulse(-1.6)
-                spring.triggerScarfImpulse(55)
+                spring.triggerSquashImpulse(-1.45)
+                spring.triggerScarfImpulse(48)
             case .draggedDangle:
-                spring.triggerSquashImpulse(1.3)
-                spring.triggerScarfImpulse(-65)
+                spring.triggerSquashImpulse(1.15)
+                spring.triggerScarfImpulse(-55)
             case .pettedBliss:
-                spring.triggerSquashImpulse(-1.1)
+                spring.triggerSquashImpulse(-0.95)
             case .waving, .shopkeeper:
-                spring.triggerScarfImpulse(35)
+                spring.triggerScarfImpulse(32)
             default:
                 break
             }
@@ -125,12 +142,12 @@ private final class RigSimulationDriver {
         if impulseToken != lastImpulseToken {
             lastImpulseToken = impulseToken
             spring.triggerSquashImpulse(squashImpulse)
-            spring.triggerScarfImpulse(facingLeft ? -48 : 48)
+            spring.triggerScarfImpulse(facingLeft ? -42 : 42)
         }
 
         let flippedGazeX = Double(gazeTarget?.x ?? 0) * (facingLeft ? -1.0 : 1.0)
         let gazeY = Double(gazeTarget?.y ?? 0)
-        let ambientBreeze = sin(now * 1.45) * 2.2
+        let ambientBreeze = sin(now * 1.35) * 2.4
         let accelX = horizontalAccel * (facingLeft ? -1.0 : 1.0)
 
         spring.step(
@@ -148,24 +165,21 @@ private final class RigSimulationDriver {
             blinkSeed: blinkSeed
         )
 
-        if transitionStart > 0 {
+        if transitionStart > 0, let fromPose = transitionSnapshot {
             let elapsed = now - transitionStart
             if elapsed < transitionDuration {
-                let prevPose = SkeletonClipEvaluator.evaluate(
-                    state: previousState,
-                    time: now,
-                    enableBlink: false,
-                    blinkSeed: blinkSeed
-                )
                 pose = SkeletonClipEvaluator.blend(
-                    from: prevPose,
+                    from: fromPose,
                     to: pose,
                     progress: elapsed / transitionDuration,
                     eased: true
                 )
+            } else {
+                transitionSnapshot = nil
             }
         }
 
+        lastEvaluatedRawPose = pose
         spring.apply(to: &pose)
         let world = SkeletonFK.evaluateWorldTransforms(for: pose)
         return (pose, world)
@@ -188,10 +202,12 @@ struct PenguinRigView: View {
     var size: CGFloat = 140
     var gazeTarget: CGPoint? = nil
     var isInteractive: Bool = true
+    var isUserInteracting: Bool = false
     var animated: Bool = true
     var facingLeft: Bool = false
+    var turnScaleX: CGFloat = 1.0
     var showGroundShadow: Bool = true
-    var showDieCutOutline: Bool = true
+    var showDieCutOutline: Bool = false
     var impulseToken: Int = 0
     var squashImpulse: Double = -1.6
     var horizontalAccel: Double = 0
@@ -199,6 +215,8 @@ struct PenguinRigView: View {
     var propOverride: PenguinRigPropOverride? = nil
 
     @State private var driver: RigSimulationDriver
+    @State private var highRateBurstActive: Bool = false
+    @State private var burstResetTask: Task<Void, Never>? = nil
 
     init(
         state: PenguinAnimState = .idle,
@@ -207,10 +225,12 @@ struct PenguinRigView: View {
         size: CGFloat = 140,
         gazeTarget: CGPoint? = nil,
         isInteractive: Bool = true,
+        isUserInteracting: Bool = false,
         animated: Bool = true,
         facingLeft: Bool = false,
+        turnScaleX: CGFloat? = nil,
         showGroundShadow: Bool = true,
-        showDieCutOutline: Bool = true,
+        showDieCutOutline: Bool = false,
         impulseToken: Int = 0,
         squashImpulse: Double = -1.6,
         horizontalAccel: Double = 0,
@@ -223,8 +243,10 @@ struct PenguinRigView: View {
         self.size = size
         self.gazeTarget = gazeTarget
         self.isInteractive = isInteractive
+        self.isUserInteracting = isUserInteracting
         self.animated = animated
         self.facingLeft = facingLeft
+        self.turnScaleX = turnScaleX ?? (facingLeft ? -1.0 : 1.0)
         self.showGroundShadow = showGroundShadow
         self.showDieCutOutline = showDieCutOutline
         self.impulseToken = impulseToken
@@ -240,34 +262,83 @@ struct PenguinRigView: View {
         return !animated || reduceMotion || quiet
     }
 
+    private var statePrefersFullRate: Bool {
+        switch state {
+        case .walking, .happyBounce, .draggedDangle, .pettedBliss, .eating, .waving:
+            return true
+        case .idle, .sleepyNod, .hungryPlead, .writing, .shopkeeper, .royalPose:
+            return false
+        }
+    }
+
+    private var shouldRunFullRate: Bool {
+        isUserInteracting
+            || highRateBurstActive
+            || statePrefersFullRate
+            || gazeTarget != nil
+            || abs(horizontalAccel) > 0.01
+            || abs(verticalAccel) > 0.01
+    }
+
+    private func promoteToFullRate(duration: Double = 1.5) {
+        guard !isMotionPaused else { return }
+        highRateBurstActive = true
+        burstResetTask?.cancel()
+        burstResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
+            guard !Task.isCancelled else { return }
+            highRateBurstActive = false
+        }
+    }
+
+    @ViewBuilder
+    private func evaluatedRigFrame(at date: Date) -> some View {
+        let (pose, world) = driver.evaluateFrame(
+            at: date,
+            targetState: state,
+            gazeTarget: gazeTarget,
+            impulseToken: impulseToken,
+            squashImpulse: squashImpulse,
+            horizontalAccel: horizontalAccel,
+            verticalAccel: verticalAccel,
+            facingLeft: facingLeft
+        )
+        rigScene(pose: pose, world: world)
+    }
+
     var body: some View {
-        if let external = PenguinRigAdapterRegistry.shared.adapter, external.isAvailable {
-            external.makeView(
-                state: state,
-                outfitSlots: outfitSlots,
-                stage: stage,
-                size: size,
-                gazeTarget: gazeTarget,
-                facingLeft: facingLeft
-            )
-        } else if isMotionPaused {
-            let staticPose = SkeletonClipEvaluator.staticPose(for: state)
-            let staticWorld = SkeletonFK.evaluateWorldTransforms(for: staticPose)
-            rigScene(pose: staticPose, world: staticWorld)
-        } else {
-            TimelineView(.animation) { timeline in
-                let (pose, world) = driver.evaluateFrame(
-                    at: timeline.date,
-                    targetState: state,
+        Group {
+            if let external = PenguinRigAdapterRegistry.shared.adapter, external.isAvailable {
+                external.makeView(
+                    state: state,
+                    outfitSlots: outfitSlots,
+                    stage: stage,
+                    size: size,
                     gazeTarget: gazeTarget,
-                    impulseToken: impulseToken,
-                    squashImpulse: squashImpulse,
-                    horizontalAccel: horizontalAccel,
-                    verticalAccel: verticalAccel,
                     facingLeft: facingLeft
                 )
-                rigScene(pose: pose, world: world)
+            } else if isMotionPaused {
+                let staticPose = SkeletonClipEvaluator.staticPose(for: state)
+                let staticWorld = SkeletonFK.evaluateWorldTransforms(for: staticPose)
+                rigScene(pose: staticPose, world: staticWorld)
+            } else if shouldRunFullRate {
+                TimelineView(.animation) { timeline in
+                    evaluatedRigFrame(at: timeline.date)
+                }
+            } else {
+                TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+                    evaluatedRigFrame(at: timeline.date)
+                }
             }
+        }
+        .onChange(of: state) { _, _ in
+            promoteToFullRate(duration: 1.5)
+        }
+        .onChange(of: impulseToken) { _, _ in
+            promoteToFullRate(duration: 1.5)
+        }
+        .onDisappear {
+            burstResetTask?.cancel()
         }
     }
 
@@ -309,18 +380,25 @@ struct PenguinRigView: View {
                     fallbackCompositePenguin(pose: pose, world: world, baseSide: baseSide)
                 }
             }
-            .scaleEffect(x: facingLeft ? -1 : 1, y: 1)
+            .scaleEffect(x: turnScaleX, y: 1)
             .modifier(UnifiedDieCutStickerModifier(
                 enabled: showDieCutOutline && PenguinRigAsset.hasModularRigParts,
-                borderWidth: max(1.4, min(3.4, baseSide * 0.022)),
-                shadowRadius: max(2.0, baseSide * 0.026)
+                borderWidth: max(1.4, min(3.0, baseSide * 0.020)),
+                shadowRadius: max(2.0, baseSide * 0.024)
             ))
         }
         .frame(width: size, height: size)
         .allowsHitTesting(isInteractive)
     }
 
-    // MARK: - Mode A: Full Modular Cutout Skeletal Assembly
+    // MARK: - Mode A: Full Modular Baby-Schema Cutout Skeletal Assembly
+
+    private func frontHugOpacity(rotationDeg: Double, isLeft: Bool) -> Double {
+        // Smooth crossfade (zero 1-frame z-pop!) when flipper curls inward onto Pip's tummy
+        let inwardDeg = isLeft ? -rotationDeg : rotationDeg
+        let t = min(1.0, max(0.0, (inwardDeg - 10.0) / 10.0))
+        return t * t * (3.0 - 2.0 * t)
+    }
 
     @ViewBuilder
     private func modularCutoutPenguin(
@@ -328,18 +406,18 @@ struct PenguinRigView: View {
         world: [PenguinBoneID: WorldBoneTransform],
         baseSide: CGFloat
     ) -> some View {
-        let leftFlipTucked = pose.transform(for: .leftFlipper).rotationDeg < -8
-        let rightFlipTucked = pose.transform(for: .rightFlipper).rotationDeg > 8
+        let leftFrontAlpha = frontHugOpacity(rotationDeg: pose.transform(for: .leftFlipper).rotationDeg, isLeft: true)
+        let rightFrontAlpha = frontHugOpacity(rotationDeg: pose.transform(for: .rightFlipper).rotationDeg, isLeft: false)
 
         ZStack {
-            // Feet (anchored at ankles)
+            // 1. Compact cute honey-apricot paws tucked right under the plump lower belly
             if let footImg = PenguinRigAsset.image(PenguinRigAsset.foot) {
                 if let lf = world[.leftFoot] {
                     boneSprite(
                         image: footImg,
-                        width: baseSide * 0.175,
-                        height: baseSide * 0.15,
-                        pivot: UnitPoint(x: 0.5, y: 0.22),
+                        width: baseSide * 0.165,
+                        height: baseSide * 0.118,
+                        pivot: UnitPoint(x: 0.52, y: 0.34),
                         world: lf,
                         baseSide: baseSide
                     )
@@ -347,9 +425,9 @@ struct PenguinRigView: View {
                 if let rf = world[.rightFoot] {
                     boneSprite(
                         image: footImg,
-                        width: baseSide * 0.175,
-                        height: baseSide * 0.15,
-                        pivot: UnitPoint(x: 0.5, y: 0.22),
+                        width: baseSide * 0.165,
+                        height: baseSide * 0.118,
+                        pivot: UnitPoint(x: 0.48, y: 0.34),
                         world: rf,
                         baseSide: baseSide,
                         mirrorX: true
@@ -357,16 +435,34 @@ struct PenguinRigView: View {
                 }
             }
 
-            // Back-layer flippers (when raised/outward, tuck shoulder seamlessly behind torso)
-            if !leftFlipTucked {
-                flipperView(isLeft: true, world: world, baseSide: baseSide)
-            }
-            if !rightFlipTucked {
-                flipperView(isLeft: false, world: world, baseSide: baseSide)
-            }
+            // 2. Shoulder-layer flippers (always tucked behind body & head so outer shoulder contours never gap)
+            flipperView(isLeft: true, world: world, baseSide: baseSide, frontHugFeather: false)
+            flipperView(isLeft: false, world: world, baseSide: baseSide, frontHugFeather: false)
 
-            // Egg torso (unified seamless torso OR split body + head)
-            if let torsoImg = PenguinRigAsset.image(PenguinRigAsset.torso), let torsoW = world[.torso] {
+            // 3. Articulated chubby mochi body + independent tilting wide baby-schema head!
+            if let bodyImg = PenguinRigAsset.image(PenguinRigAsset.body),
+               let headImg = PenguinRigAsset.image(PenguinRigAsset.head) {
+                if let torsoW = world[.torso] {
+                    boneSprite(
+                        image: bodyImg,
+                        width: baseSide * 0.72,
+                        height: baseSide * 0.58,
+                        pivot: UnitPoint(x: 0.5, y: 0.44),
+                        world: torsoW,
+                        baseSide: baseSide
+                    )
+                }
+                if let headW = world[.head] {
+                    boneSprite(
+                        image: headImg,
+                        width: baseSide * 0.69,
+                        height: baseSide * 0.55,
+                        pivot: UnitPoint(x: 0.5, y: 0.58),
+                        world: headW,
+                        baseSide: baseSide
+                    )
+                }
+            } else if let torsoImg = PenguinRigAsset.image(PenguinRigAsset.torso), let torsoW = world[.torso] {
                 boneSprite(
                     image: torsoImg,
                     width: baseSide * 0.72,
@@ -375,98 +471,94 @@ struct PenguinRigView: View {
                     world: torsoW,
                     baseSide: baseSide
                 )
-            } else {
-                if let bodyImg = PenguinRigAsset.image(PenguinRigAsset.body), let torsoW = world[.torso] {
-                    boneSprite(
-                        image: bodyImg,
-                        width: baseSide * 0.70,
-                        height: baseSide * 0.56,
-                        pivot: UnitPoint(x: 0.5, y: 0.45),
-                        world: torsoW,
-                        baseSide: baseSide
-                    )
-                }
-                if let headImg = PenguinRigAsset.image(PenguinRigAsset.head), let headW = world[.head] {
-                    boneSprite(
-                        image: headImg,
-                        width: baseSide * 0.62,
-                        height: baseSide * 0.50,
-                        pivot: UnitPoint(x: 0.5, y: 0.58),
-                        world: headW,
-                        baseSide: baseSide
-                    )
-                }
             }
 
-            // Expressive 120fps animated face (blush, eyes, blink, gaze, chomping beak)
+            // 4. Expressive 120fps kawaii colored-pencil face (blush, wide eyes, blink, gaze, plump honey beak)
             PenguinRigFaceLayer(pose: pose, world: world, baseSide: baseSide)
 
-            // Body socket (apron, sweater, raincoat)
+            // 5. Body socket (shopkeeper apron, cable-knit sweater, butter raincoat)
             if let bodyKey = resolvedBodyAssetKey(), let bodyW = world[.bodySocket] {
                 let isApron = (bodyKey == PenguinRigAsset.apron)
                 bonePositionedAsset(
                     name: bodyKey,
                     label: "body",
                     tint: Color("sageSoft"),
-                    width: baseSide * (isApron ? 0.50 : 0.54),
-                    height: baseSide * (isApron ? 0.45 : 0.52),
-                    pivot: .center,
+                    width: baseSide * (isApron ? 0.62 : 0.66),
+                    height: baseSide * (isApron ? 0.48 : 0.54),
+                    pivot: UnitPoint(x: 0.5, y: isApron ? 0.30 : 0.48),
                     world: bodyW,
                     baseSide: baseSide
                 )
             }
 
-            // Neck socket & 2-bone spring-physics scarf
+            // 6. Neck socket & seamless 2-bone spring-physics knitted scarf
             neckAndScarfLayer(world: world, baseSide: baseSide)
 
-            // Writing pad sits snugly between belly/scarf and tucked flippers
+            // 7. Writing sketchbook cradled against left tummy (with separate scribbling cedar pencil!)
             let handKey = resolvedHandAssetKey()
             let isPencilPad = (handKey == PenguinRigAsset.pencilPad)
-            if isPencilPad, let key = handKey, let handW = world[.handSocket] {
-                bonePositionedAsset(
-                    name: key,
-                    label: "hand",
-                    tint: Color("butterSoft"),
-                    width: baseSide * 0.34,
-                    height: baseSide * 0.28,
+            if isPencilPad, let padImg = PenguinRigAsset.image(PenguinRigAsset.pencilPad), let torsoW = world[.torso] {
+                let padWorld = WorldBoneTransform(
+                    x: torsoW.x - 0.055,
+                    y: torsoW.y + 0.145,
+                    rotationDeg: torsoW.rotationDeg - 6.0,
+                    scaleX: torsoW.scaleX,
+                    scaleY: torsoW.scaleY
+                )
+                boneSprite(
+                    image: padImg,
+                    width: baseSide * 0.30,
+                    height: baseSide * 0.30,
                     pivot: .center,
-                    world: handW,
+                    world: padWorld,
                     baseSide: baseSide
                 )
             }
 
-            // Front-tucked flippers (hugging belly, eating, holding pencil/pad)
-            if leftFlipTucked {
-                flipperView(isLeft: true, world: world, baseSide: baseSide)
+            // 8. Front-hugging flippers (feathered from shoulder into forearm so shoulder cap never draws a seam over body)
+            if leftFrontAlpha > 0.01 {
+                flipperView(isLeft: true, world: world, baseSide: baseSide, frontHugFeather: true)
+                    .opacity(leftFrontAlpha)
             }
-            if rightFlipTucked {
-                flipperView(isLeft: false, world: world, baseSide: baseSide)
+            if isPencilPad, let pencilImg = PenguinRigAsset.image(PenguinRigAsset.pencil), let handW = world[.handSocket] {
+                boneSprite(
+                    image: pencilImg,
+                    width: baseSide * 0.24,
+                    height: baseSide * 0.24,
+                    pivot: UnitPoint(x: 0.35, y: 0.65),
+                    world: handW,
+                    baseSide: baseSide
+                )
+            }
+            if rightFrontAlpha > 0.01 {
+                flipperView(isLeft: false, world: world, baseSide: baseSide, frontHugFeather: true)
+                    .opacity(rightFrontAlpha)
             }
 
-            // Handheld socket prop (lantern, pencil, etc.)
+            // 9. Handheld socket prop (starlight lantern, sketch pencil, etc.)
             if !isPencilPad, let key = handKey, let handW = world[.handSocket] {
                 bonePositionedAsset(
                     name: key,
                     label: "hand",
                     tint: Color("butterSoft"),
-                    width: baseSide * 0.32,
-                    height: baseSide * 0.32,
+                    width: baseSide * 0.30,
+                    height: baseSide * 0.30,
                     pivot: .center,
                     world: handW,
                     baseSide: baseSide
                 )
             }
 
-            // Head socket (crown, bow, beanie, knit hat)
+            // 10. Head socket (royal crown, lavender bow, winter knit beanie)
             if let headKey = resolvedHeadAssetKey(), let headSockW = world[.headSocket] {
                 let isCrown = (headKey == PenguinRigAsset.crown)
                 bonePositionedAsset(
                     name: headKey,
                     label: "head",
                     tint: Color("lavenderSoft"),
-                    width: baseSide * (isCrown ? 0.28 : 0.40),
-                    height: baseSide * (isCrown ? 0.23 : 0.36),
-                    pivot: UnitPoint(x: 0.5, y: isCrown ? 0.88 : 0.78),
+                    width: baseSide * (isCrown ? 0.30 : 0.44),
+                    height: baseSide * (isCrown ? 0.25 : 0.38),
+                    pivot: UnitPoint(x: 0.5, y: isCrown ? 0.84 : 0.72),
                     world: headSockW,
                     baseSide: baseSide
                 )
@@ -478,19 +570,22 @@ struct PenguinRigView: View {
     private func flipperView(
         isLeft: Bool,
         world: [PenguinBoneID: WorldBoneTransform],
-        baseSide: CGFloat
+        baseSide: CGFloat,
+        frontHugFeather: Bool = false
     ) -> some View {
         let assetName = isLeft ? PenguinRigAsset.flipperLeft : PenguinRigAsset.flipperRight
         let bone: PenguinBoneID = isLeft ? .leftFlipper : .rightFlipper
-        let pivot = isLeft ? UnitPoint(x: 0.78, y: 0.22) : UnitPoint(x: 0.22, y: 0.22)
+        // Canonical vertical (0° down) flipper sprite anchored cleanly at rounded shoulder cap!
+        let pivot = isLeft ? UnitPoint(x: 0.54, y: 0.17) : UnitPoint(x: 0.46, y: 0.17)
         if let img = PenguinRigAsset.image(assetName), let w = world[bone] {
             boneSprite(
                 image: img,
-                width: baseSide * 0.28,
-                height: baseSide * 0.28,
+                width: baseSide * 0.26,
+                height: baseSide * 0.30,
                 pivot: pivot,
                 world: w,
-                baseSide: baseSide
+                baseSide: baseSide,
+                shoulderSeamlessFeather: frontHugFeather
             )
         }
     }
@@ -501,59 +596,73 @@ struct PenguinRigView: View {
         baseSide: CGFloat
     ) -> some View {
         let wantsSpringScarf = shouldUseSpringScarf()
+        let isCoralScarf = outfitSlots[PenguinOutfitSlot.neck.rawValue] == "outfit_neck_scarf"
         if wantsSpringScarf,
            let scarfNeckImg = PenguinRigAsset.image(PenguinRigAsset.scarfNeck),
            let neckW = world[.scarfNeck] {
-            // 2-bone articulated scarf tail underneath/beside collar knot
+            // Seamless 2-bone articulated scarf tail with generous 31% overlapping joint (zero gap!)
             if let tailImg = PenguinRigAsset.image(PenguinRigAsset.scarfTail),
                let tail1W = world[.scarfTail1],
                let tail2W = world[.scarfTail2] {
-                let tailW = baseSide * 0.14
-                let tailH = baseSide * 0.32
+                let tailW = baseSide * 0.165
+                let tailH = baseSide * 0.33
 
-                // Upper scarf tail segment (bone 1)
-                boneSprite(
-                    image: tailImg,
-                    width: tailW,
-                    height: tailH,
-                    pivot: UnitPoint(x: 0.5, y: 0.08),
-                    world: tail1W,
-                    baseSide: baseSide,
-                    clipTopFraction: 0.0,
-                    clipBottomFraction: 0.56
-                )
+                Group {
+                    // Upper scarf tail segment (bone 1)
+                    boneSprite(
+                        image: tailImg,
+                        width: tailW,
+                        height: tailH,
+                        pivot: UnitPoint(x: 0.5, y: 0.10),
+                        world: tail1W,
+                        baseSide: baseSide,
+                        clipTopFraction: 0.0,
+                        clipBottomFraction: 0.66
+                    )
 
-                // Lower fringed scarf tail segment (bone 2 — whip follow-through!)
-                boneSprite(
-                    image: tailImg,
-                    width: tailW,
-                    height: tailH,
-                    pivot: UnitPoint(x: 0.5, y: 0.50),
-                    world: tail2W,
-                    baseSide: baseSide,
-                    clipTopFraction: 0.48,
-                    clipBottomFraction: 1.0
-                )
+                    // Lower tasseled scarf tail segment (bone 2 — whip follow-through, seamless overlap!)
+                    boneSprite(
+                        image: tailImg,
+                        width: tailW,
+                        height: tailH,
+                        pivot: UnitPoint(x: 0.5, y: 0.46),
+                        world: tail2W,
+                        baseSide: baseSide,
+                        clipTopFraction: 0.35,
+                        clipBottomFraction: 1.0
+                    )
+                }
+                .hueRotation(.degrees(isCoralScarf ? -95 : 0))
             }
 
             // Knitted scarf collar wrap
             boneSprite(
                 image: scarfNeckImg,
-                width: baseSide * 0.58,
-                height: baseSide * 0.27,
+                width: baseSide * 0.60,
+                height: baseSide * 0.26,
                 pivot: .center,
                 world: neckW,
                 baseSide: baseSide
             )
-        } else if let neckKey = resolvedAssetKey(for: .neck), let neckW = world[.neckSocket] {
+            .hueRotation(.degrees(isCoralScarf ? -95 : 0))
+        } else if propOverride?.useSpringScarf != false,
+                  let neckKey = resolvedAssetKey(for: .neck),
+                  let neckW = world[.neckSocket] {
+            let collarW = WorldBoneTransform(
+                x: neckW.x,
+                y: neckW.y + 0.056,
+                rotationDeg: neckW.rotationDeg,
+                scaleX: neckW.scaleX,
+                scaleY: neckW.scaleY
+            )
             bonePositionedAsset(
                 name: neckKey,
                 label: "neck",
                 tint: Color("accentCoralSoft"),
-                width: baseSide * 0.48,
-                height: baseSide * 0.36,
+                width: baseSide * 0.44,
+                height: baseSide * 0.30,
                 pivot: .center,
-                world: neckW,
+                world: collarW,
                 baseSide: baseSide
             )
         }
@@ -650,7 +759,8 @@ struct PenguinRigView: View {
         baseSide: CGFloat,
         mirrorX: Bool = false,
         clipTopFraction: CGFloat? = nil,
-        clipBottomFraction: CGFloat? = nil
+        clipBottomFraction: CGFloat? = nil,
+        shoulderSeamlessFeather: Bool = false
     ) -> some View {
         let wx = CGFloat(world.x) * baseSide
         let wy = CGFloat(world.y) * baseSide
@@ -663,7 +773,19 @@ struct PenguinRigView: View {
             .scaleEffect(x: mirrorX ? -1 : 1, y: 1)
             .frame(width: width, height: height)
             .mask {
-                if let top = clipTopFraction, let bottom = clipBottomFraction {
+                if shoulderSeamlessFeather {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.28),
+                            .init(color: .black, location: 0.48),
+                            .init(color: .black, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(width: width, height: height)
+                } else if let top = clipTopFraction, let bottom = clipBottomFraction {
                     VStack(spacing: 0) {
                         Color.clear.frame(height: height * top)
                         Color.black.frame(height: height * max(0, bottom - top))
@@ -745,7 +867,7 @@ struct PenguinRigView: View {
         guard let itemID = outfitSlots[PenguinOutfitSlot.neck.rawValue], !itemID.isEmpty else {
             return false
         }
-        return itemID.localizedCaseInsensitiveContains("scarf")
+        return itemID.localizedCaseInsensitiveContains("scarf") || itemID == "outfit_neck_sage"
     }
 
     private func resolvedAssetKey(for slot: PenguinOutfitSlot) -> String? {
@@ -824,20 +946,20 @@ private struct PenguinRigFaceLayer: View {
     private func blushView(blushW: WorldBoneTransform) -> some View {
         let cx = CGFloat(blushW.x) * baseSide
         let cy = CGFloat(blushW.y) * baseSide
-        let spread = baseSide * 0.145
-        let w = baseSide * 0.084 * CGFloat(blushW.scaleX)
-        let h = baseSide * 0.050 * CGFloat(blushW.scaleY)
-        let alpha = min(0.68, max(0.18, 0.44 * pose.blushIntensity))
+        let spread = baseSide * 0.168
+        let w = baseSide * 0.098 * CGFloat(blushW.scaleX)
+        let h = baseSide * 0.056 * CGFloat(blushW.scaleY)
+        let alpha = min(0.72, max(0.24, 0.50 * pose.blushIntensity))
 
         HStack(spacing: spread * 2 - w) {
             Ellipse()
                 .fill(Palette.coral.opacity(alpha))
                 .frame(width: w, height: h)
-                .blur(radius: max(0.5, baseSide * 0.008))
+                .blur(radius: max(0.8, baseSide * 0.012))
             Ellipse()
                 .fill(Palette.coral.opacity(alpha))
                 .frame(width: w, height: h)
-                .blur(radius: max(0.5, baseSide * 0.008))
+                .blur(radius: max(0.8, baseSide * 0.012))
         }
         .rotationEffect(.degrees(blushW.rotationDeg))
         .offset(x: cx, y: cy)
@@ -847,8 +969,9 @@ private struct PenguinRigFaceLayer: View {
     private func eyesView(eyesW: WorldBoneTransform) -> some View {
         let cx = CGFloat(eyesW.x) * baseSide
         let cy = CGFloat(eyesW.y) * baseSide
-        let eyeSpread = baseSide * 0.195
-        let eyeSize = baseSide * 0.090
+        // Wide baby-schema kawaii eye spacing matching concept_01_cottage.jpg & concept_04_editor.jpg!
+        let eyeSpread = baseSide * 0.232
+        let eyeSize = baseSide * 0.088
 
         HStack(spacing: eyeSpread - eyeSize) {
             singleEye(isLeft: true, size: eyeSize)
@@ -861,7 +984,9 @@ private struct PenguinRigFaceLayer: View {
 
     @ViewBuilder
     private func singleEye(isLeft: Bool, size s: CGFloat) -> some View {
-        let stroke = max(1.5, baseSide * 0.022)
+        let pencilInk = Palette.penguinEyeInk.opacity(0.92)
+        let catchlight = Palette.stickerWhite
+        let stroke = max(1.5, baseSide * 0.021)
         let gazeDX = CGFloat(pose.gazeOffset.x) * s * 0.18
         let gazeDY = CGFloat(pose.gazeOffset.y) * s * 0.14
         let openSquash = max(0.12, 1.0 - pose.blinkAmount * 0.88)
@@ -869,16 +994,20 @@ private struct PenguinRigFaceLayer: View {
         ZStack {
             switch pose.eyes {
             case .open, .focused:
-                let heightRatio: CGFloat = (pose.eyes == .focused) ? 0.62 : 0.72
-                let widthRatio: CGFloat = (pose.eyes == .focused) ? 0.56 : 0.60
+                let heightRatio: CGFloat = (pose.eyes == .focused) ? 0.68 : 0.76
+                let widthRatio: CGFloat = (pose.eyes == .focused) ? 0.68 : 0.72
                 ZStack {
                     Ellipse()
-                        .fill(Palette.ink)
+                        .fill(pencilInk)
                         .frame(width: s * widthRatio, height: s * heightRatio)
                     Circle()
-                        .fill(Palette.stickerWhite)
-                        .frame(width: s * 0.21, height: s * 0.21)
-                        .offset(x: -s * 0.10 + gazeDX * 0.4, y: -s * 0.13 + gazeDY * 0.4)
+                        .fill(catchlight)
+                        .frame(width: s * 0.24, height: s * 0.24)
+                        .offset(x: -s * 0.11 + gazeDX * 0.35, y: -s * 0.13 + gazeDY * 0.35)
+                    Circle()
+                        .fill(catchlight.opacity(0.72))
+                        .frame(width: s * 0.10, height: s * 0.10)
+                        .offset(x: s * 0.12 + gazeDX * 0.25, y: s * 0.12 + gazeDY * 0.25)
                 }
                 .offset(x: gazeDX, y: gazeDY)
                 .scaleEffect(x: 1.0, y: openSquash)
@@ -886,15 +1015,15 @@ private struct PenguinRigFaceLayer: View {
             case .pleading:
                 ZStack {
                     Ellipse()
-                        .fill(Palette.ink)
-                        .frame(width: s * 0.72, height: s * 0.86)
+                        .fill(pencilInk)
+                        .frame(width: s * 0.82, height: s * 0.88)
                     Circle()
-                        .fill(Palette.stickerWhite)
-                        .frame(width: s * 0.27, height: s * 0.27)
-                        .offset(x: -s * 0.12 + gazeDX * 0.35, y: -s * 0.16 + gazeDY * 0.35)
+                        .fill(catchlight)
+                        .frame(width: s * 0.30, height: s * 0.30)
+                        .offset(x: -s * 0.12 + gazeDX * 0.35, y: -s * 0.15 + gazeDY * 0.35)
                     Circle()
-                        .fill(Palette.stickerWhite.opacity(0.85))
-                        .frame(width: s * 0.12, height: s * 0.12)
+                        .fill(catchlight.opacity(0.88))
+                        .frame(width: s * 0.14, height: s * 0.14)
                         .offset(x: s * 0.13 + gazeDX * 0.35, y: s * 0.14 + gazeDY * 0.35)
                 }
                 .offset(x: gazeDX, y: gazeDY)
@@ -902,24 +1031,24 @@ private struct PenguinRigFaceLayer: View {
 
             case .happy:
                 HappyEyeArcShape(deep: false)
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                    .frame(width: s * 0.92, height: s * 0.54)
+                    .stroke(pencilInk, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .frame(width: s * 0.96, height: s * 0.50)
 
             case .bliss:
                 HappyEyeArcShape(deep: true)
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                    .frame(width: s * 1.02, height: s * 0.62)
+                    .stroke(pencilInk, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .frame(width: s * 1.04, height: s * 0.56)
 
             case .blink:
                 BlinkEyeArcShape()
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: stroke * 0.95, lineCap: .round))
-                    .frame(width: s * 0.85, height: s * 0.26)
+                    .stroke(pencilInk, style: StrokeStyle(lineWidth: stroke * 0.92, lineCap: .round))
+                    .frame(width: s * 0.86, height: s * 0.24)
 
             case .sleepy:
                 SleepyEyeArcShape()
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: stroke * 0.95, lineCap: .round))
-                    .frame(width: s * 0.88, height: s * 0.34)
-                    .rotationEffect(.degrees(isLeft ? 6 : -6))
+                    .stroke(pencilInk, style: StrokeStyle(lineWidth: stroke * 0.92, lineCap: .round))
+                    .frame(width: s * 0.88, height: s * 0.32)
+                    .rotationEffect(.degrees(isLeft ? 5 : -5))
             }
         }
         .frame(width: s, height: s)
@@ -929,58 +1058,63 @@ private struct PenguinRigFaceLayer: View {
     private func beakView(beakW: WorldBoneTransform) -> some View {
         let cx = CGFloat(beakW.x) * baseSide
         let cy = CGFloat(beakW.y) * baseSide
-        let w = baseSide * 0.112
-        let h = baseSide * 0.078
-        let stroke = max(1.3, baseSide * 0.017)
+        let w = baseSide * 0.104
+        let h = baseSide * 0.066
+        let pencilInk = Palette.penguinEyeInk.opacity(0.86)
+        let stroke = max(1.15, baseSide * 0.0145)
 
         ZStack {
             switch pose.beak {
             case .closed:
                 ClosedBeakShape()
                     .fill(Palette.fish)
-                    .overlay(ClosedBeakShape().stroke(Palette.ink, lineWidth: stroke))
+                    .overlay(
+                        Ellipse()
+                            .fill(Palette.stickerWhite.opacity(0.42))
+                            .frame(width: w * 0.42, height: h * 0.24)
+                            .offset(y: -h * 0.16)
+                    )
+                    .overlay(ClosedBeakShape().stroke(pencilInk, lineWidth: stroke))
                 BeakSmileCreaseShape()
-                    .stroke(Palette.ink.opacity(0.85), style: StrokeStyle(lineWidth: stroke * 0.72, lineCap: .round))
-                    .frame(width: w * 0.72, height: h * 0.35)
-                    .offset(y: h * 0.04)
+                    .stroke(pencilInk.opacity(0.75), style: StrokeStyle(lineWidth: stroke * 0.68, lineCap: .round))
+                    .frame(width: w * 0.76, height: h * 0.28)
+                    .offset(y: h * 0.03)
 
             case .smileOpen:
-                // Open warm coral lower mouth + golden upper beak
                 OpenSmileMouthShape()
                     .fill(Palette.coral)
-                    .overlay(OpenSmileMouthShape().stroke(Palette.ink, lineWidth: stroke))
-                    .frame(width: w * 0.84, height: h * 0.82)
-                    .offset(y: h * 0.22)
+                    .overlay(OpenSmileMouthShape().stroke(pencilInk, lineWidth: stroke))
+                    .frame(width: w * 0.78, height: h * 0.74)
+                    .offset(y: h * 0.20)
                 UpperBeakLidShape()
                     .fill(Palette.fish)
-                    .overlay(UpperBeakLidShape().stroke(Palette.ink, lineWidth: stroke))
-                    .frame(width: w, height: h * 0.62)
-                    .offset(y: -h * 0.14)
+                    .overlay(UpperBeakLidShape().stroke(pencilInk, lineWidth: stroke))
+                    .frame(width: w * 0.98, height: h * 0.58)
+                    .offset(y: -h * 0.12)
 
             case .chomp:
-                // Dynamic chomping mouth
                 OpenSmileMouthShape()
                     .fill(Palette.coral)
-                    .overlay(OpenSmileMouthShape().stroke(Palette.ink, lineWidth: stroke))
-                    .frame(width: w * 0.92, height: h * 1.05)
-                    .offset(y: h * 0.26)
+                    .overlay(OpenSmileMouthShape().stroke(pencilInk, lineWidth: stroke))
+                    .frame(width: w * 0.86, height: h * 0.96)
+                    .offset(y: h * 0.24)
                 UpperBeakLidShape()
                     .fill(Palette.fish)
-                    .overlay(UpperBeakLidShape().stroke(Palette.ink, lineWidth: stroke))
-                    .frame(width: w * 1.04, height: h * 0.60)
-                    .offset(y: -h * 0.22)
+                    .overlay(UpperBeakLidShape().stroke(pencilInk, lineWidth: stroke))
+                    .frame(width: w * 1.02, height: h * 0.56)
+                    .offset(y: -h * 0.20)
 
             case .oMouth:
                 Ellipse()
                     .fill(Palette.coral)
-                    .frame(width: w * 0.56, height: h * 0.74)
+                    .frame(width: w * 0.54, height: h * 0.70)
                     .overlay(
-                        Ellipse().stroke(Palette.fish, lineWidth: stroke * 1.4)
+                        Ellipse().stroke(Palette.fish, lineWidth: stroke * 1.35)
                     )
                     .overlay(
-                        Ellipse().stroke(Palette.ink, lineWidth: stroke * 0.9)
+                        Ellipse().stroke(pencilInk, lineWidth: stroke * 0.85)
                     )
-                    .offset(y: h * 0.08)
+                    .offset(y: h * 0.06)
             }
         }
         .frame(width: w, height: h)

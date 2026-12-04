@@ -18,12 +18,13 @@ struct InteractivePenguinView: View {
     var outfitSlots: [String: String] = [:]
     var stage: PenguinGrowthStage = .explorer
     var size: CGFloat = 148
+    var animated: Bool = true
     var allowDrag: Bool = false
     var allowWander: Bool = false
     var wanderRange: CGFloat = 52
     var speechBubble: String? = nil
     var showGroundShadow: Bool = true
-    var showDieCutOutline: Bool = true
+    var showDieCutOutline: Bool = false
     var propOverride: PenguinRigPropOverride? = nil
     var onTap: (() -> Void)? = nil
     var onPetTick: (() -> Void)? = nil
@@ -43,12 +44,15 @@ struct InteractivePenguinView: View {
     @State private var tapResetTask: Task<Void, Never>? = nil
     @State private var lastPurrHaptic: Date = .distantPast
     @State private var lastHeartSpawn: Date = .distantPast
+    @State private var lastChirpSFX: Date = .distantPast
     @State private var particles: [PenguinFloatingParticle] = []
 
-    // Autonomous cottage stroll state
+    // Autonomous cottage stroll & smooth turn-around hop state
     @State private var wanderOffsetX: CGFloat = 0
+    @State private var turnHopY: CGFloat = 0
     @State private var wanderState: PenguinAnimState? = nil
     @State private var facingLeft: Bool = false
+    @State private var turnScaleX: CGFloat = 1.0
     @State private var wanderStepSeed: UInt64 = 0x5049_5057
 
     init(
@@ -56,12 +60,13 @@ struct InteractivePenguinView: View {
         outfitSlots: [String: String] = [:],
         stage: PenguinGrowthStage = .explorer,
         size: CGFloat = 148,
+        animated: Bool = true,
         allowDrag: Bool = false,
         allowWander: Bool = false,
         wanderRange: CGFloat = 52,
         speechBubble: String? = nil,
         showGroundShadow: Bool = true,
-        showDieCutOutline: Bool = true,
+        showDieCutOutline: Bool = false,
         propOverride: PenguinRigPropOverride? = nil,
         onTap: (() -> Void)? = nil,
         onPetTick: (() -> Void)? = nil,
@@ -71,6 +76,7 @@ struct InteractivePenguinView: View {
         self.outfitSlots = outfitSlots
         self.stage = stage
         self.size = size
+        self.animated = animated
         self.allowDrag = allowDrag
         self.allowWander = allowWander
         self.wanderRange = wanderRange
@@ -87,6 +93,7 @@ struct InteractivePenguinView: View {
         penguinState: PenguinState,
         baseState: PenguinAnimState? = nil,
         size: CGFloat = 148,
+        animated: Bool = true,
         allowDrag: Bool = false,
         allowWander: Bool = false,
         wanderRange: CGFloat = 52,
@@ -104,12 +111,13 @@ struct InteractivePenguinView: View {
         self.outfitSlots = penguinState.outfit
         self.stage = resolvedStage
         self.size = size
+        self.animated = animated
         self.allowDrag = allowDrag
         self.allowWander = allowWander
         self.wanderRange = wanderRange
         self.speechBubble = speechBubble
         self.showGroundShadow = showGroundShadow
-        self.showDieCutOutline = true
+        self.showDieCutOutline = false
         self.propOverride = propOverride
         self.onTap = onTap
         self.onPetTick = onPetTick
@@ -121,15 +129,24 @@ struct InteractivePenguinView: View {
     }
 
     private var motionDisabled: Bool {
-        reduceMotion || quietMode
+        !animated || reduceMotion || quietMode
     }
 
     private var effectiveState: PenguinAnimState {
         interactionState ?? wanderState ?? baseState
     }
 
+    private var isActivelyMovingOrInteracting: Bool {
+        isLifted
+            || isRubbing
+            || interactionState != nil
+            || wanderState != nil
+            || gazeTarget != nil
+            || !particles.isEmpty
+    }
+
     private var canWanderNow: Bool {
-        allowWander && !motionDisabled && baseState == .idle
+        animated && allowWander && !motionDisabled && baseState == .idle
     }
 
     var body: some View {
@@ -156,8 +173,10 @@ struct InteractivePenguinView: View {
                 size: size,
                 gazeTarget: gazeTarget,
                 isInteractive: true,
-                animated: true,
+                isUserInteracting: isActivelyMovingOrInteracting,
+                animated: animated,
                 facingLeft: facingLeft,
+                turnScaleX: turnScaleX,
                 showGroundShadow: showGroundShadow && !isLifted,
                 showDieCutOutline: showDieCutOutline,
                 impulseToken: impulseToken,
@@ -168,7 +187,7 @@ struct InteractivePenguinView: View {
             )
             .offset(
                 x: wanderOffsetX + dragOffset.width,
-                y: dragOffset.height
+                y: dragOffset.height + turnHopY
             )
             .frame(minWidth: max(44, size), minHeight: max(44, size))
             .contentShape(Rectangle())
@@ -254,14 +273,21 @@ struct InteractivePenguinView: View {
                     verticalAccel = Double(min(2.5, max(-2.5, dy * 0.2)))
                 } else {
                     // Rubbing / petting gesture across Pip's head & belly
+                    let now = Date()
                     if !isRubbing {
                         isRubbing = true
                         interactionState = .pettedBliss
                         squashImpulse = -1.1
                         impulseToken += 1
+                        if !motionDisabled && now.timeIntervalSince(lastChirpSFX) >= 0.75 {
+                            lastChirpSFX = now
+                            SoundPlayer.shared.playSFX(.penguinChirp, quietMode: quietMode)
+                        }
+                    } else if !motionDisabled && now.timeIntervalSince(lastChirpSFX) >= 1.35 {
+                        lastChirpSFX = now
+                        SoundPlayer.shared.playSFX(.penguinChirp, quietMode: quietMode)
                     }
                     horizontalAccel = Double(min(1.5, max(-1.5, dx * 0.12)))
-                    let now = Date()
                     if now.timeIntervalSince(lastPurrHaptic) >= 0.26 {
                         lastPurrHaptic = now
                         PeelHaptics.petPurr(quietMode: quietMode)
@@ -306,6 +332,13 @@ struct InteractivePenguinView: View {
         squashImpulse = -1.9
         impulseToken += 1
         fireSoftHaptic(intensity: 0.7)
+        if !motionDisabled {
+            let now = Date()
+            if now.timeIntervalSince(lastChirpSFX) >= 0.28 {
+                lastChirpSFX = now
+                SoundPlayer.shared.playSFX(.penguinChirp, quietMode: quietMode)
+            }
+        }
         spawnParticles(count: 3, includeSparkle: true)
         onTap?()
         scheduleInteractionReset(after: 0.95)
@@ -359,14 +392,33 @@ struct InteractivePenguinView: View {
             }
 
             let distance = abs(candidate - wanderOffsetX)
-            let duration = max(0.85, min(2.8, Double(distance / 28.0)))
+            let duration = max(0.95, min(2.6, Double(distance / 32.0)))
             let movingLeft = candidate < wanderOffsetX
 
-            facingLeft = movingLeft
-            wanderState = .walking
-            horizontalAccel = movingLeft ? -0.9 : 0.9
+            // Cute cushioned turn-around hop instead of a jarring 1-frame mirror snap!
+            if movingLeft != facingLeft {
+                facingLeft = movingLeft
+                squashImpulse = -0.95
+                impulseToken += 1
+                withAnimation(.easeOut(duration: 0.11)) {
+                    turnHopY = -7
+                }
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.74)) {
+                    turnScaleX = movingLeft ? -1.0 : 1.0
+                }
+                try? await Task.sleep(for: .milliseconds(115))
+                guard !Task.isCancelled else { break }
+                withAnimation(.spring(response: 0.20, dampingFraction: 0.68)) {
+                    turnHopY = 0
+                }
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled && canWanderNow else { break }
+            }
 
-            withAnimation(.easeInOut(duration: duration)) {
+            wanderState = .walking
+            horizontalAccel = movingLeft ? -0.75 : 0.75
+
+            withAnimation(.linear(duration: duration)) {
                 wanderOffsetX = candidate
             }
 
@@ -376,7 +428,7 @@ struct InteractivePenguinView: View {
             horizontalAccel = 0
             wanderState = nil
             if interactionState == nil {
-                squashImpulse = -0.55
+                squashImpulse = -0.65
                 impulseToken += 1
             }
         }
@@ -394,7 +446,7 @@ struct InteractivePenguinView: View {
     // MARK: - Floating Hand-Drawn Particles & Haptics
 
     private func spawnParticles(count: Int, includeSparkle: Bool) {
-        guard !reduceMotion else { return }
+        guard !reduceMotion && !quietMode else { return }
         let baseY = size * 0.12
         for i in 0..<count {
             let spread = CGFloat.random(in: -size * 0.28 ... size * 0.28)
@@ -403,13 +455,14 @@ struct InteractivePenguinView: View {
                 kind: kind,
                 offsetX: spread,
                 offsetY: baseY - CGFloat(i) * 8,
-                scale: CGFloat.random(in: 0.78...1.15),
+                swayX: (i.isMultiple(of: 2) ? 1 : -1) * CGFloat.random(in: 7...14),
+                scale: CGFloat.random(in: 0.84...1.16),
                 tiltDeg: Double.random(in: -14...14)
             )
             particles.append(particle)
             let id = particle.id
             Task {
-                try? await Task.sleep(for: .milliseconds(1050))
+                try? await Task.sleep(for: .milliseconds(1120))
                 particles.removeAll { $0.id == id }
             }
         }
@@ -432,6 +485,7 @@ private struct PenguinFloatingParticle: Identifiable {
     let kind: PenguinParticleKind
     let offsetX: CGFloat
     let offsetY: CGFloat
+    let swayX: CGFloat
     let scale: CGFloat
     let tiltDeg: Double
 }
@@ -439,34 +493,64 @@ private struct PenguinFloatingParticle: Identifiable {
 private struct PenguinParticleView: View {
     let particle: PenguinFloatingParticle
     @State private var risen = false
+    @State private var swayed = false
 
     var body: some View {
-        Group {
+        ZStack {
+            Circle()
+                .fill(Palette.paperCream.opacity(0.84))
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            (particle.kind == .heart ? Palette.coral : Palette.fish).opacity(0.38),
+                            lineWidth: 0.9
+                        )
+                )
+                .frame(width: 26, height: 26)
+                .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.5)
+
             switch particle.kind {
             case .heart:
-                HandDrawnHeartShape()
-                    .fill(Palette.coral)
-                    .overlay(
-                        HandDrawnHeartShape()
-                            .stroke(Palette.stickerWhite, lineWidth: 1.5)
-                    )
-                    .frame(width: 15, height: 14)
+                if let heartImg = UIImage(named: "stk_deco_coral_heart") {
+                    Image(uiImage: heartImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 19, height: 19)
+                } else {
+                    HandDrawnHeartShape()
+                        .fill(Palette.coral)
+                        .overlay(
+                            HandDrawnHeartShape()
+                                .stroke(Palette.stickerWhite, lineWidth: 1.5)
+                        )
+                        .frame(width: 15, height: 14)
+                }
             case .sparkle:
-                HandDrawnSparkleShape()
-                    .fill(Palette.fish)
-                    .overlay(
-                        HandDrawnSparkleShape()
-                            .stroke(Palette.stickerWhite, lineWidth: 1.2)
-                    )
-                    .frame(width: 14, height: 14)
+                if let starImg = UIImage(named: "stk_deco_gold_star") {
+                    Image(uiImage: starImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 19, height: 19)
+                } else {
+                    HandDrawnSparkleShape()
+                        .fill(Palette.fish)
+                        .overlay(
+                            HandDrawnSparkleShape()
+                                .stroke(Palette.stickerWhite, lineWidth: 1.2)
+                        )
+                        .frame(width: 14, height: 14)
+                }
             }
         }
-        .scaleEffect(risen ? particle.scale : 0.35)
-        .rotationEffect(.degrees(particle.tiltDeg + (risen ? 10 : -8)))
-        .offset(y: risen ? -44 : 0)
+        .scaleEffect(risen ? particle.scale : 0.38)
+        .rotationEffect(.degrees(particle.tiltDeg + (swayed ? 10 : -8)))
+        .offset(x: swayed ? particle.swayX : -particle.swayX * 0.3, y: risen ? -48 : 0)
         .opacity(risen ? 0.0 : 0.96)
         .onAppear {
-            withAnimation(.easeOut(duration: 0.98)) {
+            withAnimation(.easeInOut(duration: 0.52).repeatCount(2, autoreverses: true)) {
+                swayed = true
+            }
+            withAnimation(.easeOut(duration: 1.05)) {
                 risen = true
             }
         }

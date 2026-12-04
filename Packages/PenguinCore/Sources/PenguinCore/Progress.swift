@@ -227,13 +227,22 @@ public struct GachaPoolEntry: Codable, Equatable, Identifiable, Sendable {
     public var titleKey: String
     public var rarity: GachaRarity
     public var weight: Int
+    public let rewardShopItemID: String?
 
-    public init(id: String, assetKey: String, titleKey: String, rarity: GachaRarity, weight: Int) {
+    public init(
+        id: String,
+        assetKey: String,
+        titleKey: String,
+        rarity: GachaRarity,
+        weight: Int,
+        rewardShopItemID: String? = nil
+    ) {
         self.id = id
         self.assetKey = assetKey
         self.titleKey = titleKey
         self.rarity = rarity
         self.weight = max(1, weight)
+        self.rewardShopItemID = rewardShopItemID
     }
 }
 
@@ -254,15 +263,81 @@ public enum GachaEngine {
     public static let pullPriceFish = 60
 
     public static let defaultPool: [GachaPoolEntry] = [
-        GachaPoolEntry(id: "gacha_aurora_seal", assetKey: "stk_item_gacha_seal", titleKey: "progress.gacha.item.aurora_seal", rarity: .common, weight: 30),
-        GachaPoolEntry(id: "gacha_ice_tea", assetKey: "stk_item_gacha_tea", titleKey: "progress.gacha.item.ice_tea", rarity: .common, weight: 30),
-        GachaPoolEntry(id: "gacha_snow_globe", assetKey: "stk_item_gacha_globe", titleKey: "progress.gacha.item.snow_globe", rarity: .common, weight: 30),
-        GachaPoolEntry(id: "gacha_polaroid_aurora", assetKey: "stk_item_gacha_frame", titleKey: "progress.gacha.item.polaroid_aurora", rarity: .rare, weight: 15),
-        GachaPoolEntry(id: "gacha_knit_hat", assetKey: "stk_outfit_head_knit", titleKey: "progress.gacha.item.knit_hat", rarity: .rare, weight: 15),
-        GachaPoolEntry(id: "gacha_star_lantern", assetKey: "stk_decor_slot_lantern", titleKey: "progress.gacha.item.star_lantern", rarity: .rare, weight: 15),
-        GachaPoolEntry(id: "gacha_crown_penguin", assetKey: "stk_item_gacha_crown", titleKey: "progress.gacha.item.crown_penguin", rarity: .epic, weight: 5),
-        GachaPoolEntry(id: "gacha_crystal_igloo", assetKey: "stk_decor_window_crystal", titleKey: "progress.gacha.item.crystal_igloo", rarity: .epic, weight: 5),
+        GachaPoolEntry(
+            id: "gacha_aurora_seal",
+            assetKey: "stk_item_gacha_seal",
+            titleKey: "progress.gacha.item.aurora_seal",
+            rarity: .common,
+            weight: 30,
+            rewardShopItemID: "decor_shelf_jar"
+        ),
+        GachaPoolEntry(
+            id: "gacha_ice_tea",
+            assetKey: "stk_item_gacha_tea",
+            titleKey: "progress.gacha.item.ice_tea",
+            rarity: .common,
+            weight: 30,
+            rewardShopItemID: "food_cocoa"
+        ),
+        GachaPoolEntry(
+            id: "gacha_snow_globe",
+            assetKey: "stk_item_gacha_globe",
+            titleKey: "progress.gacha.item.snow_globe",
+            rarity: .common,
+            weight: 30,
+            rewardShopItemID: "item_aurora_snow_charm"
+        ),
+        GachaPoolEntry(
+            id: "gacha_polaroid_aurora",
+            assetKey: "stk_item_gacha_frame",
+            titleKey: "progress.gacha.item.polaroid_aurora",
+            rarity: .rare,
+            weight: 15,
+            rewardShopItemID: "decor_wallpaper_aurora"
+        ),
+        GachaPoolEntry(
+            id: "gacha_knit_hat",
+            assetKey: "stk_outfit_head_knit",
+            titleKey: "progress.gacha.item.knit_hat",
+            rarity: .rare,
+            weight: 15,
+            rewardShopItemID: "outfit_head_beanie"
+        ),
+        GachaPoolEntry(
+            id: "gacha_star_lantern",
+            assetKey: "stk_decor_slot_lantern",
+            titleKey: "progress.gacha.item.star_lantern",
+            rarity: .rare,
+            weight: 15,
+            rewardShopItemID: "decor_lamp_warm"
+        ),
+        GachaPoolEntry(
+            id: "gacha_crown_penguin",
+            assetKey: "stk_item_gacha_crown",
+            titleKey: "progress.gacha.item.crown_penguin",
+            rarity: .epic,
+            weight: 5,
+            rewardShopItemID: "outfit_aura_star"
+        ),
+        GachaPoolEntry(
+            id: "gacha_crystal_igloo",
+            assetKey: "stk_decor_window_crystal",
+            titleKey: "progress.gacha.item.crystal_igloo",
+            rarity: .epic,
+            weight: 5,
+            rewardShopItemID: "decor_window_arch"
+        ),
     ]
+
+    public static func rewardShopItemID(for gachaID: String) -> String? {
+        if let hit = defaultPool.first(where: { $0.id == gachaID })?.rewardShopItemID {
+            return hit
+        }
+        if gachaID == "gacha_aurora_tea" {
+            return "food_cocoa"
+        }
+        return nil
+    }
 
     public static func draw(
         pool: [GachaPoolEntry] = defaultPool,

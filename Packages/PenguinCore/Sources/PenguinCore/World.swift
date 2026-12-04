@@ -471,8 +471,14 @@ public enum SeasonalEventEngine {
     public static let pointsPerJournalEntry = 20
 
     public static func defaultActiveEvent(anchorDate: Date = Date(), calendar: Calendar = .current) -> SeasonalEvent {
-        let start = calendar.startOfDay(for: anchorDate).addingTimeInterval(-3 * 86400)
-        let end = start.addingTimeInterval(TimeInterval(eventDurationDays) * 86400)
+        var anchoredCalendar = Calendar(identifier: .gregorian)
+        anchoredCalendar.timeZone = calendar.timeZone
+        let ym = anchoredCalendar.dateComponents([.year, .month], from: anchorDate)
+        let start = anchoredCalendar.date(
+            from: DateComponents(year: ym.year, month: ym.month, day: 1, hour: 0, minute: 0, second: 0)
+        ) ?? anchoredCalendar.startOfDay(for: anchorDate)
+        let end = anchoredCalendar.date(byAdding: .month, value: 1, to: start)
+            ?? start.addingTimeInterval(TimeInterval(30 * 86400))
         return SeasonalEvent(
             id: "evt_aurora_lantern_s1",
             slug: "aurora-lantern",

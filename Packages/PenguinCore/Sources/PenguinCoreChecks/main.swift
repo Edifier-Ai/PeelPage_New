@@ -253,6 +253,16 @@ func checkWorld() {
 
     let event = SeasonalEventEngine.defaultActiveEvent(anchorDate: morning, calendar: cal)
     expect(event.isActive(at: morning), "seasonal event active")
+    let fiveDaysLater = morning.addingTimeInterval(5 * 86_400)
+    let eventLater = SeasonalEventEngine.defaultActiveEvent(anchorDate: fiveDaysLater, calendar: cal)
+    expect(event.availableFrom == eventLater.availableFrom && event.availableUntil == eventLater.availableUntil,
+           "seasonal event window is calendar-anchored within month")
+    expect(event.daysRemaining(at: morning) - eventLater.daysRemaining(at: fiveDaysLater) == 5,
+           "seasonal event daysRemaining counts down deterministically")
+    let decEnd = cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 18, minute: 0))!
+    let decEvent = SeasonalEventEngine.defaultActiveEvent(anchorDate: decEnd, calendar: cal)
+    expect(decEvent.isActive(at: decEnd) && decEvent.daysRemaining(at: decEnd) == 1,
+           "seasonal event active on last day of month with 1 day remaining")
     let progress = SeasonalEventProgress(eventID: event.id, points: 55, claimedFreeTiers: [1], claimedProTiers: [])
     expect(!SeasonalEventEngine.canClaimFree(tier: event.tiers[0], progress: progress), "tier 1 already claimed")
     expect(SeasonalEventEngine.canClaimFree(tier: event.tiers[1], progress: progress), "tier 2 free claimable")
@@ -354,11 +364,23 @@ func checkProgress() {
     )
     expect(backfilled.streakDays == 3, "yesterday backfill counts")
 
-    // B6: Gacha draw + duplicate refund (15-20 fish)
+    // B6: Gacha draw + duplicate refund (15-20 fish) + shop inventory mapping
     let firstDraw = GachaEngine.draw(ownedIDs: [], seed: 42)
     expect(firstDraw != nil && !firstDraw!.isDuplicate && firstDraw!.refundFish == 0, "fresh gacha draw")
     let dupDraw = GachaEngine.draw(ownedIDs: [firstDraw!.entry.id], seed: 42)
     expect(dupDraw != nil && dupDraw!.isDuplicate && (15...20).contains(dupDraw!.refundFish), "duplicate gacha refund 15-20")
+
+    let legacyEntry = GachaPoolEntry(id: "gacha_legacy", assetKey: "stk_test", titleKey: "test", rarity: .common, weight: 10)
+    expect(legacyEntry.rewardShopItemID == nil, "backward-compatible GachaPoolEntry init defaults rewardShopItemID to nil")
+    expect(GachaEngine.defaultPool.allSatisfy { ($0.rewardShopItemID ?? "").isEmpty == false }, "all default gacha pool items map to a real shop item ID")
+    expect(GachaEngine.rewardShopItemID(for: "gacha_knit_hat") == "outfit_head_beanie", "gacha_knit_hat -> outfit_head_beanie")
+    expect(GachaEngine.rewardShopItemID(for: "gacha_star_lantern") == "decor_lamp_warm", "gacha_star_lantern -> decor_lamp_warm")
+    expect(GachaEngine.rewardShopItemID(for: "gacha_crystal_igloo") == "decor_window_arch", "gacha_crystal_igloo -> decor_window_arch")
+    expect(GachaEngine.rewardShopItemID(for: "gacha_ice_tea") == "food_cocoa", "gacha_ice_tea -> food_cocoa")
+    expect(GachaEngine.rewardShopItemID(for: "gacha_aurora_tea") == "food_cocoa", "gacha_aurora_tea alias -> food_cocoa")
+    let legacyJSON = #"{"id":"gacha_old","assetKey":"stk_old","titleKey":"k","rarity":"rare","weight":10}"#
+    let decodedLegacy = try? JSONDecoder().decode(GachaPoolEntry.self, from: Data(legacyJSON.utf8))
+    expect(decodedLegacy?.id == "gacha_old" && decodedLegacy?.rewardShopItemID == nil, "legacy GachaPoolEntry JSON decodes cleanly")
 
     // E2 & E3: Pro perks & timed sales
     expect(ProPerks.canClaimMonthlyGift(isPro: true, monthKey: "2026-11", claimedMonths: []), "pro can claim monthly gift")

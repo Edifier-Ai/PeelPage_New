@@ -348,6 +348,7 @@ struct WashiSegmentBar<SelectionValue: Hashable>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillNamespace
+    @Namespace private var compactPillNamespace
 
     private var effectiveQuietMode: Bool {
         quietMode ?? PeelHaptics.isQuietMode
@@ -434,6 +435,7 @@ struct WashiSegmentBar<SelectionValue: Hashable>: View {
                                             .font(PeelTypography.body(size: 14, weight: .bold))
                                             .foregroundStyle(Palette.ink)
                                             .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                         Circle()
                                             .strokeBorder(Palette.woodDark.opacity(0.75), lineWidth: 1.5)
                                             .background(Circle().fill(Palette.canvas))
@@ -449,6 +451,7 @@ struct WashiSegmentBar<SelectionValue: Hashable>: View {
                                         .font(PeelTypography.body(size: 13.5, weight: .semibold))
                                         .foregroundStyle(Palette.ink)
                                         .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                         .padding(.horizontal, 12)
                                         .frame(minHeight: 34)
                                         .background(
@@ -480,35 +483,53 @@ struct WashiSegmentBar<SelectionValue: Hashable>: View {
     }
 
     private var paperPillRow: some View {
+        ViewThatFits(in: .horizontal) {
+            paperPillContainer(fixedLabels: true, namespace: pillNamespace)
+                .fixedSize(horizontal: true, vertical: false)
+            paperPillContainer(fixedLabels: false, namespace: compactPillNamespace)
+        }
+        .layoutPriority(1)
+    }
+
+    private func paperPillContainer(fixedLabels: Bool, namespace: Namespace.ID) -> some View {
         HStack(spacing: 2) {
             ForEach(items) { item in
                 let isSelected = selection == item.value
                 Button {
                     select(item.value)
                 } label: {
-                    Text(item.title)
-                        .font(PeelTypography.body(size: 14, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(Palette.paperCream)
-                                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.8))
-                                    .shadow(color: Palette.shadow.opacity(0.12), radius: 3, x: 0, y: 1.5)
-                                    .matchedGeometryEffect(id: "peel.washi.pill.active", in: pillNamespace)
-                            }
+                    Group {
+                        if fixedLabels {
+                            Text(item.title)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text(item.title)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    }
+                    .font(PeelTypography.body(size: 13.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
+                    .padding(.horizontal, fixedLabels ? 11 : 8)
+                    .frame(minWidth: 44, minHeight: 36)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(Palette.paperCream)
+                                .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.8))
+                                .shadow(color: Palette.shadow.opacity(0.12), radius: 3, x: 0, y: 1.5)
+                                .matchedGeometryEffect(id: "peel.washi.pill.active", in: namespace)
+                        }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(4)
+        .padding(3)
         .background(Palette.elevated, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.line.opacity(0.8), lineWidth: 0.8))
     }
@@ -551,12 +572,25 @@ enum StitchedPillRole {
     case danger
 
     var fillColor: Color {
+        fillColor(for: .light)
+    }
+
+    func fillColor(for colorScheme: ColorScheme) -> Color {
         switch self {
-        case .primary: return Palette.lavender
-        case .sage: return Palette.waxSage
-        case .warm: return Palette.woodWarm
-        case .cream: return Palette.paperCream
-        case .danger: return Palette.coral
+        case .primary:
+            return colorScheme == .dark
+                ? Color(red: 0.431, green: 0.361, blue: 0.600)
+                : Color(red: 0.478, green: 0.408, blue: 0.667)
+        case .sage:
+            return colorScheme == .dark
+                ? Color(red: 0.310, green: 0.416, blue: 0.318)
+                : Color(red: 0.345, green: 0.467, blue: 0.353)
+        case .warm:
+            return Palette.woodWarm
+        case .cream:
+            return Palette.paperCream
+        case .danger:
+            return Color(red: 0.725, green: 0.353, blue: 0.306)
         }
     }
 
@@ -581,6 +615,7 @@ struct StitchedPillButtonStyle: ButtonStyle {
     var fullWidth: Bool = false
     var compact: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         let pressAnimation = PeelMotion.animation(
@@ -590,16 +625,18 @@ struct StitchedPillButtonStyle: ButtonStyle {
         )
 
         configuration.label
-            .font(PeelTypography.body(size: compact ? 15 : 16.5, weight: .semibold))
+            .font(PeelTypography.body(size: compact ? 14.5 : 16.5, weight: .semibold))
             .foregroundStyle(role.foregroundColor)
+            .lineLimit(compact ? 1 : 2)
             .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.82)
-            .padding(.horizontal, compact ? 16 : 22)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, compact ? 14 : 22)
+            .padding(.vertical, compact ? 9 : 11)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(minHeight: 44)
             .background {
                 Capsule()
-                    .fill(role.fillColor)
+                    .fill(role.fillColor(for: colorScheme))
                     .overlay {
                         Capsule()
                             .inset(by: 3.5)
@@ -750,11 +787,11 @@ struct WaxSealBadge: View {
 
             Text(title)
                 .font(PeelTypography.handwritten(size: max(11, size * 0.185), relativeTo: .caption, uiStyle: .caption1, fallbackWeight: .bold))
-                .foregroundStyle(Palette.paperCream)
+                .foregroundStyle(Palette.stickerWhite)
                 .multilineTextAlignment(.center)
                 .lineSpacing(-1.5)
                 .minimumScaleFactor(0.65)
-                .shadow(color: Palette.ink.opacity(0.28), radius: 1, x: 0, y: 1)
+                .shadow(color: Color.black.opacity(0.30), radius: 1, x: 0, y: 1)
                 .padding(size * 0.19)
         }
         .frame(width: size, height: size)

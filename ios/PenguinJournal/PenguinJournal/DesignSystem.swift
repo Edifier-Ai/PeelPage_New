@@ -21,6 +21,9 @@ enum Palette {
     static let paperCream = Color("paperCream")
     static let woodWarm = Color("woodWarm")
     static let woodDark = Color("woodDark")
+    static let penguinEyeInk = Color("penguinEyeInk")
+    static let staticPaperInk = Color("staticPaperInk")
+    static let woodWalnut = Color(red: 0.239, green: 0.180, blue: 0.129)
     static let stitchLine = Color("stitchLine")
     static let waxSage = Color("waxSage")
     static let cottageGlow = Color("cottageGlow")
@@ -251,12 +254,13 @@ struct EmptyStage: View {
 struct PaperButtonStyle: ButtonStyle {
     var role: ButtonRole = .primary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     enum ButtonRole { case primary, quiet, danger }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.body, design: .rounded).weight(.semibold))
+            .font(PeelTypography.body(size: 16.5, weight: .semibold))
             .foregroundStyle(foreground)
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.8)
@@ -270,9 +274,14 @@ struct PaperButtonStyle: ButtonStyle {
 
     private var background: Color {
         switch role {
-        case .primary: return Palette.lavender
-        case .quiet: return Palette.surface
-        case .danger: return Palette.coral
+        case .primary:
+            return colorScheme == .dark
+                ? Color(red: 0.431, green: 0.361, blue: 0.600)
+                : Color(red: 0.478, green: 0.408, blue: 0.667)
+        case .quiet:
+            return Palette.surface
+        case .danger:
+            return Color(red: 0.725, green: 0.353, blue: 0.306)
         }
     }
 

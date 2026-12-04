@@ -52,6 +52,24 @@ enum PeelTypography {
         return code == CTFontManagerError.alreadyRegistered.rawValue
     }
 
+    // MARK: - Active Locale Script Detection
+
+    static var activeLanguageCode: String {
+        let raw = UserDefaults.standard.string(forKey: "peel.language")
+            ?? Locale.current.language.languageCode?.identifier
+            ?? "en"
+        let lower = raw.lowercased()
+        if lower.hasPrefix("zh") { return "zh" }
+        if lower.hasPrefix("ja") { return "ja" }
+        if lower.hasPrefix("ko") { return "ko" }
+        return lower
+    }
+
+    static var isActiveLanguageCJK: Bool {
+        let code = activeLanguageCode
+        return code == "zh" || code == "ja" || code == "ko"
+    }
+
     // MARK: - Core Semantic Styles
 
     static var displayTitle: Font {
@@ -68,6 +86,14 @@ enum PeelTypography {
 
     static var cardTitle: Font {
         handwritten(size: 20, relativeTo: .title3, uiStyle: .title3, fallbackWeight: .semibold)
+    }
+
+    static var handwrittenDate: Font {
+        handwrittenDate(size: 22, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .semibold)
+    }
+
+    static var handwrittenStat: Font {
+        handwrittenStat(size: 27, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .bold)
     }
 
     static var handwrittenNote: Font {
@@ -108,6 +134,30 @@ enum PeelTypography {
         )
     }
 
+    static func handwrittenDate(
+        size: CGFloat,
+        relativeTo textStyle: Font.TextStyle = .title2,
+        uiStyle: UIFont.TextStyle = .title2,
+        fallbackWeight: UIFont.Weight = .semibold
+    ) -> Font {
+        if isActiveLanguageCJK {
+            return scaledRoundedSystemFont(size: size, weight: fallbackWeight, uiStyle: uiStyle, monospacedDigits: false)
+        }
+        return handwritten(size: size, relativeTo: textStyle, uiStyle: uiStyle, fallbackWeight: fallbackWeight)
+    }
+
+    static func handwrittenStat(
+        size: CGFloat,
+        relativeTo textStyle: Font.TextStyle = .title2,
+        uiStyle: UIFont.TextStyle = .title2,
+        fallbackWeight: UIFont.Weight = .bold
+    ) -> Font {
+        if isActiveLanguageCJK {
+            return scaledRoundedSystemFont(size: size, weight: fallbackWeight, uiStyle: uiStyle, monospacedDigits: true)
+        }
+        return handwritten(size: size, relativeTo: textStyle, uiStyle: uiStyle, fallbackWeight: fallbackWeight)
+    }
+
     static func playfulNote(
         size: CGFloat,
         relativeTo textStyle: Font.TextStyle = .body,
@@ -124,15 +174,68 @@ enum PeelTypography {
         )
     }
 
-    static func body(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+    static func body(
+        size: CGFloat,
+        weight: Font.Weight = .regular,
+        relativeTo uiStyle: UIFont.TextStyle? = nil
+    ) -> Font {
+        scaledRoundedSystemFont(
+            size: size,
+            weight: uiFontWeight(weight),
+            uiStyle: uiStyle ?? inferredTextStyle(for: size),
+            monospacedDigits: false
+        )
     }
 
-    static func fishDigits(size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .rounded).monospacedDigit()
+    static func fishDigits(
+        size: CGFloat,
+        weight: Font.Weight = .semibold,
+        relativeTo uiStyle: UIFont.TextStyle? = nil
+    ) -> Font {
+        scaledRoundedSystemFont(
+            size: size,
+            weight: uiFontWeight(weight),
+            uiStyle: uiStyle ?? inferredTextStyle(for: size),
+            monospacedDigits: true
+        )
+        .monospacedDigit()
     }
 
-    // MARK: - Cascaded Font Construction
+    // MARK: - Cascaded & Dynamic-Type-Scaled Font Construction
+
+    private static func scaledRoundedSystemFont(
+        size: CGFloat,
+        weight: UIFont.Weight,
+        uiStyle: UIFont.TextStyle,
+        monospacedDigits: Bool
+    ) -> Font {
+        let sysFont = UIFont.systemFont(ofSize: size, weight: weight)
+        var descriptor = sysFont.fontDescriptor.withDesign(.rounded) ?? sysFont.fontDescriptor
+        if monospacedDigits {
+            let monoFeature: [UIFontDescriptor.FeatureKey: Int] = [
+                .type: kNumberSpacingType,
+                .selector: kMonospacedNumbersSelector
+            ]
+            descriptor = descriptor.addingAttributes([
+                .featureSettings: [monoFeature]
+            ])
+        }
+        let baseFont = UIFont(descriptor: descriptor, size: size)
+        let maxPointSize = max(size * 1.85, size + 12)
+        let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont, maximumPointSize: maxPointSize)
+        return Font(scaledFont)
+    }
+
+    private static func inferredTextStyle(for size: CGFloat) -> UIFont.TextStyle {
+        if size >= 28 { return .title1 }
+        if size >= 22 { return .title2 }
+        if size >= 19 { return .title3 }
+        if size >= 16.5 { return .body }
+        if size >= 15 { return .callout }
+        if size >= 13.5 { return .subheadline }
+        if size >= 12 { return .footnote }
+        return .caption1
+    }
 
     private static func customWithRoundedFallback(
         postScriptName: String,
@@ -144,6 +247,16 @@ enum PeelTypography {
     ) -> Font {
         if !didRegister {
             registerBundledFonts()
+        }
+
+        // Avoid jarring Latin-only PatrickHand digits/letters clashing next to CJK rounded glyphs
+        if isActiveLanguageCJK {
+            return scaledRoundedSystemFont(
+                size: size,
+                weight: fallbackWeight,
+                uiStyle: uiStyle,
+                monospacedDigits: false
+            )
         }
 
         let resolvedPrimary: String? = {
@@ -172,8 +285,23 @@ enum PeelTypography {
         ])
 
         let baseFont = UIFont(descriptor: descriptor, size: size)
-        let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont)
+        let maxPointSize = max(size * 1.85, size + 14)
+        let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont, maximumPointSize: maxPointSize)
         return Font(scaledFont)
+    }
+
+    private static func uiFontWeight(_ weight: Font.Weight) -> UIFont.Weight {
+        switch weight {
+        case .ultraLight: return .ultraLight
+        case .thin: return .thin
+        case .light: return .light
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .heavy: return .heavy
+        case .black: return .black
+        default: return .regular
+        }
     }
 
     private static func swiftUIWeight(_ weight: UIFont.Weight) -> Font.Weight {

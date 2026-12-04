@@ -49,6 +49,7 @@ struct PenguinCompanionView: View {
 
     var activity: PenguinCompanionActivity = .idle
     var size: CGFloat = 78
+    var animated: Bool = true
     var showBubbleByDefault: Bool = true
     var onTap: (() -> Void)? = nil
 
@@ -115,9 +116,10 @@ struct PenguinCompanionView: View {
                     size: size,
                     gazeTarget: companionGaze,
                     isInteractive: false,
-                    animated: true,
+                    isUserInteracting: cheerOverride != nil,
+                    animated: animated,
                     showGroundShadow: false,
-                    showDieCutOutline: true,
+                    showDieCutOutline: false,
                     impulseToken: impulseToken,
                     squashImpulse: -1.5,
                     propOverride: propOverride

@@ -2,12 +2,12 @@ import PenguinCore
 import SwiftUI
 
 struct PenguinAvatar: View {
-    let outfitSlots: [String: String]
-    let animState: PenguinAnimState
-    let stage: PenguinGrowthStage
-    let side: CGFloat
-    let animated: Bool
-    let showGroundShadow: Bool
+    var outfitSlots: [String: String]
+    var animState: PenguinAnimState
+    var stage: PenguinGrowthStage
+    var side: CGFloat
+    var animated: Bool = true
+    var showGroundShadow: Bool
 
     init(
         outfitSlots: [String: String],
