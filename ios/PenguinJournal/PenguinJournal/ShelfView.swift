@@ -39,7 +39,7 @@ struct ShelfView: View {
     var body: some View {
         let _ = app.commerce.snapshot
 
-        ZStack {
+        ZStack(alignment: .top) {
             Palette.canvas
                 .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5348_4C46))
                 .ignoresSafeArea()
@@ -53,9 +53,26 @@ struct ShelfView: View {
                     localDataSection
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 24 : 12)
                 .padding(.bottom, 28)
             }
+
+            LinearGradient(
+                colors: [
+                    Palette.canvas,
+                    Palette.canvas.opacity(0.92),
+                    Palette.canvas.opacity(0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 18)
+            .background(alignment: .top) {
+                Palette.canvas
+                    .ignoresSafeArea(edges: .top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .task {
             await scheduler.refreshAuthorizationStatus()
@@ -169,12 +186,12 @@ struct ShelfView: View {
                                 .foregroundStyle(Palette.ink)
                             Text(app.penguin.displayName)
                                 .font(PeelTypography.handwrittenNote)
-                                .foregroundStyle(Palette.woodDark)
+                                .foregroundStyle(Palette.inkSecondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Palette.woodDark.opacity(0.65))
+                            .foregroundStyle(Palette.inkSecondary)
                     }
                 }
             }
@@ -289,17 +306,22 @@ struct ShelfView: View {
                 }
             }
 
-            // Privacy-safe Analytics Opt-out
+            // Privacy-safe Analytics (Positive Opt-in/Allow Toggle)
             stationeryCard {
-                Toggle(isOn: $analytics.isOptedOut) {
+                Toggle(isOn: Binding(
+                    get: { !analytics.isOptedOut },
+                    set: { allow in
+                        analytics.isOptedOut = !allow
+                    }
+                )) {
                     HStack(spacing: 10) {
                         StickerArtwork(name: "stk_ui_paperclip_report", label: "", tint: Palette.sageSoft)
                             .frame(width: 32, height: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(app.text("platform.shelf.analyticsOptOut"))
+                            Text(app.text("shelf.analyticsAllowTitle"))
                                 .font(PeelTypography.body(size: 15.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
-                            Text(app.text("platform.shelf.analyticsHint"))
+                            Text(app.text("shelf.analyticsAllowBody"))
                                 .font(PeelTypography.caption)
                                 .foregroundStyle(Palette.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -442,6 +464,8 @@ struct ShelfView: View {
                                 Text(name)
                                     .font(PeelTypography.body(size: 13.5, weight: selected ? .bold : .semibold))
                                     .foregroundStyle(selected ? Palette.stickerWhite : Palette.ink)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 13)
                                     .frame(minHeight: 36)
                                     .background(selected ? Palette.lavender : Palette.canvas, in: Capsule())
@@ -452,10 +476,13 @@ struct ShelfView: View {
                                         )
                                     )
                                     .frame(minHeight: 44)
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.leading, 2)
+                    .padding(.trailing, 18)
                 }
             }
         }
@@ -614,7 +641,7 @@ struct ShelfView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Palette.woodDark.opacity(0.65))
+                    .foregroundStyle(Palette.inkSecondary)
             }
         }
     }
@@ -627,6 +654,7 @@ struct ShelfView: View {
         for folder in folders { context.delete(folder) }
         for jar in jars { context.delete(jar) }
         try? context.save()
+        app.refreshWidgetSnapshot()
     }
 }
 
@@ -736,6 +764,7 @@ private struct PrivacySheet: View {
         PrivacyPIN.set(a)
         UserDefaults.standard.set(true, forKey: "peel.lock.on")
         mismatch = false
+        app.refreshWidgetSnapshot()
         app.showToast(app.text("privacy.enable"))
     }
 }

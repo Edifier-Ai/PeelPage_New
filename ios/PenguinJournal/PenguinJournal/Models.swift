@@ -1,6 +1,81 @@
 import Foundation
+import Security
 import SwiftData
 import PenguinCore
+
+enum KeychainTokenStore {
+    private static let service = "com.peelpage.penguinjournal.supabase.auth"
+    private static let accessAccount = "accessToken"
+    private static let refreshAccount = "refreshToken"
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var memoryFallback: [String: String] = [:]
+
+    static var accessToken: String {
+        get { read(account: accessAccount) }
+        set { write(newValue, account: accessAccount) }
+    }
+
+    static var refreshToken: String {
+        get { read(account: refreshAccount) }
+        set { write(newValue, account: refreshAccount) }
+    }
+
+    static func clear() {
+        write("", account: accessAccount)
+        write("", account: refreshAccount)
+    }
+
+    private static func write(_ value: String, account: String) {
+        lock.lock()
+        if value.isEmpty {
+            memoryFallback.removeValue(forKey: account)
+        } else {
+            memoryFallback[account] = value
+        }
+        lock.unlock()
+
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(baseQuery as CFDictionary)
+        guard !value.isEmpty else { return }
+
+        var addQuery = baseQuery
+        addQuery[kSecValueData as String] = Data(value.utf8)
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        if status != errSecSuccess && status != errSecMissingEntitlement {
+            // In-memory fallback already holds `value` cleanly for this session.
+        }
+    }
+
+    private static func read(account: String) -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess,
+           let data = item as? Data,
+           let str = String(data: data, encoding: .utf8),
+           !str.isEmpty {
+            lock.lock()
+            memoryFallback[account] = str
+            lock.unlock()
+            return str
+        }
+        lock.lock()
+        let fallback = memoryFallback[account] ?? ""
+        lock.unlock()
+        return fallback
+    }
+}
 
 extension JournalEntry: Identifiable {}
 extension JournalFolder: Identifiable {}
@@ -108,15 +183,35 @@ final class CommerceProfile {
     var proSource: String = "none"
     var proExpiresAt: Date? = nil
     var fishBalance: Int = 0
-    var appMode: String = ""
-    var locale: String = "en"
-    var hasChosenMode: Bool = false
+    var locale: String = CommerceProfile.preferredSystemLanguageCode()
     var welcomeGranted: Bool = false
-    var accessToken: String = ""
-    var refreshToken: String = ""
     var penguinStateJSON: String = "{}"
 
-    init() {}
+    var accessToken: String {
+        get { KeychainTokenStore.accessToken }
+        set { KeychainTokenStore.accessToken = newValue }
+    }
+
+    var refreshToken: String {
+        get { KeychainTokenStore.refreshToken }
+        set { KeychainTokenStore.refreshToken = newValue }
+    }
+
+    init() {
+        self.locale = Self.preferredSystemLanguageCode()
+    }
+
+    static func preferredSystemLanguageCode() -> String {
+        let supported: Set<String> = ["en", "ja", "ko", "de", "fr", "es", "zh"]
+        for identifier in Locale.preferredLanguages {
+            let lower = identifier.lowercased()
+            let prefix = String(lower.prefix(2))
+            if supported.contains(prefix) {
+                return prefix
+            }
+        }
+        return "en"
+    }
 }
 
 @Model

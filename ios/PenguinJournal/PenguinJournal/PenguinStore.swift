@@ -14,6 +14,7 @@ struct PenguinFeedResult: Equatable {
 final class PenguinStore {
     var state: PenguinState
     private unowned let commerce: CommerceService
+    @ObservationIgnored var onSave: (() -> Void)?
     @ObservationIgnored private static let migratedKey = "peel.penguin.migratedV1"
     @ObservationIgnored private static let returnGiftClaimedDayKey = "peel.penguin.returnGiftClaimedDay"
 
@@ -41,7 +42,7 @@ final class PenguinStore {
     }
 
     var needsOnboarding: Bool {
-        !commerce.profile.hasChosenMode || state.adoptedAt == nil
+        state.adoptedAt == nil
     }
 
     func pendingReturnGiftDays(now: Date = Date()) -> Int? {
@@ -75,8 +76,20 @@ final class PenguinStore {
         state.hungerUpdatedAt = now
         state.mood = PenguinMood.happy.rawValue
         state.lastOpenedAt = now
-        commerce.setMode("penguin")
+        if state.outfit[PenguinOutfitSlot.neck.rawValue] == nil {
+            state.outfit[PenguinOutfitSlot.neck.rawValue] = "outfit_neck_sage"
+        }
+        ensureStarterScarfOwned()
         save()
+    }
+
+    func ensureStarterScarfOwned() {
+        let starterID = "outfit_neck_sage"
+        if commerce.quantity(of: starterID) == 0 {
+            let record = OwnedItemRecord(itemID: starterID, quantity: 1)
+            commerce.context.insert(record)
+            try? commerce.context.save()
+        }
     }
 
     func grantWelcomeFish(_ amount: Int = 50) {
@@ -100,6 +113,7 @@ final class PenguinStore {
         commerce.context.insert(row)
         try? commerce.context.save()
         commerce.snapshot += 1
+        onSave?()
     }
 
     func rename(_ newName: String) {
@@ -201,6 +215,7 @@ final class PenguinStore {
         commerce.profile.penguinStateJSON = json
         try? commerce.context.save()
         commerce.snapshot += 1
+        onSave?()
         if commerce.remote != nil {
             Task { [commerce] in
                 await commerce.savePenguinStateRemote(json)

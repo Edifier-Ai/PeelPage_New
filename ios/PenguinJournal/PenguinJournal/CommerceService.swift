@@ -33,8 +33,19 @@ final class CommerceService {
     private(set) var isLoadingShop = false
     var snapshot = 0
     let remote: RemoteEndpoint?
+    @ObservationIgnored var onSnapshotChange: (() -> Void)?
     @ObservationIgnored private var sessionTask: Task<Void, Error>?
     @ObservationIgnored private var flushingRewards = false
+
+    var accessToken: String {
+        get { KeychainTokenStore.accessToken }
+        set { KeychainTokenStore.accessToken = newValue }
+    }
+
+    var refreshToken: String {
+        get { KeychainTokenStore.refreshToken }
+        set { KeychainTokenStore.refreshToken = newValue }
+    }
 
     init(context: ModelContext) {
         self.context = context
@@ -60,6 +71,7 @@ final class CommerceService {
 
     private func note() {
         snapshot += 1
+        onSnapshotChange?()
     }
 
     var isPro: Bool {
@@ -305,13 +317,6 @@ final class CommerceService {
         return quote
     }
 
-    func setMode(_ mode: String) {
-        profile.appMode = mode
-        profile.hasChosenMode = true
-        try? context.save()
-        note()
-    }
-
     func setLanguage(_ code: String) {
         profile.locale = code
         try? context.save()
@@ -509,6 +514,21 @@ final class CommerceService {
         try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate { $0.idempotencyKey == key })).first
     }
 
+    func ensureAuthenticatedSession() async throws {
+        try await ensureSession()
+    }
+
+    func applyAnnouncementGiftResult(fishBalance: Int?, giftItemID: String?) {
+        if let fishBalance {
+            profile.fishBalance = fishBalance
+        }
+        if let giftItemID, !giftItemID.isEmpty {
+            setOwnedItemQuantity(giftItemID, quantity: self.quantity(of: giftItemID) + 1)
+        }
+        try? context.save()
+        note()
+    }
+
     private func ensureSession() async throws {
         if let sessionTask { return try await sessionTask.value }
         let task = Task { try await openSession() }
@@ -519,10 +539,10 @@ final class CommerceService {
 
     private func openSession() async throws {
         guard let remote else { return }
-        if !profile.accessToken.isEmpty {
-            if let expires = tokenExpiration(profile.accessToken), expires > Date().addingTimeInterval(60) { return }
-            guard !profile.refreshToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
-            let body = try JSONSerialization.data(withJSONObject: ["refresh_token": profile.refreshToken])
+        if !accessToken.isEmpty {
+            if let expires = tokenExpiration(accessToken), expires > Date().addingTimeInterval(60) { return }
+            guard !refreshToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
+            let body = try JSONSerialization.data(withJSONObject: ["refresh_token": refreshToken])
             let request = try authorizedRequest(path: "auth/v1/token?grant_type=refresh_token", method: "POST", body: body)
             let (data, response) = try await URLSession.shared.data(for: request)
             try throwIfNeeded(data: data, response: response)
@@ -556,8 +576,8 @@ final class CommerceService {
     }
 
     private func saveSession(_ session: AuthSession) {
-        profile.accessToken = session.accessToken
-        profile.refreshToken = session.refreshToken ?? ""
+        accessToken = session.accessToken
+        refreshToken = session.refreshToken ?? ""
         profile.revenuecatAppUserId = session.user.id
         try? context.save()
     }
@@ -574,7 +594,7 @@ final class CommerceService {
         request.httpMethod = method
         request.httpBody = body
         request.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(profile.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
     }

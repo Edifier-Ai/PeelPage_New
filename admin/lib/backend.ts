@@ -1,7 +1,5 @@
-import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
-import { promisify } from "util";
 import { adminEmail, defaultRewardRules, loadStore, saveStore, usingRemote } from "./store";
 import {
   AdminError,
@@ -22,7 +20,6 @@ import {
   type ShopItem,
 } from "./types";
 
-const exec = promisify(execFile);
 const uploads = path.join(process.cwd(), "data", "uploads");
 
 function requireReason(reason: string) {
@@ -103,15 +100,23 @@ export async function listPackSales(): Promise<Record<string, PackSalesStat>> {
     }
     return stats;
   }
-  const rows = (await supabase("/rest/v1/user_inventory?select=pack_id,paid_fish")) as Array<{
-    pack_id: string;
-    paid_fish: number;
-  }>;
-  for (const row of rows) {
-    const cur = stats[row.pack_id] ?? { pack_id: row.pack_id, purchase_count: 0, total_fish: 0 };
-    cur.purchase_count += 1;
-    cur.total_fish += Number(row.paid_fish || 0);
-    stats[row.pack_id] = cur;
+  const pageSize = 1000;
+  let offset = 0;
+  while (true) {
+    const rows = (await supabase(
+      `/rest/v1/user_inventory?select=pack_id,paid_fish&order=id.asc&limit=${pageSize}&offset=${offset}`
+    )) as Array<{
+      pack_id: string;
+      paid_fish: number;
+    }>;
+    for (const row of rows) {
+      const cur = stats[row.pack_id] ?? { pack_id: row.pack_id, purchase_count: 0, total_fish: 0 };
+      cur.purchase_count += 1;
+      cur.total_fish += Number(row.paid_fish || 0);
+      stats[row.pack_id] = cur;
+    }
+    if (rows.length < pageSize) break;
+    offset += pageSize;
   }
   return stats;
 }
@@ -155,10 +160,17 @@ export async function saveUpload(packId: string, bytes: Buffer, filename: string
   fs.mkdirSync(uploads, { recursive: true });
   const full = path.join(uploads, stamp);
   fs.writeFileSync(full, bytes);
-  const thumbName = `thumb-${stamp}`;
+  const thumbName = `thumb-${stamp.replace(/\.[a-zA-Z0-9]+$/, "")}.png`;
   const thumb = path.join(uploads, thumbName);
   try {
-    await exec("sips", ["-z", "160", "160", full, "--out", thumb]);
+    const sharpMod = await import("sharp");
+    const sharpFn = sharpMod.default ?? sharpMod;
+    const resized = await sharpFn(bytes)
+      .rotate()
+      .resize(256, 256, { fit: "inside", withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    fs.writeFileSync(thumb, resized);
   } catch {
     fs.copyFileSync(full, thumb);
   }

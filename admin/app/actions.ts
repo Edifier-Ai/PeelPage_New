@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  ADMIN_COOKIE_NAME,
+  ADMIN_SESSION_TTL_SECONDS,
+  createAdminSessionToken,
+  requireAdminSession,
+} from "@/lib/auth";
+import {
   adjustFish,
   deleteAnnouncement,
   deleteEvent,
@@ -62,22 +68,45 @@ function parseJSON<T>(raw: FormDataEntryValue | null, fallback: T, label: string
   }
 }
 
+function constantTimeEquals(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const aBytes = enc.encode(a);
+  const bBytes = enc.encode(b);
+  const len = Math.max(aBytes.length, bBytes.length);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < len; i += 1) {
+    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+  }
+  return diff === 0;
+}
+
 export async function login(formData: FormData) {
-  const email = String(formData.get("email") || "");
+  const configuredPassword = (process.env.ADMIN_PASSWORD || "").trim();
+  if (process.env.NODE_ENV === "production" && !configuredPassword) {
+    redirect("/login?error=config");
+  }
+  const email = String(formData.get("email") || "").trim();
   const password = String(formData.get("password") || "");
-  const expectedEmail = process.env.ADMIN_EMAIL || "admin@peelpage.app";
-  const expectedPassword = process.env.ADMIN_PASSWORD || "peelpage-admin";
-  if (email !== expectedEmail || password !== expectedPassword) {
+  const expectedEmail = (process.env.ADMIN_EMAIL || "admin@peelpage.app").trim();
+  const expectedPassword = configuredPassword || "peelpage-admin";
+  if (!constantTimeEquals(email, expectedEmail) || !constantTimeEquals(password, expectedPassword)) {
     redirect("/login?error=1");
   }
+  const token = await createAdminSessionToken(email);
   const jar = await cookies();
-  jar.set("peel_admin", "ok", { httpOnly: true, sameSite: "lax", path: "/" });
+  jar.set(ADMIN_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: ADMIN_SESSION_TTL_SECONDS,
+  });
   redirect("/packs");
 }
 
 export async function logout() {
   const jar = await cookies();
-  jar.delete("peel_admin");
+  jar.delete(ADMIN_COOKIE_NAME);
   redirect("/login");
 }
 
@@ -85,6 +114,7 @@ export async function logout() {
 // Packs (with E5 Creator fields)
 // ============================================================
 export async function savePack(formData: FormData) {
+  await requireAdminSession();
   const id = String(formData.get("id") || "");
   try {
     const packs = await listPacks();
@@ -116,6 +146,7 @@ export async function savePack(formData: FormData) {
 }
 
 export async function uploadCover(formData: FormData) {
+  await requireAdminSession();
   const id = String(formData.get("id") || "");
   const file = formData.get("file");
   try {
@@ -133,6 +164,7 @@ export async function uploadCover(formData: FormData) {
 // Shop Items CRUD (E4)
 // ============================================================
 export async function saveShopItemAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     const saleRaw = String(formData.get("sale_price_fish") || "").trim();
@@ -163,6 +195,7 @@ export async function saveShopItemAction(formData: FormData) {
 }
 
 export async function deleteShopItemAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await deleteShopItem(String(formData.get("id") || ""));
   } catch (error) {
@@ -176,6 +209,7 @@ export async function deleteShopItemAction(formData: FormData) {
 // Users & Support
 // ============================================================
 export async function adjustFishAction(formData: FormData) {
+  await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
@@ -188,6 +222,7 @@ export async function adjustFishAction(formData: FormData) {
 }
 
 export async function grantPackAction(formData: FormData) {
+  await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
@@ -200,6 +235,7 @@ export async function grantPackAction(formData: FormData) {
 }
 
 export async function grantProAction(formData: FormData) {
+  await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
@@ -215,6 +251,7 @@ export async function grantProAction(formData: FormData) {
 // Economy & Reward Rules
 // ============================================================
 export async function saveRulesAction(formData: FormData) {
+  await requireAdminSession();
   const rules: EconomyRules = {
     welcome_bonus_fish: Number(formData.get("welcome_bonus_fish")),
     daily_first_journal_fish: Number(formData.get("daily_first_journal_fish")),
@@ -233,6 +270,7 @@ export async function saveRulesAction(formData: FormData) {
 }
 
 export async function saveRewardRulesAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const current = await loadRewardRules();
     const next: RewardRules = {};
@@ -261,6 +299,7 @@ export async function saveRewardRulesAction(formData: FormData) {
 // Quests & Achievements (E4)
 // ============================================================
 export async function saveQuestAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const quests = await loadQuests();
     const id = String(formData.get("id") || "").trim();
@@ -285,6 +324,7 @@ export async function saveQuestAction(formData: FormData) {
 }
 
 export async function deleteQuestAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     const quests = (await loadQuests()).filter((q) => q.id !== id);
@@ -297,6 +337,7 @@ export async function deleteQuestAction(formData: FormData) {
 }
 
 export async function saveAchievementAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const achievements = await loadAchievements();
     const id = String(formData.get("id") || "").trim();
@@ -321,6 +362,7 @@ export async function saveAchievementAction(formData: FormData) {
 }
 
 export async function deleteAchievementAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     const achievements = (await loadAchievements()).filter((a) => a.id !== id);
@@ -336,6 +378,7 @@ export async function deleteAchievementAction(formData: FormData) {
 // Seasonal Events CRUD (E4)
 // ============================================================
 export async function saveEventAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await upsertEvent({
       id: String(formData.get("id") || "").trim(),
@@ -356,6 +399,7 @@ export async function saveEventAction(formData: FormData) {
 }
 
 export async function deleteEventAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await deleteEvent(String(formData.get("id") || ""));
   } catch (error) {
@@ -369,6 +413,7 @@ export async function deleteEventAction(formData: FormData) {
 // Announcements & Penguin Letters CRUD (E4)
 // ============================================================
 export async function saveAnnouncementAction(formData: FormData) {
+  await requireAdminSession();
   try {
     const startsRaw = String(formData.get("starts_at") || "").trim();
     const endsRaw = String(formData.get("ends_at") || "").trim();
@@ -394,6 +439,7 @@ export async function saveAnnouncementAction(formData: FormData) {
 }
 
 export async function deleteAnnouncementAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await deleteAnnouncement(String(formData.get("id") || ""));
   } catch (error) {
@@ -407,6 +453,7 @@ export async function deleteAnnouncementAction(formData: FormData) {
 // Curated Templates CRUD (E4)
 // ============================================================
 export async function saveTemplateAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await upsertTemplate({
       id: String(formData.get("id") || "").trim(),
@@ -428,6 +475,7 @@ export async function saveTemplateAction(formData: FormData) {
 }
 
 export async function deleteTemplateAction(formData: FormData) {
+  await requireAdminSession();
   try {
     await deleteTemplate(String(formData.get("id") || ""));
   } catch (error) {
