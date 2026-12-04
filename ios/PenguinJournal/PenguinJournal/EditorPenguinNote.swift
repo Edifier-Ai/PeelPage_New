@@ -8,11 +8,22 @@ import FoundationModels
 @MainActor
 @Observable
 final class EditorPenguinNoteService {
-    static let optInKey = "peel.ai.penguinNoteEnabled"
+    static let optInKey = "peel.ai.penguinNote.enabled"
+    static let legacyOptInKey = "peel.ai.penguinNoteEnabled"
 
     var isOptedIn: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.optInKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.optInKey) }
+        get {
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: Self.optInKey) != nil {
+                return defaults.bool(forKey: Self.optInKey)
+            }
+            return defaults.bool(forKey: Self.legacyOptInKey)
+        }
+        set {
+            let defaults = UserDefaults.standard
+            defaults.set(newValue, forKey: Self.optInKey)
+            defaults.set(newValue, forKey: Self.legacyOptInKey)
+        }
     }
 
     private(set) var noteText: String?

@@ -1,4 +1,6 @@
+import CryptoKit
 import PenguinCore
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -7,58 +9,163 @@ struct JournalPageRenderView: View {
     var blurText: Bool = false
     var pageWidth: CGFloat = 360
 
-    private var pageHeight: CGFloat {
+    private var refPageHeight: CGFloat {
         pageWidth * 1.38
     }
 
+    /// Decodes `.rtf` first (matching `ComposerView.rtfData()`), falling back to `.rtfd` then `plainTextPreview`
+    /// so entries > 180 characters never lose their body text!
     private var bodyText: String {
-        if let data = entry.bodyRichData,
-           let attributed = try? NSAttributedString(
-               data: data,
-               options: [.documentType: NSAttributedString.DocumentType.rtfd],
-               documentAttributes: nil
-           ) {
-            let text = attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { return text }
+        if let data = entry.bodyRichData {
+            if let attributed = try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ) {
+                let text = attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { return text }
+            }
+            if let attributedRTFD = try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtfd],
+                documentAttributes: nil
+            ) {
+                let text = attributedRTFD.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { return text }
+            }
         }
         return entry.plainTextPreview
     }
 
     private var canvasItems: [CanvasItem] {
-        CanvasItem.decodeJSON(entry.canvasLayoutJSON)
+        CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON)
             .removingLockedItems()
             .items
             .sorted { $0.zIndex < $1.zIndex }
     }
 
+    private var scaledBodyFontSize: CGFloat {
+        let ratio = pageWidth / 390.0
+        return max(12.5, CGFloat(entry.fontSize) * ratio)
+    }
+
+    private var scaledLineSpacing: CGFloat {
+        let ratio = pageWidth / 390.0
+        return max(4.0, CGFloat(entry.lineSpacing) * ratio)
+    }
+
+    private var bodyFont: Font {
+        let face = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+        if face != .rounded, let name = face.uiFontName, UIFont(name: name, size: scaledBodyFontSize) != nil {
+            return .custom(name, size: scaledBodyFontSize)
+        }
+        return .system(size: scaledBodyFontSize, weight: .regular, design: .rounded)
+    }
+
+    private var measuredPageHeight: CGFloat {
+        let horizontalPadding: CGFloat = 20
+        let contentWidth = max(120, pageWidth - horizontalPadding * 2)
+
+        var textBottom: CGFloat = 20 + 48 // top padding + mood header row
+        let trimmedTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            let titleFont = UIFont.systemFont(ofSize: max(16, pageWidth * 0.05), weight: .bold)
+            let titleRect = (trimmedTitle as NSString).boundingRect(
+                with: CGSize(width: contentWidth - 52, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: titleFont],
+                context: nil
+            )
+            textBottom = max(textBottom, 20 + 20 + ceil(titleRect.height) + 12)
+        }
+
+        let trimmedBody = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedBody.isEmpty {
+            let face = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+            let uiFont = ComposerView.font(face: face, size: Double(scaledBodyFontSize))
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = scaledLineSpacing
+            style.paragraphSpacing = 10
+            let bodyRect = (trimmedBody as NSString).boundingRect(
+                with: CGSize(width: contentWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: uiFont, .paragraphStyle: style],
+                context: nil
+            )
+            textBottom += 14 + ceil(bodyRect.height) + 34
+        }
+
+        var lowestCollageBottom: CGFloat = 0
+        for item in canvasItems {
+            let w = max(36, pageWidth * CGFloat(item.widthRatio))
+            let h = estimatedItemHeight(for: item, width: w)
+            let rad = CGFloat(item.rotationDeg * .pi / 180)
+            let extentHalfH = (abs(w * sin(rad)) + abs(h * cos(rad))) * 0.5
+            let centerY = refPageHeight * CGFloat(item.y)
+            lowestCollageBottom = max(lowestCollageBottom, centerY + extentHalfH + 28)
+        }
+
+        return max(refPageHeight, max(textBottom, lowestCollageBottom))
+    }
+
+    private func estimatedItemHeight(for item: CanvasItem, width: CGFloat) -> CGFloat {
+        if item.type == "polaroid_photo" || item.attachmentId != nil {
+            if let attachmentID = item.attachmentId,
+               let attachment = (entry.attachments ?? []).first(where: { $0.id.uuidString == attachmentID }) {
+                let photoH = width / CGFloat(max(0.55, min(1.8, attachment.aspectRatio)))
+                return photoH + 34
+            }
+            return width * 1.18
+        }
+        if item.type == "sticky_note" {
+            let caption = item.caption ?? ""
+            let noteFont = UIFont.systemFont(ofSize: max(11.5, width * 0.105), weight: .medium)
+            let rect = (caption as NSString).boundingRect(
+                with: CGSize(width: max(40, width - 20), height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: noteFont],
+                context: nil
+            )
+            return max(width * 0.82, ceil(rect.height) + 28)
+        }
+        if item.type == "washi_tape" || (item.stickerId?.hasPrefix("tape_") == true) {
+            return max(16, width * 0.28)
+        }
+        return width
+    }
+
     var body: some View {
+        let totalHeight = measuredPageHeight
         ZStack(alignment: .topLeading) {
             PaperBackground(themeID: entry.paperThemeId)
 
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    StickerArtwork(name: entry.moodStickerId, label: "", tint: Color("butterSoft"))
-                        .frame(width: 42, height: 42)
-                    VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 10) {
+                    synchronousMoodStamp
+                        .frame(width: 44, height: 44)
+
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(entry.entryDateKey)
-                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
                             .foregroundStyle(Palette.inkSecondary)
                         if !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(entry.title)
-                                .font(.system(.headline, design: .rounded).weight(.bold))
+                                .font(PeelTypography.cardTitle)
                                 .foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .blur(radius: blurText ? 7 : 0)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
 
                 if !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(bodyText)
-                        .font(.system(size: 14, weight: .regular, design: .rounded))
-                        .lineSpacing(5)
+                        .font(bodyFont)
+                        .lineSpacing(scaledLineSpacing)
                         .foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .blur(radius: blurText ? 7 : 0)
                 }
 
@@ -70,45 +177,191 @@ struct JournalPageRenderView: View {
                 canvasElement(item)
             }
         }
-        .frame(width: pageWidth, height: pageHeight)
+        .frame(width: pageWidth, height: totalHeight)
         .clipped()
     }
 
     @ViewBuilder
+    private var synchronousMoodStamp: some View {
+        if let img = UIImage(named: entry.moodStickerId) {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+                .shadow(color: Palette.shadow.opacity(0.14), radius: 2, x: 0, y: 1.5)
+        } else {
+            StickerArtwork(
+                name: entry.moodStickerId,
+                label: "",
+                tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+            )
+        }
+    }
+
+    @ViewBuilder
     private func canvasElement(_ item: CanvasItem) -> some View {
-        let itemWidth = max(36, pageWidth * item.widthRatio)
-        let posX = pageWidth * item.x
-        let posY = pageHeight * item.y
+        let itemWidth = max(36, pageWidth * CGFloat(item.widthRatio))
+        let posX = pageWidth * CGFloat(item.x)
+        let posY = refPageHeight * CGFloat(item.y)
 
         Group {
             if let attachmentID = item.attachmentId,
                let attachment = (entry.attachments ?? []).first(where: { $0.id.uuidString == attachmentID }),
                let data = attachment.originalData ?? attachment.thumbnailData,
                let uiImage = UIImage(data: data) {
-                VStack(spacing: 4) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: itemWidth, height: itemWidth / max(0.5, attachment.aspectRatio))
-                        .clipped()
-                    if let caption = item.caption, !caption.isEmpty {
-                        Text(caption)
-                            .font(.system(size: 9, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
-                            .blur(radius: blurText ? 5 : 0)
-                    }
-                }
-                .padding(6)
-                .background(Palette.stickerWhite)
-                .shadow(color: Palette.shadow.opacity(0.18), radius: 4, y: 2)
-            } else if let stickerID = item.stickerId, !stickerID.isEmpty {
-                StickerArtwork(name: stickerID, label: "", tint: Color("lavenderSoft"), source: item.stickerImageURL)
+                polaroidElement(item: item, image: uiImage, aspectRatio: attachment.aspectRatio, width: itemWidth)
+            } else if item.type == "sticky_note" {
+                stickyNoteElement(item: item, width: itemWidth)
+            } else if let customImg = resolveCustomStickerImage(for: item) {
+                Image(uiImage: customImg)
+                    .resizable()
+                    .scaledToFit()
                     .frame(width: itemWidth, height: itemWidth)
+                    .shadow(color: Palette.shadow.opacity(0.18), radius: 4, x: 1, y: 2.5)
+            } else if item.type == "washi_tape" || (item.stickerId?.hasPrefix("tape_") == true) {
+                washiTapeElement(item: item, width: itemWidth)
+            } else if let stickerID = item.stickerId, !stickerID.isEmpty {
+                if let syncImage = resolveCatalogStickerImage(stickerID: stickerID, remoteURL: item.stickerImageURL) {
+                    Image(uiImage: syncImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: itemWidth, height: itemWidth)
+                        .shadow(color: Palette.shadow.opacity(0.18), radius: 4, x: 1, y: 2.5)
+                } else {
+                    StickerArtwork(name: stickerID, label: stickerID, tint: Palette.lavenderSoft, source: item.stickerImageURL)
+                        .frame(width: itemWidth, height: itemWidth)
+                }
             }
         }
         .rotationEffect(.degrees(item.rotationDeg))
         .position(x: posX, y: posY)
+    }
+
+    private func polaroidElement(item: CanvasItem, image: UIImage, aspectRatio: Double, width: CGFloat) -> some View {
+        let photoSideW = max(24, width - 14)
+        let photoSideH = photoSideW / CGFloat(max(0.55, min(1.8, aspectRatio)))
+        return VStack(spacing: 5) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: photoSideW, height: photoSideH)
+                .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+
+            if let caption = item.caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(caption)
+                    .font(PeelTypography.body(size: 9.5, weight: .medium))
+                    .foregroundStyle(Color(red: 0.24, green: 0.20, blue: 0.18))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .blur(radius: blurText ? 5 : 0)
+            } else {
+                Spacer(minLength: 0)
+                    .frame(height: max(10, width * 0.09))
+            }
+        }
+        .padding(.top, 7)
+        .padding(.horizontal, 7)
+        .padding(.bottom, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color(red: 0.992, green: 0.984, blue: 0.965))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(Color(red: 0.72, green: 0.64, blue: 0.54).opacity(0.48), lineWidth: 0.8)
+        )
+        .overlay(alignment: .top) {
+            WashiTapeStrip(
+                style: .sageGrid,
+                width: max(40, width * 0.45),
+                height: 15,
+                rotationDegrees: -2.8
+            )
+            .offset(y: -7.5)
+        }
+        .shadow(color: Palette.shadow.opacity(0.20), radius: 5, x: 1.5, y: 3)
+    }
+
+    private func stickyNoteElement(item: CanvasItem, width: CGFloat) -> some View {
+        let stickyText = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let minHeight = max(width * 0.82, 76)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(stickyText)
+                .font(PeelTypography.handwritten(size: max(12.5, width * 0.115), relativeTo: .footnote, uiStyle: .footnote))
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .blur(radius: blurText ? 5.5 : 0)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: width, alignment: .topLeading)
+        .frame(minHeight: minHeight, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Palette.butterSoft)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Palette.stitchLine.opacity(0.58), lineWidth: 0.85)
+        )
+        .overlay(alignment: .top) {
+            WashiTapeStrip(
+                style: .lavender,
+                width: min(44, width * 0.36),
+                height: 12,
+                rotationDegrees: 1.8
+            )
+            .offset(y: -6)
+        }
+        .shadow(color: Palette.shadow.opacity(0.18), radius: 4.5, x: 1, y: 3)
+    }
+
+    @ViewBuilder
+    private func washiTapeElement(item: CanvasItem, width: CGFloat) -> some View {
+        let height = max(16, width * 0.28)
+        if let key = item.stickerId, key != "tape_sage_grid", let img = UIImage(named: key) {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+                .frame(width: width, height: height)
+        } else {
+            let style: WashiTapeStyle = (item.stickerId?.contains("lavender") == true) ? .lavender : .sageGrid
+            WashiTapeStrip(style: style, width: width, height: height)
+        }
+    }
+
+    @MainActor
+    private func resolveCustomStickerImage(for item: CanvasItem) -> UIImage? {
+        if let uri = item.stickerImageURL, uri.hasPrefix("local-custom://"),
+           let img = EditorCustomStickerStore.shared.image(forURI: uri) {
+            return img
+        }
+        if let stickerId = item.stickerId, stickerId.hasPrefix("custom_") {
+            let customID = String(stickerId.dropFirst("custom_".count))
+            if let found = EditorCustomStickerStore.shared.list().first(where: { $0.id == customID }) {
+                return EditorCustomStickerStore.shared.image(for: found)
+            }
+            return EditorCustomStickerStore.shared.image(forURI: "local-custom://\(customID).png")
+        }
+        if item.type == "custom_sticker", let uri = item.stickerImageURL {
+            return EditorCustomStickerStore.shared.image(forURI: uri)
+        }
+        return nil
+    }
+
+    private func resolveCatalogStickerImage(stickerID: String, remoteURL: String?) -> UIImage? {
+        if let assetImg = UIImage(named: stickerID) {
+            return assetImg
+        }
+        guard let address = remoteURL, !address.isEmpty else { return nil }
+        let key = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+        let file = URL.cachesDirectory
+            .appending(path: "PeelPage-Stickers", directoryHint: .isDirectory)
+            .appending(path: key)
+        if let data = try? Data(contentsOf: file), let cached = UIImage(data: data) {
+            return cached
+        }
+        return nil
     }
 }
 
@@ -116,6 +369,7 @@ struct JournalPageRenderView: View {
 enum ExportRenderer {
     static func renderPageImage(entry: JournalEntry, app: AppModel, scale: CGFloat = 3.0) -> UIImage? {
         let view = JournalPageRenderView(entry: entry, blurText: false, pageWidth: 390)
+            .environment(\.colorScheme, .light)
             .environment(app)
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
@@ -140,34 +394,40 @@ enum ExportRenderer {
         let recorded = entries.filter(\.isRecorded).sorted { $0.entryDateKey < $1.entryDateKey }
         guard !recorded.isEmpty else { return nil }
 
-        let pageBounds = CGRect(x: 0, y: 0, width: 595, height: 842)
-        let renderer = UIGraphicsPDFRenderer(bounds: pageBounds)
+        let standardBounds = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let renderer = UIGraphicsPDFRenderer(bounds: standardBounds)
         let pdfData = renderer.pdfData { ctx in
             for entry in recorded {
-                ctx.beginPage()
-                if let pageImage = renderPageImage(entry: entry, app: app, scale: 2.0) {
-                    let insetBounds = pageBounds.insetBy(dx: 36, dy: 36)
-                    let aspect = pageImage.size.width / max(1, pageImage.size.height)
-                    var drawRect = insetBounds
-                    if insetBounds.width / insetBounds.height > aspect {
-                        let w = insetBounds.height * aspect
-                        drawRect = CGRect(
-                            x: insetBounds.midX - w / 2,
-                            y: insetBounds.minY,
-                            width: w,
-                            height: insetBounds.height
-                        )
-                    } else {
-                        let h = insetBounds.width / aspect
-                        drawRect = CGRect(
-                            x: insetBounds.minX,
-                            y: insetBounds.midY - h / 2,
-                            width: insetBounds.width,
-                            height: h
-                        )
-                    }
-                    pageImage.draw(in: drawRect)
+                guard let pageImage = renderPageImage(entry: entry, app: app, scale: 2.0) else { continue }
+                let aspect = pageImage.size.width / max(1, pageImage.size.height)
+                let margin: CGFloat = 36
+                let contentW = standardBounds.width - margin * 2
+                let proportionalH = ceil(contentW / max(0.05, aspect))
+                let dynamicPageHeight = max(standardBounds.height, proportionalH + margin * 2)
+                let currentPageBounds = CGRect(x: 0, y: 0, width: standardBounds.width, height: dynamicPageHeight)
+
+                ctx.beginPage(withBounds: currentPageBounds, pageInfo: [:])
+                UIColor(red: 0.980, green: 0.961, blue: 0.918, alpha: 1.0).setFill()
+                ctx.fill(currentPageBounds)
+
+                let insetBounds = currentPageBounds.insetBy(dx: margin, dy: margin)
+                let drawRect: CGRect
+                if proportionalH <= insetBounds.height {
+                    drawRect = CGRect(
+                        x: insetBounds.minX,
+                        y: insetBounds.midY - proportionalH * 0.5,
+                        width: contentW,
+                        height: proportionalH
+                    )
+                } else {
+                    drawRect = CGRect(
+                        x: insetBounds.minX,
+                        y: insetBounds.minY,
+                        width: contentW,
+                        height: proportionalH
+                    )
                 }
+                pageImage.draw(in: drawRect)
             }
         }
 
@@ -185,7 +445,9 @@ enum ExportRenderer {
 
 struct ExportSheet: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var entry: JournalEntry? = nil
     var notebookEntries: [JournalEntry] = []
@@ -194,69 +456,105 @@ struct ExportSheet: View {
     @State private var pagePNGURL: URL?
     @State private var notebookPDFURL: URL?
     @State private var isGeneratingPDF = false
+    @State private var fallbackEntries: [JournalEntry] = []
+
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
+    private var effectiveNotebookEntries: [JournalEntry] {
+        let base = notebookEntries.isEmpty ? fallbackEntries : notebookEntries
+        return base.filter(\.isRecorded)
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                if let entry {
-                    exportRow(
-                        title: app.text("social.export.pageImage"),
-                        subtitle: app.text("social.export.pageImageDesc"),
-                        isProTag: false
-                    ) {
-                        if let url = pagePNGURL {
-                            ShareLink(item: url) {
-                                Label(app.text("social.share.shareButton"), systemImage: "square.and.arrow.up")
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055))
+                    .ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: 22) {
+                        if let entry {
+                            exportCard(
+                                title: app.text("social.export.pageImage"),
+                                subtitle: app.text("social.export.pageImageDesc"),
+                                tapeStyle: .sageGrid,
+                                seed: 17,
+                                isProTag: false
+                            ) {
+                                if let url = pagePNGURL {
+                                    ShareLink(item: url) {
+                                        Label(app.text("social.share.shareButton"), systemImage: "square.and.arrow.up")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(StitchedPillButtonStyle(role: .primary, fullWidth: true))
+                                } else {
+                                    StitchedPillButton(
+                                        app.text("social.export.pageImage"),
+                                        role: .primary,
+                                        fullWidth: true
+                                    ) {
+                                        PeelHaptics.soft(quietMode: quietMode)
+                                        pagePNGURL = ExportRenderer.exportPagePNG(entry: entry, app: app)
+                                    }
+                                }
                             }
-                            .buttonStyle(PaperButtonStyle(role: .primary))
-                        } else {
-                            Button(app.text("social.export.pageImage")) {
-                                pagePNGURL = ExportRenderer.exportPagePNG(entry: entry, app: app)
+                        }
+
+                        exportCard(
+                            title: app.text("social.export.notebookPDF"),
+                            subtitle: app.text("social.export.notebookPDFDesc"),
+                            tapeStyle: .lavender,
+                            seed: 31,
+                            isProTag: !app.commerce.isPro
+                        ) {
+                            if !app.commerce.isPro {
+                                StitchedPillButton(
+                                    app.text("cloud.upgrade"),
+                                    role: .primary,
+                                    fullWidth: true,
+                                    trailingSticker: UIStickerAsset.badgeProCrown.rawValue
+                                ) {
+                                    PeelHaptics.selection(quietMode: quietMode)
+                                    dismiss()
+                                    app.showPaywall = true
+                                }
+                            } else if effectiveNotebookEntries.isEmpty {
+                                Text(app.text("social.export.emptyNotebook"))
+                                    .font(PeelTypography.body(size: 13.5))
+                                    .foregroundStyle(Palette.inkSecondary)
+                            } else if let pdfURL = notebookPDFURL {
+                                ShareLink(item: pdfURL) {
+                                    Label(app.text("social.share.shareButton"), systemImage: "doc.richtext")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(StitchedPillButtonStyle(role: .sage, fullWidth: true))
+                            } else {
+                                StitchedPillButton(
+                                    isGeneratingPDF ? app.text("social.export.generating") : app.text("social.export.notebookPDF"),
+                                    role: .sage,
+                                    fullWidth: true
+                                ) {
+                                    PeelHaptics.soft(quietMode: quietMode)
+                                    isGeneratingPDF = true
+                                    let resolvedTitle = notebookTitle.isEmpty ? app.text("social.reading.coverTitle") : notebookTitle
+                                    notebookPDFURL = ExportRenderer.exportNotebookPDF(
+                                        entries: effectiveNotebookEntries,
+                                        title: resolvedTitle,
+                                        app: app
+                                    )
+                                    isGeneratingPDF = false
+                                }
+                                .disabled(isGeneratingPDF)
                             }
-                            .buttonStyle(PaperButtonStyle(role: .primary))
                         }
                     }
+                    .frame(maxWidth: horizontalSizeClass == .regular ? 540 : .infinity)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 24)
                 }
-
-                exportRow(
-                    title: app.text("social.export.notebookPDF"),
-                    subtitle: app.text("social.export.notebookPDFDesc"),
-                    isProTag: !app.commerce.isPro
-                ) {
-                    if !app.commerce.isPro {
-                        Button(app.text("social.export.proBadge")) {
-                            dismiss()
-                            app.showPaywall = true
-                        }
-                        .buttonStyle(PaperButtonStyle(role: .primary))
-                    } else if notebookEntries.filter(\.isRecorded).isEmpty {
-                        Text(app.text("social.export.emptyNotebook"))
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
-                    } else if let pdfURL = notebookPDFURL {
-                        ShareLink(item: pdfURL) {
-                            Label(app.text("social.share.shareButton"), systemImage: "doc.richtext")
-                        }
-                        .buttonStyle(PaperButtonStyle(role: .primary))
-                    } else {
-                        Button(isGeneratingPDF ? app.text("social.export.generating") : app.text("social.export.notebookPDF")) {
-                            isGeneratingPDF = true
-                            notebookPDFURL = ExportRenderer.exportNotebookPDF(
-                                entries: notebookEntries,
-                                title: notebookTitle,
-                                app: app
-                            )
-                            isGeneratingPDF = false
-                        }
-                        .buttonStyle(PaperButtonStyle(role: .primary))
-                        .disabled(isGeneratingPDF)
-                    }
-                }
-
-                Spacer()
             }
-            .padding(20)
-            .background(Palette.canvas.ignoresSafeArea())
             .navigationTitle(app.text("social.export.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -264,38 +562,60 @@ struct ExportSheet: View {
                     Button(app.text("common.close")) { dismiss() }
                 }
             }
+            .onAppear {
+                if notebookEntries.isEmpty {
+                    fallbackEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                }
+            }
         }
+        .presentationDetents([.medium, .large])
     }
 
-    private func exportRow<Action: View>(
+    private func exportCard<Action: View>(
         title: String,
         subtitle: String,
+        tapeStyle: WashiTapeStyle,
+        seed: Int,
         isProTag: Bool,
-        @ViewBuilder action: () -> Action
+        @ViewBuilder action: @escaping () -> Action
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(title)
-                    .font(.system(.headline, design: .rounded))
-                    .foregroundStyle(Palette.ink)
-                if isProTag {
-                    Text(app.text("social.export.proBadge"))
-                        .font(.system(.caption2, design: .rounded).weight(.bold))
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 22, leading: 18, bottom: 18, trailing: 18),
+            grainOpacity: 0.05,
+            seed: seed
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
+                    if isProTag {
+                        HStack(spacing: 4) {
+                            StickerImageView(asset: .badgeProCrown, size: CGSize(width: 15, height: 15))
+                            Text(app.text("social.export.proBadge"))
+                                .font(PeelTypography.body(size: 11.5, weight: .bold))
+                                .foregroundStyle(Palette.lavender)
+                        }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Palette.fish, in: Capsule())
+                        .background(Palette.lavenderSoft, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer()
+
+                Text(subtitle)
+                    .font(PeelTypography.body(size: 14))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                action()
+                    .padding(.top, 2)
             }
-            Text(subtitle)
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(Palette.inkSecondary)
-            action()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: tapeStyle, width: 92, height: 20, rotationDegrees: seed.isMultiple(of: 2) ? 1.8 : -2.0)
+                .offset(y: -10)
+        }
     }
 }

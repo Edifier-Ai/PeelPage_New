@@ -19,6 +19,7 @@ final class DictationService {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var lastCommittedLength = 0
+    private var onCommit: ((String) -> Void)?
 
     var isListening: Bool { state == .listening }
 
@@ -32,6 +33,9 @@ final class DictationService {
 
     func start(languageCode: String, onDelta: @escaping (String) -> Void) async {
         guard !isListening else { return }
+        if case .unavailable = state {
+            state = .idle
+        }
 
         // Guard against missing Info.plist usage descriptions to prevent OS crash.
         guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil,
@@ -67,6 +71,7 @@ final class DictationService {
         recognizer = speechRecognizer
         liveTranscript = ""
         lastCommittedLength = 0
+        onCommit = onDelta
 
         let recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
         recognitionRequest.requiresOnDeviceRecognition = true
@@ -92,17 +97,13 @@ final class DictationService {
                 Task { @MainActor in
                     guard let self else { return }
                     if let result {
-                        let text = result.bestTranscription.formattedString
-                        self.liveTranscript = text
+                        self.liveTranscript = result.bestTranscription.formattedString
                         if result.isFinal {
-                            let startIdx = text.index(text.startIndex, offsetBy: min(self.lastCommittedLength, text.count))
-                            let suffix = String(text[startIdx...])
-                            if !suffix.isEmpty {
-                                onDelta(suffix)
-                            }
+                            self.flushUncommittedTranscript()
                             self.stop()
                         }
                     } else if error != nil {
+                        self.flushUncommittedTranscript()
                         self.stop()
                     }
                 }
@@ -114,6 +115,12 @@ final class DictationService {
     }
 
     func stop() {
+        // Commit any uncommitted spoken transcript BEFORE cancelling recognition task so Stop never loses speech!
+        flushUncommittedTranscript()
+        onCommit = nil
+        liveTranscript = ""
+        lastCommittedLength = 0
+
         if audioEngine.isRunning {
             audioEngine.stop()
         }
@@ -124,5 +131,17 @@ final class DictationService {
         task = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         state = .idle
+    }
+
+    private func flushUncommittedTranscript() {
+        let text = liveTranscript
+        guard text.count > lastCommittedLength, let commit = onCommit else { return }
+        let safeOffset = min(lastCommittedLength, text.count)
+        let startIdx = text.index(text.startIndex, offsetBy: safeOffset)
+        let suffix = String(text[startIdx...])
+        lastCommittedLength = text.count
+        if !suffix.isEmpty {
+            commit(suffix)
+        }
     }
 }

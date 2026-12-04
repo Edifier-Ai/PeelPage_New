@@ -14,10 +14,17 @@ enum ImageSizing {
     }
 }
 
+struct SelectionAccessibilityLabels: Equatable {
+    var delete: String = "Delete"
+    var bringToFront: String = "Bring to front"
+    var resizeRotate: String = "Drag to resize and rotate"
+}
+
 final class ComposerBridge: ObservableObject {
     weak var view: ComposerView?
     var onChange: (() -> Void)?
     var onBeforeCanvasMutation: (() -> Void)?
+    var onDeletePiece: ((CanvasItem) -> Void)?
     var onTextActivity: (() -> Void)?
     var onPieceDropped: (() -> Void)?
     var isDirty = false
@@ -32,23 +39,58 @@ final class ComposerBridge: ObservableObject {
         view?.applyTypography(face: face, size: size, spacing: spacing)
     }
     func bouncePiece(id: String) { view?.bouncePiece(id: id) }
+    func selectPiece(id: String?) { view?.selectPiece(id: id) }
+
+    /// Computes a viewport-centered normalized `item.y` (relative to `refPageHeight`)
+    /// so newly added stickers, Polaroids, and sticky notes land in the currently visible scroll region.
+    func suggestedViewportY(visibleBottomInset: CGFloat = 0) -> Double {
+        guard let view else { return 0.36 }
+        return view.suggestedViewportY(visibleBottomInset: visibleBottomInset)
+    }
+
+    /// Converts a global (window) drop point into long-strip canvas coordinates
+    /// (`x` in `0.12...0.88` of `pageWidth`, `y >= 0.08` relative to `refPageHeight`),
+    /// returning `nil` if the finger released outside the visible paper area.
+    func normalizedCanvasPoint(fromGlobal globalPoint: CGPoint, visibleBottomInset: CGFloat = 0) -> CGPoint? {
+        guard let view, view.bounds.width > 1, view.bounds.height > 1 else { return nil }
+        let localInComposer = view.convert(globalPoint, from: nil)
+        let maxVisibleY = max(56, view.bounds.height - visibleBottomInset)
+        guard localInComposer.x >= -20,
+              localInComposer.x <= view.bounds.width + 20,
+              localInComposer.y >= -14,
+              localInComposer.y <= maxVisibleY else {
+            return nil
+        }
+        let ptInHost = view.host.convert(globalPoint, from: nil)
+        let pageW = view.currentPageWidth
+        let refH = view.currentRefPageHeight
+        let clampedX = min(0.88, max(0.12, ptInHost.x / pageW))
+        let normalizedY = min(CGFloat(CanvasDocument.maxLongStripNormalizedY), max(0.08, ptInHost.y / refH))
+        return CGPoint(x: clampedX, y: normalizedY)
+    }
 }
 
 struct ComposerRepresentable: UIViewRepresentable {
+    @Environment(\.colorScheme) private var colorScheme
+
     let bridge: ComposerBridge
     let canvas: CanvasDocument
     let entry: JournalEntry
     let images: [String: UIImage]
     let placeholder: String
+    var bottomOverlayInset: CGFloat = 204
     var reduceMotion: Bool = false
     var quietMode: Bool = false
+    var selectionLabels: SelectionAccessibilityLabels = SelectionAccessibilityLabels()
 
     func makeUIView(context: Context) -> ComposerView {
         let view = ComposerView()
         view.reduceMotion = reduceMotion
         view.quietMode = quietMode
+        view.baseBottomInset = bottomOverlayInset
         view.images = images
         view.placeholder.text = placeholder
+        view.selectionGizmo.applyAccessibilityLabels(selectionLabels)
         view.load(
             rtf: entry.bodyRichData,
             fallback: entry.plainTextPreview,
@@ -64,6 +106,9 @@ struct ComposerRepresentable: UIViewRepresentable {
         view.onBeforeCanvasMutation = {
             bridge.onBeforeCanvasMutation?()
         }
+        view.onDeletePiece = { removed in
+            bridge.onDeletePiece?(removed)
+        }
         view.onTextActivity = {
             bridge.onTextActivity?()
         }
@@ -77,6 +122,13 @@ struct ComposerRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: ComposerView, context: Context) {
         uiView.reduceMotion = reduceMotion
         uiView.quietMode = quietMode
+        uiView.baseBottomInset = bottomOverlayInset
+        uiView.selectionGizmo.applyAccessibilityLabels(selectionLabels)
+        let targetInterfaceStyle: UIUserInterfaceStyle = (colorScheme == .dark) ? .dark : .light
+        if uiView.lastAppliedColorScheme != targetInterfaceStyle {
+            uiView.lastAppliedColorScheme = targetInterfaceStyle
+            uiView.refreshInkColors()
+        }
         let changedImages = uiView.images != images
         uiView.images = images
         if !uiView.gestureActive, uiView.canvas != canvas || changedImages {
@@ -89,16 +141,56 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let textView = UITextView(usingTextLayoutManager: true)
     let host = PassThroughView()
     let placeholder = UILabel()
+    let selectionGizmo = PieceSelectionGizmoView()
+
     var canvas = CanvasDocument.empty
     var onChange: (() -> Void)?
     var onBeforeCanvasMutation: (() -> Void)?
+    var onDeletePiece: ((CanvasItem) -> Void)?
     var onTextActivity: (() -> Void)?
     var onPieceDropped: (() -> Void)?
     var gestureActive = false
     var images: [String: UIImage] = [:]
     private var pieces: [String: UIView] = [:]
+    private(set) var selectedPieceID: String?
     var reduceMotion = false
     var quietMode = false
+    var lastAppliedColorScheme: UIUserInterfaceStyle = .unspecified
+
+    private var currentFace: JournalTypeface = .rounded
+    private var currentFontSize: Double = 17
+    private var currentLineSpacing: Double = 8
+    private var keyboardOverlap: CGFloat = 0
+
+    // Single-finger corner handle drag state
+    private var handleStartDistance: CGFloat = 1
+    private var handleStartAngle: CGFloat = 0
+    private var handleStartWidthRatio: Double = 0.26
+    private var handleStartRotationDeg: Double = 0
+
+    private lazy var backgroundTap: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleBackgroundTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        return tap
+    }()
+
+    var baseBottomInset: CGFloat = 204 {
+        didSet {
+            guard abs(oldValue - baseBottomInset) > 0.5 else { return }
+            updateScrollableMetrics()
+        }
+    }
+
+    var currentPageWidth: CGFloat {
+        max(320, textView.bounds.width > 1 ? textView.bounds.width : bounds.width)
+    }
+
+    var currentRefPageHeight: CGFloat {
+        max(440, currentPageWidth * 1.38)
+    }
 
     private var skipMotion: Bool {
         reduceMotion || quietMode || UIAccessibility.isReduceMotionEnabled
@@ -108,25 +200,47 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         super.init(frame: frame)
         backgroundColor = .clear
         isOpaque = false
+
         textView.backgroundColor = .clear
         textView.isOpaque = false
         textView.delegate = self
+        textView.alwaysBounceVertical = true
+        textView.keyboardDismissMode = .interactive
         textView.font = Self.font(face: .rounded, size: 17)
-        textView.textColor = UIColor(named: "inkPrimary")
+        textView.textColor = UIColor(named: "inkPrimary") ?? .label
         textView.tintColor = UIColor(named: "accentLavender")
         textView.textContainerInset = UIEdgeInsets(top: 10, left: 14, bottom: 204, right: 14)
         textView.adjustsFontForContentSizeCategory = true
-        host.backgroundColor = .clear
+        textView.addGestureRecognizer(backgroundTap)
         addSubview(textView)
 
-        placeholder.textColor = UIColor(named: "inkTertiary")
+        placeholder.textColor = UIColor(named: "inkTertiary") ?? .secondaryLabel
         placeholder.font = Self.font(face: .rounded, size: 17)
         placeholder.adjustsFontForContentSizeCategory = true
         placeholder.numberOfLines = 0
         placeholder.isAccessibilityElement = false
         placeholder.isUserInteractionEnabled = false
-        addSubview(placeholder)
-        addSubview(host)
+        textView.addSubview(placeholder)
+
+        // Mount `host` directly inside `textView` so Polaroids, stickers & sticky notes scroll WITH text!
+        host.backgroundColor = .clear
+        textView.addSubview(host)
+
+        selectionGizmo.isHidden = true
+        selectionGizmo.onDelete = { [weak self] in
+            self?.deleteSelectedPiece()
+        }
+        selectionGizmo.onBringToFront = { [weak self] in
+            self?.bringSelectedPieceToFront()
+        }
+        let transformPan = UIPanGestureRecognizer(target: self, action: #selector(handleTransformPan(_:)))
+        transformPan.delegate = self
+        selectionGizmo.transformHandle.addGestureRecognizer(transformPan)
+        host.addSubview(selectionGizmo)
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.refreshInkColors()
+        }
 
         NotificationCenter.default.addObserver(
             self,
@@ -134,21 +248,45 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             name: UIResponder.keyboardWillChangeFrameNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillHide(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         textView.frame = bounds
-        host.frame = bounds
-        let availableWidth = max(0, bounds.width - 38)
+        let availableWidth = max(0, textView.bounds.width - 38)
         let fitting = placeholder.sizeThatFits(CGSize(width: availableWidth, height: .greatestFiniteMagnitude))
         placeholder.frame = CGRect(x: 19, y: 10, width: availableWidth, height: fitting.height)
-        if !gestureActive { placePieces() }
+        if !gestureActive {
+            placePieces()
+            updateScrollableMetrics()
+        }
+        textView.bringSubviewToFront(host)
+    }
+
+    func suggestedViewportY(visibleBottomInset: CGFloat) -> Double {
+        let effectiveInset = max(visibleBottomInset, keyboardOverlap)
+        let visibleHeight = max(120, textView.bounds.height - effectiveInset)
+        let targetDocY = max(56, textView.contentOffset.y + visibleHeight * 0.42)
+        return min(CanvasDocument.maxLongStripNormalizedY, max(0.10, Double(targetDocY / currentRefPageHeight)))
     }
 
     func load(rtf: Data?, fallback: String, canvas: CanvasDocument, face: JournalTypeface, size: Double, spacing: Double) {
+        currentFace = face
+        currentFontSize = size
+        currentLineSpacing = spacing
+
         if let rtf,
            let text = try? NSAttributedString(
                data: rtf,
@@ -157,6 +295,14 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
            ),
            text.length > 0 {
             textView.attributedText = text
+        } else if let rtf,
+                  let textRTFD = try? NSAttributedString(
+                      data: rtf,
+                      options: [.documentType: NSAttributedString.DocumentType.rtfd],
+                      documentAttributes: nil
+                  ),
+                  textRTFD.length > 0 {
+            textView.attributedText = textRTFD
         } else {
             textView.text = fallback
         }
@@ -173,19 +319,32 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             view.removeFromSuperview()
             pieces[id] = nil
         }
+        if let selected = selectedPieceID, !ids.contains(selected) {
+            selectedPieceID = nil
+        }
         for item in document.items {
             let view = pieces[item.id] ?? makePiece(item)
             pieces[item.id] = view
             if view.superview == nil { host.addSubview(view) }
         }
         placePieces()
+        updateScrollableMetrics()
+        syncSelectionGizmo()
         rasterizeIfNeeded()
+        textView.bringSubviewToFront(host)
+    }
+
+    func selectPiece(id: String?) {
+        guard selectedPieceID != id else { return }
+        selectedPieceID = id
+        syncSelectionGizmo()
     }
 
     /// Sticker drop bounce animation when a piece lands on the dot-grid paper.
     func bouncePiece(id: String) {
         guard !skipMotion else { return }
         guard let view = pieces[id] else { return }
+        host.layer.shouldRasterize = false
         let baseTransform = view.transform
         applyLiftedShadow(to: view)
         view.transform = baseTransform.scaledBy(x: 1.18, y: 1.18)
@@ -198,6 +357,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         ) {
             view.transform = baseTransform
             self.applyRestingShadow(to: view)
+        } completion: { _ in
+            self.rasterizeIfNeeded()
         }
     }
 
@@ -209,19 +370,49 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
 
     func applyTypography(face: JournalTypeface, size: Double, spacing: Double) {
+        currentFace = face
+        currentFontSize = size
+        currentLineSpacing = spacing
+
         let font = Self.font(face: face, size: size)
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
         let style = NSMutableParagraphStyle()
         style.lineSpacing = spacing
         style.paragraphSpacing = 12
-        textView.typingAttributes = [
-            .font: font,
-            .foregroundColor: UIColor(named: "inkPrimary") ?? .darkText,
-            .paragraphStyle: style
-        ]
+
+        let savedSelection = textView.selectedRange
+        textView.textColor = dynamicInk
+        placeholder.textColor = UIColor(named: "inkTertiary") ?? .secondaryLabel
+        placeholder.font = font
+
         if textView.attributedText.length > 0 {
             let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
-            mutable.addAttributes([.font: font, .paragraphStyle: style], range: NSRange(location: 0, length: mutable.length))
+            mutable.addAttributes(
+                [
+                    .font: font,
+                    .foregroundColor: dynamicInk,
+                    .paragraphStyle: style
+                ],
+                range: NSRange(location: 0, length: mutable.length)
+            )
             textView.attributedText = mutable
+            if savedSelection.location + savedSelection.length <= mutable.length {
+                textView.selectedRange = savedSelection
+            }
+        }
+
+        textView.typingAttributes = [
+            .font: font,
+            .foregroundColor: dynamicInk,
+            .paragraphStyle: style
+        ]
+        updateScrollableMetrics()
+    }
+
+    func refreshInkColors() {
+        applyTypography(face: currentFace, size: currentFontSize, spacing: currentLineSpacing)
+        if !gestureActive {
+            placePieces()
         }
     }
 
@@ -239,40 +430,143 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             lineText = "- [ ] " + lineText
         }
         textView.textStorage.replaceCharacters(in: line, with: lineText)
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
+        let updatedRange = NSRange(location: line.location, length: (lineText as NSString).length)
+        if updatedRange.location + updatedRange.length <= textView.textStorage.length {
+            textView.textStorage.addAttribute(.foregroundColor, value: dynamicInk, range: updatedRange)
+        }
+        placeholder.isHidden = !textView.text.isEmpty
+        updateScrollableMetrics()
         onChange?()
     }
 
     func insert(_ extra: String) {
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
+        textView.typingAttributes[.foregroundColor] = dynamicInk
         textView.insertText(extra)
         placeholder.isHidden = !textView.text.isEmpty
+        updateScrollableMetrics()
         onChange?()
     }
 
     func textViewDidChange(_ textView: UITextView) {
         placeholder.isHidden = !textView.text.isEmpty
+        updateScrollableMetrics()
         rasterizeIfNeeded()
         onTextActivity?()
         onChange?()
     }
 
-    func textViewDidBeginEditing(_ textView: UITextView) { rasterizeIfNeeded() }
-    func textViewDidEndEditing(_ textView: UITextView) { rasterizeIfNeeded() }
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
+        textView.typingAttributes[.foregroundColor] = dynamicInk
+        if selectedPieceID != nil {
+            selectPiece(id: nil)
+        }
+        rasterizeIfNeeded()
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        rasterizeIfNeeded()
+    }
+
+    // MARK: - Dynamic Long-Strip Metrics
+
+    private func updateScrollableMetrics() {
+        let pageW = currentPageWidth
+        let refH = currentRefPageHeight
+        guard pageW > 0 else { return }
+
+        let containerW = max(
+            1,
+            pageW - textView.textContainerInset.left - textView.textContainerInset.right - textView.textContainer.lineFragmentPadding * 2
+        )
+        let textHeight: CGFloat
+        if textView.attributedText.length > 0 {
+            let rect = textView.attributedText.boundingRect(
+                with: CGSize(width: containerW, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                context: nil
+            )
+            textHeight = ceil(rect.height)
+        } else {
+            textHeight = 36
+        }
+        let measuredTextBottom = textView.textContainerInset.top + textHeight + 24
+
+        var lowestCollageBottom: CGFloat = 0
+        for item in canvas.items {
+            let w = CGFloat(item.widthRatio) * pageW
+            let h = pieceHeight(for: item, width: w)
+            let rad = CGFloat(item.rotationDeg * .pi / 180)
+            let rotatedHalfH = (abs(w * sin(rad)) + abs(h * cos(rad))) * 0.5
+            let centerY = CGFloat(item.y) * refH
+            lowestCollageBottom = max(lowestCollageBottom, centerY + rotatedHalfH + 22)
+        }
+
+        let requiredContentBottom = max(
+            measuredTextBottom,
+            lowestCollageBottom > 0 ? (lowestCollageBottom + 72) : 0
+        )
+        let effectiveBottomChrome = max(baseBottomInset, keyboardOverlap + 16)
+        let extraCollageTail = max(0, requiredContentBottom - measuredTextBottom)
+        let targetBottomInset = extraCollageTail + effectiveBottomChrome
+
+        if abs(textView.textContainerInset.bottom - targetBottomInset) > 1.0 {
+            textView.textContainerInset.bottom = targetBottomInset
+        }
+        let indicatorBottom = max(0, effectiveBottomChrome - 10)
+        if abs(textView.verticalScrollIndicatorInsets.bottom - indicatorBottom) > 1.0 {
+            textView.verticalScrollIndicatorInsets.bottom = indicatorBottom
+        }
+
+        let hostHeight = max(refH, requiredContentBottom + effectiveBottomChrome, textView.contentSize.height)
+        let targetHostFrame = CGRect(x: 0, y: 0, width: pageW, height: hostHeight)
+        if host.frame != targetHostFrame {
+            host.frame = targetHostFrame
+        }
+        textView.bringSubviewToFront(host)
+    }
+
+    private func pieceHeight(for item: CanvasItem, width: CGFloat) -> CGFloat {
+        switch item.type {
+        case "polaroid_photo":
+            return width * 1.18
+        case "washi_tape":
+            return width * 0.28
+        case "sticky_note":
+            return max(width * 0.88, 96)
+        default:
+            return width
+        }
+    }
 
     private func rasterizeIfNeeded() {
         let typing = textView.isFirstResponder
-        host.layer.shouldRasterize = typing
-        host.layer.rasterizationScale = UIScreen.main.scale
+        let canSafelyRasterize = typing && selectedPieceID == nil && host.bounds.height <= 1500
+        host.layer.shouldRasterize = canSafelyRasterize
+        if canSafelyRasterize {
+            host.layer.rasterizationScale = UIScreen.main.scale
+        }
     }
+
+    // MARK: - Piece Construction & Decoration
 
     private func makePiece(_ item: CanvasItem) -> UIView {
         let view = UIView()
         view.accessibilityIdentifier = item.id
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapPiece(_:)))
         let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
         let rotate = UIRotationGestureRecognizer(target: self, action: #selector(rotate(_:)))
+
+        tap.delegate = self
         pan.delegate = self
         pinch.delegate = self
         rotate.delegate = self
+
+        view.addGestureRecognizer(tap)
         view.addGestureRecognizer(pan)
         view.addGestureRecognizer(pinch)
         view.addGestureRecognizer(rotate)
@@ -284,14 +578,25 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         view.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         view.backgroundColor = .clear
 
-        let image = images[item.id] ?? UIImage(named: item.stickerId ?? "")
+        let image: UIImage? = {
+            if let cached = images[item.id] { return cached }
+            if let uri = item.stickerImageURL, uri.hasPrefix("local-custom://"),
+               let customImg = EditorCustomStickerStore.shared.image(forURI: uri) {
+                return customImg
+            }
+            if let key = item.stickerId, key != "tape_sage_grid" {
+                return UIImage(named: key)
+            }
+            return nil
+        }()
+
         if item.type == "polaroid_photo" {
             let card = UIView(frame: view.bounds)
             card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            card.backgroundColor = UIColor(named: "stickerBorderWhite")
+            card.backgroundColor = UIColor(red: 0.992, green: 0.984, blue: 0.965, alpha: 1.0)
             card.layer.cornerRadius = 5
             card.layer.borderWidth = 0.8
-            card.layer.borderColor = (UIColor(named: "stitchLine") ?? .systemGray4).withAlphaComponent(0.45).cgColor
+            card.layer.borderColor = UIColor(red: 0.72, green: 0.64, blue: 0.54, alpha: 0.48).cgColor
             view.addSubview(card)
 
             if let id = item.attachmentId, let photoImage = images[id] {
@@ -312,51 +617,47 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
                 card.addSubview(photo)
             }
 
-            // Sage-grid washi tape strip fastening the top edge of the Polaroid
-            let tapeWidth = max(44, view.bounds.width * 0.44)
-            let tapeHeight: CGFloat = 18
+            // Custom-drawn semi-transparent diagonal gingham washi tape strip with torn zig-zag edges
+            let tapeWidth = max(52, view.bounds.width * 0.46)
+            let tapeHeight: CGFloat = 19
             let tapeFrame = CGRect(
                 x: (view.bounds.width - tapeWidth) * 0.5,
-                y: -tapeHeight * 0.48,
+                y: -tapeHeight * 0.46,
                 width: tapeWidth,
                 height: tapeHeight
             )
-            if let tapeImg = UIImage(named: "tape_sage_grid") {
-                let tapeView = UIImageView(image: tapeImg)
-                tapeView.frame = tapeFrame
-                tapeView.contentMode = .scaleAspectFill
-                tapeView.clipsToBounds = true
-                tapeView.alpha = 0.88
-                tapeView.transform = CGAffineTransform(rotationAngle: -0.05)
-                view.addSubview(tapeView)
-            } else {
-                let tapeView = UIView(frame: tapeFrame)
-                tapeView.backgroundColor = (UIColor(named: "waxSage") ?? .systemGreen).withAlphaComponent(0.62)
-                tapeView.layer.cornerRadius = 2
-                tapeView.transform = CGAffineTransform(rotationAngle: -0.05)
-                view.addSubview(tapeView)
-            }
+            let tapeView = TornWashiTapeUIView(frame: tapeFrame, tintStyle: .sageGingham)
+            tapeView.transform = CGAffineTransform(rotationAngle: -0.048)
+            tapeView.isUserInteractionEnabled = false
+            view.addSubview(tapeView)
         } else if item.type == "sticky_note" {
             let note = UIView(frame: view.bounds)
             note.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            note.backgroundColor = UIColor(named: "butterSoft")
+            note.backgroundColor = UIColor(named: "butterSoft") ?? UIColor(red: 0.97, green: 0.94, blue: 0.83, alpha: 1.0)
             note.layer.cornerRadius = 8
             note.layer.borderWidth = 0.8
             note.layer.borderColor = (UIColor(named: "stitchLine") ?? .systemGray4).withAlphaComponent(0.55).cgColor
             view.addSubview(note)
+
+            let miniTape = TornWashiTapeUIView(
+                frame: CGRect(x: (view.bounds.width - 44) * 0.5, y: -7, width: 44, height: 14),
+                tintStyle: .lavenderWeave
+            )
+            miniTape.isUserInteractionEnabled = false
+            view.addSubview(miniTape)
 
             let label = UILabel(frame: note.bounds.insetBy(dx: 10, dy: 10))
             label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             label.text = item.caption
             label.numberOfLines = 0
             label.font = UIFont(name: PeelTypography.patrickHandName, size: 15) ?? .preferredFont(forTextStyle: .footnote)
-            label.textColor = UIColor(named: "inkPrimary")
+            label.textColor = UIColor(named: "inkPrimary") ?? .label
             note.addSubview(label)
         } else if item.type == "washi_tape", image == nil {
-            let tape = UIView(frame: view.bounds)
+            let style: TornWashiTapeUIView.TintStyle = (item.stickerId?.contains("lavender") == true) ? .lavenderWeave : .sageGingham
+            let tape = TornWashiTapeUIView(frame: view.bounds, tintStyle: style)
             tape.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            tape.backgroundColor = (UIColor(named: "waxSage") ?? .systemGreen).withAlphaComponent(0.68)
-            tape.layer.cornerRadius = 3
+            tape.isUserInteractionEnabled = false
             view.addSubview(tape)
         } else if let image {
             let imageView = UIImageView(image: image)
@@ -370,14 +671,14 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             label.text = item.stickerId
             label.textAlignment = .center
             label.font = .systemFont(ofSize: 11, weight: .semibold)
-            label.textColor = UIColor(named: "inkPrimary")
-            label.backgroundColor = UIColor(named: "sageSoft")
+            label.textColor = UIColor(named: "inkPrimary") ?? .label
+            label.backgroundColor = UIColor(named: "sageSoft") ?? .systemGray5
             label.layer.cornerRadius = 12
             label.clipsToBounds = true
             view.addSubview(label)
         }
 
-        if item.type == "sticker" || item.type == "polaroid_photo" || item.type == "sticky_note" {
+        if item.type == "sticker" || item.type == "polaroid_photo" || item.type == "sticky_note" || item.type == "custom_sticker" {
             applyRestingShadow(to: view)
         } else {
             view.layer.shadowOpacity = 0
@@ -403,6 +704,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         let baseTransform = CGAffineTransform(rotationAngle: item.rotationDeg * .pi / 180)
         if lifted {
             PeelHaptics.soft(intensity: 0.42, quietMode: quietMode)
+            SoundPlayer.shared.playSFX(.stickerPeel, quietMode: quietMode)
             applyLiftedShadow(to: view)
             guard !skipMotion else { return }
             UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
@@ -430,71 +732,171 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
 
     private func placePieces() {
-        guard bounds.width > 0 else { return }
+        let pageW = currentPageWidth
+        let refH = currentRefPageHeight
+        guard pageW > 0 else { return }
+
         for item in canvas.items.sorted(by: { $0.zIndex < $1.zIndex }) {
             guard let view = pieces[item.id] else { continue }
             host.bringSubviewToFront(view)
-            let width = item.widthRatio * bounds.width
-            let height = item.type == "polaroid_photo" ? width * 1.18 : (item.type == "washi_tape" ? width * 0.28 : width)
+            let width = CGFloat(item.widthRatio) * pageW
+            let height = pieceHeight(for: item, width: width)
+            view.transform = .identity
             view.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            view.center = CGPoint(x: item.x * bounds.width, y: item.y * bounds.height)
-            view.transform = CGAffineTransform(rotationAngle: item.rotationDeg * .pi / 180)
+            view.center = CGPoint(x: CGFloat(item.x) * pageW, y: CGFloat(item.y) * refH)
             decorate(view, item: item)
+            view.transform = CGAffineTransform(rotationAngle: item.rotationDeg * .pi / 180)
+        }
+        syncSelectionGizmo()
+    }
+
+    private func syncSelectionGizmo() {
+        guard let selectedID = selectedPieceID,
+              let pieceView = pieces[selectedID],
+              let item = item(for: pieceView) else {
+            selectionGizmo.isHidden = true
+            rasterizeIfNeeded()
+            return
+        }
+        host.layer.shouldRasterize = false
+        host.bringSubviewToFront(selectionGizmo)
+        selectionGizmo.isHidden = false
+        let pad: CGFloat = 10
+        selectionGizmo.transform = .identity
+        selectionGizmo.bounds = CGRect(
+            x: 0,
+            y: 0,
+            width: max(52, pieceView.bounds.width + pad * 2),
+            height: max(52, pieceView.bounds.height + pad * 2)
+        )
+        selectionGizmo.center = pieceView.center
+        selectionGizmo.setNeedsLayout()
+        selectionGizmo.layoutIfNeeded()
+        selectionGizmo.transform = CGAffineTransform(rotationAngle: item.rotationDeg * .pi / 180)
+    }
+
+    // MARK: - Selection Actions
+
+    private func deleteSelectedPiece() {
+        guard let selectedID = selectedPieceID,
+              let target = canvas.items.first(where: { $0.id == selectedID }) else { return }
+        onBeforeCanvasMutation?()
+        canvas.items.removeAll { $0.id == selectedID }
+        selectedPieceID = nil
+        PeelHaptics.soft(intensity: 0.6, quietMode: quietMode)
+        setCanvas(canvas)
+        onDeletePiece?(target)
+        onChange?()
+    }
+
+    private func bringSelectedPieceToFront() {
+        guard let selectedID = selectedPieceID,
+              let index = canvas.items.firstIndex(where: { $0.id == selectedID }) else { return }
+        let maxZ = canvas.items.map(\.zIndex).max() ?? 0
+        if canvas.items.count > 1, canvas.items[index].zIndex == maxZ,
+           canvas.items.filter({ $0.zIndex == maxZ }).count == 1 {
+            PeelHaptics.selection(quietMode: quietMode)
+            return
+        }
+        onBeforeCanvasMutation?()
+        canvas.items[index].zIndex = maxZ + 1
+        PeelHaptics.selection(quietMode: quietMode)
+        setCanvas(canvas)
+        onChange?()
+    }
+
+    // MARK: - Gesture Handlers
+
+    @objc private func tapPiece(_ gesture: UITapGestureRecognizer) {
+        guard let view = gesture.view, let tapped = item(for: view) else { return }
+        if textView.isFirstResponder {
+            textView.resignFirstResponder()
+        }
+        PeelHaptics.selection(quietMode: quietMode)
+        if selectedPieceID == tapped.id {
+            syncSelectionGizmo()
+        } else {
+            selectPiece(id: tapped.id)
         }
     }
 
+    @objc private func handleBackgroundTap(_ gesture: UITapGestureRecognizer) {
+        guard selectedPieceID != nil else { return }
+        selectPiece(id: nil)
+    }
+
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
-        guard let view = gesture.view, bounds.width > 0, var item = item(for: view) else { return }
+        let pageW = currentPageWidth
+        let refH = currentRefPageHeight
+        guard let view = gesture.view, pageW > 0, var item = item(for: view) else { return }
         if gesture.state == .began {
+            if textView.isFirstResponder {
+                textView.resignFirstResponder()
+            }
+            selectedPieceID = item.id
             onBeforeCanvasMutation?()
             host.bringSubviewToFront(view)
+            host.bringSubviewToFront(selectionGizmo)
             setPieceLifted(true, view: view, item: item)
         }
         gestureActive = gesture.state != .ended && gesture.state != .cancelled
-        let translation = gesture.translation(in: self)
-        view.center = CGPoint(x: view.center.x + translation.x, y: view.center.y + translation.y)
-        gesture.setTranslation(.zero, in: self)
+        let translation = gesture.translation(in: host)
+        let clampedX = min(pageW - 18, max(18, view.center.x + translation.x))
+        let clampedY = max(22, view.center.y + translation.y)
+        view.center = CGPoint(x: clampedX, y: clampedY)
+        gesture.setTranslation(.zero, in: host)
+        syncSelectionGizmo()
+
+        if clampedY + view.bounds.height > host.frame.height - 60 {
+            host.frame.size.height = clampedY + view.bounds.height + baseBottomInset + 120
+        }
+
         if gesture.state == .ended || gesture.state == .cancelled {
-            item.x = min(1, max(0, view.center.x / bounds.width))
-            item.y = min(1, max(0, view.center.y / bounds.height))
-            replace(item)
+            item.x = min(1, max(0, Double(view.center.x / pageW)))
+            item.y = min(CanvasDocument.maxLongStripNormalizedY, max(0.04, Double(view.center.y / refH)))
             gestureActive = false
+            replace(item)
             setPieceLifted(false, view: view, item: item)
             onChange?()
         }
     }
 
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-        guard let view = gesture.view, bounds.width > 0, var item = item(for: view) else { return }
+        let pageW = currentPageWidth
+        guard let view = gesture.view, pageW > 0, var item = item(for: view) else { return }
         if gesture.state == .began {
+            selectedPieceID = item.id
             onBeforeCanvasMutation?()
             applyLiftedShadow(to: view)
         }
         gestureActive = true
         let next = view.bounds.width * gesture.scale
-        let ratio = min(0.8, max(0.12, next / bounds.width))
+        let ratio = min(0.84, max(0.12, Double(next / pageW)))
         item.widthRatio = ratio
         gesture.scale = 1
         if gesture.state == .ended || gesture.state == .cancelled {
-            replace(item)
             gestureActive = false
+            replace(item)
             setPieceLifted(false, view: view, item: item)
             onChange?()
         } else {
-            let scale = ratio * bounds.width / max(view.bounds.width, 1)
-            view.bounds.size = CGSize(width: ratio * bounds.width, height: view.bounds.height * scale)
+            let newW = CGFloat(ratio) * pageW
+            let newH = pieceHeight(for: item, width: newW)
+            view.bounds.size = CGSize(width: newW, height: newH)
             update(item)
+            syncSelectionGizmo()
         }
     }
 
     @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {
         guard let view = gesture.view, var item = item(for: view) else { return }
         if gesture.state == .began {
+            selectedPieceID = item.id
             onBeforeCanvasMutation?()
             applyLiftedShadow(to: view)
         }
         gestureActive = true
-        var degrees = item.rotationDeg + gesture.rotation * 180 / .pi
+        var degrees = item.rotationDeg + Double(gesture.rotation) * 180 / .pi
         if abs(degrees) < 2.5 {
             if abs(item.rotationDeg) >= 2.5 {
                 PeelHaptics.selection(quietMode: quietMode)
@@ -505,12 +907,82 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         item.rotationDeg = degrees
         view.transform = CGAffineTransform(rotationAngle: degrees * .pi / 180)
         if gesture.state == .ended || gesture.state == .cancelled {
-            replace(item)
             gestureActive = false
+            replace(item)
             setPieceLifted(false, view: view, item: item)
             onChange?()
         } else {
             update(item)
+            syncSelectionGizmo()
+        }
+    }
+
+    /// Single-finger bottom-right handle drag for simultaneous scale + rotation!
+    @objc private func handleTransformPan(_ gesture: UIPanGestureRecognizer) {
+        let pageW = currentPageWidth
+        guard pageW > 0,
+              let selectedID = selectedPieceID,
+              let pieceView = pieces[selectedID],
+              var item = item(for: pieceView) else { return }
+
+        let touchInHost = gesture.location(in: host)
+        let center = pieceView.center
+        let vx = touchInHost.x - center.x
+        let vy = touchInHost.y - center.y
+        let distance = max(18, hypot(vx, vy))
+        let angle = atan2(vy, vx)
+
+        switch gesture.state {
+        case .began:
+            if textView.isFirstResponder {
+                textView.resignFirstResponder()
+            }
+            onBeforeCanvasMutation?()
+            gestureActive = true
+            handleStartDistance = distance
+            handleStartAngle = angle
+            handleStartWidthRatio = item.widthRatio
+            handleStartRotationDeg = item.rotationDeg
+            applyLiftedShadow(to: pieceView)
+            PeelHaptics.soft(intensity: 0.42, quietMode: quietMode)
+
+        case .changed:
+            gestureActive = true
+            let scaleFactor = Double(distance / max(handleStartDistance, 18))
+            let newRatio = min(0.84, max(0.12, handleStartWidthRatio * scaleFactor))
+
+            var angleDelta = Double(angle - handleStartAngle) * 180 / .pi
+            if angleDelta > 180 { angleDelta -= 360 }
+            if angleDelta < -180 { angleDelta += 360 }
+            var newRotation = handleStartRotationDeg + angleDelta
+            if abs(newRotation) < 2.5 {
+                if abs(item.rotationDeg) >= 2.5 {
+                    PeelHaptics.selection(quietMode: quietMode)
+                }
+                newRotation = 0
+            }
+
+            item.widthRatio = newRatio
+            item.rotationDeg = newRotation
+            update(item)
+
+            let newW = CGFloat(newRatio) * pageW
+            let newH = pieceHeight(for: item, width: newW)
+            pieceView.transform = .identity
+            pieceView.bounds = CGRect(x: 0, y: 0, width: newW, height: newH)
+            decorate(pieceView, item: item)
+            pieceView.transform = CGAffineTransform(rotationAngle: newRotation * .pi / 180)
+            applyLiftedShadow(to: pieceView)
+            syncSelectionGizmo()
+
+        case .ended, .cancelled, .failed:
+            gestureActive = false
+            replace(item)
+            setPieceLifted(false, view: pieceView, item: item)
+            onChange?()
+
+        default:
+            break
         }
     }
 
@@ -529,16 +1001,53 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         }
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        true
+    // MARK: - UIGestureRecognizerDelegate
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === backgroundTap {
+            var cursor: UIView? = touch.view
+            while let current = cursor, current !== textView {
+                if current === selectionGizmo.deleteButton
+                    || current === selectionGizmo.frontButton
+                    || current === selectionGizmo.transformHandle
+                    || pieces.values.contains(where: { $0 === current }) {
+                    return false
+                }
+                cursor = current.superview
+            }
+        }
+        return true
     }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        if gestureRecognizer === backgroundTap || other === backgroundTap {
+            return true
+        }
+        // Prevent UIScrollView (`textView`) from scrolling while dragging/resizing a collage piece!
+        if other === textView.panGestureRecognizer || gestureRecognizer === textView.panGestureRecognizer {
+            return false
+        }
+        if gestureRecognizer.view != nil, gestureRecognizer.view === other.view {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Keyboard Overlap Handling
 
     @objc private func keyboard(_ note: Notification) {
         guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         let local = convert(frame, from: nil)
-        let overlap = max(0, bounds.maxY - local.minY)
-        textView.contentInset.bottom = overlap + 12
-        textView.verticalScrollIndicatorInsets.bottom = overlap
+        keyboardOverlap = max(0, bounds.maxY - local.minY)
+        updateScrollableMetrics()
+    }
+
+    @objc private func keyboardWillHide(_ note: Notification) {
+        keyboardOverlap = 0
+        updateScrollableMetrics()
     }
 
     static func font(face: JournalTypeface, size: Double) -> UIFont {
@@ -552,6 +1061,248 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
 }
 
+// MARK: - TornWashiTapeUIView (Custom Semi-Transparent Diagonal Gingham Strip with Torn Edges)
+
+final class TornWashiTapeUIView: UIView {
+    enum TintStyle {
+        case sageGingham
+        case lavenderWeave
+    }
+
+    private let tintStyle: TintStyle
+
+    init(frame: CGRect, tintStyle: TintStyle = .sageGingham) {
+        self.tintStyle = tintStyle
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        contentMode = .redraw
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.12
+        layer.shadowOffset = CGSize(width: 0, height: 1.2)
+        layer.shadowRadius = 2.0
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ rect: CGRect) {
+        guard rect.width > 6, rect.height > 4, let ctx = UIGraphicsGetCurrentContext() else { return }
+
+        let tornPath = makeTornPath(in: rect.insetBy(dx: 0.5, dy: 0.5))
+        ctx.saveGState()
+        tornPath.addClip()
+
+        let baseColor: UIColor
+        let stripeColor: UIColor
+        switch tintStyle {
+        case .sageGingham:
+            baseColor = UIColor(red: 0.58, green: 0.71, blue: 0.59, alpha: 0.78)
+            stripeColor = UIColor(red: 0.98, green: 0.99, blue: 0.96, alpha: 0.42)
+        case .lavenderWeave:
+            baseColor = UIColor(red: 0.67, green: 0.61, blue: 0.84, alpha: 0.72)
+            stripeColor = UIColor(red: 0.99, green: 0.98, blue: 1.0, alpha: 0.36)
+        }
+
+        ctx.setFillColor(baseColor.cgColor)
+        ctx.fill(rect)
+
+        // Diagonal gingham weave strips
+        let step: CGFloat = 6.5
+        ctx.setStrokeColor(stripeColor.cgColor)
+        ctx.setLineWidth(1.35)
+
+        var d: CGFloat = -rect.height
+        while d < rect.width + rect.height {
+            ctx.move(to: CGPoint(x: d, y: rect.maxY))
+            ctx.addLine(to: CGPoint(x: d + rect.height, y: rect.minY))
+            d += step
+        }
+        ctx.strokePath()
+
+        if tintStyle == .sageGingham {
+            ctx.setStrokeColor(stripeColor.withAlphaComponent(0.28).cgColor)
+            ctx.setLineWidth(0.95)
+            var d2: CGFloat = -rect.height
+            while d2 < rect.width + rect.height {
+                ctx.move(to: CGPoint(x: d2, y: rect.minY))
+                ctx.addLine(to: CGPoint(x: d2 + rect.height, y: rect.maxY))
+                d2 += step
+            }
+            ctx.strokePath()
+        }
+
+        ctx.restoreGState()
+
+        UIColor(white: 1.0, alpha: 0.38).setStroke()
+        tornPath.lineWidth = 0.7
+        tornPath.stroke()
+    }
+
+    private func makeTornPath(in rect: CGRect) -> UIBezierPath {
+        let teeth = max(3, Int(rect.height / 4.5))
+        let toothW = min(4.2, rect.width * 0.10)
+        let stepY = rect.height / CGFloat(teeth * 2)
+
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: rect.minX + toothW * 0.45, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - toothW * 0.45, y: rect.minY))
+
+        for i in 0..<(teeth * 2) {
+            let y = rect.minY + stepY * CGFloat(i + 1)
+            let x = (i % 2 == 0) ? rect.maxX : (rect.maxX - toothW)
+            path.addLine(to: CGPoint(x: x, y: y))
+        }
+
+        path.addLine(to: CGPoint(x: rect.minX + toothW * 0.45, y: rect.maxY))
+
+        for i in stride(from: teeth * 2 - 1, through: 0, by: -1) {
+            let y = rect.minY + stepY * CGFloat(i)
+            let x = (i % 2 == 0) ? rect.minX : (rect.minX + toothW)
+            path.addLine(to: CGPoint(x: x, y: y))
+        }
+        path.close()
+        return path
+    }
+}
+
+// MARK: - PieceSelectionGizmoView (Warm Dashed Frame + 3 Tactile Corner Handles)
+
+final class PieceSelectionGizmoView: UIView {
+    let borderLayer = CAShapeLayer()
+    let glowLayer = CAShapeLayer()
+    let deleteButton = UIButton(type: .custom)
+    let frontButton = UIButton(type: .custom)
+    let transformHandle = UIView()
+
+    var onDelete: (() -> Void)?
+    var onBringToFront: (() -> Void)?
+
+    private let handleSize: CGFloat = 34
+    private let hitOutset: CGFloat = 24
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        clipsToBounds = false
+
+        glowLayer.fillColor = UIColor.clear.cgColor
+        glowLayer.strokeColor = UIColor(red: 0.99, green: 0.97, blue: 0.93, alpha: 0.88).cgColor
+        glowLayer.lineWidth = 3.2
+        layer.addSublayer(glowLayer)
+
+        borderLayer.fillColor = UIColor.clear.cgColor
+        borderLayer.strokeColor = UIColor(red: 0.50, green: 0.43, blue: 0.68, alpha: 0.92).cgColor
+        borderLayer.lineWidth = 1.6
+        borderLayer.lineDashPattern = [5.5, 3.5]
+        borderLayer.lineCap = .round
+        layer.addSublayer(borderLayer)
+
+        configureCornerBadge(
+            button: deleteButton,
+            symbol: "xmark",
+            tint: UIColor(red: 0.80, green: 0.34, blue: 0.28, alpha: 1.0),
+            action: #selector(didTapDelete)
+        )
+        addSubview(deleteButton)
+
+        configureCornerBadge(
+            button: frontButton,
+            symbol: "square.2.layers.3d.top.filled",
+            tint: UIColor(red: 0.20, green: 0.17, blue: 0.15, alpha: 1.0),
+            action: #selector(didTapFront)
+        )
+        addSubview(frontButton)
+
+        configureDragHandle()
+        addSubview(transformHandle)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func applyAccessibilityLabels(_ labels: SelectionAccessibilityLabels) {
+        deleteButton.accessibilityLabel = labels.delete
+        frontButton.accessibilityLabel = labels.bringToFront
+        transformHandle.accessibilityLabel = labels.resizeRotate
+    }
+
+    private func configureCornerBadge(button: UIButton, symbol: String, tint: UIColor, action: Selector) {
+        button.frame = CGRect(x: 0, y: 0, width: handleSize, height: handleSize)
+        button.backgroundColor = UIColor(red: 0.992, green: 0.976, blue: 0.940, alpha: 0.98)
+        button.layer.cornerRadius = handleSize * 0.5
+        button.layer.borderWidth = 1.1
+        button.layer.borderColor = UIColor(red: 0.68, green: 0.58, blue: 0.47, alpha: 0.80).cgColor
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.20
+        button.layer.shadowOffset = CGSize(width: 0, height: 2)
+        button.layer.shadowRadius = 3.5
+        let config = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
+        button.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        button.tintColor = tint
+        button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    private func configureDragHandle() {
+        transformHandle.frame = CGRect(x: 0, y: 0, width: handleSize, height: handleSize)
+        transformHandle.backgroundColor = UIColor(red: 0.55, green: 0.48, blue: 0.76, alpha: 0.98)
+        transformHandle.layer.cornerRadius = handleSize * 0.5
+        transformHandle.layer.borderWidth = 1.2
+        transformHandle.layer.borderColor = UIColor(red: 0.99, green: 0.98, blue: 0.95, alpha: 0.92).cgColor
+        transformHandle.layer.shadowColor = UIColor.black.cgColor
+        transformHandle.layer.shadowOpacity = 0.22
+        transformHandle.layer.shadowOffset = CGSize(width: 0, height: 2)
+        transformHandle.layer.shadowRadius = 3.5
+        transformHandle.isAccessibilityElement = true
+        transformHandle.accessibilityTraits = .button
+
+        let config = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
+        let icon = UIImageView(image: UIImage(systemName: "arrow.up.left.and.down.right", withConfiguration: config))
+        icon.tintColor = UIColor(red: 0.99, green: 0.98, blue: 0.96, alpha: 1.0)
+        icon.contentMode = .center
+        icon.frame = transformHandle.bounds
+        icon.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        transformHandle.addSubview(icon)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(roundedRect: bounds, cornerRadius: 10).cgPath
+        glowLayer.frame = bounds
+        glowLayer.path = path
+        borderLayer.frame = bounds
+        borderLayer.path = path
+
+        deleteButton.center = CGPoint(x: bounds.minX, y: bounds.minY)
+        frontButton.center = CGPoint(x: bounds.maxX, y: bounds.minY)
+        transformHandle.center = CGPoint(x: bounds.maxX, y: bounds.maxY)
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard !isHidden, alpha > 0.01 else { return false }
+        return bounds.insetBy(dx: -hitOutset, dy: -hitOutset).contains(point)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, alpha > 0.01, isUserInteractionEnabled else { return nil }
+        for handle in [deleteButton, frontButton, transformHandle] {
+            let local = convert(point, to: handle)
+            // Expand each 34pt badge to a 42x42pt tactile hit target
+            if handle.bounds.insetBy(dx: -4, dy: -4).contains(local) {
+                return handle
+            }
+        }
+        return nil
+    }
+
+    @objc private func didTapDelete() {
+        onDelete?()
+    }
+
+    @objc private func didTapFront() {
+        onBringToFront?()
+    }
+}
+
 private extension UIFont {
     func rounded() -> UIFont {
         guard let descriptor = fontDescriptor.withDesign(.rounded) else { return self }
@@ -560,6 +1311,11 @@ private extension UIFont {
 }
 
 final class PassThroughView: UIView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // Allow touches on corner selection handles slightly outside host bounds if near edges
+        bounds.insetBy(dx: -24, dy: -24).contains(point)
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit

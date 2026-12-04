@@ -12,3 +12,10 @@ editor.ceremony.stamped	Stamped & tucked into your journal!	スタンプを押�
 editor.pouch.label	Pencil pouch	ペンケース	필통	Federmäppchen	Trousse	Estuche	笔袋工具栏
 editor.more.tools	Stationery Drawer	文具の引き出し	문구 서랍	Schreibwaren-Schublade	Tiroir papeterie	Cajón de papelería	文具抽屉
 editor.sound.active	Playing	再生中	재생 중	Läuft	En cours	Sonando	播放中
+common.done	Done	完了	완료	Fertig	Terminé	Listo	完成
+editor.keyboard.dismiss	Hide keyboard	キーボードを閉じる	키보드 내리기	Tastatur ausblenden	Masquer le clavier	Ocultar teclado	收起键盘
+editor.selection.delete	Delete item	アイテムを削除	요소 삭제	Element löschen	Supprimer l'élément	Eliminar elemento	删除贴纸或照片
+editor.selection.bringFront	Bring to front	最前面へ	맨 앞으로	Nach ganz vorn	Premier plan	Traer al frente	移至最前层
+editor.selection.resizeRotate	Drag to resize and rotate	ドラッグして拡大縮小・回転	드래그하여 크기 및 회전 조절	Ziehen zum Skalieren und Drehen	Glisser pour redimensionner et pivoter	Arrastrar para escalar y girar	拖拽缩放与旋转
+editor.more.shareCard	Share Card	シェアカードを作成	공유 카드 만들기	Teilen-Karte	Carte à partager	Tarjeta para compartir	生成分享卡片
+editor.more.export	Export Page & PDF	書き出しとPDF	페이지 및 PDF 내보내기	Seite & PDF exportieren	Exporter page et PDF	Exportar página y PDF	导出长图与 PDF
