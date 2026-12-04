@@ -21,9 +21,12 @@ struct FishLedgerView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                // Warm cotton ruled ledger paper + subtle fiber grain
-                RuledLedgerPaperBackground()
+                // Warm cotton paper fills behind status/nav bar cleanly (no margin rule slicing Close button!)
+                Palette.paperCream
                     .ignoresSafeArea()
+
+                RuledLedgerPaperBackground()
+                    .ignoresSafeArea(edges: .bottom)
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
@@ -155,27 +158,42 @@ struct FishLedgerView: View {
             }
             .padding(.vertical, 6)
             .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Palette.paperCream.opacity(0.86))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1)
-                    )
-                    .shadow(color: Palette.shadow.opacity(0.08), radius: 6, x: 0, y: 2)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Palette.paperCream.opacity(0.92))
+
+                    // Classic vertical coral margin rule tucked neatly inside the ledger entries card
+                    Rectangle()
+                        .fill(Palette.coral.opacity(0.28))
+                        .frame(width: 1)
+                        .padding(.leading, 50)
+                        .padding(.vertical, 8)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1)
+                )
+                .shadow(color: Palette.shadow.opacity(0.08), radius: 6, x: 0, y: 2)
             }
         }
     }
 
     private func ledgerRow(_ row: FishLedgerRecord) -> some View {
-        HStack(spacing: 12) {
-            StickerArtwork(name: iconName(for: row.reasonType), label: "", tint: Palette.butterSoft)
+        let formattedDate = row.createdAt.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .shortened)
+                .locale(Locale(identifier: app.languageCode))
+        )
+
+        return HStack(spacing: 14) {
+            StickerArtwork(name: iconName(for: row), label: "", tint: Palette.butterSoft)
                 .frame(width: 30, height: 30)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(label(row.reasonType))
+                Text(label(for: row))
                     .font(PeelTypography.body(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                Text(row.createdAt.formatted(date: .abbreviated, time: .shortened))
+                Text(formattedDate)
                     .font(PeelTypography.caption)
                     .foregroundStyle(Palette.inkTertiary)
             }
@@ -199,32 +217,46 @@ struct FishLedgerView: View {
         .padding(.vertical, 11)
     }
 
-    private func iconName(for reason: String) -> String {
-        switch reason {
+    private func iconName(for row: FishLedgerRecord) -> String {
+        if row.reasonType == "item_purchase" {
+            if row.refID == GachaEngine.pullItemID { return "stk_item_gacha_box" }
+            if row.refID.hasPrefix("food_") { return "stk_ui_feed_bowl" }
+        }
+        switch row.reasonType {
         case RewardCalculator.journalReason: return UIStickerAsset.navJournal.rawValue
         case RewardCalculator.streakReason, "quest", "achievement": return UIStickerAsset.badgeStreak.rawValue
-        case "shop_purchase", "item_purchase": return UIStickerAsset.shopStorefront.rawValue
-        case "gacha_pull", "gacha_refund": return "stk_item_gacha_box"
-        case "adventure_return": return "stk_ui_world_map"
+        case "shop_purchase", "item_purchase", "gift_sticker_pack": return UIStickerAsset.shopStorefront.rawValue
+        case "gacha_pull", "gacha_draw", "gacha_refund": return "stk_item_gacha_box"
+        case "adventure_return", "adventure_reward": return "stk_ui_world_map"
+        case "seasonal_event": return "stk_decor_slot_lantern"
         case "feed_penguin": return "stk_ui_feed_bowl"
         case "mood_jar": return "stk_mood_happy"
+        case "welcome_gift", "announcement_gift", "return_gift": return UIStickerAsset.badgeFishCoin.rawValue
         default: return UIStickerAsset.badgeFishCoin.rawValue
         }
     }
 
-    private func label(_ reason: String) -> String {
-        switch reason {
+    private func label(for row: FishLedgerRecord) -> String {
+        if row.reasonType == "item_purchase" {
+            if row.refID == GachaEngine.pullItemID { return app.text("progress.reason.gacha_pull") }
+            if row.refID.hasPrefix("food_") { return app.text("progress.reason.feed_penguin") }
+        }
+        switch row.reasonType {
         case RewardCalculator.journalReason: return app.text("reason.journal")
         case RewardCalculator.streakReason: return app.text("reason.streak")
-        case RewardCalculator.welcomeReason: return app.text("reason.welcome")
+        case RewardCalculator.welcomeReason, "welcome_gift": return app.text("ledgerv2.reason.welcome_gift")
+        case "announcement_gift": return app.text("ledgerv2.reason.announcement_gift")
         case "shop_purchase": return app.text("reason.shop")
         case "item_purchase": return app.text("progress.reason.item_purchase")
+        case "gift_sticker_pack": return app.text("ledgerv2.reason.gift_sticker_pack")
         case "quest": return app.text("progress.reason.quest")
         case "achievement": return app.text("progress.reason.achievement")
         case "gacha_pull": return app.text("progress.reason.gacha_pull")
+        case "gacha_draw": return app.text("ledgerv2.reason.gacha_draw")
         case "gacha_refund": return app.text("progress.reason.gacha_refund")
         case "friend_greeting": return app.text("progress.reason.friend_greeting")
-        case "adventure_return": return app.text("progress.reason.adventure_return")
+        case "adventure_return", "adventure_reward": return app.text("progress.reason.adventure_return")
+        case "seasonal_event": return app.text("ledgerv2.reason.seasonal_event")
         case "mood_jar": return app.text("progress.reason.mood_jar")
         case "return_gift": return app.text("progress.reason.return_gift")
         case "feed_penguin": return app.text("progress.reason.feed_penguin")
@@ -257,19 +289,13 @@ private struct RuledLedgerPaperBackground: View {
                 guard size.width > 1, size.height > 1 else { return }
                 let spacing: CGFloat = 28
                 var rules = Path()
-                var y: CGFloat = 24
+                var y: CGFloat = 18
                 while y < size.height {
                     rules.move(to: CGPoint(x: 0, y: y))
                     rules.addLine(to: CGPoint(x: size.width, y: y))
                     y += spacing
                 }
-                context.stroke(rules, with: .color(Palette.stitchLine.opacity(0.32)), lineWidth: 0.75)
-
-                // Classic warm vertical ledger margin rule
-                var margin = Path()
-                margin.move(to: CGPoint(x: 26, y: 0))
-                margin.addLine(to: CGPoint(x: 26, y: size.height))
-                context.stroke(margin, with: .color(Palette.coral.opacity(0.28)), lineWidth: 1.0)
+                context.stroke(rules, with: .color(Palette.stitchLine.opacity(0.28)), lineWidth: 0.75)
             }
             .allowsHitTesting(false)
 

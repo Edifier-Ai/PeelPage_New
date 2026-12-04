@@ -46,3 +46,13 @@ ledgerv2.balanceLabel	Current Fish Pouch	いまの小魚ポケット	현재 보�
 ledgerv2.entriesHeader	Ledger Entries	出入りの記録	장부 내역	Einträge	Écritures	Movimientos	收支明细
 ledgerv2.earned	Earned	獲得	획득	Verdient	Gagné	Ganado	收入
 ledgerv2.spent	Spent	使用	사용	Ausgegeben	Dépensé	Gastado	支出
+shop.notEnoughFish	Not enough dried fish yet — write a page or complete quests to earn more!	小魚がまだ足りません。日記やクエストで集めよう！	생선이 부족해요. 일기나 퀘스트로 모아보세요!	Noch nicht genug Fische — schreibe Tagebuch für mehr!	Pas assez de poissons — écris une page pour en gagner !	Aún faltan peces — ¡escribe hoy para ganar más!	小鱼干还不够哦，写篇手账或完成每日任务就能攒到！
+shopv2.unbox.packCount	%lld stickers	シール %lld 枚	스티커 %lld장	%lld Sticker	%lld stickers	%lld pegatinas	共 %lld 枚贴纸
+quest.title	Daily Quests & Badges	デイリー＆バッジ	일일 퀘스트 & 배지	Quests & Abzeichen	Quêtes & Badges	Misiones e insignias	每日任务与徽章
+questv2.summaryDone	Completed %lld / %lld today	本日の達成 %lld / %lld	오늘 달성 %lld / %lld	Heute %lld / %lld erledigt	%lld / %lld terminées	%lld / %lld completadas	今日已完成 %lld / %lld
+ledgerv2.reason.welcome_gift	Welcome gift	ウェルカムギフト	환영 선물	Willkommensgeschenk	Cadeau de bienvenue	Regalo de bienvenida	初遇见面礼
+ledgerv2.reason.announcement_gift	Mailbox gift	お手紙ギフト	우편함 선물	Briefkasten-Geschenk	Cadeau du courrier	Regalo del buzón	信箱心意礼
+ledgerv2.reason.gacha_draw	Gacha mystery pull	ガチャ抽選	가챠 뽑기	Gacha-Zug	Tirage Gacha	Tirada Gacha	扭蛋盲盒抽取
+ledgerv2.reason.seasonal_event	Seasonal festival reward	季節イベント報酬	시즌 축제 보상	Festival-Belohnung	Récompense du festival	Recompensa del festival	极光节活动奖励
+ledgerv2.reason.gift_sticker_pack	Gifted sticker pack	フレンドへギフト	친구에게 스티커 선물	Stickerpaket verschenkt	Pack offert à un ami	Paquete regalado	赠送好友贴纸包
+gachav2.unlockedInventory	Unlocked in your Wardrobe & Cottage!	きせかえ＆小屋の持ち物に入ったよ！	옷장과 오두막 보관함에 추가됐어요!	Im Kleiderschrank & Iglu freigeschaltet!	Débloqué dans ta garde-robe et cabane !	¡Desbloqueado en tu armario y cabaña!	已同步解锁至企鹅衣橱与小屋库存！

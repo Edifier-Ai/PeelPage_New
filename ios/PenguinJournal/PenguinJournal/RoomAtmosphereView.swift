@@ -6,6 +6,7 @@ import SwiftUI
 struct RoomSceneView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     let latestMoodStickerID: String?
     var recentMonthMoodIDs: [String] = []
@@ -14,6 +15,8 @@ struct RoomSceneView: View {
     var visitingFriend: FriendSummary? = nil
     var hasUnreadMail: Bool = false
     var topContentInset: CGFloat = 0
+    var previewRoomOverride: PenguinRoomLayout? = nil
+    var isPreviewStage: Bool = false
 
     var onPet: () -> Void
     var onPetTick: (() -> Void)? = nil
@@ -33,7 +36,7 @@ struct RoomSceneView: View {
     }
 
     private var layout: PenguinRoomLayout {
-        app.penguin.state.room
+        previewRoomOverride ?? app.penguin.state.room
     }
 
     private var quietMode: Bool {
@@ -45,12 +48,13 @@ struct RoomSceneView: View {
     }
 
     private var activeAdventure: PenguinAdventureState? {
-        guard let adv = app.penguin.state.adventure, !adv.claimed else { return nil }
+        guard !isPreviewStage, let adv = app.penguin.state.adventure, !adv.claimed else { return nil }
         return adv
     }
 
     private var resolvedPipBaseState: PenguinAnimState {
         if let overrideAnimState { return overrideAnimState }
+        if isPreviewStage { return .idle }
         let mood = app.penguin.currentMood
         switch mood {
         case .hungry: return .hungryPlead
@@ -64,12 +68,12 @@ struct RoomSceneView: View {
             let W = geo.size.width
             let H = geo.size.height
             let usableTop = topContentInset
-            let sceneH = max(280, H - usableTop)
+            let sceneH = max(isPreviewStage ? 164 : 280, H - usableTop)
             let floorTopY = usableTop + sceneH * 0.655
-            let floorH = max(120, H - floorTopY + 26)
+            let floorH = max(isPreviewStage ? 72 : 120, H - floorTopY + (isPreviewStage ? 16 : 26))
 
-            // Responsive object sizing tuned to match concept_01_cottage.jpg across iPhone sizes
-            let unit = min(W, sceneH * 0.86)
+            // Responsive object sizing tuned to match concept_01_cottage.jpg across full-screen & miniature preview stage
+            let unit = min(W, sceneH * (isPreviewStage ? 0.94 : 0.86))
             let windowW = unit * 0.385
             let windowH = windowW * (768.0 / 602.0)
             let doorW = unit * 0.272
@@ -84,17 +88,19 @@ struct RoomSceneView: View {
             let lampH = lampW * (640.0 / 382.0)
             let rugW = min(W * 0.72, unit * 0.71)
             let rugH = rugW * (368.0 / 768.0)
-            let pipSize = min(172, max(136, unit * 0.415))
+            let pipSize = isPreviewStage
+                ? min(114, max(76, unit * 0.425))
+                : min(172, max(136, unit * 0.415))
 
             ZStack(alignment: .topLeading) {
-                // 1. Full-bleed painted vertical wood-plank cottage wall
+                // 1. Full-bleed painted cottage wall (Aurora Night / Cozy Cream Wood / Classic Wood)
                 wallLayer(width: W, height: floorTopY + 18)
 
-                // 2. Perspective honey-oak plank floor with top baseboard molding
+                // 2. Perspective floor (Glacier Crystal Tiles / Honey Oak Planks) with top baseboard molding
                 floorLayer(width: W, height: floorH)
                     .position(x: W * 0.5, y: floorTopY + floorH * 0.5 - 6)
 
-                // 3. Arched wooden window with live 4-phase sky, aurora & drifting snow
+                // 3. Cottage window (Round Brass Porthole or Arched Wood Frame) framing live sky, aurora & snow
                 windowAssembly(width: windowW, height: windowH)
                     .position(x: W * 0.265, y: usableTop + sceneH * 0.41)
 
@@ -102,51 +108,66 @@ struct RoomSceneView: View {
                 doorAssembly(width: doorW, height: doorH)
                     .position(x: W * 0.915, y: usableTop + sceneH * 0.525)
 
-                // 5. Right-wall wooden shelf + miniature transparent glass Mood Jar (tappable)
+                // 5. Right-wall wooden shelf + Mood Jar or Display Shelf keepsakes (tappable)
                 shelfAndJarAssembly(shelfW: shelfW, shelfH: shelfH, jarW: jarW, jarH: jarH)
                     .position(x: W * 0.665, y: usableTop + sceneH * 0.435)
 
-                // 6. Slanted oak writing desk with open journal (tappable -> Compose)
+                // 6. Slanted oak or birch writing desk with open journal (tappable -> Compose)
                 deskAssembly(width: deskW, height: deskH)
                     .position(x: W * 0.665, y: usableTop + sceneH * 0.61)
 
-                // 7. Optional equipped potted plant tucked cleanly in back-left floor nook
+                // 7. Equipped potted frost fern tucked cleanly in back-left floor nook
                 if let plantItem = equippedItem(for: .plant) {
-                    StickerArtwork(
-                        name: plantItem.assetKey,
-                        label: plantItem.title(language: app.languageCode),
-                        tint: Palette.sageSoft
-                    )
-                    .frame(width: unit * 0.145, height: unit * 0.145)
-                    .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
-                    .position(x: W * 0.355, y: floorTopY + sceneH * 0.035)
+                    ZStack(alignment: .bottom) {
+                        Ellipse()
+                            .fill(Palette.shadow.opacity(0.20))
+                            .frame(width: unit * 0.145, height: unit * 0.042)
+                            .offset(y: -unit * 0.008)
+                        StickerArtwork(
+                            name: plantItem.assetKey,
+                            label: plantItem.title(language: app.languageCode),
+                            tint: Palette.sageSoft
+                        )
+                        .frame(width: unit * 0.195, height: unit * 0.195)
+                        .shadow(color: Palette.shadow.opacity(0.16), radius: 4, y: 2)
+                    }
+                    .position(x: W * 0.352, y: floorTopY + sceneH * 0.018)
                     .allowsHitTesting(false)
                 }
 
-                // 8. Knitted sage oval rug centered on the oak floor
+                // 8. Woven Cream Rug or Knitted Sage Rug centered on the floor
                 rugLayer(width: rugW, height: rugH)
                     .position(x: W * 0.50, y: usableTop + sceneH * 0.835)
 
-                // 9. Cozy mushroom lamp on 3-legged stool with warm pulsing glow
+                // 9. Warm Table Lamp or Mushroom Lamp on 3-legged stool with pulsing glow
                 mushroomLampAssembly(width: lampW, height: lampH)
                     .position(x: W * 0.125, y: usableTop + sceneH * 0.675)
 
-                // 10. Optional visiting friend penguin near the cottage door
-                if let friend = visitingFriend {
-                    visitingFriendView(friend: friend, size: min(86, unit * 0.22))
-                        .position(x: W * 0.80, y: usableTop + sceneH * 0.72)
+                // 10. Optional visiting friend penguin standing cleanly on the front-right rug (clear of desk leg & doorframe)
+                if let friend = visitingFriend, !isPreviewStage {
+                    visitingFriendView(friend: friend, size: min(82, unit * 0.205))
+                        .position(x: W * 0.765, y: usableTop + sceneH * 0.815)
                 }
 
-                // 11. Living skeletal Pip standing on the knitted rug
-                pipCenterpiece(size: pipSize, wanderRange: min(56, W * 0.14))
+                // 11. Living skeletal Pip standing on the rug
+                let maxWander: CGFloat = (visitingFriend != nil && !isPreviewStage)
+                    ? min(34, W * 0.085)
+                    : min(isPreviewStage ? 26 : 56, W * 0.14)
+                pipCenterpiece(size: pipSize, wanderRange: maxWander)
                     .position(x: W * 0.50, y: usableTop + sceneH * 0.695)
 
-                // 12. Warm contextual storybook speech bubble floating gently above-right of Pip
+                // 12. Nocturnal cabin ambient light pools & soft edge vignette in Dark Mode
+                if colorScheme == .dark && layout.wallpaper != "decor_wallpaper_aurora" {
+                    nocturnalCabinLightOverlay(width: W, height: H, usableTop: usableTop, sceneH: sceneH)
+                }
+
+                // 13. Warm contextual storybook speech bubble centered above Pip & pointing directly toward Pip on the rug
                 if let line = speechLine, !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    PenguinStorySpeechBubble(text: line)
-                        .frame(maxWidth: min(192, W * 0.49))
-                        .position(x: W * 0.68, y: usableTop + sceneH * 0.225)
-                        .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+                    CottagePipSpeechBubble(text: line, tailHorizontalFraction: 0.52)
+                        .frame(maxWidth: min(isPreviewStage ? 160 : 196, W * 0.52))
+                        .scaleEffect(isPreviewStage ? 0.88 : 1.0, anchor: .bottom)
+                        .position(x: W * 0.49, y: usableTop + sceneH * (isPreviewStage ? 0.255 : 0.285))
+                        .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
                         .allowsHitTesting(false)
                 }
             }
@@ -167,41 +188,109 @@ struct RoomSceneView: View {
 
     // MARK: - Wall & Floor Layers
 
+    private var resolvedWallAssetName: String {
+        switch layout.wallpaper {
+        case "decor_wallpaper_aurora":
+            return "scene_wall_aurora"
+        case "decor_wallpaper_cozy_wood":
+            return "scene_wall_cozy_wood"
+        default:
+            return "scene_wall_wood"
+        }
+    }
+
     private func wallLayer(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            if let wallImg = UIImage(named: "scene_wall_wood") {
+        let isAuroraWall = layout.wallpaper == "decor_wallpaper_aurora"
+        let isNocturnalWood = !isAuroraWall && colorScheme == .dark
+        let resolvedImg = UIImage(named: resolvedWallAssetName) ?? UIImage(named: "scene_wall_wood")
+
+        return ZStack {
+            if let wallImg = resolvedImg {
                 Image(uiImage: wallImg)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: width, height: height)
+                    .frame(width: width, height: height, alignment: .bottom)
                     .clipped()
             } else {
-                Palette.paperCream
+                (isAuroraWall ? Palette.ink : Palette.paperCream)
                     .frame(width: width, height: height)
             }
 
-            // Soft wallpaper decor atmosphere tint
-            if layout.wallpaper == "decor_wallpaper_aurora" {
+            if isNocturnalWood {
+                // Warm nocturnal cabin dimming: preserve wood grain via warm indigo/umber multiply + top contrast veil
+                Color(red: 0.34, green: 0.28, blue: 0.39)
+                    .blendMode(.multiply)
+                    .frame(width: width, height: height)
+
                 LinearGradient(
                     colors: [
-                        Palette.lavenderSoft.opacity(0.28),
-                        Palette.sageSoft.opacity(0.18),
-                        Color.clear
+                        Color(red: 0.08, green: 0.07, blue: 0.13).opacity(0.66),
+                        Color(red: 0.11, green: 0.09, blue: 0.15).opacity(0.50),
+                        Color(red: 0.13, green: 0.10, blue: 0.14).opacity(0.44)
                     ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
                 .frame(width: width, height: height)
-            } else if layout.wallpaper == "decor_wallpaper_cozy_wood" {
-                Palette.butterSoft.opacity(0.18)
+            } else {
+                // Subtle time-of-day wall light warmth so evening/night makes the lamp glow pop
+                wallTimeTint
+                    .opacity(isAuroraWall ? 0.35 : 1.0)
                     .frame(width: width, height: height)
             }
-
-            // Subtle time-of-day wall light warmth so evening/night makes the lamp glow pop
-            wallTimeTint
-                .frame(width: width, height: height)
-                .allowsHitTesting(false)
         }
+        .allowsHitTesting(false)
+    }
+
+    private func nocturnalCabinLightOverlay(width: CGFloat, height: CGFloat, usableTop: CGFloat, sceneH: CGFloat) -> some View {
+        let winCenter = UnitPoint(
+            x: 0.265,
+            y: min(0.85, max(0.15, (usableTop + sceneH * 0.41) / max(1, height)))
+        )
+        let lampCenter = UnitPoint(
+            x: 0.14,
+            y: min(0.92, max(0.25, (usableTop + sceneH * 0.64) / max(1, height)))
+        )
+
+        return ZStack {
+            // Soft aurora/moonlight glow spilling from the arched cottage window
+            RadialGradient(
+                colors: [
+                    Palette.polar.opacity(0.20),
+                    Palette.lavender.opacity(0.10),
+                    Color.clear
+                ],
+                center: winCenter,
+                startRadius: 12,
+                endRadius: width * 0.44
+            )
+            .blendMode(.screen)
+
+            // Warm honey pool cast by the mushroom lamp across lower-left cabin & rug
+            RadialGradient(
+                colors: [
+                    Palette.cottageGlow.opacity(0.28),
+                    Palette.fish.opacity(0.12),
+                    Color.clear
+                ],
+                center: lampCenter,
+                startRadius: 8,
+                endRadius: width * 0.48
+            )
+            .blendMode(.screen)
+
+            // Cozy outer cabin vignette framing Pip on the center rug
+            RadialGradient(
+                colors: [
+                    Color.clear,
+                    Color(red: 0.06, green: 0.05, blue: 0.09).opacity(0.32)
+                ],
+                center: UnitPoint(x: 0.46, y: 0.62),
+                startRadius: width * 0.32,
+                endRadius: max(width, height) * 0.78
+            )
+        }
+        .frame(width: width, height: height)
         .allowsHitTesting(false)
     }
 
@@ -236,67 +325,136 @@ struct RoomSceneView: View {
         }
     }
 
+    private var resolvedFloorAssetName: String {
+        switch layout.floor {
+        case "decor_floor_ice":
+            return "scene_floor_ice"
+        default:
+            return "scene_floor_oak"
+        }
+    }
+
     private func floorLayer(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            if let floorImg = UIImage(named: "scene_floor_oak") {
+        let resolvedImg = UIImage(named: resolvedFloorAssetName) ?? UIImage(named: "scene_floor_oak")
+
+        return ZStack {
+            if let floorImg = resolvedImg {
                 Image(uiImage: floorImg)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: width, height: height)
+                    .frame(width: width, height: height, alignment: .top)
                     .clipped()
             } else {
                 Palette.woodWarm
                     .frame(width: width, height: height)
             }
 
-            if layout.floor == "decor_floor_ice" {
-                Palette.glacierSoft.opacity(0.32)
+            if colorScheme == .dark {
+                Color(red: 0.38, green: 0.30, blue: 0.27)
                     .blendMode(.multiply)
                     .frame(width: width, height: height)
+
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.11, green: 0.09, blue: 0.12).opacity(0.42),
+                        Color(red: 0.08, green: 0.07, blue: 0.09).opacity(0.62)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(width: width, height: height)
+
+                RadialGradient(
+                    colors: [
+                        Palette.cottageGlow.opacity(0.22),
+                        Palette.fish.opacity(0.08),
+                        Color.clear
+                    ],
+                    center: UnitPoint(x: 0.24, y: 0.28),
+                    startRadius: 8,
+                    endRadius: width * 0.55
+                )
+                .blendMode(.screen)
+                .frame(width: width, height: height)
             } else if layout.floor == "decor_floor_oak" {
-                Palette.cottageGlow.opacity(0.12)
-                    .frame(width: width, height: height)
+                LinearGradient(
+                    colors: [
+                        Palette.cottageGlow.opacity(0.16),
+                        Palette.fish.opacity(0.06),
+                        Color.clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .frame(width: width, height: height)
             }
         }
         .allowsHitTesting(false)
     }
 
-    // MARK: - Arched Window with Live Sky, Aurora & Snow
+    // MARK: - Cottage Window (Brass Expedition Porthole or Arched Wood Frame)
 
     private func windowAssembly(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            // Animated sky + aurora + twinkling stars + drifting snow visible through transparent panes
-            CottageWindowSkyView(
-                atmosphere: atmosphere,
-                animated: animationsEnabled,
-                showExtraAurora: layout.wallpaper == "decor_wallpaper_aurora"
-            )
-            .frame(width: width, height: height)
-            .clipShape(CottageArchWindowPaneShape())
+        let isPorthole = layout.window == "decor_window_porthole"
+        let portholeSide = min(width * 1.08, height * 0.88)
 
-            // Painted wooden arched window frame on top of the sky
-            if let winImg = UIImage(named: "scene_window_arch") {
-                Image(uiImage: winImg)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: width, height: height)
-            }
+        return ZStack {
+            if isPorthole {
+                // Circular live sky, aurora ribbons & drifting polar snow framed cleanly inside the brass porthole
+                CottageWindowSkyView(
+                    atmosphere: atmosphere,
+                    animated: animationsEnabled,
+                    showExtraAurora: layout.wallpaper == "decor_wallpaper_aurora"
+                )
+                .frame(width: portholeSide * 0.61, height: portholeSide * 0.61)
+                .clipShape(Circle())
 
-            // Optional brass porthole or crystal hanging decor accent
-            if layout.window == "decor_window_porthole" {
-                Circle()
-                    .strokeBorder(Palette.woodDark.opacity(0.75), lineWidth: 3.5)
-                    .overlay(Circle().strokeBorder(Palette.cottageGlow.opacity(0.65), lineWidth: 1.5).padding(2))
-                    .frame(width: width * 0.56, height: width * 0.56)
-                    .offset(x: -width * 0.02, y: -height * 0.05)
+                if let portholeImg = UIImage(named: "scene_window_porthole") ?? UIImage(named: "stk_decor_window_porthole") {
+                    Image(uiImage: portholeImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: portholeSide, height: portholeSide)
+                }
+            } else {
+                // Animated sky + aurora + twinkling stars + drifting snow visible through arched window panes
+                CottageWindowSkyView(
+                    atmosphere: atmosphere,
+                    animated: animationsEnabled,
+                    showExtraAurora: layout.wallpaper == "decor_wallpaper_aurora"
+                )
+                .frame(width: width, height: height)
+                .clipShape(CottageArchWindowPaneShape())
+
+                // Painted wooden arched window frame on top of the sky
+                if let winImg = UIImage(named: "scene_window_arch") {
+                    Image(uiImage: winImg)
+                        .resizable()
+                        .scaledToFit()
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.78, green: 0.72, blue: 0.70) : .white)
+                        .frame(width: width, height: height)
+                }
+
+                // Sparkling hanging prism crystal when Arched Sky Window decor item is equipped
+                if layout.window == "decor_window_arch", let crystalImg = UIImage(named: "stk_decor_window_crystal") {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [Palette.cottageGlow.opacity(0.65), Color.clear],
+                                    center: .center,
+                                    startRadius: 1,
+                                    endRadius: width * 0.16
+                                )
+                            )
+                            .frame(width: width * 0.32, height: width * 0.32)
+                        Image(uiImage: crystalImg)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: width * 0.24, height: width * 0.24)
+                    }
+                    .offset(x: -width * 0.14, y: -height * 0.16)
                     .allowsHitTesting(false)
-            } else if layout.window == "decor_window_arch", UIImage(named: "stk_decor_window_crystal") != nil {
-                Image("stk_decor_window_crystal")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: width * 0.20, height: width * 0.20)
-                    .offset(x: -width * 0.14, y: -height * 0.18)
-                    .allowsHitTesting(false)
+                }
             }
         }
         .frame(width: width, height: height)
@@ -307,57 +465,81 @@ struct RoomSceneView: View {
         )
     }
 
-    // MARK: - Mushroom Lamp with Warm Pulsing Glow
+    // MARK: - Warm Table Lamp or Mushroom Lamp with Pulsing Glow
 
     private func mushroomLampAssembly(width: CGFloat, height: CGFloat) -> some View {
         let isWarmPhase = atmosphere.phase == .evening || atmosphere.phase == .night || atmosphere.phase == .dawn
-        let hasExtraLamp = equippedItem(for: .lamp) != nil
-        let baseOpacity = (isWarmPhase ? 0.96 : 0.68) + (hasExtraLamp ? 0.08 : 0) + (lampBoost ? 0.14 : 0)
-        let haloScale: CGFloat = (lampPulse ? 1.11 : 0.94) * (lampBoost ? 1.12 : 1.0)
+        let customLampItem = equippedItem(for: .lamp)
+        let hasExtraLamp = customLampItem != nil
+        let isAuroraWall = layout.wallpaper == "decor_wallpaper_aurora"
+        let isNocturnal = colorScheme == .dark
+        let baseOpacity = (isWarmPhase || isAuroraWall || isNocturnal ? 0.98 : 0.72) + (hasExtraLamp ? 0.12 : 0) + (lampBoost ? 0.14 : 0)
+        let haloScale: CGFloat = (lampPulse ? 1.12 : 0.95) * (lampBoost ? 1.12 : 1.0) * (hasExtraLamp ? 1.08 : 1.0) * (isNocturnal ? 1.08 : 1.0)
 
         return Button {
             PeelHaptics.soft(intensity: 0.6, quietMode: quietMode)
             PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
                 lampBoost.toggle()
             }
-            onLampTap?()
+            if !isPreviewStage {
+                onLampTap?()
+            }
         } label: {
             ZStack {
-                // Soft warm radial cottage glow halo behind mushroom cap
+                // Soft warm radial cottage glow halo behind lamp shade
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
                                 Palette.cottageGlow.opacity(min(1.0, baseOpacity)),
-                                Palette.fish.opacity(min(0.45, baseOpacity * 0.32)),
-                                Palette.cottageGlow.opacity(min(0.55, baseOpacity * 0.35)),
+                                Palette.fish.opacity(min(0.54, baseOpacity * 0.40)),
+                                Palette.butterSoft.opacity(min(0.58, baseOpacity * 0.36)),
                                 Color.clear
                             ],
                             center: .center,
-                            startRadius: width * 0.06,
-                            endRadius: width * 1.28
+                            startRadius: width * 0.05,
+                            endRadius: width * 1.32
                         )
                     )
-                    .frame(width: width * 2.55, height: width * 2.55)
+                    .frame(width: width * 2.65, height: width * 2.65)
                     .scaleEffect(haloScale)
                     .offset(y: -height * 0.22)
                     .allowsHitTesting(false)
 
-                if let lampImg = UIImage(named: "scene_lamp_mushroom") {
+                if let lampItem = customLampItem, let warmLampImg = UIImage(named: lampItem.assetKey) {
+                    // Keep the 3-legged wooden stool base from scene_lamp_mushroom and perch the painted Warm Table Lamp on top
+                    if let stoolBase = UIImage(named: "scene_lamp_mushroom") {
+                        Image(uiImage: stoolBase)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: width, height: height)
+                            .mask(
+                                VStack(spacing: 0) {
+                                    Color.clear.frame(height: height * 0.56)
+                                    LinearGradient(
+                                        colors: [Color.clear, Palette.ink],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                    .frame(height: height * 0.04)
+                                    Palette.ink
+                                }
+                            )
+                            .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 3)
+                    }
+
+                    Image(uiImage: warmLampImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: width * 1.12, height: width * 1.12)
+                        .offset(y: -height * 0.12)
+                        .shadow(color: Palette.shadow.opacity(0.16), radius: 4, y: 2)
+                } else if let lampImg = UIImage(named: "scene_lamp_mushroom") {
                     Image(uiImage: lampImg)
                         .resizable()
                         .scaledToFit()
                         .frame(width: width, height: height)
                         .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 3)
-                }
-
-                if hasExtraLamp, UIImage(named: "stk_decor_slot_lantern") != nil {
-                    Image("stk_decor_slot_lantern")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: width * 0.34, height: width * 0.34)
-                        .offset(x: width * 0.36, y: -height * 0.55)
-                        .allowsHitTesting(false)
                 }
             }
             .frame(width: max(44, width), height: max(44, height))
@@ -367,73 +549,106 @@ struct RoomSceneView: View {
         .accessibilityLabel(app.text("cottage.a11y.lamp"))
     }
 
-    // MARK: - Wall Shelf & Tappable Miniature Mood Jar
+    // MARK: - Wall Shelf & Tappable Miniature Mood Jar / Display Shelf
 
     private func shelfAndJarAssembly(shelfW: CGFloat, shelfH: CGFloat, jarW: CGFloat, jarH: CGFloat) -> some View {
-        ZStack(alignment: .bottom) {
-            // Wooden bracket shelf flipped horizontally to match right-wall perspective
-            if let shelfImg = UIImage(named: "scene_wall_shelf") {
-                Image(uiImage: shelfImg)
-                    .resizable()
-                    .scaledToFit()
-                    .scaleEffect(x: -1, y: 1)
-                    .frame(width: shelfW, height: shelfH)
-                    .shadow(color: Palette.shadow.opacity(0.12), radius: 4, y: 2)
-            }
+        let customShelfItem = equippedItem(for: .shelf)
 
-            // Optional equipped shelf charm sitting beside the mood jar
-            if equippedItem(for: .shelf) != nil, UIImage(named: "stk_decor_slot_aurora_charm") != nil {
-                Image("stk_decor_slot_aurora_charm")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: jarW * 0.62, height: jarW * 0.62)
-                    .offset(x: shelfW * 0.24, y: -shelfH * 0.56)
-                    .allowsHitTesting(false)
-            }
+        return ZStack(alignment: .bottom) {
+            if let shelfItem = customShelfItem, let customShelfImg = UIImage(named: shelfItem.assetKey) {
+                Button {
+                    guard !isPreviewStage else { return }
+                    PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
+                    onOpenMoodJar?()
+                } label: {
+                    ZStack(alignment: .bottom) {
+                        Image(uiImage: customShelfImg)
+                            .resizable()
+                            .scaledToFit()
+                            .scaleEffect(x: -1, y: 1)
+                            .frame(width: shelfW * 1.28, height: shelfW * 1.28)
+                            .shadow(color: Palette.shadow.opacity(0.15), radius: 4, y: 2)
 
-            // Tappable miniature glass Mood Jar holding tiny recorded mood stickers
-            Button {
-                PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
-                onOpenMoodJar?()
-            } label: {
-                MiniShelfMoodJar(moodIDs: recentMonthMoodIDs, width: jarW, height: jarH)
+                        if let charmImg = UIImage(named: "stk_decor_slot_aurora_charm") {
+                            Image(uiImage: charmImg)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: jarW * 0.58, height: jarW * 0.58)
+                                .offset(x: shelfW * 0.34, y: jarH * 0.14)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(StickerPressStyle())
+                .disabled(isPreviewStage)
+                .flightAnchor(.moodJar)
+                .offset(y: -shelfH * 0.04)
+                .accessibilityLabel(app.text("cottage.a11y.moodJar"))
+            } else {
+                // Default wooden bracket shelf flipped horizontally to match right-wall perspective
+                if let shelfImg = UIImage(named: "scene_wall_shelf") {
+                    Image(uiImage: shelfImg)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(x: -1, y: 1)
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.78, green: 0.72, blue: 0.70) : .white)
+                        .frame(width: shelfW, height: shelfH)
+                        .shadow(color: Palette.shadow.opacity(0.12), radius: 4, y: 2)
+                }
+
+                // Tappable miniature glass Mood Jar holding tiny recorded mood stickers
+                Button {
+                    guard !isPreviewStage else { return }
+                    PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
+                    onOpenMoodJar?()
+                } label: {
+                    MiniShelfMoodJar(moodIDs: recentMonthMoodIDs, width: jarW, height: jarH)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(StickerPressStyle())
+                .disabled(isPreviewStage)
+                .flightAnchor(.moodJar)
+                .offset(x: -shelfW * 0.06, y: -shelfH * 0.45)
+                .accessibilityLabel(app.text("cottage.a11y.moodJar"))
             }
-            .buttonStyle(StickerPressStyle())
-            .flightAnchor(.moodJar)
-            .offset(x: -shelfW * 0.06, y: -shelfH * 0.45)
-            .accessibilityLabel(app.text("cottage.a11y.moodJar"))
         }
         .frame(width: max(shelfW, 44), height: shelfH + jarH * 0.72, alignment: .bottom)
     }
 
-    // MARK: - Slanted Writing Desk (Tappable -> Compose)
+    // MARK: - Slanted Writing Desk (Birch Desk w/ Quill or Classic Oak Desk -> Tappable Compose)
 
     private func deskAssembly(width: CGFloat, height: CGFloat) -> some View {
-        Button {
+        let customDeskItem = equippedItem(for: .desk)
+
+        return Button {
+            guard !isPreviewStage else { return }
             PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
             onOpenCompose?()
         } label: {
             ZStack {
-                if let deskImg = UIImage(named: "scene_desk_journal") {
+                if let deskItem = customDeskItem, let birchImg = UIImage(named: deskItem.assetKey) {
+                    Image(uiImage: birchImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: width * 1.18, height: height * 1.18)
+                        .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 3)
+                } else if let deskImg = UIImage(named: "scene_desk_journal") {
                     Image(uiImage: deskImg)
                         .resizable()
                         .scaledToFit()
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.80, green: 0.74, blue: 0.72) : .white)
                         .frame(width: width, height: height)
                         .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 3)
-                }
-
-                if equippedItem(for: .desk) != nil {
-                    StickerImageView(asset: .toolPrompt, size: CGSize(width: width * 0.22, height: width * 0.22), tiltDegrees: 8)
-                        .offset(x: width * 0.28, y: -height * 0.14)
-                        .allowsHitTesting(false)
                 }
             }
             .frame(width: max(44, width), height: max(44, height))
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle())
+        .disabled(isPreviewStage)
         .accessibilityLabel(app.text("cottage.a11y.desk"))
     }
 
@@ -441,6 +656,7 @@ struct RoomSceneView: View {
 
     private func doorAssembly(width: CGFloat, height: CGFloat) -> some View {
         Button {
+            guard !isPreviewStage else { return }
             PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
             onOpenDoor?()
         } label: {
@@ -449,11 +665,12 @@ struct RoomSceneView: View {
                     Image(uiImage: doorImg)
                         .resizable()
                         .scaledToFit()
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.78, green: 0.72, blue: 0.70) : .white)
                         .frame(width: width, height: height)
                         .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: -2, y: 2)
                 }
 
-                if hasUnreadMail {
+                if hasUnreadMail && !isPreviewStage {
                     Circle()
                         .fill(Palette.coral)
                         .overlay(Circle().strokeBorder(Palette.paperCream, lineWidth: 1.8))
@@ -466,37 +683,34 @@ struct RoomSceneView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle())
+        .disabled(isPreviewStage)
         .accessibilityLabel(app.text("cottage.a11y.door"))
     }
 
-    // MARK: - Knitted Sage Rug
+    // MARK: - Woven Cream Rug or Knitted Sage Rug
 
     private func rugLayer(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            if let rugImg = UIImage(named: "scene_rug_sage") {
+        let customRugItem = equippedItem(for: .rug)
+
+        return ZStack {
+            if let rugItem = customRugItem, let creamRugImg = UIImage(named: rugItem.assetKey) {
+                Image(uiImage: creamRugImg)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: width * 1.08, height: width * 1.08)
+                    .frame(width: width, height: height)
+                    .shadow(color: Palette.shadow.opacity(0.15), radius: 6, y: 3)
+            } else if let rugImg = UIImage(named: "scene_rug_sage") {
                 Image(uiImage: rugImg)
                     .resizable()
                     .scaledToFit()
+                    .colorMultiply(colorScheme == .dark ? Color(red: 0.82, green: 0.80, blue: 0.80) : .white)
                     .frame(width: width, height: height)
                     .shadow(color: Palette.shadow.opacity(0.14), radius: 6, y: 3)
             } else {
                 Ellipse()
                     .fill(Palette.sageSoft)
                     .frame(width: width, height: height)
-            }
-
-            if layout.slots[RoomSlot.rug.rawValue] == "decor_rug_cream" {
-                Ellipse()
-                    .fill(Palette.paperCream.opacity(0.32))
-                    .frame(width: width * 0.88, height: height * 0.80)
-                    .overlay(
-                        Ellipse()
-                            .strokeBorder(
-                                Palette.stitchLine.opacity(0.65),
-                                style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
-                            )
-                            .frame(width: width * 0.80, height: height * 0.70)
-                    )
             }
         }
         .allowsHitTesting(false)
@@ -575,21 +789,23 @@ struct RoomSceneView: View {
                 penguinState: app.penguin.state,
                 baseState: resolvedPipBaseState,
                 size: size,
-                allowDrag: true,
-                allowWander: overrideAnimState == nil,
+                allowDrag: !isPreviewStage,
+                allowWander: !isPreviewStage && overrideAnimState == nil,
                 wanderRange: wanderRange,
                 speechBubble: nil,
                 showGroundShadow: true,
                 onTap: onPet,
-                onPetTick: onPetTick,
-                onDrop: onDrop
+                onPetTick: isPreviewStage ? nil : onPetTick,
+                onDrop: isPreviewStage ? nil : onDrop
             )
             .overlay {
-                Color.clear
-                    .frame(width: 22, height: 22)
-                    .offset(y: -size * 0.14)
-                    .flightAnchor(.penguinMouth)
-                    .allowsHitTesting(false)
+                if !isPreviewStage {
+                    Color.clear
+                        .frame(width: 22, height: 22)
+                        .offset(y: -size * 0.14)
+                        .flightAnchor(.penguinMouth)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
@@ -702,19 +918,22 @@ struct CottageArchWindowPaneShape: Shape {
 // MARK: - Live Animated 4-Phase Sky, Aurora Ribbons & Drifting Snow
 
 struct CottageWindowSkyView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let atmosphere: WorldAtmosphere
     let animated: Bool
     var showExtraAurora: Bool = false
 
     private var showsAurora: Bool {
         showExtraAurora
+            || colorScheme == .dark
             || atmosphere.weather == .aurora
             || atmosphere.phase == .night
             || atmosphere.phase == .evening
     }
 
     private var showsStars: Bool {
-        atmosphere.phase == .night
+        colorScheme == .dark
+            || atmosphere.phase == .night
             || atmosphere.phase == .evening
             || atmosphere.phase == .dawn
             || atmosphere.weather == .sparkles
@@ -775,13 +994,23 @@ struct CottageWindowSkyView: View {
                 snowDrift.addLine(to: CGPoint(x: size.width, y: size.height))
                 snowDrift.addLine(to: CGPoint(x: 0, y: size.height))
                 snowDrift.closeSubpath()
-                context.fill(snowDrift, with: .color(Palette.paperCream.opacity(0.92)))
+                let snowColor = colorScheme == .dark
+                    ? Color(red: 0.84, green: 0.89, blue: 0.96).opacity(0.78)
+                    : Palette.paperCream.opacity(0.92)
+                context.fill(snowDrift, with: .color(snowColor))
             }
         }
         .allowsHitTesting(false)
     }
 
     private var skyColors: [Color] {
+        if colorScheme == .dark {
+            return [
+                Color(red: 0.07, green: 0.10, blue: 0.20),
+                Color(red: 0.16, green: 0.15, blue: 0.30),
+                Color(red: 0.12, green: 0.24, blue: 0.34)
+            ]
+        }
         switch atmosphere.phase {
         case .dawn:
             return [
@@ -907,5 +1136,180 @@ struct CottageWindowSkyView: View {
             let flake = Path(ellipseIn: CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2))
             context.fill(flake, with: .color(Palette.stickerWhite.opacity(i % 4 == 0 ? 0.88 : 0.65)))
         }
+    }
+}
+
+// MARK: - RoomPresetBuilder (Shared Try-On & Debug Route Preset Resolver)
+
+enum RoomPresetBuilder {
+    static func isSameLayout(_ lhs: PenguinRoomLayout, _ rhs: PenguinRoomLayout) -> Bool {
+        lhs.wallpaper == rhs.wallpaper
+            && lhs.floor == rhs.floor
+            && lhs.window == rhs.window
+            && lhs.slots == rhs.slots
+    }
+
+    static func layout(for rawPreset: String, base: PenguinRoomLayout, catalog: [ShopItem]) -> PenguinRoomLayout? {
+        let key = rawPreset.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+
+        var next = base
+        switch key {
+        case "default", "classic", "reset":
+            return PenguinRoomLayout()
+
+        case "aurora", "bundle_aurora_cottage", "bundle_aurora_room":
+            if let bundle = catalog.first(where: { $0.id == "bundle_aurora_cottage" }),
+               RoomLayoutHelper.applyThemeSet(bundle: bundle, catalog: catalog, into: &next) > 0 {
+                return next
+            }
+            next.wallpaper = "decor_wallpaper_aurora"
+            next.floor = "decor_floor_ice"
+            next.window = "decor_window_arch"
+            next.slots[RoomSlot.lamp.rawValue] = "decor_lamp_warm"
+            next.slots[RoomSlot.shelf.rawValue] = "decor_shelf_jar"
+            return next
+
+        case "aurora_porthole", "showcase", "all":
+            next.wallpaper = "decor_wallpaper_aurora"
+            next.floor = "decor_floor_ice"
+            next.window = "decor_window_porthole"
+            next.slots[RoomSlot.rug.rawValue] = "decor_rug_cream"
+            next.slots[RoomSlot.desk.rawValue] = "decor_desk_birch"
+            next.slots[RoomSlot.lamp.rawValue] = "decor_lamp_warm"
+            next.slots[RoomSlot.shelf.rawValue] = "decor_shelf_jar"
+            next.slots[RoomSlot.plant.rawValue] = "decor_plant_fern"
+            return next
+
+        case "hygge", "cozy", "bundle_woodland_hygge", "bundle_cozy_study":
+            if let bundle = catalog.first(where: { $0.id == "bundle_woodland_hygge" }),
+               RoomLayoutHelper.applyThemeSet(bundle: bundle, catalog: catalog, into: &next) > 0 {
+                return next
+            }
+            next.wallpaper = "decor_wallpaper_cozy_wood"
+            next.floor = "decor_floor_oak"
+            next.window = "decor_window_porthole"
+            next.slots[RoomSlot.rug.rawValue] = "decor_rug_cream"
+            next.slots[RoomSlot.desk.rawValue] = "decor_desk_birch"
+            next.slots[RoomSlot.plant.rawValue] = "decor_plant_fern"
+            return next
+
+        case "porthole":
+            next.window = "decor_window_porthole"
+            return next
+
+        default:
+            if let item = catalog.first(where: { $0.id.lowercased() == key }) {
+                if item.kind == .bundle, RoomLayoutHelper.applyThemeSet(bundle: item, catalog: catalog, into: &next) > 0 {
+                    return next
+                } else if let slot = RoomLayoutHelper.slot(for: item) {
+                    RoomLayoutHelper.equip(itemID: item.id, slot: slot, into: &next)
+                    return next
+                }
+            }
+            return nil
+        }
+    }
+}
+
+// MARK: - Unified Seamless Cottage Pip Speech Bubble (Points Directly Toward Pip on Rug)
+
+struct CottagePipSpeechBubble: View {
+    let text: String
+    var tailHorizontalFraction: CGFloat = 0.50
+
+    private let tailHeight: CGFloat = 12
+
+    var body: some View {
+        let shape = UnifiedPipBubbleShape(
+            cornerRadius: 16,
+            tailWidth: 16,
+            tailHeight: tailHeight,
+            tailXFraction: tailHorizontalFraction
+        )
+
+        Text(text)
+            .font(PeelTypography.bubbleText)
+            .foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 8 + tailHeight)
+            .background {
+                shape
+                    .fill(Palette.paperCream.opacity(0.96))
+                    .overlay(
+                        shape.stroke(Palette.ink.opacity(0.45), lineWidth: 1.15)
+                    )
+                    .shadow(color: Palette.shadow.opacity(0.16), radius: 6, y: 2.5)
+            }
+    }
+}
+
+private struct UnifiedPipBubbleShape: Shape {
+    let cornerRadius: CGFloat
+    let tailWidth: CGFloat
+    let tailHeight: CGFloat
+    let tailXFraction: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let bodyMaxY = max(cornerRadius * 2, rect.maxY - tailHeight)
+        let r = min(cornerRadius, min(rect.width * 0.45, bodyMaxY * 0.45))
+        let clampedFrac = min(0.78, max(0.22, tailXFraction))
+        let tailCenterX = rect.minX + rect.width * clampedFrac
+        let halfTail = min(tailWidth * 0.5, max(4, (rect.width - r * 2) * 0.35))
+        let tailLeftX = max(rect.minX + r + 2, tailCenterX - halfTail)
+        let tailRightX = min(rect.maxX - r - 2, tailCenterX + halfTail)
+        let tipX = tailCenterX + 1.5
+        let tipY = rect.maxY
+
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addArc(
+            center: CGPoint(x: rect.maxX - r, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        p.addLine(to: CGPoint(x: rect.maxX, y: bodyMaxY - r))
+        p.addArc(
+            center: CGPoint(x: rect.maxX - r, y: bodyMaxY - r),
+            radius: r,
+            startAngle: .degrees(0),
+            endAngle: .degrees(90),
+            clockwise: false
+        )
+        // Bottom edge right -> pointer tail -> bottom edge left (single seamless contour!)
+        p.addLine(to: CGPoint(x: tailRightX, y: bodyMaxY))
+        p.addQuadCurve(
+            to: CGPoint(x: tipX, y: tipY),
+            control: CGPoint(x: tailRightX - 2, y: bodyMaxY + tailHeight * 0.58)
+        )
+        p.addQuadCurve(
+            to: CGPoint(x: tailLeftX, y: bodyMaxY),
+            control: CGPoint(x: tailLeftX + 2.5, y: bodyMaxY + tailHeight * 0.52)
+        )
+        p.addLine(to: CGPoint(x: rect.minX + r, y: bodyMaxY))
+        p.addArc(
+            center: CGPoint(x: rect.minX + r, y: bodyMaxY - r),
+            radius: r,
+            startAngle: .degrees(90),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addArc(
+            center: CGPoint(x: rect.minX + r, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
+        p.closeSubpath()
+        return p
     }
 }

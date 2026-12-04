@@ -120,6 +120,7 @@ struct PenguinCottageProfileSheet: View {
     var onOpenEvent: () -> Void
 
     @State private var showRename = false
+    @State private var showShareOutfit = false
 
     private var progress: PenguinLevelProgress { app.penguin.levelProgress }
     private var hunger: Int { app.penguin.currentHunger }
@@ -263,6 +264,17 @@ struct PenguinCottageProfileSheet: View {
                             onOpenWardrobe()
                         }
                     }
+
+                    StitchedPillButton(role: .warm, fullWidth: true, compact: true) {
+                        PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
+                        showShareOutfit = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.subheadline.weight(.semibold))
+                            Text(app.text("cottage.profile.shareOutfit"))
+                        }
+                    }
                 }
                 .padding(20)
             }
@@ -280,6 +292,9 @@ struct PenguinCottageProfileSheet: View {
             }
             .sheet(isPresented: $showRename) {
                 PenguinRenameSheet()
+            }
+            .sheet(isPresented: $showShareOutfit) {
+                ShareCardSheet(initialKind: .weekOutfit)
             }
         }
         .presentationDetents([.medium, .large])
@@ -368,7 +383,11 @@ struct PenguinFeedSheet: View {
     @State private var isFeeding = false
     @State private var chewImpulseToken = 0
     @State private var resetPoseTask: Task<Void, Never>?
+    @State private var toastResetTask: Task<Void, Never>?
     @State private var sheetFlights = FlightCoordinator()
+    @State private var feedParticles: [FeedCelebrationParticle] = []
+    @State private var floatingGainToast: FeedFloatingGainToast?
+    @State private var showLedger = false
 
     private var foods: [ShopItem] {
         app.commerce.items
@@ -385,13 +404,16 @@ struct PenguinFeedSheet: View {
         NavigationStack {
             ZStack {
                 ScrollView {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
+                        feedBalanceHeaderBar
                         pipFeedStage
                         ForEach(foods) { item in
                             foodRow(item)
                         }
                     }
-                    .padding(20)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
                 }
                 .background {
                     Palette.canvas
@@ -409,20 +431,41 @@ struct PenguinFeedSheet: View {
             .navigationTitle(app.text("penguin.feed.open"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    FishChip(amount: app.commerce.balance) { app.showLedger = true }
-                }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showLedger) {
+                FishLedgerView()
             }
             .onAppear {
                 activeAnimState = PenguinAnimState.from(mood: app.penguin.currentMood)
             }
             .onDisappear {
                 resetPoseTask?.cancel()
+                toastResetTask?.cancel()
             }
         }
+    }
+
+    private var feedBalanceHeaderBar: some View {
+        HStack(spacing: 10) {
+            Text(app.text("cottage.balanceLabel"))
+                .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                .foregroundStyle(Palette.inkSecondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            FishChip(amount: app.commerce.balance) {
+                showLedger = true
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Palette.paperCream.opacity(0.92), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1))
     }
 
     private var pipFeedStage: some View {
@@ -455,6 +498,24 @@ struct PenguinFeedSheet: View {
                             .frame(width: 20, height: 20)
                             .offset(y: -18)
                             .flightAnchor(.penguinMouth)
+                    }
+
+                    // Hand-drawn coral heart & gold star particles rising gently above Pip
+                    ForEach(feedParticles) { particle in
+                        FeedCelebrationParticleView(particle: particle)
+                            .allowsHitTesting(false)
+                    }
+
+                    // "+Hunger / +XP" floating stationery pill toast near Pip
+                    if let toast = floatingGainToast {
+                        FeedGainPillToastView(
+                            text: toast.text,
+                            animateFloat: !reduceMotion && !quietMode
+                        )
+                        .id(toast.id)
+                        .offset(y: -56)
+                        .transition(.scale(scale: 0.86).combined(with: .opacity))
+                        .allowsHitTesting(false)
                     }
                 }
 
@@ -494,19 +555,23 @@ struct PenguinFeedSheet: View {
                 Text(item.title(language: app.languageCode))
                     .font(PeelTypography.cardTitle)
                     .foregroundStyle(Palette.ink)
-                Text(item.detail(language: app.languageCode))
-                    .font(PeelTypography.caption)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("+\(meta.hungerGain) \(app.text("penguin.hunger.label")) · +\(meta.affectionGain) XP")
-                    .font(PeelTypography.body(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Palette.waxSage)
+                let detail = item.detail(language: app.languageCode)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("+\(meta.hungerGain) \(app.text("penguin.hunger.label")) · +\(meta.affectionGain) XP")
+                        .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.waxSage)
+                }
             }
 
             Spacer(minLength: 8)
 
             StitchedPillButton(role: canUse ? .primary : .cream, compact: true) {
-                feedItem(item, quote: quote, sourceAnchor: anchorID)
+                feedItem(item, owned: owned, quote: quote, sourceAnchor: anchorID)
             } label: {
                 if owned > 0 {
                     Text(app.format("penguin.feed.useOwned", owned))
@@ -518,7 +583,8 @@ struct PenguinFeedSheet: View {
                     }
                 }
             }
-            .disabled(!canUse || isFeeding)
+            .disabled(isFeeding)
+            .opacity(canUse ? 1.0 : 0.72)
         }
         .padding(12)
         .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -529,10 +595,23 @@ struct PenguinFeedSheet: View {
         .shadow(color: Palette.shadow.opacity(0.08), radius: 5, y: 2)
     }
 
-    private func feedItem(_ item: ShopItem, quote: ItemPurchaseQuote, sourceAnchor: FlightAnchorID) {
+    private func feedItem(_ item: ShopItem, owned: Int, quote: ItemPurchaseQuote, sourceAnchor: FlightAnchorID) {
         guard !isFeeding else { return }
+        if owned <= 0 {
+            if quote.block == .proRequired {
+                PeelHaptics.soft(quietMode: quietMode)
+                app.showPaywall = true
+                return
+            }
+            if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
+                PeelHaptics.soft(quietMode: quietMode)
+                app.showToast(app.text("shop.notEnoughFish"))
+                return
+            }
+        }
         isFeeding = true
         PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
+        let meta = PenguinFoodMetadata.parse(from: item.metadataJSON)
 
         Task {
             if let result = await app.penguin.feed(item: item) {
@@ -541,17 +620,30 @@ struct PenguinFeedSheet: View {
                     : UIStickerAsset.badgeFishCoin.rawValue
 
                 let onArrive: () -> Void = {
-                    PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                    let gainLabel = "+\(meta.hungerGain) \(app.text("penguin.hunger.label")) · +\(meta.affectionGain) XP"
+                    PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
                         activeAnimState = .eating
                         reactionLine = app.text(result.lineKey)
+                        floatingGainToast = FeedFloatingGainToast(text: gainLabel)
                     }
                     chewImpulseToken += 1
-                    SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                    SoundPlayer.shared.playSFX(.snackCrunch, quietMode: quietMode)
                     PeelHaptics.celebrate(quietMode: quietMode)
+                    spawnFeedParticles()
                     onFed?(item, result)
 
                     if let level = result.leveledUpTo {
+                        SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
                         app.showToast(app.format("penguin.levelUp", level))
+                    }
+
+                    toastResetTask?.cancel()
+                    toastResetTask = Task {
+                        try? await Task.sleep(for: .milliseconds(1750))
+                        guard !Task.isCancelled else { return }
+                        PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                            floatingGainToast = nil
+                        }
                     }
 
                     resetPoseTask?.cancel()
@@ -561,6 +653,7 @@ struct PenguinFeedSheet: View {
                         PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
                             activeAnimState = .happyBounce
                         }
+                        SoundPlayer.shared.playSFX(.penguinChirp, quietMode: quietMode)
                         try? await Task.sleep(for: .milliseconds(900))
                         guard !Task.isCancelled else { return }
                         PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
@@ -569,7 +662,7 @@ struct PenguinFeedSheet: View {
                     }
                 }
 
-                // Launch flying snack (plus a tiny fish sparkle coin) into Pip's mouth
+                // Launch flying snack into Pip's mouth
                 sheetFlights.launchSticker(
                     asset: flightAsset,
                     from: sourceAnchor,
@@ -578,21 +671,158 @@ struct PenguinFeedSheet: View {
                     onArrive: onArrive
                 )
             } else if quote.block == .insufficientFish {
-                app.showToast(app.text("penguin.feed.needFish"))
+                app.showToast(app.text("shop.notEnoughFish"))
             }
             isFeeding = false
         }
     }
+
+    private func spawnFeedParticles() {
+        guard !reduceMotion && !quietMode else { return }
+        let count = Int.random(in: 4...5)
+        for index in 0..<count {
+            let isStar = index.isMultiple(of: 2) == false
+            let laneOffset = CGFloat(index - (count - 1) / 2) * 24 + CGFloat.random(in: -6...6)
+            let particle = FeedCelebrationParticle(
+                assetName: isStar ? "stk_deco_gold_star" : "stk_deco_coral_heart",
+                startX: laneOffset,
+                startY: CGFloat.random(in: -26 ... -10),
+                riseDistance: CGFloat.random(in: 54...76),
+                swayAmplitude: (index.isMultiple(of: 2) ? 1 : -1) * CGFloat.random(in: 9...16),
+                targetScale: CGFloat.random(in: 0.88...1.16),
+                tiltDegrees: Double.random(in: -16...16),
+                delay: Double(index) * 0.065
+            )
+            feedParticles.append(particle)
+            let id = particle.id
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1350 + index * 70))
+                feedParticles.removeAll { $0.id == id }
+            }
+        }
+    }
 }
 
-// MARK: - PenguinWardrobeSheet
+private struct FeedFloatingGainToast: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+}
+
+private struct FeedCelebrationParticle: Identifiable {
+    let id = UUID()
+    let assetName: String
+    let startX: CGFloat
+    let startY: CGFloat
+    let riseDistance: CGFloat
+    let swayAmplitude: CGFloat
+    let targetScale: CGFloat
+    let tiltDegrees: Double
+    let delay: Double
+}
+
+private struct FeedCelebrationParticleView: View {
+    let particle: FeedCelebrationParticle
+    @State private var risen = false
+    @State private var swayed = false
+
+    var body: some View {
+        Group {
+            if let image = UIImage(named: particle.assetName) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+            } else {
+                StickerArtwork(
+                    name: particle.assetName,
+                    label: "",
+                    tint: particle.assetName.contains("star") ? Palette.butterSoft : Palette.coral
+                )
+                .frame(width: 22, height: 22)
+            }
+        }
+        .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
+        .scaleEffect(risen ? particle.targetScale : 0.36)
+        .rotationEffect(.degrees(particle.tiltDegrees + (swayed ? 11 : -9)))
+        .offset(
+            x: particle.startX + (swayed ? particle.swayAmplitude : -particle.swayAmplitude * 0.35),
+            y: particle.startY - (risen ? particle.riseDistance : 0)
+        )
+        .opacity(risen ? 0.0 : 0.98)
+        .task {
+            if particle.delay > 0 {
+                try? await Task.sleep(for: .seconds(particle.delay))
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.52).repeatCount(2, autoreverses: true)) {
+                swayed = true
+            }
+            withAnimation(.easeOut(duration: 1.08)) {
+                risen = true
+            }
+        }
+    }
+}
+
+private struct FeedGainPillToastView: View {
+    let text: String
+    let animateFloat: Bool
+    @State private var floated = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let heart = UIImage(named: "stk_deco_coral_heart") {
+                Image(uiImage: heart)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+            }
+            Text(text)
+                .font(PeelTypography.body(size: 12.5, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Palette.paperCream.opacity(0.97), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Palette.waxSage.opacity(0.75), lineWidth: 1.2)
+        )
+        .shadow(color: Palette.shadow.opacity(0.16), radius: 5, x: 0, y: 2.5)
+        .offset(y: floated ? -12 : 0)
+        .onAppear {
+            guard animateFloat else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.76)) {
+                floated = true
+            }
+        }
+    }
+}
+
+// MARK: - PenguinWardrobeSheet (With Live Try-On Stage, Balance Bar & Affordability Feedback)
 
 struct PenguinWardrobeSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var selectedSlot: PenguinOutfitSlot = .head
     @State private var isBuying = false
-    @State private var previewBounceToken = 0
+    @State private var previewOutfit: [String: String] = [:]
+    @State private var previewAnimState: PenguinAnimState = .idle
+    @State private var previewSpeech: String?
+    @State private var previewAnimTask: Task<Void, Never>?
+    @State private var showLedger = false
+    @State private var showShareOutfit = false
+
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
+
+    private var isPreviewingChanges: Bool {
+        previewOutfit != app.penguin.state.outfit
+    }
 
     private var slotItems: [ShopItem] {
         app.commerce.items
@@ -613,46 +843,29 @@ struct PenguinWardrobeSheet: View {
     var body: some View {
         let _ = app.commerce.snapshot
         NavigationStack {
-            VStack(spacing: 14) {
-                DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16), seed: 29) {
-                    ZStack {
-                        Ellipse()
-                            .fill(Palette.sageSoft.opacity(0.65))
-                            .frame(width: 140, height: 30)
-                            .offset(y: 52)
-                        PenguinRigView(
-                            state: .happyBounce,
-                            outfitSlots: app.penguin.state.outfit,
-                            stage: app.penguin.levelProgress.stage,
-                            size: 138,
-                            isInteractive: false,
-                            animated: true,
-                            showGroundShadow: true,
-                            impulseToken: previewBounceToken,
-                            squashImpulse: -1.3
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    wardrobeTopBalanceBar
+
+                    wardrobeLivePreviewStage
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        WashiSegmentBar(
+                            selection: $selectedSlot,
+                            items: slotSegmentItems,
+                            style: .paperPill,
+                            quietMode: quietMode
                         )
                     }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    WashiSegmentBar(
-                        selection: $selectedSlot,
-                        items: slotSegmentItems,
-                        style: .paperPill,
-                        quietMode: app.penguin.state.quietMode
-                    )
-                    .padding(.horizontal, 20)
-                }
-
-                ScrollView {
                     VStack(spacing: 10) {
-                        if app.penguin.state.outfit[selectedSlot.rawValue] != nil {
+                        if app.penguin.state.outfit[selectedSlot.rawValue] != nil || previewOutfit[selectedSlot.rawValue] != nil {
                             StitchedPillButton(app.text("penguin.wardrobe.unequip"), role: .cream, fullWidth: true, compact: true) {
-                                app.penguin.equip(slot: selectedSlot, itemID: nil)
-                                previewBounceToken += 1
+                                if app.penguin.state.outfit[selectedSlot.rawValue] != nil {
+                                    app.penguin.equip(slot: selectedSlot, itemID: nil)
+                                }
+                                previewOutfit.removeValue(forKey: selectedSlot.rawValue)
+                                triggerWardrobeReaction(showPreviewLine: isPreviewingChanges)
                             }
                         }
 
@@ -660,9 +873,10 @@ struct PenguinWardrobeSheet: View {
                             outfitRow(item)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 26)
             }
             .background {
                 Palette.canvas
@@ -672,12 +886,218 @@ struct PenguinWardrobeSheet: View {
             .navigationTitle(app.text("cottage.charm.dressUp"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    FishChip(amount: app.commerce.balance) { app.showLedger = true }
-                }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { dismiss() }
                 }
+            }
+            .onAppear {
+                previewOutfit = app.penguin.state.outfit
+            }
+            .onDisappear {
+                previewAnimTask?.cancel()
+            }
+            .sheet(isPresented: $showLedger) {
+                FishLedgerView()
+            }
+            .sheet(isPresented: $showShareOutfit) {
+                ShareCardSheet(initialKind: .weekOutfit)
+            }
+        }
+    }
+
+    private var wardrobeTopBalanceBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                PeelHaptics.soft(quietMode: quietMode)
+                showShareOutfit = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.caption.weight(.bold))
+                    Text(app.text("cottage.profile.shareOutfit"))
+                        .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(Palette.paperCream, in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(StickerPressStyle())
+
+            Spacer(minLength: 6)
+
+            FishChip(amount: app.commerce.balance) {
+                showLedger = true
+            }
+            .fixedSize()
+        }
+    }
+
+    private var wardrobeLivePreviewStage: some View {
+        ZStack(alignment: .top) {
+            DeckledPaperCard(
+                fill: Palette.paperCream,
+                padding: EdgeInsets(top: 16, leading: 14, bottom: 14, trailing: 14),
+                grainOpacity: 0.055,
+                seed: 29
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.text("cottage.wardrobe.stageTitle"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+
+                            wardrobePreviewBadge
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if isPreviewingChanges {
+                            StitchedPillButton(
+                                app.text("world.decor.resetPreview"),
+                                role: .cream,
+                                compact: true
+                            ) {
+                                resetWardrobePreview()
+                            }
+                        }
+                    }
+
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Palette.butterSoft.opacity(0.42),
+                                        Palette.sageSoft.opacity(0.32)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+
+                        Ellipse()
+                            .fill(Palette.sageSoft.opacity(0.75))
+                            .frame(width: 148, height: 34)
+                            .offset(y: 52)
+
+                        InteractivePenguinView(
+                            baseState: previewAnimState,
+                            outfitSlots: previewOutfit,
+                            stage: app.penguin.levelProgress.stage,
+                            size: 138,
+                            allowDrag: false,
+                            allowWander: false,
+                            speechBubble: previewSpeech,
+                            showGroundShadow: true,
+                            onTap: {
+                                triggerWardrobeReaction(showPreviewLine: isPreviewingChanges)
+                            }
+                        )
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 176)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(
+                                isPreviewingChanges ? Palette.lavender.opacity(0.85) : Palette.stitchLine.opacity(0.6),
+                                lineWidth: isPreviewingChanges ? 1.5 : 1.0
+                            )
+                    )
+
+                    Text(app.format("cottage.wardrobe.previewHint", app.penguin.displayName))
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            WashiTapeStrip(
+                style: isPreviewingChanges ? .lavender : .sageGrid,
+                width: 92,
+                height: 18,
+                rotationDegrees: -1.6
+            )
+            .offset(y: -8)
+            .allowsHitTesting(false)
+        }
+        .padding(.top, 4)
+    }
+
+    private var wardrobePreviewBadge: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(isPreviewingChanges ? Palette.lavender : Palette.waxSage)
+                .frame(width: 7, height: 7)
+            Text(app.text(isPreviewingChanges ? "cottage.wardrobe.previewBadge" : "cottage.wardrobe.currentBadge"))
+                .font(PeelTypography.body(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            (isPreviewingChanges ? Palette.lavenderSoft : Palette.sageSoft).opacity(0.78),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    (isPreviewingChanges ? Palette.lavender : Palette.waxSage).opacity(0.55),
+                    lineWidth: 0.85
+                )
+        )
+    }
+
+    private func toggleOutfitPreview(_ item: ShopItem) {
+        let slotKey = selectedSlot.rawValue
+        let savedID = app.penguin.state.outfit[slotKey]
+        let currentlyPreviewed = previewOutfit[slotKey] == item.id
+
+        PeelHaptics.selection(quietMode: quietMode)
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            if currentlyPreviewed && savedID != item.id {
+                if let savedID {
+                    previewOutfit[slotKey] = savedID
+                } else {
+                    previewOutfit.removeValue(forKey: slotKey)
+                }
+            } else {
+                previewOutfit[slotKey] = item.id
+            }
+        }
+        triggerWardrobeReaction(showPreviewLine: previewOutfit != app.penguin.state.outfit)
+    }
+
+    private func resetWardrobePreview() {
+        PeelHaptics.soft(quietMode: quietMode)
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            previewOutfit = app.penguin.state.outfit
+            previewSpeech = nil
+            previewAnimState = .idle
+        }
+    }
+
+    private func triggerWardrobeReaction(showPreviewLine: Bool) {
+        previewAnimTask?.cancel()
+        PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            previewAnimState = .happyBounce
+            previewSpeech = showPreviewLine ? app.text("cottage.wardrobe.previewSpeech") : nil
+        }
+        previewAnimTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
+                previewAnimState = .idle
+                previewSpeech = nil
             }
         }
     }
@@ -685,68 +1105,119 @@ struct PenguinWardrobeSheet: View {
     private func outfitRow(_ item: ShopItem) -> some View {
         let owned = app.commerce.quantity(of: item.id) > 0
         let equipped = app.penguin.state.outfit[selectedSlot.rawValue] == item.id
+        let previewEquipped = previewOutfit[selectedSlot.rawValue] == item.id
+        let isPreviewingThisItem = previewEquipped && !equipped
         let quote = app.commerce.quote(for: item, quantity: 1)
+        let unaffordable = !owned && (app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish)
+
+        let rowFill: Color = {
+            if equipped { return Palette.sageSoft.opacity(0.65) }
+            if isPreviewingThisItem { return Palette.lavenderSoft.opacity(0.45) }
+            return Palette.paperCream
+        }()
+
+        let rowBorder: Color = {
+            if equipped { return Palette.waxSage }
+            if isPreviewingThisItem { return Palette.lavender.opacity(0.85) }
+            return Palette.stitchLine.opacity(0.6)
+        }()
 
         return HStack(spacing: 12) {
-            StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.lavenderSoft)
-                .frame(width: 52, height: 52)
+            Button {
+                toggleOutfitPreview(item)
+            } label: {
+                HStack(spacing: 12) {
+                    StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.lavenderSoft)
+                        .frame(width: 52, height: 52)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title(language: app.languageCode))
-                    .font(PeelTypography.cardTitle)
-                    .foregroundStyle(Palette.ink)
-                Text(item.detail(language: app.languageCode))
-                    .font(PeelTypography.caption)
-                    .foregroundStyle(Palette.inkSecondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title(language: app.languageCode))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading)
+                        Text(item.detail(language: app.languageCode))
+                            .font(PeelTypography.caption)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
 
             if equipped {
                 Text(app.text("penguin.equipped"))
                     .font(PeelTypography.body(size: 12.5, weight: .semibold))
                     .foregroundStyle(Palette.waxSage)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .frame(minHeight: 44)
             } else if owned {
                 StitchedPillButton(app.text("penguin.equip"), role: .sage, compact: true) {
                     app.penguin.equip(slot: selectedSlot, itemID: item.id)
-                    previewBounceToken += 1
-                    PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
+                    previewOutfit[selectedSlot.rawValue] = item.id
+                    PeelHaptics.soft(quietMode: quietMode)
+                    triggerWardrobeReaction(showPreviewLine: false)
                 }
             } else {
-                StitchedPillButton(role: .primary, compact: true) {
-                    guard !isBuying else { return }
-                    isBuying = true
-                    Task {
-                        let result = await app.commerce.purchase(item: item, quantity: 1)
-                        if result.canPurchase {
-                            app.penguin.equip(slot: selectedSlot, itemID: item.id)
-                            previewBounceToken += 1
-                            PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
-                        } else if result.block == .proRequired {
-                            app.showPaywall = true
-                        } else if result.block == .insufficientFish {
-                            app.showToast(app.text("penguin.feed.needFish"))
+                HStack(spacing: 6) {
+                    StitchedPillButton(
+                        app.text(isPreviewingThisItem ? "cottage.wardrobe.tryingOn" : "cottage.wardrobe.tryOn"),
+                        role: isPreviewingThisItem ? .warm : .cream,
+                        compact: true
+                    ) {
+                        toggleOutfitPreview(item)
+                    }
+
+                    StitchedPillButton(role: unaffordable ? .cream : .primary, compact: true) {
+                        buyOutfitItem(item, quote: quote)
+                    } label: {
+                        HStack(spacing: 4) {
+                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 15, height: 15))
+                            Text("\(quote.totalPrice)")
+                                .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
                         }
-                        isBuying = false
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 16, height: 16))
-                        Text("\(quote.totalPrice)")
-                            .font(PeelTypography.fishDigits(size: 14, weight: .bold))
-                    }
+                    .disabled(isBuying)
+                    .opacity(unaffordable ? 0.78 : 1.0)
                 }
-                .disabled(!quote.canPurchase || isBuying)
             }
         }
         .padding(12)
-        .background(equipped ? Palette.sageSoft.opacity(0.65) : Palette.paperCream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(rowFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(equipped ? Palette.waxSage : Palette.stitchLine.opacity(0.6), lineWidth: 1)
+                .strokeBorder(rowBorder, lineWidth: isPreviewingThisItem ? 1.4 : 1)
         )
+    }
+
+    private func buyOutfitItem(_ item: ShopItem, quote: ItemPurchaseQuote) {
+        guard !isBuying else { return }
+        if quote.block == .proRequired {
+            PeelHaptics.soft(quietMode: quietMode)
+            app.showPaywall = true
+            return
+        }
+        if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
+            PeelHaptics.soft(quietMode: quietMode)
+            app.showToast(app.text("shop.notEnoughFish"))
+            return
+        }
+        isBuying = true
+        Task {
+            let result = await app.commerce.purchase(item: item, quantity: 1)
+            if result.canPurchase || result.status == "already_owned" {
+                app.penguin.equip(slot: selectedSlot, itemID: item.id)
+                previewOutfit[selectedSlot.rawValue] = item.id
+                PeelHaptics.celebrate(quietMode: quietMode)
+                triggerWardrobeReaction(showPreviewLine: false)
+            } else if result.block == .proRequired {
+                app.showPaywall = true
+            } else if result.block == .insufficientFish {
+                app.showToast(app.text("shop.notEnoughFish"))
+            }
+            isBuying = false
+        }
     }
 }
 

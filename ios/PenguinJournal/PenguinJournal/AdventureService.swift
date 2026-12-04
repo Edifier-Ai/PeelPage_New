@@ -17,7 +17,24 @@ enum AdventureService {
         if let hook = notificationHook {
             hook(adventure.returnsAt, title, body)
         } else {
-            scheduleLocalNotification(at: adventure.returnsAt, title: title, body: body)
+            let explicitToggle = UserDefaults.standard.object(forKey: "peel.notify.adventure") as? Bool
+            let isAdventureNotifyEnabled = explicitToggle ?? NotificationScheduler.shared.adventureEnabled
+            if isAdventureNotifyEnabled {
+                let destinationTitle = app.text(landmark.titleKey)
+                let penguinName = app.penguin.displayName
+                let languageCode = app.languageCode
+                let quietMode = app.penguin.state.quietMode
+                let returnsAt = adventure.returnsAt
+                Task { @MainActor in
+                    await NotificationScheduler.shared.scheduleAdventureReturn(
+                        destinationTitle: destinationTitle,
+                        returnsAt: returnsAt,
+                        penguinName: penguinName,
+                        languageCode: languageCode,
+                        quietMode: quietMode
+                    )
+                }
+            }
         }
     }
 
@@ -36,19 +53,10 @@ enum AdventureService {
         app.penguin.state.postcards.append(landmark.id)
         app.penguin.save()
 
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["peel.adventure.return"])
+        NotificationScheduler.shared.cancelAdventureReturn()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [NotificationScheduler.adventureReturnID, "peel.adventure.return"]
+        )
         return (landmark, grant?.delta ?? 0)
-    }
-
-    private static func scheduleLocalNotification(at date: Date, title: String, body: String) {
-        let interval = max(5, date.timeIntervalSinceNow)
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
-        let request = UNNotificationRequest(identifier: "peel.adventure.return", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
     }
 }

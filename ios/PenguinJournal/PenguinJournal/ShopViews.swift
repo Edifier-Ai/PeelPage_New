@@ -30,6 +30,7 @@ enum ShopTab: String, CaseIterable, Identifiable {
 
 struct ShopView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var trySticker: ((String) -> Void)? = nil
@@ -40,6 +41,7 @@ struct ShopView: View {
     @State private var selectedStickerKey: String?
     @State private var unboxingPack: StickerPack?
     @State private var showQuests = false
+    @State private var showLedger = false
     @State private var shopkeeperBounceToken = 0
 
     private var quietMode: Bool { app.penguin.state.quietMode }
@@ -83,7 +85,11 @@ struct ShopView: View {
                 }
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showLedger) {
+            FishLedgerView()
+        }
         .sheet(item: $selectedPack, onDismiss: {
             if let key = selectedStickerKey {
                 selectedStickerKey = nil
@@ -119,14 +125,85 @@ struct ShopView: View {
         .onAppear {
             handleDeepLinkIfNeeded()
         }
+        .onChange(of: app.deepLinkSheet) { _, _ in
+            handleDeepLinkIfNeeded()
+        }
     }
 
     // MARK: - Snowy Wooden Market Stall Header
 
     private var stallHeaderSection: some View {
-        let stallHeight: CGFloat = 212
+        let stallHeight: CGFloat = 198
 
-        return ZStack(alignment: .top) {
+        return VStack(spacing: 4) {
+            // Unified single top action bar (always shows working Close button, zero double NavigationStack chrome)
+            HStack(alignment: .center, spacing: 8) {
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    app.showShop = false
+                    dismiss()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(app.text("common.close"))
+                            .font(PeelTypography.body(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Palette.paperCream.opacity(0.96), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                    .shadow(color: Palette.shadow.opacity(0.10), radius: 3, x: 0, y: 1.5)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(StickerPressStyle())
+                .accessibilityLabel(app.text("common.close"))
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 5) {
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        showQuests = true
+                    } label: {
+                        StickerImageView(asset: .badgeStreak, size: CGSize(width: 24, height: 24))
+                            .frame(width: 36, height: 36)
+                            .background(Palette.paperCream.opacity(0.95), in: Circle())
+                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(StickerPressStyle())
+                    .accessibilityLabel(app.text("progress.quests.title"))
+
+                    if app.commerce.isPro {
+                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
+                    }
+
+                    FishChip(amount: app.commerce.balance) {
+                        showLedger = true
+                    }
+                    .fixedSize()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+
+            // Handwritten stall signboard with dedicated breathing room above the snowy roof & striped canopy
+            Text(app.text("shopv2.stallTitle"))
+                .font(PeelTypography.displayTitle)
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+
             // Snowy wooden stall with live skeletal shopkeeper Pip behind the counter
             ZStack(alignment: .top) {
                 if let stallImage = UIImage(named: "scene_shop_stall") {
@@ -145,7 +222,7 @@ struct ShopView: View {
                 GeometryReader { geo in
                     let h = geo.size.height
                     let counterTopY = h * 0.822
-                    let rigSize = min(max(h * 0.56, 108), 126)
+                    let rigSize = min(max(h * 0.56, 104), 120)
 
                     ZStack(alignment: .top) {
                         Button {
@@ -172,47 +249,7 @@ struct ShopView: View {
                 }
                 .frame(height: stallHeight)
             }
-            .padding(.top, 20)
             .padding(.horizontal, 10)
-
-            // Flanking handwritten display title (left) + quest flame & FishChip (right)
-            HStack(alignment: .top, spacing: 6) {
-                Text(app.text("shopv2.stallTitle"))
-                    .font(PeelTypography.displayTitle)
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .shadow(color: Palette.canvas.opacity(0.85), radius: 3, x: 0, y: 1)
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 4) {
-                    Button {
-                        PeelHaptics.soft(quietMode: quietMode)
-                        showQuests = true
-                    } label: {
-                        StickerImageView(asset: .badgeStreak, size: CGSize(width: 24, height: 24))
-                            .frame(width: 36, height: 36)
-                            .background(Palette.paperCream.opacity(0.95), in: Circle())
-                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(StickerPressStyle())
-                    .accessibilityLabel(app.text("progress.quests.title"))
-
-                    if app.commerce.isPro {
-                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
-                    }
-
-                    FishChip(amount: app.commerce.balance) {
-                        app.showLedger = true
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
         }
     }
 
@@ -242,6 +279,26 @@ struct ShopView: View {
                 quietMode: quietMode
             )
             .padding(.horizontal, 10)
+            .overlay(alignment: .trailing) {
+                if tab != .gacha {
+                    ZStack(alignment: .trailing) {
+                        LinearGradient(
+                            colors: [.clear, Palette.canvas.opacity(0.84), Palette.canvas],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 34)
+
+                        Image(systemName: "chevron.compact.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.inkSecondary.opacity(0.78))
+                            .padding(.trailing, 5)
+                            .offset(y: 4)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
         }
         .padding(.top, -8)
     }
@@ -544,6 +601,18 @@ struct ShopView: View {
     }
 
     private func handleDeepLinkIfNeeded() {
+        if let sheetCmd = app.deepLinkSheet {
+            if sheetCmd == "quests" {
+                app.deepLinkSheet = nil
+                showQuests = true
+            } else if sheetCmd.hasPrefix("shoptab:") {
+                let raw = String(sheetCmd.dropFirst("shoptab:".count))
+                app.deepLinkSheet = nil
+                if let matched = ShopTab(rawValue: raw) {
+                    tab = matched
+                }
+            }
+        }
         guard let targetID = app.deepLinkItemID else { return }
         app.deepLinkItemID = nil
         if let pack = app.commerce.catalog.first(where: { $0.id == targetID || $0.slug == targetID }) {
@@ -572,9 +641,10 @@ struct ShopCard: View {
         ZStack(alignment: .topTrailing) {
             // Crinkle-edge kraft paper pouch base (sized strictly to grid cell width so it never overflows)
             VStack(spacing: 4) {
+                // Static dark ink so bright tan obj_sticker_packet never washes out in Dark Mode
                 Text(pack.title(language: app.languageCode))
                     .font(PeelTypography.handwritten(size: 16.5, relativeTo: .headline, uiStyle: .headline))
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(Color(red: 0.17, green: 0.14, blue: 0.12))
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -670,15 +740,18 @@ private struct CornerPriceTagBadge: View {
     let text: String
 
     var body: some View {
+        let darkKraftInk = Color(red: 0.17, green: 0.14, blue: 0.12)
+        let walnutRim = Color(red: 0.42, green: 0.30, blue: 0.19)
+
         HStack(spacing: 4) {
             Circle()
-                .strokeBorder(Palette.woodDark, lineWidth: 1.2)
-                .background(Circle().fill(Palette.woodDark.opacity(0.22)))
+                .strokeBorder(walnutRim, lineWidth: 1.2)
+                .background(Circle().fill(walnutRim.opacity(0.20)))
                 .frame(width: 6, height: 6)
 
             Text(text)
                 .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(darkKraftInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -689,7 +762,10 @@ private struct CornerPriceTagBadge: View {
             LeftPointingTagShape()
                 .fill(
                     LinearGradient(
-                        colors: [Palette.cottageGlow, Palette.butterSoft],
+                        colors: [
+                            Color(red: 0.99, green: 0.93, blue: 0.76),
+                            Color(red: 0.95, green: 0.85, blue: 0.63)
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -697,7 +773,7 @@ private struct CornerPriceTagBadge: View {
         )
         .overlay(
             LeftPointingTagShape()
-                .stroke(Palette.woodDark.opacity(0.8), lineWidth: 1.2)
+                .stroke(walnutRim.opacity(0.85), lineWidth: 1.2)
         )
         .shadow(color: Palette.shadow.opacity(0.24), radius: 3, x: 0, y: 2)
     }
@@ -871,12 +947,13 @@ struct StickerPackUnboxingModal: View {
 
                 VStack(spacing: 6) {
                     Spacer()
+                    let pouchInk = Color(red: 0.17, green: 0.14, blue: 0.12)
                     Text(pack.title(language: app.languageCode))
                         .font(PeelTypography.sectionTitle)
-                        .foregroundStyle(Palette.ink)
-                    Text("\(pack.items.count) stickers")
+                        .foregroundStyle(pouchInk)
+                    Text(app.format("shopv2.unbox.packCount", pack.items.count))
                         .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
+                        .foregroundStyle(pouchInk.opacity(0.76))
                     Spacer()
                 }
             }
@@ -1257,12 +1334,18 @@ struct ShopItemDetail: View {
                                 showMembership = true
                             }
                         } else {
+                            let unaffordable = app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish
                             StitchedPillButton(
                                 quote.totalPrice == 0 ? app.text("shop.free") : app.format("progress.shop.buyCount", quote.totalPrice),
-                                role: .primary,
+                                role: unaffordable ? .cream : .primary,
                                 fullWidth: true,
                                 action: {
                                     guard !working else { return }
+                                    if unaffordable {
+                                        PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
+                                        app.showToast(app.text("shop.notEnoughFish"))
+                                        return
+                                    }
                                     working = true
                                     Task {
                                         let result = await app.commerce.purchase(item: item, quantity: 1)
@@ -1273,7 +1356,7 @@ struct ShopItemDetail: View {
                                             app.showToast(app.text("shop.success"))
                                             dismiss()
                                         } else if result.block == .insufficientFish {
-                                            app.showToast(app.text("shop.insufficient"))
+                                            app.showToast(app.text("shop.notEnoughFish"))
                                         } else if result.block == .proRequired {
                                             showMembership = true
                                         } else {
@@ -1282,8 +1365,8 @@ struct ShopItemDetail: View {
                                     }
                                 }
                             )
-                            .disabled(working || quote.block == .insufficientFish)
-                            .opacity(working || quote.block == .insufficientFish ? 0.65 : 1)
+                            .disabled(working)
+                            .opacity(working || unaffordable ? 0.75 : 1)
                         }
                     }
                     .padding(20)
@@ -1378,12 +1461,18 @@ struct PackDetail: View {
                                 showMembership = true
                             }
                         } else {
+                            let unaffordable = app.commerce.balance < quote.finalPrice || quote.block == .insufficientFish
                             StitchedPillButton(
                                 quote.finalPrice == 0 ? app.text("shop.free") : app.format("shop.buy", quote.finalPrice),
-                                role: .primary,
+                                role: unaffordable ? .cream : .primary,
                                 fullWidth: true,
                                 action: {
                                     guard !working else { return }
+                                    if unaffordable {
+                                        PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
+                                        app.showToast(app.text("shop.notEnoughFish"))
+                                        return
+                                    }
                                     working = true
                                     Task {
                                         let result = await app.commerce.purchase(pack)
@@ -1397,7 +1486,7 @@ struct PackDetail: View {
                                                 dismiss()
                                             }
                                         } else if result.block == .insufficientFish {
-                                            app.showToast(app.text("shop.insufficient"))
+                                            app.showToast(app.text("shop.notEnoughFish"))
                                         } else if result.block == .proRequired {
                                             showMembership = true
                                         } else {
@@ -1406,8 +1495,8 @@ struct PackDetail: View {
                                     }
                                 }
                             )
-                            .disabled(working || quote.block == .insufficientFish)
-                            .opacity(working || quote.block == .insufficientFish ? 0.65 : 1)
+                            .disabled(working)
+                            .opacity(working || unaffordable ? 0.75 : 1)
                         }
 
                         if let trySticker, let key = pack.items.first?.itemKey {
