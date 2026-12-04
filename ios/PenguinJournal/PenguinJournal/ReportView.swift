@@ -1,14 +1,29 @@
 import PenguinCore
 import SwiftUI
 
+private struct PixelMonthSelection: Identifiable, Equatable {
+    let year: Int
+    let month: Int
+
+    var id: String {
+        String(format: "%04d-%02d", year, month)
+    }
+}
+
 struct ReportView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let entries: [JournalEntry]
     @State var selectedMonth: Date
     @State private var tab = 0
     @State private var selectedPixelEntry: JournalEntry?
+    @State private var selectedPixelMonth: PixelMonthSelection?
+
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
 
     private var calendar: Calendar {
         var cal = Calendar(identifier: .gregorian)
@@ -34,15 +49,23 @@ struct ReportView: View {
         recorded.filter { $0.entryDateKey.hasPrefix(monthKey) }
     }
 
+    private var reportTabs: [WashiSegmentItem<Int>] {
+        [
+            WashiSegmentItem(value: 0, title: app.text("journal.report.monthly"), tapeStyle: .lavender),
+            WashiSegmentItem(value: 1, title: app.text("journal.report.yearPixels"), tapeStyle: .sageGrid)
+        ]
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Picker("", selection: $tab) {
-                        Text(app.text("journal.report.monthly")).tag(0)
-                        Text(app.text("journal.report.yearPixels")).tag(1)
-                    }
-                    .pickerStyle(.segmented)
+                    WashiSegmentBar(
+                        selection: $tab,
+                        items: reportTabs,
+                        style: .washiTape,
+                        quietMode: quietMode
+                    )
 
                     if tab == 0 {
                         monthlySection
@@ -52,61 +75,74 @@ struct ReportView: View {
                 }
                 .padding(20)
             }
-            .background(Palette.canvas)
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5250_5254))
+                    .ignoresSafeArea()
+            }
             .navigationTitle(app.text("journal.report.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.close")) { dismiss() }
+                    Button(app.text("common.close")) {
+                        PeelHaptics.soft(intensity: 0.5, quietMode: quietMode)
+                        dismiss()
+                    }
+                    .font(PeelTypography.body(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
                 }
+            }
+            .sheet(item: $selectedPixelMonth) { selection in
+                monthPixelDayPickerSheet(for: selection)
             }
         }
     }
 
     private var monthlySection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Button { shiftMonth(-1) } label: {
-                    Image(systemName: "chevron.left")
-                        .foregroundStyle(Palette.inkSecondary)
-                        .frame(width: 44, height: 44)
-                }
-                Spacer()
-                Text(selectedMonth.formatted(.dateTime.year().month(.wide).locale(Locale(identifier: app.languageCode))))
-                    .font(.system(.headline, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                Button { shiftMonth(1) } label: {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(Palette.inkSecondary)
-                        .frame(width: 44, height: 44)
-                }
-            }
+        VStack(alignment: .leading, spacing: 18) {
+            periodNavigator(
+                title: selectedMonth.formatted(.dateTime.year().month(.wide).locale(Locale(identifier: app.languageCode))),
+                onPrevious: { shiftMonth(-1) },
+                onNext: { shiftMonth(1) }
+            )
 
             if monthEntries.isEmpty {
-                EmptyStage(
-                    asset: .emptyJournal,
-                    title: app.text("journal.report.title"),
-                    bodyText: app.text("journal.report.empty")
-                )
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
+                    seed: 17
+                ) {
+                    EmptyStage(
+                        asset: .emptyJournal,
+                        title: app.text("journal.report.title"),
+                        bodyText: app.text("journal.report.empty")
+                    )
+                }
             } else {
                 HStack(spacing: 10) {
                     statCard(
                         value: "\(monthEntries.count)",
                         label: app.text("journal.report.entries"),
-                        tint: Color("butterSoft")
+                        tint: Palette.butterSoft,
+                        tapeStyle: .butter,
+                        seed: 19
                     )
                     statCard(
                         value: "\(longestStreak(in: monthEntries))",
                         label: app.text("journal.report.longestStreak"),
-                        tint: Color("sageSoft")
+                        tint: Palette.sageSoft,
+                        tapeStyle: .sageGrid,
+                        seed: 23
                     )
                     statCard(
-                        value: "\(wordCount(in: monthEntries))",
+                        value: "\(totalWords(in: monthEntries))",
                         label: app.text("journal.report.words"),
-                        tint: Color("lavenderSoft")
+                        tint: Palette.lavenderSoft,
+                        tapeStyle: .lavender,
+                        seed: 31
                     )
                 }
+                .padding(.top, 4)
 
                 moodBreakdownCard
                 topStickersCard
@@ -114,22 +150,91 @@ struct ReportView: View {
         }
     }
 
-    private func statCard(value: String, label: String, tint: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
-                .foregroundStyle(Palette.ink)
-            Text(label)
-                .font(.system(.caption, design: .rounded, weight: .semibold))
-                .foregroundStyle(Palette.inkSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+    private func periodNavigator(
+        title: String,
+        onPrevious: @escaping () -> Void,
+        onNext: @escaping () -> Void
+    ) -> some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10),
+            seed: 11
+        ) {
+            HStack {
+                Button {
+                    PeelHaptics.selection(quietMode: quietMode)
+                    PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                        onPrevious()
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(PeelTypography.body(size: 15, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.canvas, in: Circle())
+                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 0.9))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text(title)
+                    .font(PeelTypography.sectionTitle)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                Spacer()
+
+                Button {
+                    PeelHaptics.selection(quietMode: quietMode)
+                    PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                        onNext()
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(PeelTypography.body(size: 15, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.canvas, in: Circle())
+                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 0.9))
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .padding(.horizontal, 8)
-        .background(tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+    }
+
+    private func statCard(
+        value: String,
+        label: String,
+        tint: Color,
+        tapeStyle: WashiTapeStyle,
+        seed: Int
+    ) -> some View {
+        DeckledPaperCard(
+            fill: tint,
+            padding: EdgeInsets(top: 16, leading: 8, bottom: 14, trailing: 8),
+            seed: seed
+        ) {
+            VStack(spacing: 4) {
+                Text(value)
+                    .font(PeelTypography.handwritten(size: 27, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Text(label)
+                    .font(PeelTypography.body(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: tapeStyle, width: 46, height: 14, rotationDegrees: seed.isMultiple(of: 2) ? 1.5 : -1.5)
+                .offset(y: -5)
+        }
     }
 
     private var moodBreakdownCard: some View {
@@ -138,47 +243,58 @@ struct ReportView: View {
             .sorted { $0.value > $1.value }
         let total = max(1, monthEntries.count)
 
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(app.text("journal.report.moodMix"))
-                .font(.system(.headline, design: .rounded))
-                .foregroundStyle(Palette.ink)
+        return DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 20, leading: 16, bottom: 18, trailing: 16),
+            seed: 43
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(app.text("journal.report.moodMix"))
+                    .font(PeelTypography.cardTitle)
+                    .foregroundStyle(Palette.ink)
 
-            ForEach(counts, id: \.key) { moodID, count in
-                HStack(spacing: 10) {
-                    StickerArtwork(
-                        name: moodID,
-                        label: "",
-                        tint: Color(MoodCatalog.colorName(for: moodID))
-                    )
-                    .frame(width: 32, height: 32)
+                ForEach(counts, id: \.key) { moodID, count in
+                    HStack(spacing: 10) {
+                        StickerArtwork(
+                            name: moodID,
+                            label: "",
+                            tint: Color(MoodCatalog.colorName(for: moodID))
+                        )
+                        .frame(width: 34, height: 34)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(app.text(MoodCatalog.labelKey(for: moodID)))
-                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                                .foregroundStyle(Palette.ink)
-                            Spacer()
-                            Text("\(count)")
-                                .font(.system(.caption, design: .rounded, weight: .bold).monospacedDigit())
-                                .foregroundStyle(Palette.inkSecondary)
-                        }
-                        GeometryReader { proxy in
-                            let ratio = CGFloat(count) / CGFloat(total)
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Palette.elevated)
-                                Capsule()
-                                    .fill(Color(MoodCatalog.colorName(for: moodID)))
-                                    .frame(width: max(12, proxy.size.width * ratio))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(app.text(MoodCatalog.labelKey(for: moodID)))
+                                    .font(PeelTypography.body(size: 14, weight: .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                Spacer()
+                                Text("\(count)")
+                                    .font(PeelTypography.fishDigits(size: 13, weight: .bold))
+                                    .foregroundStyle(Palette.inkSecondary)
                             }
+                            GeometryReader { proxy in
+                                let ratio = CGFloat(count) / CGFloat(total)
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Palette.elevated)
+                                        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.4), lineWidth: 0.7))
+                                    Capsule()
+                                        .fill(Color(MoodCatalog.colorName(for: moodID)))
+                                        .overlay(Capsule().strokeBorder(Palette.ink.opacity(0.12), lineWidth: 0.6))
+                                        .frame(width: max(14, proxy.size.width * ratio))
+                                }
+                            }
+                            .frame(height: 11)
                         }
-                        .frame(height: 10)
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line))
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .coral, width: 84, height: 18, rotationDegrees: -1.4)
+                .offset(y: -7)
+        }
+        .padding(.top, 4)
     }
 
     @ViewBuilder
@@ -186,142 +302,400 @@ struct ReportView: View {
         let stickerCounts: [(id: String, count: Int)] = {
             var counts: [String: Int] = [:]
             for entry in monthEntries {
-                for item in CanvasItem.decodeJSON(entry.canvasLayoutJSON).items
-                where item.type == "sticker" && item.isPreviewLocked != true {
-                    if let stickerID = item.stickerId {
-                        counts[stickerID, default: 0] += 1
-                    }
+                for (stickerID, tally) in CanvasSummaryCache.summary(for: entry).unlockedStickerCounts {
+                    counts[stickerID, default: 0] += tally
                 }
             }
             return counts.sorted { $0.value > $1.value }.prefix(6).map { ($0.key, $0.value) }
         }()
 
         if !stickerCounts.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(app.text("journal.report.topStickers"))
-                    .font(.system(.headline, design: .rounded))
-                    .foregroundStyle(Palette.ink)
+            DeckledPaperCard(
+                fill: Palette.paperCream,
+                padding: EdgeInsets(top: 20, leading: 16, bottom: 16, trailing: 16),
+                seed: 59
+            ) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(app.text("journal.report.topStickers"))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
 
-                HStack(spacing: 12) {
-                    ForEach(stickerCounts, id: \.id) { item in
-                        VStack(spacing: 4) {
-                            StickerArtwork(name: item.id, label: "", tint: Color("glacierSoft"))
-                                .frame(width: 40, height: 40)
-                            Text("×\(item.count)")
-                                .font(.system(.caption2, design: .rounded, weight: .bold).monospacedDigit())
-                                .foregroundStyle(Palette.inkSecondary)
+                    HStack(spacing: 12) {
+                        ForEach(stickerCounts, id: \.id) { item in
+                            VStack(spacing: 5) {
+                                StickerArtwork(name: item.id, label: "", tint: Palette.glacierSoft)
+                                    .frame(width: 42, height: 42)
+                                Text("×\(item.count)")
+                                    .font(PeelTypography.fishDigits(size: 12, weight: .bold))
+                                    .foregroundStyle(Palette.inkSecondary)
+                            }
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.8)
+                            )
                         }
-                        .frame(maxWidth: .infinity)
                     }
                 }
             }
-            .padding(16)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line))
+            .overlay(alignment: .top) {
+                WashiTapeStrip(style: .sageGrid, width: 82, height: 18, rotationDegrees: 1.2)
+                    .offset(y: -7)
+            }
+            .padding(.top, 4)
         }
     }
 
-    private var yearInPixelsSection: some View {
-        let yearPrefix = String(format: "%04d-", yearNumber)
-        let yearMap: [String: JournalEntry] = Dictionary(
+    // MARK: - Year in Pixels (>= 48pt Tappable Month Rows + Day-Picker Sheet)
+
+    private func yearEntryMap(for year: Int) -> [String: JournalEntry] {
+        let prefix = String(format: "%04d-", year)
+        return Dictionary(
             recorded
-                .filter { $0.entryDateKey.hasPrefix(yearPrefix) }
+                .filter { $0.entryDateKey.hasPrefix(prefix) }
                 .map { ($0.entryDateKey, $0) },
             uniquingKeysWith: { first, second in first.updatedAt >= second.updatedAt ? first : second }
         )
+    }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button { shiftYear(-1) } label: {
-                    Image(systemName: "chevron.left")
-                        .foregroundStyle(Palette.inkSecondary)
-                        .frame(width: 44, height: 44)
-                }
-                Spacer()
-                Text(String(yearNumber))
-                    .font(.system(.headline, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                Button { shiftYear(1) } label: {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(Palette.inkSecondary)
-                        .frame(width: 44, height: 44)
-                }
-            }
+    private var yearInPixelsSection: some View {
+        let yearMap = yearEntryMap(for: yearNumber)
 
-            Text(app.text("journal.report.pixelsHint"))
-                .font(.system(.footnote, design: .rounded))
+        return VStack(alignment: .leading, spacing: 16) {
+            periodNavigator(
+                title: String(yearNumber),
+                onPrevious: { shiftYear(-1) },
+                onNext: { shiftYear(1) }
+            )
+
+            Text(app.text("report.pixels.tapMonthHint"))
+                .font(PeelTypography.body(size: 13.5, weight: .medium))
                 .foregroundStyle(Palette.inkSecondary)
+                .padding(.horizontal, 4)
 
-            VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    Text("")
-                        .frame(width: 22)
-                    ForEach(1...12, id: \.self) { m in
-                        Text("\(m)")
-                            .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(Palette.inkSecondary)
-                            .frame(maxWidth: .infinity)
+            DeckledPaperCard(
+                fill: Palette.paperCream,
+                padding: EdgeInsets(top: 16, leading: 12, bottom: 12, trailing: 12),
+                seed: 67
+            ) {
+                VStack(spacing: 6) {
+                    ForEach(1...12, id: \.self) { month in
+                        tappableMonthPixelRow(month: month, yearMap: yearMap)
                     }
                 }
+            }
+            .overlay(alignment: .top) {
+                WashiTapeStrip(style: .lavender, width: 88, height: 18, rotationDegrees: -1.1)
+                    .offset(y: -7)
+            }
+            .padding(.top, 2)
 
-                ForEach(1...31, id: \.self) { day in
-                    HStack(spacing: 4) {
-                        Text("\(day)")
-                            .font(.system(size: 9, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(Palette.inkTertiary)
-                            .frame(width: 22, alignment: .trailing)
+            if let entry = selectedPixelEntry {
+                pixelEntryPreviewCard(entry)
+            }
+        }
+    }
 
-                        ForEach(1...12, id: \.self) { month in
-                            let key = DateKeys.format(year: yearNumber, month: month, day: day)
-                            let validDay = isValidDate(year: yearNumber, month: month, day: day)
-                            if validDay {
-                                let entry = yearMap[key]
-                                Button {
-                                    selectedPixelEntry = entry
-                                } label: {
-                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                        .fill(entry.map { Color(MoodCatalog.colorName(for: $0.moodStickerId)) } ?? Palette.elevated)
-                                        .frame(maxWidth: .infinity, minHeight: 13, maxHeight: 13)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(key)
-                            } else {
+    private func tappableMonthPixelRow(month: Int, yearMap: [String: JournalEntry]) -> some View {
+        let totalDays = daysInMonth(year: yearNumber, month: month)
+        let firstHalf = Array(1...min(16, totalDays))
+        let secondHalf = totalDays > 16 ? Array(17...totalDays) : []
+        let monthPrefix = String(format: "%04d-%02d-", yearNumber, month)
+        let recordedCount = yearMap.keys.filter { $0.hasPrefix(monthPrefix) }.count
+
+        return Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            selectedPixelMonth = PixelMonthSelection(year: yearNumber, month: month)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(shortMonthLabel(month))
+                        .font(PeelTypography.body(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    if recordedCount > 0 {
+                        Text("×\(recordedCount)")
+                            .font(PeelTypography.fishDigits(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Palette.lavender)
+                    }
+                }
+                .frame(width: 44, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 3) {
+                        ForEach(firstHalf, id: \.self) { day in
+                            pixelSwatch(day: day, month: month, yearMap: yearMap)
+                        }
+                    }
+                    HStack(spacing: 3) {
+                        ForEach(secondHalf, id: \.self) { day in
+                            pixelSwatch(day: day, month: month, yearMap: yearMap)
+                        }
+                        if secondHalf.count < 16 {
+                            ForEach(0..<(16 - secondHalf.count), id: \.self) { _ in
                                 Color.clear
-                                    .frame(maxWidth: .infinity, minHeight: 13, maxHeight: 13)
+                                    .frame(maxWidth: .infinity, minHeight: 9, maxHeight: 9)
                             }
                         }
                     }
                 }
-            }
-            .padding(12)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let entry = selectedPixelEntry {
-                HStack(spacing: 12) {
-                    StickerArtwork(
-                        name: entry.moodStickerId,
-                        label: "",
-                        tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.inkTertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(
+                Palette.canvas.opacity(recordedCount > 0 ? 0.92 : 0.55),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Palette.stitchLine.opacity(recordedCount > 0 ? 0.65 : 0.35), lineWidth: 0.85)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel("\(fullMonthTitle(year: yearNumber, month: month)) · \(recordedCount)")
+    }
+
+    private func pixelSwatch(day: Int, month: Int, yearMap: [String: JournalEntry]) -> some View {
+        let key = DateKeys.format(year: yearNumber, month: month, day: day)
+        let entry = yearMap[key]
+        let isSelected = selectedPixelEntry?.entryDateKey == key && entry != nil
+        return RoundedRectangle(cornerRadius: 2.8, style: .continuous)
+            .fill(entry.map { Color(MoodCatalog.colorName(for: $0.moodStickerId)) } ?? Palette.elevated)
+            .overlay {
+                RoundedRectangle(cornerRadius: 2.8, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Palette.ink : Palette.stitchLine.opacity(entry == nil ? 0.24 : 0.58),
+                        lineWidth: isSelected ? 1.3 : 0.5
                     )
-                    .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.entryDateKey)
-                            .font(.system(.caption, design: .rounded).monospacedDigit())
-                            .foregroundStyle(Palette.inkSecondary)
-                        Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
-                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 9, maxHeight: 9)
+    }
+
+    private func monthPixelDayPickerSheet(for selection: PixelMonthSelection) -> some View {
+        let yearMap = yearEntryMap(for: selection.year)
+        let totalDays = daysInMonth(year: selection.year, month: selection.month)
+        let leadingBlankCount: Int = {
+            var comps = DateComponents()
+            comps.year = selection.year
+            comps.month = selection.month
+            comps.day = 1
+            guard let start = calendar.date(from: comps) else { return 0 }
+            let weekday = calendar.component(.weekday, from: start)
+            return (weekday - calendar.firstWeekday + 7) % 7
+        }()
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(app.text("report.pixels.monthSheetHint"))
+                        .font(PeelTypography.body(size: 13.5, weight: .medium))
+                        .foregroundStyle(Palette.inkSecondary)
+
+                    DeckledPaperCard(
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 16, leading: 12, bottom: 14, trailing: 12),
+                        seed: 71
+                    ) {
+                        VStack(spacing: 8) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                                    Text(symbol)
+                                        .font(PeelTypography.body(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkSecondary)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+
+                            LazyVGrid(columns: columns, spacing: 6) {
+                                ForEach(0..<leadingBlankCount, id: \.self) { idx in
+                                    Color.clear
+                                        .frame(minHeight: 46)
+                                        .id("blank-\(idx)")
+                                }
+
+                                ForEach(1...totalDays, id: \.self) { day in
+                                    let key = DateKeys.format(year: selection.year, month: selection.month, day: day)
+                                    let entry = yearMap[key]
+                                    let isSelected = selectedPixelEntry?.entryDateKey == key && entry != nil
+
+                                    if let entry {
+                                        Button {
+                                            PeelHaptics.selection(quietMode: quietMode)
+                                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                                selectedPixelEntry = entry
+                                            }
+                                        } label: {
+                                            VStack(spacing: 2) {
+                                                Text("\(day)")
+                                                    .font(PeelTypography.fishDigits(size: 10.5, weight: .bold))
+                                                    .foregroundStyle(Palette.ink)
+                                                StickerArtwork(
+                                                    name: entry.moodStickerId,
+                                                    label: "",
+                                                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                                                )
+                                                .frame(width: 24, height: 24)
+                                            }
+                                            .frame(maxWidth: .infinity, minHeight: 48)
+                                            .background(
+                                                Color(MoodCatalog.colorName(for: entry.moodStickerId)),
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .strokeBorder(
+                                                        isSelected ? Palette.ink : Palette.stitchLine.opacity(0.65),
+                                                        lineWidth: isSelected ? 1.8 : 0.8
+                                                    )
+                                            )
+                                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        }
+                                        .buttonStyle(StickerPressStyle(selected: isSelected))
+                                        .accessibilityLabel("\(key) · \(app.text(MoodCatalog.labelKey(for: entry.moodStickerId)))")
+                                    } else {
+                                        VStack(spacing: 2) {
+                                            Text("\(day)")
+                                                .font(PeelTypography.fishDigits(size: 11, weight: .medium))
+                                                .foregroundStyle(Palette.inkTertiary)
+                                        }
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .background(
+                                            Palette.elevated.opacity(0.65),
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(Palette.stitchLine.opacity(0.3), lineWidth: 0.6)
+                                        )
+                                        .accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Spacer()
+
+                    if let entry = selectedPixelEntry,
+                       entry.entryDateKey.hasPrefix(selection.id) {
+                        pixelEntryPreviewCard(entry)
+                    } else if let firstOfMonth = (1...totalDays).lazy.compactMap({ d in
+                        yearMap[DateKeys.format(year: selection.year, month: selection.month, day: d)]
+                    }).first {
+                        pixelEntryPreviewCard(firstOfMonth)
+                    } else {
+                        Text(app.text("cal.empty"))
+                            .font(PeelTypography.body(size: 14))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 8)
+                    }
                 }
-                .padding(12)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
+                .padding(20)
+            }
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.05, seed: 79))
+                    .ignoresSafeArea()
+            }
+            .navigationTitle(fullMonthTitle(year: selection.year, month: selection.month))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) {
+                        selectedPixelMonth = nil
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                }
             }
         }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func pixelEntryPreviewCard(_ entry: JournalEntry) -> some View {
+        DeckledPaperCard(
+            fill: Palette.butterSoft.opacity(0.68),
+            padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+            seed: 73
+        ) {
+            HStack(spacing: 12) {
+                StickerArtwork(
+                    name: entry.moodStickerId,
+                    label: "",
+                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                )
+                .frame(width: 44, height: 44)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(entry.entryDateKey)
+                            .font(PeelTypography.fishDigits(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                        Text("·")
+                            .foregroundStyle(Palette.inkTertiary)
+                        Text(app.text(MoodCatalog.labelKey(for: entry.moodStickerId)))
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                    Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    if !entry.plainTextPreview.isEmpty {
+                        Text(entry.plainTextPreview)
+                            .font(PeelTypography.body(size: 13))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var weekdaySymbols: [String] {
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        guard !symbols.isEmpty else { return ["S", "M", "T", "W", "T", "F", "S"] }
+        let start = max(0, (calendar.firstWeekday - 1) % symbols.count)
+        return Array(symbols[start...]) + Array(symbols[..<start])
+    }
+
+    private func shortMonthLabel(_ month: Int) -> String {
+        var comps = DateComponents()
+        comps.year = yearNumber
+        comps.month = month
+        comps.day = 1
+        guard let date = calendar.date(from: comps) else { return "\(month)" }
+        return date.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: app.languageCode)))
+    }
+
+    private func fullMonthTitle(year: Int, month: Int) -> String {
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = 1
+        guard let date = calendar.date(from: comps) else { return "\(year)-\(month)" }
+        return date.formatted(.dateTime.year().month(.wide).locale(Locale(identifier: app.languageCode)))
+    }
+
+    private func daysInMonth(year: Int, month: Int) -> Int {
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = 1
+        guard let date = calendar.date(from: comps),
+              let range = calendar.range(of: .day, in: .month, for: date) else {
+            return 30
+        }
+        return range.count
     }
 
     private func shiftMonth(_ delta: Int) {
@@ -334,16 +708,6 @@ struct ReportView: View {
         if let next = calendar.date(byAdding: .year, value: delta, to: selectedMonth) {
             selectedMonth = next
         }
-    }
-
-    private func isValidDate(year: Int, month: Int, day: Int) -> Bool {
-        var comps = DateComponents()
-        comps.year = year
-        comps.month = month
-        comps.day = day
-        guard let date = calendar.date(from: comps) else { return false }
-        let check = calendar.dateComponents([.year, .month, .day], from: date)
-        return check.year == year && check.month == month && check.day == day
     }
 
     private func longestStreak(in items: [JournalEntry]) -> Int {
@@ -362,11 +726,9 @@ struct ReportView: View {
         return best
     }
 
-    private func wordCount(in items: [JournalEntry]) -> Int {
+    private func totalWords(in items: [JournalEntry]) -> Int {
         items.reduce(0) { total, entry in
-            let text = entry.title + " " + entry.plainTextPreview
-            let words = text.split { $0.isWhitespace || $0.isNewline }.count
-            return total + max(words, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 0 ? 1 : 0)
+            total + CanvasSummaryCache.wordCount(for: entry)
         }
     }
 }

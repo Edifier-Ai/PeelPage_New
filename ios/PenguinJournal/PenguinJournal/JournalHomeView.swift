@@ -1,6 +1,7 @@
 import PenguinCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 private enum NotebookCoverPalette {
     struct CoverColor: Identifiable {
@@ -36,6 +37,7 @@ struct JournalHomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: [SortDescriptor(\JournalEntry.entryDateKey, order: .reverse),
                   SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
     private var entries: [JournalEntry]
@@ -60,7 +62,9 @@ struct JournalHomeView: View {
     // A1: Quick Check-in
     @State private var showQuickCheckIn = false
 
-    // A3: Multi-dimensional filters & tag editing
+    // A3: Collapsible search/filter drawer & tag editing
+    @State private var isSearchFilterExpanded = false
+    @FocusState private var isSearchFieldFocused: Bool
     @State private var filterPhotoOnly = false
     @State private var filterStickerOnly = false
     @State private var filterMoodID: String?
@@ -68,12 +72,27 @@ struct JournalHomeView: View {
     @State private var tagEditEntry: JournalEntry?
     @State private var newTagText = ""
 
-    // A4: Pages vs Timeline
+    // A4: Pages vs Timeline & Restored Orphaned Entry Points
     @State private var isTimelineMode = false
+    @State private var showReadingMode = false
+    @State private var showNotebookExport = false
+    @State private var shareCardEntry: JournalEntry?
+    @State private var exportPageEntry: JournalEntry?
+
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private var currentNotebookTitle: String {
+        selectedFolder?.name ?? app.text("home.myJournal")
+    }
 
     private var quietMode: Bool { app.penguin.state.quietMode }
     private var ambientMotionAllowed: Bool {
         PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode)
+    }
+    private var snappyMotion: Animation? {
+        PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode)
     }
 
     private var today: String { DateKeys.day(Date(), timeZone: .current) }
@@ -112,14 +131,27 @@ struct JournalHomeView: View {
         filterPhotoOnly || filterStickerOnly || filterMoodID != nil || filterTag != nil
     }
 
+    private var hasActiveSearchOrFilters: Bool {
+        hasActiveFilters || !query.isEmpty
+    }
+
+    private var activeSearchOrFilterCount: Int {
+        var count = 0
+        if !query.isEmpty { count += 1 }
+        if filterPhotoOnly { count += 1 }
+        if filterStickerOnly { count += 1 }
+        if filterMoodID != nil { count += 1 }
+        if filterTag != nil { count += 1 }
+        return count
+    }
+
     private var visible: [JournalEntry] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return journal.filter { entry in
             guard folderID == nil || entry.folder?.id == folderID else { return false }
             if filterPhotoOnly && (entry.attachments ?? []).isEmpty { return false }
             if filterStickerOnly {
-                let hasCanvasSticker = CanvasItem.decodeJSON(entry.canvasLayoutJSON).items
-                    .contains { $0.type == "sticker" && $0.isPreviewLocked != true }
+                let hasCanvasSticker = CanvasSummaryCache.summary(for: entry).hasUnlockedSticker
                 if !hasCanvasSticker { return false }
             }
             if let mood = filterMoodID, entry.moodStickerId != mood { return false }
@@ -135,17 +167,16 @@ struct JournalHomeView: View {
     }
 
     var body: some View {
-        ZStack {
+        let _ = app.commerce.snapshot
+        ZStack(alignment: .top) {
             Palette.canvas
                 .overlay(PaperGrainOverlay(opacity: 0.055, seed: 71))
                 .ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     header
-                    if app.showsCottage {
-                        cottagePeekBanner
-                    }
+                    cottagePeekBanner
                     todayCard
                     if let memory = onThisDayMemory {
                         OnThisDayCard(memory: memory, onOpen: open)
@@ -153,14 +184,38 @@ struct JournalHomeView: View {
                     collection
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
+                .padding(.top, isPad ? 26 : 2)
+                .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
+
+            topSafeAreaPaperScrim
+        }
+        .task(id: entries.count) {
+            _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
+        }
+        .onChange(of: recorded.count) { _, _ in
+            Task {
+                _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
+            }
         }
         .sheet(isPresented: $showQuickCheckIn) {
             QuickCheckInSheet(existingEntry: todayEntry)
         }
+        .sheet(isPresented: $showReadingMode) {
+            ReadingModeView(entries: visible, notebookTitle: currentNotebookTitle)
+        }
+        .sheet(isPresented: $showNotebookExport) {
+            ExportSheet(notebookEntries: visible, notebookTitle: currentNotebookTitle)
+        }
+        .sheet(item: $shareCardEntry) { entry in
+            ShareCardSheet(initialKind: .journalPage, entry: entry)
+        }
+        .sheet(item: $exportPageEntry) { entry in
+            ExportSheet(entry: entry, notebookEntries: visible, notebookTitle: currentNotebookTitle)
+        }
+        .onAppear { consumeHomeDeepLinkSheet() }
+        .onChange(of: app.deepLinkSheet) { _, _ in consumeHomeDeepLinkSheet() }
         .sheet(isPresented: $newFolder) { folderSheet }
         .sheet(item: $editingFolder) { _ in folderSheet }
         .sheet(item: $tagEditEntry) { entry in tagEditorSheet(entry) }
@@ -199,6 +254,32 @@ struct JournalHomeView: View {
         }
     }
 
+    private var topSafeAreaPaperScrim: some View {
+        GeometryReader { geo in
+            let scrimHeight = max(isPad ? 28 : 0, geo.safeAreaInsets.top) + 18
+            LinearGradient(
+                colors: [
+                    Palette.canvas,
+                    Palette.canvas.opacity(0.92),
+                    Palette.canvas.opacity(0.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: scrimHeight)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .ignoresSafeArea(edges: .top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func consumeHomeDeepLinkSheet() {
+        guard app.deepLinkSheet == "checkin" else { return }
+        app.deepLinkSheet = nil
+        showQuickCheckIn = true
+    }
+
     // MARK: - Editorial Handwritten Header (Matches concept_02_home.jpg)
 
     private var header: some View {
@@ -234,8 +315,8 @@ struct JournalHomeView: View {
                                 endRadius: 14
                             )
                         )
-                        .frame(width: 26, height: 26)
-                    StickerImageView(asset: .badgeStreak, size: CGSize(width: 22, height: 22))
+                        .frame(width: 24, height: 24)
+                    StickerImageView(asset: .badgeStreak, size: CGSize(width: 20, height: 20))
                 }
                 Text(app.format("home.streak", streakDays))
                     .font(PeelTypography.fishDigits(size: 14, weight: .semibold))
@@ -323,7 +404,7 @@ struct JournalHomeView: View {
                                             colors: [Palette.cottageGlow, Palette.butterSoft, Palette.woodWarm],
                                             center: .center,
                                             startRadius: 4,
-                                            endRadius: 34
+                                            endRadius: 30
                                         )
                                     )
                                 if let winImg = UIImage(named: "scene_window_arch") {
@@ -332,8 +413,8 @@ struct JournalHomeView: View {
                                         .scaledToFit()
                                 }
                             }
-                            .frame(width: 44, height: 56)
-                            .offset(x: w * 0.14, y: -12)
+                            .frame(width: 40, height: 50)
+                            .offset(x: w * 0.14, y: -9)
 
                             // Miniature glowing mushroom lamp
                             ZStack {
@@ -343,15 +424,15 @@ struct JournalHomeView: View {
                                             colors: [Palette.cottageGlow.opacity(0.95), Color.clear],
                                             center: .center,
                                             startRadius: 2,
-                                            endRadius: 26
+                                            endRadius: 22
                                         )
                                     )
-                                    .frame(width: 48, height: 48)
+                                    .frame(width: 42, height: 42)
                                 if let lampImg = UIImage(named: "scene_lamp_mushroom") {
                                     Image(uiImage: lampImg)
                                         .resizable()
                                         .scaledToFit()
-                                        .frame(width: 26, height: 42)
+                                        .frame(width: 24, height: 38)
                                 }
                             }
                             .offset(x: 12, y: 2)
@@ -364,31 +445,31 @@ struct JournalHomeView: View {
                         state: .waving,
                         outfitSlots: app.penguin.state.outfit,
                         stage: app.penguin.levelProgress.stage,
-                        size: 84,
+                        size: 74,
                         isInteractive: false,
                         animated: true,
                         showGroundShadow: false
                     )
-                    .offset(x: 8, y: 14)
+                    .offset(x: 6, y: 12)
 
                     // 5. Warm handwritten invitation nudge in the clean center
                     Text(nudgeText)
-                        .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                        .font(PeelTypography.body(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .minimumScaleFactor(0.82)
-                        .frame(maxWidth: w * 0.43)
+                        .frame(maxWidth: w * 0.44)
                         .position(x: w * 0.455, y: h * 0.5)
                 }
             }
-            .frame(height: 82)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .frame(height: 68)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
             )
-            .shadow(color: Palette.shadow.opacity(0.11), radius: 7, y: 3)
+            .shadow(color: Palette.shadow.opacity(0.11), radius: 6, y: 2.5)
         }
         .buttonStyle(StickerPressStyle())
         .accessibilityElement(children: .ignore)
@@ -415,27 +496,28 @@ struct JournalHomeView: View {
 
         return DeckledPaperCard(
             fill: Palette.butterSoft.opacity(0.52),
-            padding: EdgeInsets(top: 16, leading: 18, bottom: 14, trailing: 18),
+            padding: EdgeInsets(top: 12, leading: 16, bottom: 10, trailing: 16),
             grainOpacity: 0.06,
             seed: 11
         ) {
-            VStack(alignment: .leading, spacing: 11) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(Date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(Locale(identifier: app.languageCode))))
-                        .font(PeelTypography.body(size: 14, weight: .medium))
+                        .font(PeelTypography.body(size: 13, weight: .medium))
                         .foregroundStyle(Palette.inkSecondary)
 
                     Text(titleText)
-                        .font(PeelTypography.handwritten(size: 26, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .bold))
+                        .font(PeelTypography.handwritten(size: 23, relativeTo: .title3, uiStyle: .title3, fallbackWeight: .bold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(2)
+                        .lineLimit(todayEntry == nil ? 2 : 1)
+                        .minimumScaleFactor(0.85)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.trailing, 34)
+                        .padding(.trailing, 30)
                 }
 
                 // Stitched lavender CTA + Tactile 10s Mood sticker pill
-                HStack(spacing: 10) {
-                    StitchedPillButton(app.text(ctaKey), role: .primary, fullWidth: true) {
+                HStack(spacing: 8) {
+                    StitchedPillButton(app.text(ctaKey), role: .primary, fullWidth: true, compact: true) {
                         if let entry = todayEntry {
                             open(entry.id)
                         } else {
@@ -453,18 +535,18 @@ struct JournalHomeView: View {
                                 label: "",
                                 tint: Palette.lavenderSoft
                             )
-                            .frame(width: 32, height: 32)
+                            .frame(width: 28, height: 28)
                             .rotationEffect(.degrees(-3))
 
                             Text(app.text("home.quickMood"))
-                                .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                .font(PeelTypography.body(size: 13, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.8)
                         }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 46)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 44)
                         .background(Palette.paperCream.opacity(0.95), in: Capsule())
                         .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
                         .shadow(color: Palette.shadow.opacity(0.09), radius: 4, y: 2)
@@ -474,12 +556,11 @@ struct JournalHomeView: View {
 
                 // 7-day colorful penguin mood sticker stamp row
                 recentDaysMoodStrip
-                    .padding(.top, 2)
             }
         }
         .overlay(alignment: .topTrailing) {
-            WashiTapeStrip(style: .sageGrid, width: 88, height: 22, rotationDegrees: 34)
-                .offset(x: 13, y: 2)
+            WashiTapeStrip(style: .sageGrid, width: 82, height: 20, rotationDegrees: 34)
+                .offset(x: 12, y: 1)
                 .allowsHitTesting(false)
         }
     }
@@ -511,11 +592,11 @@ struct JournalHomeView: View {
                         showCalendar()
                     }
                 } label: {
-                    VStack(spacing: 5) {
+                    VStack(spacing: 3) {
                         Text(date.formatted(.dateTime.weekday(.narrow).locale(locale)))
-                            .font(PeelTypography.body(size: 12.5, weight: isToday ? .bold : .semibold))
+                            .font(PeelTypography.body(size: 12, weight: isToday ? .bold : .semibold))
                             .foregroundStyle(isToday ? Palette.ink : Palette.inkSecondary)
-                            .frame(width: 24, height: 22)
+                            .frame(width: 22, height: 18)
                             .background {
                                 if isToday {
                                     Ellipse()
@@ -531,13 +612,13 @@ struct JournalHomeView: View {
                                     label: "",
                                     tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
                                 )
-                                .frame(width: 38, height: 38)
+                                .frame(width: 34, height: 34)
                                 .rotationEffect(.degrees(tilt))
                                 .shadow(color: Palette.shadow.opacity(0.10), radius: 2, y: 1)
                             } else {
                                 Circle()
                                     .fill(Palette.paperCream.opacity(0.65))
-                                    .frame(width: 34, height: 34)
+                                    .frame(width: 30, height: 30)
                                     .overlay(
                                         Circle()
                                             .strokeBorder(
@@ -546,19 +627,19 @@ struct JournalHomeView: View {
                                             )
                                     )
                                 Text(date.formatted(.dateTime.day().locale(locale)))
-                                    .font(PeelTypography.fishDigits(size: 12, weight: .medium))
+                                    .font(PeelTypography.fishDigits(size: 11.5, weight: .medium))
                                     .foregroundStyle(Palette.inkTertiary)
                             }
 
                             if isToday {
                                 HandDrawnCoralCircleShape()
-                                    .stroke(Palette.coral, style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
-                                    .frame(width: 44, height: 44)
+                                    .stroke(Palette.coral, style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+                                    .frame(width: 40, height: 40)
                             }
                         }
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 68)
+                    .frame(maxWidth: .infinity, minHeight: 58)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(StickerPressStyle())
@@ -569,37 +650,63 @@ struct JournalHomeView: View {
         }
     }
 
-    // MARK: - Journal List / Timeline Section (Matches concept_02_home.jpg)
+    // MARK: - Journal List / Timeline Section + Collapsible Search & Filter Drawer
+
+    private var viewModeSegmentBar: some View {
+        WashiSegmentBar(
+            selection: $isTimelineMode,
+            items: [
+                WashiSegmentItem(value: false, title: app.text("home.pagesTab")),
+                WashiSegmentItem(value: true, title: app.text("journal.view.timeline"))
+            ],
+            style: .paperPill,
+            quietMode: quietMode
+        )
+        .fixedSize(horizontal: true, vertical: false)
+    }
 
     private var collection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(app.text("home.myJournal"))
-                    .font(PeelTypography.pageTitle)
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(app.text("home.myJournal"))
+                        .font(PeelTypography.handwritten(size: 25, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityAddTraits(.isHeader)
 
-                Spacer(minLength: 4)
+                    Spacer(minLength: 8)
 
-                WashiSegmentBar(
-                    selection: $isTimelineMode,
-                    items: [
-                        WashiSegmentItem(value: false, title: app.text("home.pagesTab")),
-                        WashiSegmentItem(value: true, title: app.text("journal.view.timeline"))
-                    ],
-                    style: .paperPill,
-                    quietMode: quietMode
-                )
+                    viewModeSegmentBar
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(app.text("home.myJournal"))
+                        .font(PeelTypography.handwritten(size: 25, relativeTo: .title2, uiStyle: .title2, fallbackWeight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+
+                    HStack(spacing: 8) {
+                        viewModeSegmentBar
+                        Spacer(minLength: 0)
+                    }
+                }
             }
 
-            if !journal.isEmpty {
-                searchSlip
-                filterBar
+            notebookActionToolbar
+
+            if isSearchFilterExpanded {
+                searchFilterDrawer
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            } else if hasActiveSearchOrFilters {
+                activeFilterSummaryRow
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if !folders.isEmpty {
+            if !journal.isEmpty || !folders.isEmpty {
                 folderRow
                 if let folder = selectedFolder {
                     folderStatsBanner(folder)
@@ -607,14 +714,14 @@ struct JournalHomeView: View {
             }
 
             if visible.isEmpty {
-                if !query.isEmpty || hasActiveFilters {
+                if hasActiveSearchOrFilters {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(app.text("home.noResults"))
                             .font(PeelTypography.body)
                             .foregroundStyle(Palette.inkSecondary)
-                        if hasActiveFilters {
-                            StitchedPillButton(app.text("journal.filter.clear"), role: .cream, compact: true) {
-                                clearFilters()
+                        StitchedPillButton(app.text("journal.filter.clear"), role: .cream, compact: true) {
+                            withAnimation(snappyMotion) {
+                                clearSearchAndFilters()
                             }
                         }
                     }
@@ -629,7 +736,29 @@ struct JournalHomeView: View {
                     )
                 }
             } else if isTimelineMode {
-                JournalTimelineList(entries: visible, onOpen: open)
+                JournalTimelineList(
+                    entries: visible,
+                    onOpen: open,
+                    onShareCard: { entry in shareCardEntry = entry },
+                    onExportPage: { entry in exportPageEntry = entry },
+                    onEditTags: { entry in
+                        newTagText = ""
+                        tagEditEntry = entry
+                    },
+                    onDelete: { entry in pendingDelete = entry }
+                )
+            } else if horizontalSizeClass == .regular {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 18, alignment: .top),
+                        GridItem(.flexible(), spacing: 18, alignment: .top)
+                    ],
+                    spacing: 18
+                ) {
+                    ForEach(visible) { entry in
+                        polaroidEntryCard(entry)
+                    }
+                }
             } else {
                 LazyVStack(spacing: 12) {
                     ForEach(visible) { entry in
@@ -641,20 +770,162 @@ struct JournalHomeView: View {
         .foregroundStyle(Palette.ink)
     }
 
+    private var notebookActionToolbar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if !journal.isEmpty || isSearchFilterExpanded || hasActiveSearchOrFilters {
+                    searchFilterToggleButton
+                }
+
+                readingModeActionButton
+                exportNotebookActionButton
+            }
+            .padding(.trailing, 16)
+        }
+    }
+
+    private var readingModeActionButton: some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            showReadingMode = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "book.pages")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Text(app.text("home.action.readingMode"))
+                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Palette.paperCream, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1.5)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("social.reading.title"))
+    }
+
+    private var exportNotebookActionButton: some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            showNotebookExport = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Text(app.text("home.action.export"))
+                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Palette.paperCream, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1.5)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("social.export.title"))
+    }
+
+    private var searchFilterToggleButton: some View {
+        let isActive = hasActiveSearchOrFilters
+        let pillFill: Color = {
+            if isSearchFilterExpanded { return Palette.lavenderSoft }
+            if isActive { return Palette.butterSoft }
+            return Palette.paperCream
+        }()
+        let borderColor: Color = {
+            if isSearchFilterExpanded { return Palette.lavender.opacity(0.75) }
+            if isActive { return Palette.coral.opacity(0.65) }
+            return Palette.stitchLine.opacity(0.65)
+        }()
+
+        return Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            if isSearchFilterExpanded {
+                isSearchFieldFocused = false
+            }
+            withAnimation(snappyMotion) {
+                isSearchFilterExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+
+                if isActive {
+                    Text("\(activeSearchOrFilterCount)")
+                        .font(PeelTypography.fishDigits(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.stickerWhite)
+                        .padding(.horizontal, 5.5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Palette.coral, in: Capsule())
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isSearchFilterExpanded ? Palette.lavender : Palette.inkSecondary)
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(minHeight: 36)
+            .background(pillFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(0.09), radius: 3, y: 1.5)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle(selected: isSearchFilterExpanded))
+        .accessibilityLabel(app.text("journal.filter.toggle"))
+        .accessibilityValue(isActive ? "\(activeSearchOrFilterCount)" : "")
+        .accessibilityAddTraits(isSearchFilterExpanded ? .isSelected : [])
+    }
+
+    private var searchFilterDrawer: some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 12),
+            grainOpacity: 0.05,
+            seed: 29
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                searchSlip
+                filterBar
+            }
+        }
+    }
+
     private var searchSlip: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.inkSecondary)
                 .accessibilityHidden(true)
 
             TextField(app.text("home.searchPages"), text: $query)
-                .font(PeelTypography.body(size: 15.5, weight: .regular))
+                .focused($isSearchFieldFocused)
+                .font(PeelTypography.body(size: 15, weight: .regular))
                 .foregroundStyle(Palette.ink)
+                .submitLabel(.search)
 
             if !query.isEmpty {
                 Button {
-                    query = ""
+                    PeelHaptics.selection(quietMode: quietMode)
+                    withAnimation(snappyMotion) {
+                        query = ""
+                    }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Palette.inkSecondary)
@@ -665,122 +936,242 @@ struct JournalHomeView: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, query.isEmpty ? 14 : 4)
-        .frame(minHeight: 46)
-        .background(Palette.elevated.opacity(0.85), in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.45), lineWidth: 0.9))
+        .padding(.trailing, query.isEmpty ? 14 : 2)
+        .frame(minHeight: 44)
+        .background(Palette.canvas.opacity(0.88), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.9))
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                tactileFilterPill(
-                    title: app.text("journal.filter.photo"),
-                    active: filterPhotoOnly,
-                    activeFill: Palette.sageSoft
-                ) {
+        FlowLayout(spacing: 8) {
+            tactileFilterPill(
+                title: app.text("journal.filter.photo"),
+                active: filterPhotoOnly,
+                activeFill: Palette.sageSoft
+            ) {
+                withAnimation(snappyMotion) {
                     filterPhotoOnly.toggle()
                 }
+            }
 
-                tactileFilterPill(
-                    title: app.text("journal.filter.sticker"),
-                    active: filterStickerOnly,
-                    activeFill: Palette.butterSoft
-                ) {
+            tactileFilterPill(
+                title: app.text("journal.filter.sticker"),
+                active: filterStickerOnly,
+                activeFill: Palette.butterSoft
+            ) {
+                withAnimation(snappyMotion) {
                     filterStickerOnly.toggle()
                 }
+            }
 
+            Menu {
+                Button(app.text("journal.filter.all")) {
+                    withAnimation(snappyMotion) { filterMoodID = nil }
+                }
+                ForEach(MoodCatalog.all) { mood in
+                    Button(app.text(mood.labelKey)) {
+                        withAnimation(snappyMotion) { filterMoodID = mood.id }
+                    }
+                }
+            } label: {
+                filterPillLabel(
+                    title: filterMoodID.map { app.text(MoodCatalog.labelKey(for: $0)) } ?? app.text("journal.filter.mood"),
+                    active: filterMoodID != nil,
+                    activeFill: Palette.glacierSoft
+                )
+            }
+            .buttonStyle(.plain)
+
+            if !allTags.isEmpty || filterTag != nil {
                 Menu {
-                    Button(app.text("journal.filter.all")) { filterMoodID = nil }
-                    ForEach(MoodCatalog.all) { mood in
-                        Button(app.text(mood.labelKey)) { filterMoodID = mood.id }
+                    Button(app.text("journal.filter.all")) {
+                        withAnimation(snappyMotion) { filterTag = nil }
+                    }
+                    ForEach(allTags, id: \.self) { tag in
+                        Button("#\(tag)") {
+                            withAnimation(snappyMotion) { filterTag = tag }
+                        }
                     }
                 } label: {
                     filterPillLabel(
-                        title: filterMoodID.map { app.text(MoodCatalog.labelKey(for: $0)) } ?? app.text("journal.filter.mood"),
-                        active: filterMoodID != nil,
-                        activeFill: Palette.glacierSoft
+                        title: filterTag.map { "#\($0)" } ?? app.text("journal.filter.tag"),
+                        active: filterTag != nil,
+                        activeFill: Palette.lavenderSoft
                     )
                 }
                 .buttonStyle(.plain)
+            }
 
-                if !allTags.isEmpty {
-                    Menu {
-                        Button(app.text("journal.filter.all")) { filterTag = nil }
-                        ForEach(allTags, id: \.self) { tag in
-                            Button("#\(tag)") { filterTag = tag }
-                        }
-                    } label: {
-                        filterPillLabel(
-                            title: filterTag.map { "#\($0)" } ?? app.text("journal.filter.tag"),
-                            active: filterTag != nil,
-                            activeFill: Palette.lavenderSoft
-                        )
-                    }
-                    .buttonStyle(.plain)
+            // Cloud sync status sticker pill (natural wrapping so full device label never clips)
+            Button {
+                PeelHaptics.selection(quietMode: quietMode)
+                cloudNote = true
+            } label: {
+                HStack(spacing: 4) {
+                    StickerImageView(
+                        asset: app.cloudSyncOn ? .badgeCloudSynced : .badgeCloudLocked,
+                        size: CGSize(width: 18, height: 18)
+                    )
+                    Text(app.text(app.cloudSyncOn ? "cloud.synced" : "cloud.local"))
+                        .font(PeelTypography.body(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 34)
+                .background(Palette.canvas.opacity(0.75), in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.9))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(StickerPressStyle())
+            .accessibilityLabel(app.text(app.cloudSyncOn ? "cloud.synced" : "cloud.local"))
 
-                // New notebook pill
+            if hasActiveSearchOrFilters {
                 Button {
                     PeelHaptics.selection(quietMode: quietMode)
-                    folderName = ""
-                    folderColorToken = "sage"
-                    folderStickerKey = "stk_nav_journal"
-                    editingFolder = nil
-                    newFolder = true
+                    withAnimation(snappyMotion) {
+                        clearSearchAndFilters()
+                    }
                 } label: {
                     HStack(spacing: 4) {
-                        StickerImageView(asset: .navJournal, size: CGSize(width: 16, height: 16))
-                        Text(app.text("home.newFolder"))
-                            .font(PeelTypography.body(size: 12.5, weight: .semibold))
-                            .foregroundStyle(Palette.inkSecondary)
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                        Text(app.text("journal.filter.clear"))
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 11)
-                    .frame(minHeight: 34)
-                    .background(Palette.paperCream, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.9))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(StickerPressStyle())
-
-                // Cloud sync status sticker pill
-                Button {
-                    PeelHaptics.selection(quietMode: quietMode)
-                    cloudNote = true
-                } label: {
-                    HStack(spacing: 4) {
-                        StickerImageView(
-                            asset: app.cloudSyncOn ? .badgeCloudSynced : .badgeCloudLocked,
-                            size: CGSize(width: 18, height: 18)
-                        )
-                        Text(app.text(app.cloudSyncOn ? "cloud.synced" : "cloud.local"))
-                            .font(PeelTypography.body(size: 12, weight: .medium))
-                            .foregroundStyle(Palette.inkSecondary)
-                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(Palette.coral)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 34)
-                    .background(Palette.paperCream, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.9))
+                    .background(Palette.coral.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.coral.opacity(0.45), lineWidth: 0.9))
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(StickerPressStyle())
-                .accessibilityLabel(app.text(app.cloudSyncOn ? "cloud.synced" : "cloud.local"))
+            }
+        }
+    }
 
-                if hasActiveFilters {
-                    Button {
-                        clearFilters()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Palette.inkSecondary)
-                            .frame(width: 44, height: 44)
+    private var activeFilterSummaryRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if !query.isEmpty {
+                    let displayQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    dismissibleSummaryChip(
+                        icon: "magnifyingglass",
+                        title: displayQuery.isEmpty ? query : displayQuery,
+                        fill: Palette.butterSoft
+                    ) {
+                        query = ""
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(app.text("journal.filter.clear"))
+                }
+
+                if filterPhotoOnly {
+                    dismissibleSummaryChip(
+                        icon: nil,
+                        title: app.text("journal.filter.photo"),
+                        fill: Palette.sageSoft
+                    ) {
+                        filterPhotoOnly = false
+                    }
+                }
+
+                if filterStickerOnly {
+                    dismissibleSummaryChip(
+                        icon: nil,
+                        title: app.text("journal.filter.sticker"),
+                        fill: Palette.butterSoft
+                    ) {
+                        filterStickerOnly = false
+                    }
+                }
+
+                if let moodID = filterMoodID {
+                    dismissibleSummaryChip(
+                        icon: nil,
+                        stickerKey: moodID,
+                        title: app.text(MoodCatalog.labelKey(for: moodID)),
+                        fill: Palette.glacierSoft
+                    ) {
+                        filterMoodID = nil
+                    }
+                }
+
+                if let tag = filterTag {
+                    dismissibleSummaryChip(
+                        icon: nil,
+                        title: "#\(tag)",
+                        fill: Palette.lavenderSoft
+                    ) {
+                        filterTag = nil
+                    }
+                }
+
+                if activeSearchOrFilterCount > 1 {
+                    Button {
+                        PeelHaptics.selection(quietMode: quietMode)
+                        withAnimation(snappyMotion) {
+                            clearSearchAndFilters()
+                        }
+                    } label: {
+                        Text(app.text("journal.filter.clear"))
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.coral)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
+                            .background(Palette.paperCream, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.coral.opacity(0.45), lineWidth: 0.9))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(StickerPressStyle())
                 }
             }
         }
+    }
+
+    private func dismissibleSummaryChip(
+        icon: String?,
+        stickerKey: String? = nil,
+        title: String,
+        fill: Color,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            withAnimation(snappyMotion) {
+                onRemove()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if let stickerKey {
+                    StickerArtwork(name: stickerKey, label: "", tint: fill)
+                        .frame(width: 18, height: 18)
+                } else if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.inkSecondary)
+                }
+                Text(title)
+                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.woodDark.opacity(0.32), lineWidth: 0.9))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
     }
 
     private func tactileFilterPill(
@@ -802,9 +1193,11 @@ struct JournalHomeView: View {
         Text(title)
             .font(PeelTypography.body(size: 12.5, weight: .semibold))
             .foregroundStyle(active ? Palette.ink : Palette.inkSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
-            .background(active ? activeFill : Palette.paperCream, in: Capsule())
+            .background(active ? activeFill : Palette.canvas.opacity(0.75), in: Capsule())
             .overlay(Capsule().strokeBorder(active ? Palette.woodDark.opacity(0.35) : Palette.stitchLine.opacity(0.55), lineWidth: 0.9))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -817,12 +1210,18 @@ struct JournalHomeView: View {
         filterTag = nil
     }
 
-    // MARK: - Folders Row & Stats
+    private func clearSearchAndFilters() {
+        query = ""
+        clearFilters()
+    }
+
+    // MARK: - Folders Row & Trailing "+ New Notebook" Chip
 
     private var folderRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip(app.text("home.all"), folder: nil)
+
                 ForEach(folders) { folder in
                     chip(folder.name, folder: folder)
                         .contextMenu {
@@ -837,7 +1236,21 @@ struct JournalHomeView: View {
                             }
                         }
                 }
+
+                newNotebookChip
             }
+            .padding(.leading, 2)
+            .padding(.trailing, 28)
+        }
+        .overlay(alignment: .trailing) {
+            LinearGradient(
+                colors: [Palette.canvas.opacity(0.0), Palette.canvas.opacity(0.92)],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 20)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 
@@ -850,7 +1263,9 @@ struct JournalHomeView: View {
         }()
         return Button {
             PeelHaptics.selection(quietMode: quietMode)
-            folderID = folder?.id
+            withAnimation(snappyMotion) {
+                folderID = folder?.id
+            }
         } label: {
             HStack(spacing: 6) {
                 if let folder {
@@ -859,19 +1274,59 @@ struct JournalHomeView: View {
                         label: "",
                         tint: Color(NotebookCoverPalette.colorAsset(for: folder.colorToken))
                     )
-                    .frame(width: 22, height: 22)
+                    .frame(width: 20, height: 20)
                 }
                 Text(title)
-                    .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                    .font(PeelTypography.body(size: 13, weight: .semibold))
+                    .foregroundStyle(selected ? Palette.ink : Palette.inkSecondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 13)
-            .frame(minHeight: 44)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
             .background(bgColor, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Palette.woodDark.opacity(0.45) : Palette.stitchLine.opacity(0.5), lineWidth: 0.9))
+            .overlay(Capsule().strokeBorder(selected ? Palette.woodDark.opacity(0.45) : Palette.stitchLine.opacity(0.55), lineWidth: 0.9))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var newNotebookChip: some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            folderName = ""
+            folderColorToken = "sage"
+            folderStickerKey = "stk_nav_journal"
+            editingFolder = nil
+            newFolder = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(Palette.inkSecondary)
+                StickerImageView(asset: .navJournal, size: CGSize(width: 16, height: 16))
+                Text(app.text("home.newFolder"))
+                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Palette.paperCream.opacity(0.88), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        Palette.stitchLine.opacity(0.75),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                    )
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
     }
 
     private func folderStatsBanner(_ folder: JournalFolder) -> some View {
@@ -883,7 +1338,7 @@ struct JournalHomeView: View {
                 label: "",
                 tint: Color(NotebookCoverPalette.colorAsset(for: folder.colorToken))
             )
-            .frame(width: 36, height: 36)
+            .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(folder.name)
                     .font(PeelTypography.cardTitle)
@@ -894,6 +1349,7 @@ struct JournalHomeView: View {
             }
             Spacer()
             Button {
+                PeelHaptics.selection(quietMode: quietMode)
                 editingFolder = folder
                 folderName = folder.name
                 folderColorToken = folder.colorToken
@@ -908,7 +1364,7 @@ struct JournalHomeView: View {
             .accessibilityLabel(app.text("journal.folder.edit"))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(
             Color(NotebookCoverPalette.colorAsset(for: folder.colorToken)).opacity(0.55),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -919,7 +1375,7 @@ struct JournalHomeView: View {
         )
     }
 
-    // MARK: - Polaroid / Stationery Entry Card (Matches concept_02_home.jpg)
+    // MARK: - Deckled Polaroid / Stationery Entry Card (Matches concept_02_home.jpg)
 
     private func polaroidEntryCard(_ entry: JournalEntry) -> some View {
         let photoImage: UIImage? = {
@@ -927,95 +1383,118 @@ struct JournalHomeView: View {
             return UIImage(data: data)
         }()
         let stickerTilt = entryTiltDegrees(for: entry.entryDateKey)
+        let deckledSeed = abs(entry.entryDateKey.unicodeScalars.reduce(5) { ($0 &* 31) &+ Int($1.value) }) % 97 + 3
+        let cardShape = DeckledPaperShape(amplitude: 1.5, segmentLength: 14, seed: deckledSeed)
 
         return Button {
             PeelHaptics.soft(intensity: 0.55, quietMode: quietMode)
             open(entry.id)
         } label: {
-            HStack(alignment: .center, spacing: 14) {
-                if let photoImage {
-                    polaroidThumbnail(photoImage)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(formattedEntryDate(entry.entryDateKey) + (entry.isDraft ? " · " + app.text("home.draft") : ""))
-                        .font(PeelTypography.body(size: 12, weight: .medium))
-                        .foregroundStyle(Palette.inkSecondary)
-
-                    Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
-                        .font(PeelTypography.handwritten(size: 21, relativeTo: .title3, uiStyle: .title3, fallbackWeight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(2)
-
-                    if !entry.plainTextPreview.isEmpty {
-                        Text(entry.plainTextPreview)
-                            .font(PeelTypography.body(size: 13.5, weight: .regular))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(2)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 14) {
+                    if let photoImage {
+                        polaroidThumbnail(photoImage)
                     }
 
-                    if !entry.tags.isEmpty || !entry.activities.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(entry.activities.prefix(2), id: \.self) { act in
-                                Text(app.text("journal.act.\(act)"))
-                                    .font(PeelTypography.body(size: 11, weight: .semibold))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(Palette.sageSoft.opacity(0.8), in: Capsule())
-                                    .foregroundStyle(Palette.inkSecondary)
-                            }
-                            ForEach(entry.tags.prefix(3), id: \.self) { tag in
-                                Text("#\(tag)")
-                                    .font(PeelTypography.body(size: 11, weight: .semibold))
-                                    .foregroundStyle(Palette.lavender)
-                            }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(formattedEntryDate(entry.entryDateKey) + (entry.isDraft ? " · " + app.text("home.draft") : ""))
+                            .font(PeelTypography.body(size: 12, weight: .medium))
+                            .foregroundStyle(Palette.inkSecondary)
+
+                        Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                            .font(PeelTypography.handwritten(size: 20.5, relativeTo: .title3, uiStyle: .title3, fallbackWeight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(2)
+
+                        if !entry.plainTextPreview.isEmpty {
+                            Text(entry.plainTextPreview)
+                                .font(PeelTypography.body(size: 13.5, weight: .regular))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    // Tilted colorful penguin mood sticker stamp on the right
+                    StickerArtwork(
+                        name: entry.moodStickerId,
+                        label: "",
+                        tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                    )
+                    .frame(width: 56, height: 56)
+                    .rotationEffect(.degrees(stickerTilt))
+                    .shadow(color: Palette.shadow.opacity(0.12), radius: 3, y: 1.5)
+                    .accessibilityHidden(true)
+                }
+
+                // Full-width bottom row for activity & tag chips so short CJK chips never wrap vertically
+                if !entry.activities.isEmpty || !entry.tags.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        ForEach(entry.activities.prefix(3), id: \.self) { act in
+                            Text(app.text("journal.act.\(act)"))
+                                .font(PeelTypography.body(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Palette.sageSoft.opacity(0.85), in: Capsule())
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        ForEach(entry.tags.prefix(4), id: \.self) { tag in
+                            Text("#\(tag)")
+                                .font(PeelTypography.body(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .foregroundStyle(Palette.lavender)
                         }
                     }
                 }
-
-                Spacer(minLength: 4)
-
-                // Tilted colorful penguin mood sticker stamp on the right
-                StickerArtwork(
-                    name: entry.moodStickerId,
-                    label: "",
-                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
-                )
-                .frame(width: 58, height: 58)
-                .rotationEffect(.degrees(stickerTilt))
-                .shadow(color: Palette.shadow.opacity(0.12), radius: 3, y: 1.5)
-                .accessibilityHidden(true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 14)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Palette.paperCream)
-                    PaperGrainOverlay(opacity: 0.04, seed: UInt64(abs(entry.entryDateKey.hashValue) &+ 13))
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    cardShape.fill(Palette.paperCream)
+                    PaperGrainOverlay(opacity: 0.045, seed: UInt64(deckledSeed &+ 13))
+                        .clipShape(cardShape)
+                    cardShape.stroke(Palette.stitchLine.opacity(0.5), lineWidth: 0.9)
                 }
+                .shadow(color: Palette.shadow.opacity(0.10), radius: 7, y: 3)
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.9)
-            )
-            .shadow(color: Palette.shadow.opacity(0.09), radius: 7, y: 3)
         }
         .buttonStyle(StickerPressStyle())
         .contextMenu {
-            Button(app.text("journal.tags.edit")) {
+            Button {
+                shareCardEntry = entry
+            } label: {
+                Label(app.text("home.action.shareCard"), systemImage: "sparkles.rectangle.stack")
+            }
+            Button {
+                exportPageEntry = entry
+            } label: {
+                Label(app.text("home.action.exportPage"), systemImage: "square.and.arrow.up")
+            }
+            Button {
                 newTagText = ""
                 tagEditEntry = entry
+            } label: {
+                Label(app.text("journal.tags.edit"), systemImage: "tag")
             }
-            Menu(app.text("home.move")) {
+            Menu {
                 Button(app.text("home.unfiled")) { entry.folder = nil; saveChange() }
                 ForEach(folders) { folder in
                     Button(folder.name) { entry.folder = folder; saveChange() }
                 }
+            } label: {
+                Label(app.text("home.move"), systemImage: "folder")
             }
-            Button(app.text("editor.delete"), role: .destructive) { pendingDelete = entry }
+            Button(role: .destructive) {
+                pendingDelete = entry
+            } label: {
+                Label(app.text("editor.delete"), systemImage: "trash")
+            }
         }
     }
 
@@ -1025,13 +1504,13 @@ struct JournalHomeView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 72, height: 60)
+                    .frame(width: 70, height: 58)
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             }
             .padding(.top, 5)
             .padding(.horizontal, 5)
-            .padding(.bottom, 14)
+            .padding(.bottom, 13)
             .background(Palette.stickerWhite, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -1040,10 +1519,10 @@ struct JournalHomeView: View {
             .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 2.5)
             .rotationEffect(.degrees(-3.5))
 
-            WashiTapeStrip(style: .sageGrid, width: 40, height: 11, rotationDegrees: -42)
+            WashiTapeStrip(style: .sageGrid, width: 38, height: 10, rotationDegrees: -42)
                 .offset(x: -10, y: 4)
         }
-        .frame(width: 84, height: 82)
+        .frame(width: 82, height: 80)
         .accessibilityHidden(true)
     }
 
@@ -1062,156 +1541,340 @@ struct JournalHomeView: View {
         return date.formatted(.dateTime.month(.abbreviated).day().weekday(.abbreviated).locale(Locale(identifier: app.languageCode)))
     }
 
-    // MARK: - Sheets (Folder, Tags, Cloud)
+    // MARK: - V2 Tactile Stationery Sheets (Notebook Cover, Tags, Cloud)
 
     private var folderSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                TextField(app.text("home.folderName"), text: $folderName)
-                    .font(PeelTypography.body)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.stitchLine.opacity(0.65)))
+        let coverAsset = NotebookCoverPalette.colorAsset(for: folderColorToken)
+        let previewTitle = folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? app.text("home.folderName")
+            : folderName.trimmingCharacters(in: .whitespacesAndNewlines)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(app.text("journal.folder.cover"))
-                        .font(PeelTypography.body(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.inkSecondary)
-                    HStack(spacing: 12) {
-                        ForEach(NotebookCoverPalette.colors) { color in
-                            Button {
-                                PeelHaptics.selection(quietMode: quietMode)
-                                folderColorToken = color.id
-                            } label: {
-                                Circle()
-                                    .fill(Color(color.assetName))
-                                    .frame(width: 36, height: 36)
-                                    .overlay(Circle().strokeBorder(folderColorToken == color.id ? Palette.ink : Palette.line, lineWidth: folderColorToken == color.id ? 2.5 : 1))
+        return ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 83))
+                .ignoresSafeArea()
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Editorial header + Live miniature notebook preview pill
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(app.text(editingFolder == nil ? "home.newFolder" : "journal.folder.edit"))
+                            .font(PeelTypography.sectionTitle)
+                            .foregroundStyle(Palette.ink)
+                            .accessibilityAddTraits(.isHeader)
+
+                        Spacer(minLength: 8)
+
+                        HStack(spacing: 6) {
+                            StickerArtwork(
+                                name: folderStickerKey == "stk_folder_default" ? "stk_nav_journal" : folderStickerKey,
+                                label: "",
+                                tint: Color(coverAsset)
+                            )
+                            .frame(width: 22, height: 22)
+
+                            Text(previewTitle)
+                                .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                                .frame(maxWidth: 110)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(Color(coverAsset), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.woodDark.opacity(0.38), lineWidth: 1))
+                        .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1.5)
+                    }
+                    .padding(.top, 4)
+
+                    DeckledPaperCard(
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16),
+                        grainOpacity: 0.055,
+                        seed: 41
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            // Notebook name field
+                            TextField(app.text("home.folderName"), text: $folderName)
+                                .font(PeelTypography.body(size: 15.5, weight: .medium))
+                                .foregroundStyle(Palette.ink)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 46)
+                                .background(Palette.canvas.opacity(0.82), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(Palette.stitchLine.opacity(0.7), lineWidth: 1)
+                                )
+
+                            // Cover color picker
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(app.text("journal.folder.cover"))
+                                    .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Palette.inkSecondary)
+
+                                HStack(spacing: 10) {
+                                    ForEach(NotebookCoverPalette.colors) { color in
+                                        let isSelected = folderColorToken == color.id
+                                        Button {
+                                            PeelHaptics.selection(quietMode: quietMode)
+                                            withAnimation(snappyMotion) {
+                                                folderColorToken = color.id
+                                            }
+                                        } label: {
+                                            ZStack {
+                                                Circle()
+                                                    .fill(Color(color.assetName))
+                                                    .frame(width: 38, height: 38)
+                                                    .overlay(
+                                                        Circle()
+                                                            .strokeBorder(
+                                                                isSelected ? Palette.woodDark : Palette.stitchLine.opacity(0.75),
+                                                                lineWidth: isSelected ? 2.2 : 1
+                                                            )
+                                                    )
+                                                    .shadow(color: Palette.shadow.opacity(isSelected ? 0.16 : 0.05), radius: 3, y: 1.5)
+
+                                                if isSelected {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundStyle(Palette.ink)
+                                                }
+                                            }
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(StickerPressStyle(selected: isSelected))
+                                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                    }
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .frame(minWidth: 44, minHeight: 44)
+
+                            // Notebook sticker badge picker
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(app.text("journal.folder.badge"))
+                                    .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Palette.inkSecondary)
+
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                                    ForEach(NotebookCoverPalette.stickers, id: \.self) { key in
+                                        let selected = folderStickerKey == key
+                                        Button {
+                                            PeelHaptics.selection(quietMode: quietMode)
+                                            withAnimation(snappyMotion) {
+                                                folderStickerKey = key
+                                            }
+                                        } label: {
+                                            StickerArtwork(name: key, label: "", tint: Color(coverAsset))
+                                                .frame(width: 40, height: 40)
+                                                .padding(8)
+                                                .frame(maxWidth: .infinity, minHeight: 54)
+                                                .background(
+                                                    selected ? Color(coverAsset) : Palette.canvas.opacity(0.65),
+                                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                )
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .strokeBorder(
+                                                            selected ? Palette.lavender : Palette.stitchLine.opacity(0.55),
+                                                            lineWidth: selected ? 2 : 1
+                                                        )
+                                                )
+                                        }
+                                        .buttonStyle(StickerPressStyle(selected: selected))
+                                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        WashiTapeStrip(style: .sageGrid, width: 76, height: 18, rotationDegrees: -2)
+                            .offset(y: -8)
+                            .allowsHitTesting(false)
+                    }
+
+                    HStack(spacing: 10) {
+                        StitchedPillButton(app.text("common.cancel"), role: .cream, fullWidth: true, compact: true) {
+                            newFolder = false
+                            editingFolder = nil
+                        }
+
+                        StitchedPillButton(app.text("common.save"), role: .primary, fullWidth: true, compact: true) {
+                            saveFolderFromSheet()
                         }
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(app.text("journal.folder.badge"))
-                        .font(PeelTypography.body(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.inkSecondary)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                        ForEach(NotebookCoverPalette.stickers, id: \.self) { key in
-                            let selected = folderStickerKey == key
-                            Button {
-                                PeelHaptics.selection(quietMode: quietMode)
-                                folderStickerKey = key
-                            } label: {
-                                StickerArtwork(name: key, label: "", tint: Color(NotebookCoverPalette.colorAsset(for: folderColorToken)))
-                                    .frame(width: 44, height: 44)
-                                    .padding(6)
-                                    .background(selected ? Color(NotebookCoverPalette.colorAsset(for: folderColorToken)) : Palette.paperCream, in: RoundedRectangle(cornerRadius: 12))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Palette.lavender : Palette.stitchLine.opacity(0.55), lineWidth: selected ? 2 : 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    StitchedPillButton(app.text("common.cancel"), role: .cream, fullWidth: true, compact: true) {
-                        newFolder = false
-                        editingFolder = nil
-                    }
-
-                    StitchedPillButton(app.text("common.save"), role: .primary, fullWidth: true, compact: true) {
-                        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !name.isEmpty else { return }
-                        if let editing = editingFolder {
-                            editing.name = name
-                            editing.colorToken = folderColorToken
-                            editing.stickerAssetKey = folderStickerKey
-                            if saveChange() {
-                                editingFolder = nil
-                            }
-                        } else {
-                            let folder = JournalFolder(name: name, sortOrder: (folders.last?.sortOrder ?? -1) + 1)
-                            folder.colorToken = folderColorToken
-                            folder.stickerAssetKey = folderStickerKey
-                            context.insert(folder)
-                            if saveChange() {
-                                folderID = folder.id
-                                folderName = ""
-                                newFolder = false
-                            }
-                        }
-                    }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 24)
             }
-            .padding(24)
-            .background {
-                Palette.canvas
-                    .overlay(PaperGrainOverlay(opacity: 0.05))
-                    .ignoresSafeArea()
-            }
-            .navigationTitle(app.text(editingFolder == nil ? "home.newFolder" : "journal.folder.edit"))
-            .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func saveFolderFromSheet() {
+        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let editing = editingFolder {
+            editing.name = name
+            editing.colorToken = folderColorToken
+            editing.stickerAssetKey = folderStickerKey
+            if saveChange() {
+                editingFolder = nil
+            }
+        } else {
+            let folder = JournalFolder(name: name, sortOrder: (folders.last?.sortOrder ?? -1) + 1)
+            folder.colorToken = folderColorToken
+            folder.stickerAssetKey = folderStickerKey
+            context.insert(folder)
+            if saveChange() {
+                folderID = folder.id
+                folderName = ""
+                newFolder = false
+            }
+        }
     }
 
     private func tagEditorSheet(_ entry: JournalEntry) -> some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 8) {
-                    TextField(app.text("journal.tags.add"), text: $newTagText)
-                        .font(PeelTypography.body)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.stitchLine.opacity(0.65)))
-                        .onSubmit { addTag(to: entry) }
-                    StitchedPillButton(app.text("common.save"), role: .primary, compact: true) {
-                        addTag(to: entry)
-                    }
-                }
+        let suggestedTags = allTags.filter { !entry.tags.contains($0) }
 
-                FlowLayout(spacing: 8) {
-                    ForEach(entry.tags, id: \.self) { tag in
-                        Button {
-                            entry.tags.removeAll { $0 == tag }
-                            saveChange()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("#\(tag)")
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.caption)
-                            }
-                            .font(PeelTypography.body(size: 13.5, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(Palette.lavenderSoft, in: Capsule())
-                            .foregroundStyle(Palette.ink)
+        return ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 89))
+                .ignoresSafeArea()
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Warm handwritten stationery header + stitched Close pill
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("journal.tags.title"))
+                                .font(PeelTypography.sectionTitle)
+                                .foregroundStyle(Palette.ink)
+                                .accessibilityAddTraits(.isHeader)
+
+                            Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                                .font(PeelTypography.body(size: 13, weight: .medium))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
                         }
-                        .buttonStyle(.plain)
+
+                        Spacer(minLength: 8)
+
+                        StitchedPillButton(app.text("common.close"), role: .cream, compact: true) {
+                            tagEditEntry = nil
+                        }
+                    }
+                    .padding(.top, 4)
+
+                    DeckledPaperCard(
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16),
+                        grainOpacity: 0.055,
+                        seed: 47
+                    ) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(spacing: 8) {
+                                TextField(app.text("journal.tags.add"), text: $newTagText)
+                                    .font(PeelTypography.body(size: 15, weight: .medium))
+                                    .foregroundStyle(Palette.ink)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(Palette.canvas.opacity(0.82), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .strokeBorder(Palette.stitchLine.opacity(0.7), lineWidth: 1)
+                                    )
+                                    .onSubmit { addTag(to: entry) }
+
+                                StitchedPillButton(app.text("common.save"), role: .primary, compact: true) {
+                                    addTag(to: entry)
+                                }
+                            }
+
+                            if !entry.tags.isEmpty {
+                                FlowLayout(spacing: 8) {
+                                    ForEach(entry.tags, id: \.self) { tag in
+                                        Button {
+                                            PeelHaptics.selection(quietMode: quietMode)
+                                            withAnimation(snappyMotion) {
+                                                entry.tags.removeAll { $0 == tag }
+                                                entry.updatedAt = Date()
+                                                saveChange()
+                                            }
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Text("#\(tag)")
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .font(.caption)
+                                                    .foregroundStyle(Palette.inkSecondary)
+                                            }
+                                            .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(Palette.ink)
+                                            .padding(.horizontal, 12)
+                                            .frame(minHeight: 36)
+                                            .background(Palette.lavenderSoft, in: Capsule())
+                                            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.55), lineWidth: 0.9))
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(StickerPressStyle())
+                                    }
+                                }
+                            }
+
+                            if !suggestedTags.isEmpty {
+                                FlowLayout(spacing: 8) {
+                                    ForEach(suggestedTags.prefix(8), id: \.self) { suggestion in
+                                        Button {
+                                            PeelHaptics.selection(quietMode: quietMode)
+                                            withAnimation(snappyMotion) {
+                                                guard !entry.tags.contains(suggestion) else { return }
+                                                entry.tags.append(suggestion)
+                                                entry.updatedAt = Date()
+                                                saveChange()
+                                            }
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "plus")
+                                                    .font(.system(size: 10, weight: .bold))
+                                                Text("#\(suggestion)")
+                                            }
+                                            .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(Palette.inkSecondary)
+                                            .padding(.horizontal, 11)
+                                            .frame(minHeight: 34)
+                                            .background(Palette.canvas.opacity(0.75), in: Capsule())
+                                            .overlay(
+                                                Capsule()
+                                                    .strokeBorder(
+                                                        Palette.stitchLine.opacity(0.7),
+                                                        style: StrokeStyle(lineWidth: 0.9, dash: [3.5, 2.5])
+                                                    )
+                                            )
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(StickerPressStyle())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        WashiTapeStrip(style: .lavender, width: 76, height: 18, rotationDegrees: 1.8)
+                            .offset(y: -8)
+                            .allowsHitTesting(false)
                     }
                 }
-                Spacer()
-            }
-            .padding(20)
-            .background {
-                Palette.canvas
-                    .overlay(PaperGrainOverlay(opacity: 0.05))
-                    .ignoresSafeArea()
-            }
-            .navigationTitle(app.text("journal.tags.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.close")) { tagEditEntry = nil }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 24)
             }
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 
     private func addTag(to entry: JournalEntry) {
@@ -1222,44 +1885,68 @@ struct JournalHomeView: View {
             newTagText = ""
             return
         }
-        entry.tags.append(cleaned)
-        entry.updatedAt = Date()
-        saveChange()
-        newTagText = ""
+        PeelHaptics.soft(quietMode: quietMode)
+        withAnimation(snappyMotion) {
+            entry.tags.append(cleaned)
+            entry.updatedAt = Date()
+            saveChange()
+            newTagText = ""
+        }
     }
 
     private var cloudSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                StickerImageView(
-                    asset: app.cloudSyncOn ? .badgeCloudSynced : .badgeCloudLocked,
-                    size: CGSize(width: 44, height: 44)
-                )
-                Text(app.text("cloud.title"))
-                    .font(PeelTypography.sectionTitle)
-                    .foregroundStyle(Palette.ink)
-            }
-            Text(app.text("cloud.body"))
-                .font(PeelTypography.body)
-                .foregroundStyle(Palette.inkSecondary)
-            if !app.commerce.isPro {
-                StitchedPillButton(app.text("cloud.upgrade"), role: .primary, fullWidth: true) {
-                    cloudNote = false
-                    app.showPaywall = true
-                }
-            }
-            StitchedPillButton(app.text("common.close"), role: .cream, fullWidth: true) {
-                cloudNote = false
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
+        ZStack {
             Palette.canvas
-                .overlay(PaperGrainOverlay(opacity: 0.05))
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 97))
                 .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 18) {
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 20, leading: 18, bottom: 18, trailing: 18),
+                    grainOpacity: 0.055,
+                    seed: 53
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            StickerImageView(
+                                asset: app.cloudSyncOn ? .badgeCloudSynced : .badgeCloudLocked,
+                                size: CGSize(width: 44, height: 44)
+                            )
+                            Text(app.text("cloud.title"))
+                                .font(PeelTypography.sectionTitle)
+                                .foregroundStyle(Palette.ink)
+                        }
+                        Text(app.text("cloud.body"))
+                            .font(PeelTypography.body)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    WashiTapeStrip(style: .butter, width: 76, height: 18, rotationDegrees: -1.5)
+                        .offset(y: -8)
+                        .allowsHitTesting(false)
+                }
+
+                if !app.commerce.isPro {
+                    StitchedPillButton(app.text("cloud.upgrade"), role: .primary, fullWidth: true) {
+                        cloudNote = false
+                        app.showPaywall = true
+                    }
+                }
+                StitchedPillButton(app.text("common.close"), role: .cream, fullWidth: true) {
+                    cloudNote = false
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 24)
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 
     @discardableResult

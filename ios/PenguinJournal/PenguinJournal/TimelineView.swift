@@ -99,6 +99,10 @@ struct JournalTimelineList: View {
     @Environment(AppModel.self) private var app
     let entries: [JournalEntry]
     var onOpen: (UUID) -> Void
+    var onShareCard: ((JournalEntry) -> Void)? = nil
+    var onExportPage: ((JournalEntry) -> Void)? = nil
+    var onEditTags: ((JournalEntry) -> Void)? = nil
+    var onDelete: ((JournalEntry) -> Void)? = nil
 
     @State private var collapsedMonths: Set<String> = []
 
@@ -165,7 +169,7 @@ struct JournalTimelineList: View {
                 }
                 .frame(width: 30)
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         StickerArtwork(
                             name: entry.moodStickerId,
@@ -174,25 +178,13 @@ struct JournalTimelineList: View {
                         )
                         .frame(width: 32, height: 32)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
-                                .font(.system(.headline, design: .rounded))
-                                .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
-                            if !entry.activities.isEmpty {
-                                HStack(spacing: 4) {
-                                    ForEach(entry.activities, id: \.self) { act in
-                                        Text(app.text("journal.act.\(act)"))
-                                            .font(.system(.caption2, design: .rounded, weight: .semibold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color("sageSoft"), in: Capsule())
-                                            .foregroundStyle(Palette.inkSecondary)
-                                    }
-                                }
-                            }
-                        }
+                        Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                            .font(.system(.headline, design: .rounded))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+
                         Spacer(minLength: 0)
+
                         if let data = entry.attachments?.first?.thumbnailData,
                            let uiImage = UIImage(data: data) {
                             Image(uiImage: uiImage)
@@ -210,11 +202,22 @@ struct JournalTimelineList: View {
                             .lineLimit(2)
                     }
 
-                    if !entry.tags.isEmpty {
-                        HStack(spacing: 6) {
+                    if !entry.activities.isEmpty || !entry.tags.isEmpty {
+                        FlowLayout(spacing: 6) {
+                            ForEach(entry.activities, id: \.self) { act in
+                                Text(app.text("journal.act.\(act)"))
+                                    .font(.system(.caption2, design: .rounded, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(Color("sageSoft"), in: Capsule())
+                                    .foregroundStyle(Palette.inkSecondary)
+                            }
                             ForEach(entry.tags.prefix(4), id: \.self) { tag in
                                 Text("#\(tag)")
                                     .font(.system(.caption2, design: .rounded, weight: .semibold))
+                                    .lineLimit(1)
                                     .foregroundStyle(Palette.lavender)
                             }
                         }
@@ -227,6 +230,36 @@ struct JournalTimelineList: View {
             .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if let onShareCard {
+                Button {
+                    onShareCard(entry)
+                } label: {
+                    Label(app.text("home.action.shareCard"), systemImage: "sparkles.rectangle.stack")
+                }
+            }
+            if let onExportPage {
+                Button {
+                    onExportPage(entry)
+                } label: {
+                    Label(app.text("home.action.exportPage"), systemImage: "square.and.arrow.up")
+                }
+            }
+            if let onEditTags {
+                Button {
+                    onEditTags(entry)
+                } label: {
+                    Label(app.text("journal.tags.edit"), systemImage: "tag")
+                }
+            }
+            if let onDelete {
+                Button(role: .destructive) {
+                    onDelete(entry)
+                } label: {
+                    Label(app.text("editor.delete"), systemImage: "trash")
+                }
+            }
+        }
     }
 
     private func monthTitle(for key: String) -> String {
