@@ -118,15 +118,7 @@ struct JournalPageRenderView: View {
             return width * 1.18
         }
         if item.type == "sticky_note" {
-            let caption = item.caption ?? ""
-            let noteFont = UIFont.systemFont(ofSize: max(11.5, width * 0.105), weight: .medium)
-            let rect = (caption as NSString).boundingRect(
-                with: CGSize(width: max(40, width - 20), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: noteFont],
-                context: nil
-            )
-            return max(width * 0.82, ceil(rect.height) + 28)
+            return stickyNoteHeight(width: width)
         }
         if item.type == "washi_tape" || (item.stickerId?.hasPrefix("tape_") == true) {
             return max(16, width * 0.28)
@@ -281,22 +273,30 @@ struct JournalPageRenderView: View {
         .shadow(color: Palette.shadow.opacity(0.20), radius: 5, x: 1.5, y: 3)
     }
 
+    /// Matches the editor's square sticky-note footprint (`max(width * 0.88, 96pt)` at the 390pt reference width).
+    private func stickyNoteHeight(width: CGFloat) -> CGFloat {
+        max(width * 0.88, 96 * (pageWidth / 390.0))
+    }
+
     private func stickyNoteElement(item: CanvasItem, width: CGFloat) -> some View {
         let stickyText = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let minHeight = max(width * 0.82, 76)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(stickyText)
-                .font(PeelTypography.handwritten(size: max(12.5, width * 0.115), relativeTo: .footnote, uiStyle: .footnote))
-                .foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .blur(radius: blurText ? 5.5 : 0)
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(width: width, alignment: .topLeading)
-        .frame(minHeight: minHeight, alignment: .topLeading)
-        .background(
+        let noteHeight = stickyNoteHeight(width: width)
+        let inset = max(7, 10 * (pageWidth / 390.0))
+        let fontSize = max(10, 15 * (pageWidth / 390.0))
+        return Text(stickyText)
+            .font(
+                UIFont(name: PeelTypography.patrickHandName, size: fontSize) != nil
+                    ? .custom(PeelTypography.patrickHandName, fixedSize: fontSize)
+                    : .system(size: fontSize, weight: .medium, design: .rounded)
+            )
+            .foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.leading)
+            .minimumScaleFactor(0.6)
+            .blur(radius: blurText ? 5.5 : 0)
+            .padding(inset)
+            .frame(width: width, height: noteHeight, alignment: .topLeading)
+            .clipped()
+            .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Palette.butterSoft)
         )
