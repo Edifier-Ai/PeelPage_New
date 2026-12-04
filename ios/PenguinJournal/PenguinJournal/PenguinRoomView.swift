@@ -1,6 +1,7 @@
 import PenguinCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 enum PenguinOutfit: String, CaseIterable, Identifiable {
     case classic, scarf, bow, star
@@ -26,6 +27,7 @@ private enum CottageDoorTab: Hashable {
 struct PenguinRoomView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
 
     @State private var showShop = false
@@ -33,6 +35,7 @@ struct PenguinRoomView: View {
     @State private var showWorldMap = false
     @State private var showEvent = false
     @State private var showDoorHub = false
+    @State private var doorHubInitialTab: CottageDoorTab = .mailbox
     @State private var showFeed = false
     @State private var showWardrobe = false
     @State private var showProfileSheet = false
@@ -51,9 +54,18 @@ struct PenguinRoomView: View {
     // Friends & Mailbox unread state
     @State private var friendsService = FriendsService()
     @State private var hasUnreadMail = false
+    @State private var debugRoomPreset: PenguinRoomLayout?
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
+    }
+
+    private var effectiveRoomLayout: PenguinRoomLayout {
+        debugRoomPreset ?? app.penguin.state.room
+    }
+
+    private var isAuroraWallActive: Bool {
+        effectiveRoomLayout.wallpaper == "decor_wallpaper_aurora"
     }
 
     private var latestMoodStickerID: String? {
@@ -119,9 +131,15 @@ struct PenguinRoomView: View {
         }
     }
 
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     var body: some View {
         GeometryReader { geo in
             let safeTop = geo.safeAreaInsets.top
+            let isCompactWidth = geo.size.width < 390
+            let headerTopPadding: CGFloat = isPad ? max(38, 48 - safeTop) : 6
             let totalH = geo.size.height + safeTop
             let trayBlockH: CGFloat = 136
             let sceneH = max(340, totalH - trayBlockH + 24)
@@ -135,7 +153,8 @@ struct PenguinRoomView: View {
                     speechLine: activeSpeechLine,
                     visitingFriend: visitingFriend,
                     hasUnreadMail: hasUnreadMail,
-                    topContentInset: safeTop + 68,
+                    topContentInset: safeTop + headerTopPadding + 62,
+                    previewRoomOverride: debugRoomPreset,
                     onPet: handlePipPet,
                     onPetTick: handlePipPetTick,
                     onDrop: handlePipDrop,
@@ -151,18 +170,26 @@ struct PenguinRoomView: View {
                 .ignoresSafeArea(edges: .top)
 
                 // Top translucent cottage header overlaid delicately on the upper wood planks
-                topHeaderBar
-                    .padding(.top, 6)
-                    .padding(.horizontal, 20)
+                topHeaderBar(isCompactWidth: isCompactWidth)
+                    .padding(.top, headerTopPadding)
+                    .padding(.horizontal, isCompactWidth ? 14 : 20)
                     .frame(maxHeight: .infinity, alignment: .top)
 
                 // Bottom rounded cream stationery apron holding the 4 die-cut sticker charms
                 bottomCharmApron
             }
         }
-        .task {
+        .task(id: app.languageCode) {
+            applyDebugLaunchRoomPresetIfNeeded()
             refreshMailUnreadBadge()
-            await friendsService.refresh(commerce: app.commerce)
+            await friendsService.refresh(commerce: app.commerce, language: app.languageCode)
+            consumeCottageDeepLinkSheet()
+        }
+        .onOpenURL { url in
+            applyDebugRoomPreset(from: url)
+        }
+        .onChange(of: app.deepLinkSheet) { _, _ in
+            consumeCottageDeepLinkSheet()
         }
         .onDisappear {
             speechResetTask?.cancel()
@@ -187,9 +214,9 @@ struct PenguinRoomView: View {
         }
         .sheet(isPresented: $showDoorHub, onDismiss: {
             refreshMailUnreadBadge()
-            Task { await friendsService.refresh(commerce: app.commerce) }
+            Task { await friendsService.refresh(commerce: app.commerce, language: app.languageCode) }
         }) {
-            CottageDoorHubSheet(friendsService: friendsService)
+            CottageDoorHubSheet(friendsService: friendsService, initialTab: doorHubInitialTab)
         }
         .sheet(isPresented: $showMoodJar) {
             StickerJarView(monthKey: currentMonthKey, entries: currentMonthEntries) { entryID in
@@ -222,31 +249,54 @@ struct PenguinRoomView: View {
                 app.shopStickerRequest = key
             }
         }) {
-            NavigationStack {
-                ShopView(trySticker: { key in
-                    shopStickerKey = key
-                    showShop = false
-                })
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(app.text("common.close")) { showShop = false }
-                    }
-                }
-            }
+            ShopView(trySticker: { key in
+                shopStickerKey = key
+                showShop = false
+            })
+        }
+    }
+
+    private func consumeCottageDeepLinkSheet() {
+        guard let target = app.deepLinkSheet else { return }
+        switch target {
+        case "feed":
+            app.deepLinkSheet = nil; showFeed = true
+        case "wardrobe":
+            app.deepLinkSheet = nil; showWardrobe = true
+        case "decor":
+            app.deepLinkSheet = nil; showDecor = true
+        case "worldmap":
+            app.deepLinkSheet = nil; showWorldMap = true
+        case "event":
+            app.deepLinkSheet = nil; showEvent = true
+        case "door", "mailbox":
+            app.deepLinkSheet = nil; doorHubInitialTab = .mailbox; showDoorHub = true
+        case "friends":
+            app.deepLinkSheet = nil; doorHubInitialTab = .friends; showDoorHub = true
+        case "profile":
+            app.deepLinkSheet = nil; showProfileSheet = true
+        default:
+            break
         }
     }
 
     // MARK: - Top Translucent Header Bar (Matches concept_01_cottage.jpg)
 
-    private var topHeaderBar: some View {
-        HStack(alignment: .top, spacing: 10) {
+    private func topHeaderBar(isCompactWidth: Bool) -> some View {
+        let useLightTitle = isAuroraWallActive || colorScheme == .dark
+
+        return HStack(alignment: .top, spacing: isCompactWidth ? 6 : 10) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(app.format("cottage.title", app.penguin.displayName))
                     .font(PeelTypography.displayTitle)
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(useLightTitle ? Color(red: 0.98, green: 0.95, blue: 0.90) : Palette.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .shadow(color: Palette.paperCream.opacity(0.85), radius: 4, y: 1)
+                    .minimumScaleFactor(0.72)
+                    .shadow(
+                        color: useLightTitle ? Color.black.opacity(0.58) : Palette.paperCream.opacity(0.88),
+                        radius: useLightTitle ? 5 : 4,
+                        y: 1
+                    )
                     .accessibilityAddTraits(.isHeader)
 
                 Button {
@@ -257,60 +307,68 @@ struct PenguinRoomView: View {
                         Text("\(app.format("penguin.level", progress.level)) · \(app.text(progress.stage.titleKey))")
                             .font(PeelTypography.body(size: 13.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, isCompactWidth ? 10 : 12)
                     .padding(.vertical, 6)
-                    .background(Palette.paperCream.opacity(0.90), in: Capsule())
+                    .background(Palette.paperCream.opacity(0.92), in: Capsule())
                     .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 0.9))
-                    .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1)
+                    .shadow(color: Palette.shadow.opacity(0.10), radius: 3, y: 1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(StickerPressStyle())
                 .accessibilityLabel(app.text("cottage.a11y.statusPill"))
             }
+            .layoutPriority(0)
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             VStack(alignment: .trailing, spacing: 0) {
                 FishChip(amount: app.commerce.balance) { app.showLedger = true }
+                    .fixedSize()
 
-                // Subtle compact quick badges for Sticker Stall & Seasonal Festival
-                HStack(spacing: 6) {
+                // Subtle compact quick badges for Sticker Stall & Seasonal Festival (never truncated on 375pt iPhone 17e)
+                HStack(spacing: isCompactWidth ? 5 : 6) {
                     compactWallBadge(
                         assetName: "stk_decor_slot_lantern",
-                        label: app.text("world.cottage.event")
+                        label: app.text("world.cottage.event"),
+                        compact: isCompactWidth
                     ) {
                         showEvent = true
                     }
                     compactWallBadge(
                         assetName: UIStickerAsset.shopStorefront.rawValue,
-                        label: app.text("cottage.stallBadge")
+                        label: app.text("cottage.stallBadge"),
+                        compact: isCompactWidth
                     ) {
                         showShop = true
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
 
-    private func compactWallBadge(assetName: String, label: String, action: @escaping () -> Void) -> some View {
+    private func compactWallBadge(assetName: String, label: String, compact: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             PeelHaptics.soft(intensity: 0.55, quietMode: quietMode)
             action()
         } label: {
             HStack(spacing: 4) {
                 StickerArtwork(name: assetName, label: "", tint: Palette.butterSoft)
-                    .frame(width: 18, height: 18)
+                    .frame(width: compact ? 16 : 18, height: compact ? 16 : 18)
                 Text(label)
-                    .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                    .font(PeelTypography.body(size: compact ? 11.0 : 11.5, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, compact ? 8 : 9)
             .padding(.vertical, 5)
-            .background(Palette.paperCream.opacity(0.86), in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.8))
+            .background(Palette.paperCream.opacity(0.90), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.60), lineWidth: 0.8))
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -520,7 +578,33 @@ struct PenguinRoomView: View {
 
     private func refreshMailUnreadBadge() {
         let read = MailboxService.readIDs()
-        hasUnreadMail = MailboxLetter.fallbackLetters.contains { !read.contains($0.id) }
+        hasUnreadMail = MailboxLetter.localizedFallbackLetters(language: app.languageCode).contains { !read.contains($0.id) }
+    }
+
+    private func applyDebugLaunchRoomPresetIfNeeded() {
+        #if DEBUG
+        if let routeURL = DemoSeeder.launchRouteURL {
+            applyDebugRoomPreset(from: routeURL)
+        }
+        #endif
+    }
+
+    private func applyDebugRoomPreset(from url: URL) {
+        #if DEBUG
+        guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let raw = queryItems.first(where: { $0.name == "preset" || $0.name == "theme" })?.value else {
+            return
+        }
+        if raw.lowercased() == "none" {
+            debugRoomPreset = nil
+            return
+        }
+        debugRoomPreset = RoomPresetBuilder.layout(
+            for: raw,
+            base: app.penguin.state.room,
+            catalog: app.commerce.items
+        )
+        #endif
     }
 }
 
@@ -546,9 +630,10 @@ private struct CottageDoorHubSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let friendsService: FriendsService
+    var initialTab: CottageDoorTab = .mailbox
 
     @State private var selectedTab: CottageDoorTab = .mailbox
-    @State private var letters: [MailboxLetter] = MailboxLetter.fallbackLetters
+    @State private var letters: [MailboxLetter] = []
     @State private var readIDs: Set<String> = []
 
     var body: some View {
@@ -569,7 +654,7 @@ private struct CottageDoorHubSheet: View {
                 if selectedTab == .mailbox {
                     mailboxContent
                 } else {
-                    FriendsView()
+                    FriendsView(externalService: friendsService)
                 }
             }
             .background {
@@ -584,25 +669,35 @@ private struct CottageDoorHubSheet: View {
                     Button(app.text("common.close")) { dismiss() }
                 }
             }
+            .onAppear {
+                selectedTab = initialTab
+                letters = MailboxLetter.localizedFallbackLetters(language: app.languageCode)
+            }
             .task {
                 readIDs = MailboxService.readIDs()
-                letters = await MailboxService.fetchLetters(remote: app.commerce.remote)
+                letters = await MailboxService.fetchLetters(remote: app.commerce.remote, language: app.languageCode)
             }
         }
     }
 
     private var mailboxContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if letters.isEmpty {
-                    EmptyStage(
-                        asset: .emptyJournal,
-                        title: app.text("world.mailbox.title"),
-                        bodyText: app.text("world.mailbox.empty")
-                    )
+                    DeckledPaperCard(
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
+                        seed: 19
+                    ) {
+                        EmptyStage(
+                            asset: .emptyJournal,
+                            title: app.text("world.mailbox.title"),
+                            bodyText: app.text("world.mailbox.empty")
+                        )
+                    }
                 } else {
-                    ForEach(letters) { letter in
-                        letterCard(letter)
+                    ForEach(Array(letters.enumerated()), id: \.element.id) { idx, letter in
+                        letterCard(letter, index: idx)
                     }
                 }
             }
@@ -610,55 +705,91 @@ private struct CottageDoorHubSheet: View {
         }
     }
 
-    private func letterCard(_ letter: MailboxLetter) -> some View {
-        let isRead = readIDs.contains(letter.id)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                if !isRead {
-                    Circle()
-                        .fill(Palette.coral)
-                        .frame(width: 8, height: 8)
-                }
-                Text(letter.title)
-                    .font(PeelTypography.cardTitle)
-                    .foregroundStyle(Palette.ink)
-                Spacer()
-                Text(letter.createdAt, style: .date)
-                    .font(PeelTypography.caption)
-                    .foregroundStyle(Palette.inkTertiary)
-            }
-            Text(letter.body)
-                .font(PeelTypography.body)
-                .foregroundStyle(Palette.inkSecondary)
+    private func formattedLetterDate(_ date: Date) -> String {
+        date.formatted(
+            .dateTime.year().month(.wide).day()
+                .locale(Locale(identifier: app.languageCode))
+        )
+    }
 
-            HStack(spacing: 10) {
-                if !isRead {
-                    StitchedPillButton(app.text("world.mailbox.markRead"), role: .cream, compact: true) {
-                        MailboxService.markRead(letter.id)
-                        readIDs = MailboxService.readIDs()
+    private func letterCard(_ letter: MailboxLetter, index: Int) -> some View {
+        let isRead = readIDs.contains(letter.id)
+        let quietMode = app.penguin.state.quietMode
+        let tapeStyles: [WashiTapeStyle] = [.coral, .lavender, .sageGrid]
+
+        return DeckledPaperCard(
+            fill: isRead ? Palette.paperCream : Palette.butterSoft.opacity(0.65),
+            padding: EdgeInsets(top: 20, leading: 16, bottom: 16, trailing: 16),
+            seed: abs(letter.id.hashValue % 97) + 1
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if !isRead {
+                        Circle()
+                            .fill(Palette.coral)
+                            .frame(width: 8, height: 8)
                     }
+                    Text(letter.title)
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                    Spacer(minLength: 8)
+                    Text(formattedLetterDate(letter.createdAt))
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkTertiary)
+                        .lineLimit(1)
                 }
-                if letter.giftFish > 0 && !isRead {
-                    StitchedPillButton(app.format("world.mailbox.claimGift", letter.giftFish), role: .primary, compact: true) {
-                        Task {
-                            _ = await app.commerce.claimReward(reason: "return_gift", ref: "mail:\(letter.id)")
-                            MailboxService.markRead(letter.id)
-                            readIDs = MailboxService.readIDs()
-                            PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
+
+                Text(letter.body)
+                    .font(PeelTypography.body(size: 14.5, weight: .regular))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !isRead {
+                    HStack(spacing: 10) {
+                        if letter.giftFish > 0 {
+                            StitchedPillButton(
+                                app.format("world.mailbox.claimGift", letter.giftFish),
+                                role: .primary,
+                                compact: true,
+                                trailingSticker: UIStickerAsset.badgeFishCoin.rawValue
+                            ) {
+                                Task {
+                                    if app.commerce.remote != nil {
+                                        _ = await app.commerce.claimReward(reason: "return_gift", ref: "mail:\(letter.id)")
+                                    } else {
+                                        ProgressLocalStore.grantLocalFallback(
+                                            commerce: app.commerce,
+                                            amount: letter.giftFish,
+                                            reason: "welcome_gift",
+                                            idempotencyKey: "mail:gift:\(letter.id)",
+                                            refID: letter.id
+                                        )
+                                    }
+                                    PeelHaptics.celebrate(quietMode: quietMode)
+                                    MailboxService.markRead(letter.id)
+                                    readIDs = MailboxService.readIDs()
+                                }
+                            }
+                        } else {
+                            StitchedPillButton(app.text("world.mailbox.markRead"), role: .cream, compact: true) {
+                                PeelHaptics.soft(quietMode: quietMode)
+                                MailboxService.markRead(letter.id)
+                                readIDs = MailboxService.readIDs()
+                            }
                         }
                     }
                 }
             }
         }
-        .padding(16)
-        .background(
-            isRead ? Palette.paperCream : Palette.butterSoft.opacity(0.65),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1)
-        )
-        .shadow(color: Palette.shadow.opacity(0.08), radius: 5, y: 2)
+        .overlay(alignment: .topLeading) {
+            WashiTapeStrip(
+                style: tapeStyles[index % tapeStyles.count],
+                width: 66,
+                height: 16,
+                rotationDegrees: index.isMultiple(of: 2) ? -1.8 : 1.6
+            )
+            .offset(x: 18, y: -6)
+        }
+        .padding(.top, 4)
     }
 }

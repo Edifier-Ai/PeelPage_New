@@ -42,3 +42,12 @@ home.myJournal	My Journal	わたしの手帳	나의 일기	Mein Tagebuch	Mon jou
 home.pagesTab	Pages	ページ	페이지	Seiten	Pages	Páginas	日记
 home.searchPages	Search pages...	ページを検索...	페이지 검색...	Seiten durchsuchen...	Chercher des pages...	Buscar páginas...	搜索手账...
 home.promptTitle	A quiet moment to keep	しまっておきたい小さな瞬間	간직하고 싶은 작은 순간	Ein ruhiger Moment zum Behalten	Un doux moment à garder	Un momento tranquilo para guardar	记下一个温柔的小瞬间
+cottage.profile.shareOutfit	Share Outfit Card	コーデカードを共有	코디 카드 공유	Outfit-Karte teilen	Partager la tenue	Compartir atuendo	分享企鹅穿搭卡
+cottage.wardrobe.stageTitle	Live Try-On Stage	きせかえ試着ステージ	실시간 피팅 무대	Live-Anprobe	Cabine d'essayage	Probador en vivo	实时试穿小舞台
+cottage.wardrobe.previewBadge	Previewing	試着プレビュー中	시착 미리보기	Anprobe aktiv	Essayage	Probando	试穿预览
+cottage.wardrobe.currentBadge	Current Outfit	現在のコーデ	현재 착용 중	Aktuelles Outfit	Tenue actuelle	Atuendo actual	当前穿搭
+cottage.wardrobe.tryOn	Try On	試着する	입어보기	Anprobieren	Essayer	Probar	试穿
+cottage.wardrobe.tryingOn	Trying On	試着中	시착 중	Anprobiert	En essai	Puesto	试穿中
+cottage.wardrobe.previewHint	Tap any outfit below to preview it live on %@!	気になる衣装をタップして%@に試着させよう！	아래 의상을 눌러 %@에게 실시간으로 입혀보세요!	Tippe auf ein Outfit, um es live an %@ zu testen!	Touche une tenue pour l'essayer sur %@ !	¡Toca cualquier prenda para probársela a %@!	点按任意服饰，即可在 %@ 身上实时试穿！
+cottage.wardrobe.previewSpeech	How does this look on me? ✨	えへへ、似合ってるかな？ ✨	헤헤, 잘 어울리나요? ✨	Steht mir das gut? ✨	Ça me va bien ? ✨	¿Qué tal me queda? ✨	嘿嘿，这身好看吗？✨
+cottage.balanceLabel	Dried Fish Pouch	小魚ポケット	보유 생선	Fischbeutel	Bourse de poissons	Bolsa de peces	小鱼干袋

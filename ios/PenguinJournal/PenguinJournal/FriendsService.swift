@@ -85,12 +85,108 @@ final class FriendsService {
     private(set) var isLoading = false
     var errorMessage: String?
 
+    private static let localGreetKeyPrefix = "peel.social.localGreet."
+
+    init() {
+        if RemoteEndpoint.load() == nil {
+            let initialLanguage = UserDefaults.standard.string(forKey: "peel.language") ?? L10n.systemLanguage()
+            let neighbors = Self.localNeighborFriends(language: initialLanguage)
+            let sentCount = neighbors.filter(\.greetedToday).count
+            self.snapshot = FriendsSnapshot(
+                friends: neighbors,
+                incomingRequests: [],
+                outgoingRequests: [],
+                greetingsSentToday: sentCount,
+                maxGreetingsPerDay: 3
+            )
+        }
+    }
+
     func isConfigured(commerce: CommerceService) -> Bool {
         commerce.remote != nil
     }
 
-    func refresh(commerce: CommerceService) async {
-        guard commerce.remote != nil else { return }
+    private static func localizedNeighborName(isMochi: Bool, language: String) -> String {
+        let lang = language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lang.hasPrefix("zh") {
+            return isMochi ? "糯米" : "小砾"
+        } else if lang.hasPrefix("ja") {
+            return isMochi ? "モチ" : "ペブル"
+        } else if lang.hasPrefix("ko") {
+            return isMochi ? "모찌" : "페블"
+        }
+        return isMochi ? "Mochi" : "Pebble"
+    }
+
+    static func localNeighborFriends(language: String) -> [FriendSummary] {
+        let today = DateKeys.day(Date(), timeZone: .current)
+        let greetedMochi = UserDefaults.standard.bool(forKey: "\(localGreetKeyPrefix)npc_mochi.\(today)")
+        let greetedPebble = UserDefaults.standard.bool(forKey: "\(localGreetKeyPrefix)npc_pebble.\(today)")
+
+        var auroraRoom = PenguinRoomLayout()
+        auroraRoom.wallpaper = "decor_wallpaper_aurora"
+        auroraRoom.floor = "decor_floor_ice"
+        auroraRoom.slots["plant"] = "decor_plant_fern"
+
+        var hyggeRoom = PenguinRoomLayout()
+        hyggeRoom.wallpaper = "decor_wallpaper_cozy_wood"
+        hyggeRoom.floor = "decor_floor_oak"
+        hyggeRoom.slots["lamp"] = "decor_lamp_warm"
+
+        return [
+            FriendSummary(
+                id: "npc_mochi",
+                displayCode: "PG-MCH882",
+                penguin: PublicPenguinSubset(
+                    name: localizedNeighborName(isMochi: true, language: language),
+                    outfit: [
+                        PenguinOutfitSlot.head.rawValue: "outfit_head_bow",
+                        PenguinOutfitSlot.neck.rawValue: "outfit_neck_sage",
+                        PenguinOutfitSlot.body.rawValue: "outfit_body_sweater"
+                    ],
+                    mood: "happy",
+                    affectionXP: 240,
+                    room: auroraRoom
+                ),
+                greetedToday: greetedMochi,
+                receivedGreetingToday: true
+            ),
+            FriendSummary(
+                id: "npc_pebble",
+                displayCode: "PG-PBL429",
+                penguin: PublicPenguinSubset(
+                    name: localizedNeighborName(isMochi: false, language: language),
+                    outfit: [
+                        PenguinOutfitSlot.head.rawValue: "outfit_head_beanie",
+                        PenguinOutfitSlot.neck.rawValue: "outfit_neck_scarf",
+                        PenguinOutfitSlot.hand.rawValue: "outfit_hand_lantern"
+                    ],
+                    mood: "cozy",
+                    affectionXP: 190,
+                    room: hyggeRoom
+                ),
+                greetedToday: greetedPebble,
+                receivedGreetingToday: false
+            )
+        ]
+    }
+
+    func refresh(commerce: CommerceService, language: String? = nil) async {
+        guard commerce.remote != nil else {
+            let activeLanguage = language
+                ?? UserDefaults.standard.string(forKey: "peel.language")
+                ?? commerce.profile.locale
+            let neighbors = Self.localNeighborFriends(language: activeLanguage)
+            let sentCount = neighbors.filter(\.greetedToday).count
+            snapshot = FriendsSnapshot(
+                friends: neighbors,
+                incomingRequests: [],
+                outgoingRequests: [],
+                greetingsSentToday: sentCount,
+                maxGreetingsPerDay: 3
+            )
+            return
+        }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -164,6 +260,21 @@ final class FriendsService {
 
     func greet(friend: FriendSummary, commerce: CommerceService) async -> Int? {
         errorMessage = nil
+        if commerce.remote == nil {
+            let today = DateKeys.day(Date(), timeZone: .current)
+            let localKey = "\(Self.localGreetKeyPrefix)\(friend.id).\(today)"
+            guard !UserDefaults.standard.bool(forKey: localKey) else { return 0 }
+            UserDefaults.standard.set(true, forKey: localKey)
+            ProgressLocalStore.grantLocalFallback(
+                commerce: commerce,
+                amount: 5,
+                reason: "friend_greeting",
+                idempotencyKey: "local_greet:\(friend.id):\(today)",
+                refID: friend.id
+            )
+            await refresh(commerce: commerce)
+            return 5
+        }
         let key = "greet:\(friend.id):\(DateKeys.day(Date(), timeZone: TimeZone(secondsFromGMT: 0) ?? .current)):\(UUID().uuidString)"
         do {
             let data = try await callRPC(

@@ -1,5 +1,6 @@
 import AVFoundation
 import PenguinCore
+import SwiftData
 import SwiftUI
 
 // MARK: - Shop Tactile WAV Sound Helper (Respects Quiet Mode & SFX Toggle)
@@ -58,7 +59,7 @@ final class ShopSoundFX {
     }
 }
 
-// MARK: - Gacha Local Persistence
+// MARK: - Gacha Local Persistence & Real Inventory Mapping
 
 enum GachaLocalStore {
     private static let ownedKey = "peel.progress.gacha.owned"
@@ -72,6 +73,100 @@ enum GachaLocalStore {
         set.insert(id)
         UserDefaults.standard.set(Array(set), forKey: ownedKey)
     }
+
+    struct InventoryUnlockSpec {
+        var nonConsumableItemIDs: [String]
+        var consumableItemIDs: [String] = []
+        var packIDs: [String] = []
+    }
+
+    static func unlockSpec(for gachaID: String) -> InventoryUnlockSpec {
+        switch gachaID {
+        case "gacha_knit_hat":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_knit_hat", "outfit_head_knit", "outfit_head_beanie"]
+            )
+        case "gacha_star_lantern":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_star_lantern", "decor_slot_lantern", "decor_lamp_warm", "outfit_hand_lantern"]
+            )
+        case "gacha_crystal_igloo":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_crystal_igloo", "decor_window_crystal", "decor_window_arch"]
+            )
+        case "gacha_aurora_tea", "gacha_ice_tea":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: [gachaID, "stk_cozy_cocoa"],
+                consumableItemIDs: ["food_cocoa"]
+            )
+        case "gacha_aurora_seal":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_aurora_seal", "stk_item_gacha_seal"]
+            )
+        case "gacha_snow_globe":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_snow_globe", "item_aurora_snow_charm"]
+            )
+        case "gacha_polaroid_aurora":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_polaroid_aurora", "stk_item_gacha_frame"],
+                packIDs: ["a1000000-0000-4000-8000-000000000006"]
+            )
+        case "gacha_crown_penguin":
+            return InventoryUnlockSpec(
+                nonConsumableItemIDs: ["gacha_crown_penguin", "outfit_aura_star"]
+            )
+        default:
+            return InventoryUnlockSpec(nonConsumableItemIDs: [gachaID])
+        }
+    }
+
+    @MainActor
+    static func grantRealInventory(for gachaID: String, commerce: CommerceService, includeConsumables: Bool = true) {
+        let spec = unlockSpec(for: gachaID)
+        let context = commerce.context
+        let allRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
+        var byItemID: [String: OwnedItemRecord] = [:]
+        for row in allRows {
+            byItemID[row.itemID] = row
+        }
+
+        for itemID in spec.nonConsumableItemIDs {
+            let catalogItem = commerce.items.first { $0.id == itemID }
+            let isStackable = catalogItem?.stackable ?? false
+            if let existing = byItemID[itemID] {
+                existing.quantity = isStackable ? (existing.quantity + 1) : max(1, existing.quantity)
+                existing.updatedAt = Date()
+            } else {
+                let created = OwnedItemRecord(itemID: itemID, quantity: 1)
+                context.insert(created)
+                byItemID[itemID] = created
+            }
+        }
+
+        if includeConsumables {
+            for itemID in spec.consumableItemIDs {
+                if let existing = byItemID[itemID] {
+                    existing.quantity = max(1, existing.quantity + 1)
+                    existing.updatedAt = Date()
+                } else {
+                    let created = OwnedItemRecord(itemID: itemID, quantity: 1)
+                    context.insert(created)
+                    byItemID[itemID] = created
+                }
+            }
+        }
+
+        if !spec.packIDs.isEmpty {
+            let ownedPacks = commerce.ownedPackIDs()
+            for packID in spec.packIDs where !ownedPacks.contains(packID) {
+                context.insert(OwnedPackRecord(packID: packID, acquiredVia: "gacha", paidFish: 0))
+            }
+        }
+
+        try? context.save()
+        commerce.snapshot += 1
+    }
 }
 
 // MARK: - Interactive Drag-to-Crank Gacha View
@@ -79,6 +174,7 @@ enum GachaLocalStore {
 struct GachaView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var embeddedInScroll: Bool = false
 
@@ -133,7 +229,16 @@ struct GachaView: View {
             }
         }
         .onAppear {
-            ownedIDs = GachaLocalStore.ownedIDs()
+            let persistedGacha = GachaLocalStore.ownedIDs()
+            let ownedQuantities = app.commerce.ownedItemQuantities()
+            // Backfill any previously drawn Gacha prizes into SwiftData OwnedItemRecord so Wardrobe & Decor stay unlocked
+            for oldID in persistedGacha {
+                let primaryIDs = GachaLocalStore.unlockSpec(for: oldID).nonConsumableItemIDs
+                if primaryIDs.contains(where: { (ownedQuantities[$0] ?? 0) == 0 }) {
+                    GachaLocalStore.grantRealInventory(for: oldID, commerce: app.commerce, includeConsumables: false)
+                }
+            }
+            ownedIDs = persistedGacha
                 .union(Set(app.commerce.ownedItemQuantities().keys))
             if allowMotion {
                 withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
@@ -264,8 +369,8 @@ struct GachaView: View {
     private var gachaMachineStage: some View {
         let machineW: CGFloat = 176
         let machineH: CGFloat = 286
-        // Brass crank sits at roughly (0.585, 0.705) on obj_gacha_machine.png
-        let crankOffsetX = (0.585 - 0.5) * machineW
+        // Brass crank socket sits dead-center horizontally (0.50) and at ~0.705 vertically on obj_gacha_machine.png
+        let crankOffsetX: CGFloat = 0
         let crankOffsetY = (0.705 - 0.5) * machineH
 
         return ZStack {
@@ -294,11 +399,12 @@ struct GachaView: View {
     private var brassCrankControl: some View {
         let progress = min(max(crankAngle / 180.0, 0), 1)
         let dialSize: CGFloat = 80
+        let bronzeRim = Color(red: 0.34, green: 0.24, blue: 0.16)
 
         return ZStack {
             // Subtle progress track around crank
             Circle()
-                .stroke(Palette.woodDark.opacity(0.22), style: StrokeStyle(lineWidth: 3.5, dash: [3, 3]))
+                .stroke(Palette.inkSecondary.opacity(0.28), style: StrokeStyle(lineWidth: 3.5, dash: [3, 3]))
                 .frame(width: 58, height: 58)
 
             Circle()
@@ -313,7 +419,7 @@ struct GachaView: View {
             // Subtle clockwise gesture indicator arc when idle
             if !isCranking && !pulling && crankAngle < 2 {
                 ClockwiseHintArc()
-                    .stroke(Palette.woodDark.opacity(hintPulse ? 0.85 : 0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .stroke(Palette.inkSecondary.opacity(hintPulse ? 0.85 : 0.45), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .frame(width: 72, height: 72)
             }
 
@@ -329,10 +435,10 @@ struct GachaView: View {
                         )
                     )
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().strokeBorder(Palette.woodDark, lineWidth: 1.8))
+                    .overlay(Circle().strokeBorder(bronzeRim, lineWidth: 1.8))
 
                 Circle()
-                    .strokeBorder(Palette.woodDark.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    .strokeBorder(bronzeRim.opacity(0.40), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                     .frame(width: 34, height: 34)
 
                 // Brass turn bar
@@ -345,14 +451,14 @@ struct GachaView: View {
                         )
                     )
                     .frame(width: 46, height: 11)
-                    .overlay(Capsule().strokeBorder(Palette.woodDark, lineWidth: 1.6))
+                    .overlay(Capsule().strokeBorder(bronzeRim, lineWidth: 1.6))
                     .shadow(color: Palette.shadow.opacity(0.25), radius: 2, x: 0, y: 1.5)
 
                 // Center brass rivet
                 Circle()
                     .fill(Palette.cottageGlow)
                     .frame(width: 12, height: 12)
-                    .overlay(Circle().strokeBorder(Palette.woodDark, lineWidth: 1.4))
+                    .overlay(Circle().strokeBorder(bronzeRim, lineWidth: 1.4))
             }
             .rotationEffect(.degrees(crankAngle - 24))
             .scaleEffect(isCranking ? 1.07 : 1.0)
@@ -439,11 +545,12 @@ struct GachaView: View {
             }
 
             // Two-tone pastel gacha capsule halves
+            let capsuleRim = Color(red: 0.34, green: 0.24, blue: 0.16)
             VStack(spacing: 0) {
                 // Top lavender dome
                 CapsuleHalfShape(isTop: true)
                     .fill(Palette.lavender)
-                    .overlay(CapsuleHalfShape(isTop: true).stroke(Palette.woodDark, lineWidth: 1.8))
+                    .overlay(CapsuleHalfShape(isTop: true).stroke(capsuleRim, lineWidth: 1.8))
                     .frame(width: 48, height: 26)
                     .offset(x: -split * 16, y: -split * 24)
                     .rotationEffect(.degrees(Double(-split) * 28))
@@ -451,7 +558,7 @@ struct GachaView: View {
                 // Bottom butter/sage dome
                 CapsuleHalfShape(isTop: false)
                     .fill(Palette.cottageGlow)
-                    .overlay(CapsuleHalfShape(isTop: false).stroke(Palette.woodDark, lineWidth: 1.8))
+                    .overlay(CapsuleHalfShape(isTop: false).stroke(capsuleRim, lineWidth: 1.8))
                     .frame(width: 48, height: 26)
                     .offset(x: split * 16, y: split * 20)
                     .rotationEffect(.degrees(Double(split) * 24))
@@ -483,15 +590,15 @@ struct GachaView: View {
                     HStack(spacing: 6) {
                         Text(app.text("progress.gacha.rarity.\(result.entry.rarity.rawValue)"))
                             .font(PeelTypography.body(size: 11, weight: .bold))
-                            .foregroundStyle(Palette.stickerWhite)
+                            .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(rarityColor(result.entry.rarity), in: Capsule())
+                            .background(raritySolidFill(result.entry.rarity), in: Capsule())
 
                         if !result.isDuplicate {
                             Text(app.text("progress.gacha.new"))
                                 .font(PeelTypography.body(size: 11, weight: .bold))
-                                .foregroundStyle(Palette.stickerWhite)
+                                .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Palette.waxSage, in: Capsule())
@@ -507,7 +614,7 @@ struct GachaView: View {
                             .font(PeelTypography.body(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.coral)
                     } else {
-                        Text(app.text("shopv2.unbox.revealed"))
+                        Text(app.text("gachav2.unlockedInventory"))
                             .font(PeelTypography.caption)
                             .foregroundStyle(Palette.waxSage)
                     }
@@ -568,10 +675,14 @@ struct GachaView: View {
 
             Text(app.text("progress.gacha.rarity.\(entry.rarity.rawValue)"))
                 .font(PeelTypography.body(size: 11, weight: .semibold))
-                .foregroundStyle(rarityColor(entry.rarity))
+                .foregroundStyle(rarityTextColor(entry.rarity))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
                 .background(rarityTint(entry.rarity), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(rarityBorderColor(entry.rarity), lineWidth: 0.9)
+                )
         }
         .frame(maxWidth: .infinity)
         .padding(11)
@@ -586,19 +697,56 @@ struct GachaView: View {
         }
     }
 
-    private func rarityColor(_ rarity: GachaRarity) -> Color {
+    private func raritySolidFill(_ rarity: GachaRarity) -> Color {
         switch rarity {
-        case .common: return Palette.woodDark
+        case .common: return Color(red: 0.44, green: 0.33, blue: 0.23)
         case .rare: return Palette.lavender
         case .epic: return Palette.coral
         }
     }
 
+    private func rarityTextColor(_ rarity: GachaRarity) -> Color {
+        switch rarity {
+        case .common:
+            return colorScheme == .dark
+                ? Color(red: 0.94, green: 0.88, blue: 0.79)
+                : Color(red: 0.34, green: 0.25, blue: 0.18)
+        case .rare:
+            return colorScheme == .dark
+                ? Color(red: 0.88, green: 0.84, blue: 0.98)
+                : Palette.lavender
+        case .epic:
+            return colorScheme == .dark
+                ? Color(red: 1.00, green: 0.82, blue: 0.76)
+                : Palette.coral
+        }
+    }
+
     private func rarityTint(_ rarity: GachaRarity) -> Color {
         switch rarity {
-        case .common: return Palette.elevated
-        case .rare: return Palette.lavenderSoft
-        case .epic: return Palette.butterSoft
+        case .common:
+            return colorScheme == .dark
+                ? Color(red: 0.29, green: 0.25, blue: 0.21)
+                : Palette.butterSoft.opacity(0.85)
+        case .rare:
+            return Palette.lavenderSoft
+        case .epic:
+            return colorScheme == .dark
+                ? Palette.coral.opacity(0.24)
+                : Palette.butterSoft
+        }
+    }
+
+    private func rarityBorderColor(_ rarity: GachaRarity) -> Color {
+        switch rarity {
+        case .common:
+            return colorScheme == .dark
+                ? Color(red: 0.66, green: 0.56, blue: 0.44).opacity(0.78)
+                : Color(red: 0.45, green: 0.35, blue: 0.25).opacity(0.38)
+        case .rare:
+            return Palette.lavender.opacity(0.55)
+        case .epic:
+            return Palette.coral.opacity(0.55)
         }
     }
 
@@ -622,7 +770,7 @@ struct GachaView: View {
     private func triggerTapSpin() {
         guard !pulling else { return }
         guard app.commerce.balance >= GachaEngine.pullPriceFish else {
-            app.showToast(app.text("shop.insufficient"))
+            app.showToast(app.text("shop.notEnoughFish"))
             PeelHaptics.soft(quietMode: quietMode)
             return
         }
@@ -651,7 +799,7 @@ struct GachaView: View {
     private func executeCrankDraw() {
         guard !pulling else { return }
         guard app.commerce.balance >= GachaEngine.pullPriceFish else {
-            app.showToast(app.text("shop.insufficient"))
+            app.showToast(app.text("shop.notEnoughFish"))
             PeelHaptics.soft(quietMode: quietMode)
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
                 crankAngle = 0
@@ -675,7 +823,7 @@ struct GachaView: View {
                 lastTickStep = 0
             }
             if quote.block == .insufficientFish {
-                app.showToast(app.text("shop.insufficient"))
+                app.showToast(app.text("shop.notEnoughFish"))
             } else {
                 app.showToast(app.text("shop.offline"))
             }
@@ -700,7 +848,9 @@ struct GachaView: View {
                 }
             } else {
                 GachaLocalStore.markOwned(draw.entry.id)
+                GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: app.commerce, includeConsumables: true)
                 ownedIDs.insert(draw.entry.id)
+                ownedIDs.formUnion(app.commerce.ownedItemQuantities().keys)
             }
         }
 

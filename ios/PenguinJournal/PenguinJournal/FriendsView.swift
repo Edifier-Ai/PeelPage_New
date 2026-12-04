@@ -4,10 +4,20 @@ import UIKit
 
 struct FriendsView: View {
     @Environment(AppModel.self) private var app
-    @State private var service = FriendsService()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var externalService: FriendsService? = nil
+    @State private var ownedService = FriendsService()
     @State private var codeInput = ""
     @State private var visitingFriend: FriendSummary?
     @State private var giftingFriend: FriendSummary?
+
+    private var service: FriendsService {
+        externalService ?? ownedService
+    }
+
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
 
     var body: some View {
         ScrollView {
@@ -16,12 +26,27 @@ struct FriendsView: View {
                 privacyBanner
 
                 if !service.isConfigured(commerce: app.commerce) {
-                    offlineCard
+                    DeckledPaperCard(
+                        fill: Palette.butterSoft.opacity(0.68),
+                        padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+                        seed: 19
+                    ) {
+                        HStack(alignment: .top, spacing: 10) {
+                            StickerImageView(asset: .penguinIdle, size: CGSize(width: 30, height: 30))
+                            Text(app.text("social.friends.localDemoNote"))
+                                .font(PeelTypography.body(size: 13, weight: .medium))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    friendsSection
                 } else {
                     addFriendCard
                     if let err = service.errorMessage {
                         Text(err)
-                            .font(.system(.footnote, design: .rounded))
+                            .font(PeelTypography.body(size: 13, weight: .medium))
                             .foregroundStyle(Palette.coral)
                             .padding(.horizontal, 4)
                     }
@@ -36,14 +61,18 @@ struct FriendsView: View {
             }
             .padding(20)
         }
-        .background(Palette.canvas.ignoresSafeArea())
+        .background {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x4652_4E44))
+                .ignoresSafeArea()
+        }
         .navigationTitle(app.text("social.friends.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            await service.refresh(commerce: app.commerce)
+        .task(id: app.languageCode) {
+            await service.refresh(commerce: app.commerce, language: app.languageCode)
         }
         .refreshable {
-            await service.refresh(commerce: app.commerce)
+            await service.refresh(commerce: app.commerce, language: app.languageCode)
         }
         .sheet(item: $visitingFriend) { friend in
             FriendCottageVisitSheet(friend: friend)
@@ -54,264 +83,377 @@ struct FriendsView: View {
     }
 
     private var myCodeCard: some View {
-        HStack(spacing: 12) {
-            FriendPenguinBadge(penguin: PublicPenguinSubset(
-                name: app.penguin.state.name,
-                outfit: app.penguin.state.outfit,
-                mood: app.penguin.state.mood,
-                affectionXP: app.penguin.state.affectionXP,
-                room: app.penguin.state.room
-            ), size: 54)
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 20, leading: 16, bottom: 16, trailing: 16),
+            seed: 11
+        ) {
+            HStack(spacing: 12) {
+                FriendPenguinBadge(penguin: PublicPenguinSubset(
+                    name: app.penguin.state.name,
+                    outfit: app.penguin.state.outfit,
+                    mood: app.penguin.state.mood,
+                    affectionXP: app.penguin.state.affectionXP,
+                    room: app.penguin.state.room
+                ), size: 54)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(app.text("social.friends.myCode"))
-                    .font(.system(.caption, design: .rounded).weight(.medium))
-                    .foregroundStyle(Palette.inkSecondary)
-                Text(app.commerce.profile.displayCode)
-                    .font(.system(.title3, design: .monospaced).weight(.bold))
-                    .foregroundStyle(Palette.ink)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(app.text("social.friends.myCode"))
+                        .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Palette.inkSecondary)
+                    Text(app.commerce.profile.displayCode)
+                        .font(.system(.title3, design: .monospaced).weight(.bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+
+                Spacer(minLength: 6)
+
+                StitchedPillButton(
+                    app.text("social.friends.copyCode"),
+                    role: .cream,
+                    compact: true
+                ) {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    UIPasteboard.general.string = app.commerce.profile.displayCode
+                    app.showToast(app.text("social.friends.copied"))
+                }
             }
-            Spacer()
-            Button {
-                UIPasteboard.general.string = app.commerce.profile.displayCode
-                app.showToast(app.text("social.friends.copied"))
-            } label: {
-                Text(app.text("social.friends.copyCode"))
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-            }
-            .buttonStyle(PaperButtonStyle(role: .quiet))
         }
-        .padding(16)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .lavender, width: 88, height: 18, rotationDegrees: -1.4)
+                .offset(y: -7)
+        }
+        .padding(.top, 4)
     }
 
     private var privacyBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "lock.shield.fill")
-                .foregroundStyle(Palette.sage)
-                .font(.system(size: 16))
-            Text(app.text("social.friends.privacyNote"))
-                .font(.system(.footnote, design: .rounded))
-                .foregroundStyle(Palette.inkSecondary)
+        DeckledPaperCard(
+            fill: Palette.sageSoft.opacity(0.68),
+            padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+            seed: 17
+        ) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundStyle(Palette.waxSage)
+                    .font(PeelTypography.body(size: 16, weight: .semibold))
+                Text(app.text("social.friends.privacyNote"))
+                    .font(PeelTypography.body(size: 13, weight: .regular))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color("sageSoft").opacity(0.65), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var offlineCard: some View {
-        VStack(spacing: 12) {
-            StickerImageView(asset: .badgeCloudLocked, size: CGSize(width: 72, height: 72))
-            Text(app.text("social.friends.offlineTitle"))
-                .font(.system(.headline, design: .rounded))
-                .foregroundStyle(Palette.ink)
-            Text(app.text("social.friends.offlineBody"))
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(Palette.inkSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
     private var addFriendCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                TextField(app.text("social.friends.addPlaceholder"), text: $codeInput)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
+            seed: 29
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    TextField(app.text("social.friends.addPlaceholder"), text: $codeInput)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .font(.system(.body, design: .monospaced))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(Palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1)
+                        )
 
-                Button {
-                    Task {
-                        if await service.sendRequest(displayCode: codeInput, commerce: app.commerce) {
-                            codeInput = ""
+                    StitchedPillButton(
+                        app.text("social.friends.addButton"),
+                        role: .primary,
+                        compact: true
+                    ) {
+                        Task {
+                            if await service.sendRequest(displayCode: codeInput, commerce: app.commerce) {
+                                PeelHaptics.celebrate(quietMode: quietMode)
+                                codeInput = ""
+                            }
                         }
                     }
-                } label: {
-                    Text(app.text("social.friends.addButton"))
+                    .disabled(codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .buttonStyle(PaperButtonStyle(role: .primary))
-                .disabled(codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
 
-            Text(String(
-                format: app.text("social.friends.greetLimit"),
-                locale: Locale(identifier: app.languageCode),
-                service.snapshot.greetingsSentToday,
-                service.snapshot.maxGreetingsPerDay
-            ))
-            .font(.system(.caption, design: .rounded))
-            .foregroundStyle(Palette.inkSecondary)
+                Text(String(
+                    format: app.text("social.friends.greetLimit"),
+                    locale: Locale(identifier: app.languageCode),
+                    service.snapshot.greetingsSentToday,
+                    service.snapshot.maxGreetingsPerDay
+                ))
+                .font(PeelTypography.body(size: 12.5, weight: .medium))
+                .foregroundStyle(Palette.inkSecondary)
+            }
         }
-        .padding(16)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 
     private var incomingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(app.text("social.friends.incoming"))
-                .font(.system(.headline, design: .rounded))
+                .font(PeelTypography.sectionTitle)
                 .foregroundStyle(Palette.ink)
+
             ForEach(service.snapshot.incomingRequests) { req in
-                HStack(spacing: 12) {
-                    FriendPenguinBadge(penguin: req.penguin, size: 46)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(req.penguin.name)
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                        Text(req.displayCode)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(Palette.inkSecondary)
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+                    seed: 37
+                ) {
+                    HStack(spacing: 12) {
+                        FriendPenguinBadge(penguin: req.penguin, size: 46)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(req.penguin.name)
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+                            Text(req.displayCode)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        Spacer()
+                        StitchedPillButton(app.text("social.friends.accept"), role: .primary, compact: true) {
+                            Task { await service.respond(friendID: req.id, accept: true, commerce: app.commerce) }
+                        }
+                        StitchedPillButton(app.text("social.friends.decline"), role: .cream, compact: true) {
+                            Task { await service.respond(friendID: req.id, accept: false, commerce: app.commerce) }
+                        }
                     }
-                    Spacer()
-                    Button(app.text("social.friends.accept")) {
-                        Task { await service.respond(friendID: req.id, accept: true, commerce: app.commerce) }
-                    }
-                    .buttonStyle(PaperButtonStyle(role: .primary))
-                    Button(app.text("social.friends.decline")) {
-                        Task { await service.respond(friendID: req.id, accept: false, commerce: app.commerce) }
-                    }
-                    .buttonStyle(PaperButtonStyle(role: .quiet))
                 }
-                .padding(14)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
             }
         }
     }
 
     private var friendsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(app.text("social.friends.list"))
-                .font(.system(.headline, design: .rounded))
+                .font(PeelTypography.sectionTitle)
                 .foregroundStyle(Palette.ink)
 
             if service.snapshot.friends.isEmpty {
-                VStack(spacing: 10) {
-                    StickerImageView(asset: .penguinIdle, size: CGSize(width: 68, height: 68))
-                    Text(app.text("social.friends.empty"))
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .multilineTextAlignment(.center)
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 22, leading: 20, bottom: 22, trailing: 20),
+                    seed: 43
+                ) {
+                    VStack(spacing: 10) {
+                        StickerImageView(asset: .penguinIdle, size: CGSize(width: 68, height: 68))
+                        Text(app.text("social.friends.empty"))
+                            .font(PeelTypography.body(size: 14.5, weight: .regular))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(22)
-                .frame(maxWidth: .infinity)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
             } else {
-                ForEach(service.snapshot.friends) { friend in
-                    friendRow(friend)
+                ForEach(Array(service.snapshot.friends.enumerated()), id: \.element.id) { idx, friend in
+                    friendRow(friend, index: idx)
                 }
             }
         }
     }
 
-    private func friendRow(_ friend: FriendSummary) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                FriendPenguinBadge(penguin: friend.penguin, size: 54)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(friend.penguin.name)
-                        .font(.system(.headline, design: .rounded))
-                        .foregroundStyle(Palette.ink)
-                    Text(friend.displayCode)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(Palette.inkSecondary)
-                    if friend.receivedGreetingToday {
-                        Label(app.text("social.friends.receivedGreeting"), systemImage: "hand.wave.fill")
-                            .font(.system(.caption2, design: .rounded).weight(.medium))
-                            .foregroundStyle(Palette.fish)
-                    }
+    private func shortGreetVerb(_ raw: String) -> String {
+        for sep in ["(", "（"] {
+            if let range = raw.range(of: sep) {
+                let prefix = raw[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty {
+                    return prefix
                 }
-                Spacer()
-                Menu {
-                    Button(role: .destructive) {
-                        Task { await service.remove(friendID: friend.id, commerce: app.commerce) }
-                    } label: {
-                        Label(app.text("social.friends.remove"), systemImage: "person.badge.minus")
-                    }
-                    Button(role: .destructive) {
-                        Task { await service.block(friendID: friend.id, commerce: app.commerce) }
-                    } label: {
-                        Label(app.text("social.friends.block"), systemImage: "hand.raised.fill")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 20))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-            }
-
-            HStack(spacing: 8) {
-                let canGreet = !friend.greetedToday && service.snapshot.greetingsSentToday < service.snapshot.maxGreetingsPerDay
-                Button {
-                    Task {
-                        if let delta = await service.greet(friend: friend, commerce: app.commerce) {
-                            app.showToast(app.format("social.friends.greetSuccess", delta))
-                        }
-                    }
-                } label: {
-                    Text(friend.greetedToday ? app.text("social.friends.greeted") : app.text("social.friends.greet"))
-                        .font(.system(.caption, design: .rounded).weight(.semibold))
-                }
-                .buttonStyle(PaperButtonStyle(role: canGreet ? .primary : .quiet))
-                .disabled(!canGreet)
-
-                Button {
-                    visitingFriend = friend
-                } label: {
-                    Text(app.text("social.friends.visit"))
-                        .font(.system(.caption, design: .rounded).weight(.semibold))
-                }
-                .buttonStyle(PaperButtonStyle(role: .quiet))
-
-                Button {
-                    giftingFriend = friend
-                } label: {
-                    Text(app.text("social.friends.gift"))
-                        .font(.system(.caption, design: .rounded).weight(.semibold))
-                }
-                .buttonStyle(PaperButtonStyle(role: .quiet))
             }
         }
-        .padding(16)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        return raw
+    }
+
+    private func friendRow(_ friend: FriendSummary, index: Int) -> some View {
+        let canGreet = !friend.greetedToday && service.snapshot.greetingsSentToday < service.snapshot.maxGreetingsPerDay
+        let tapeStyles: [WashiTapeStyle] = [.sageGrid, .coral, .butter]
+
+        return DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 18, leading: 14, bottom: 14, trailing: 14),
+            seed: index * 19 + 51
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    FriendPenguinBadge(penguin: friend.penguin, size: 54)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(friend.penguin.name)
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
+                        Text(friend.displayCode)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(Palette.inkSecondary)
+                        if friend.receivedGreetingToday {
+                            HStack(spacing: 4) {
+                                Image(systemName: "hand.wave.fill")
+                                    .font(PeelTypography.body(size: 11, weight: .semibold))
+                                Text(app.text("social.friends.receivedGreeting"))
+                                    .font(PeelTypography.body(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(Palette.fish)
+                        }
+                    }
+
+                    Spacer()
+
+                    Menu {
+                        Button(role: .destructive) {
+                            Task { await service.remove(friendID: friend.id, commerce: app.commerce) }
+                        } label: {
+                            Label(app.text("social.friends.remove"), systemImage: "person.badge.minus")
+                        }
+                        Button(role: .destructive) {
+                            Task { await service.block(friendID: friend.id, commerce: app.commerce) }
+                        } label: {
+                            Label(app.text("social.friends.block"), systemImage: "hand.raised.fill")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(PeelTypography.body(size: 20, weight: .medium))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                }
+
+                // Compact single-line 3-button action row (guaranteed single line across all 7 languages)
+                HStack(spacing: 6) {
+                    compactActionPill(
+                        role: canGreet ? .primary : .cream,
+                        disabled: !canGreet
+                    ) {
+                        Task {
+                            if let delta = await service.greet(friend: friend, commerce: app.commerce) {
+                                PeelHaptics.celebrate(quietMode: quietMode)
+                                app.showToast(app.format("social.friends.greetSuccess", delta))
+                            }
+                        }
+                    } label: {
+                        if friend.greetedToday {
+                            Text(app.text("social.friends.greeted"))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                        } else {
+                            HStack(spacing: 4) {
+                                Text(shortGreetVerb(app.text("social.friends.greet")))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 14, height: 14))
+                                Text("+5")
+                                    .font(PeelTypography.fishDigits(size: 12, weight: .bold))
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    compactActionPill(role: .cream) {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        visitingFriend = friend
+                    } label: {
+                        Text(app.text("social.friends.visit"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+
+                    compactActionPill(role: .cream) {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        giftingFriend = friend
+                    } label: {
+                        Text(app.text("social.friends.gift"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            WashiTapeStrip(
+                style: tapeStyles[index % tapeStyles.count],
+                width: 64,
+                height: 16,
+                rotationDegrees: index.isMultiple(of: 2) ? -1.8 : 1.8
+            )
+            .offset(x: 18, y: -6)
+        }
+        .padding(.top, 4)
+    }
+
+    private func compactActionPill<Label: View>(
+        role: StitchedPillRole,
+        disabled: Bool = false,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            label()
+                .font(PeelTypography.body(size: 13, weight: .semibold))
+                .foregroundStyle(role.foregroundColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    Capsule()
+                        .fill(role.fillColor)
+                        .overlay {
+                            Capsule()
+                                .inset(by: 2.8)
+                                .strokeBorder(
+                                    role.stitchColor,
+                                    style: StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [4, 2.8])
+                                )
+                        }
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    role == .cream ? Palette.stitchLine.opacity(0.65) : Palette.ink.opacity(0.10),
+                                    lineWidth: 0.8
+                                )
+                        }
+                        .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                }
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled && role == .cream ? 0.78 : 1.0)
     }
 
     private var outgoingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(app.text("social.friends.outgoing"))
-                .font(.system(.headline, design: .rounded))
+                .font(PeelTypography.sectionTitle)
                 .foregroundStyle(Palette.ink)
+
             ForEach(service.snapshot.outgoingRequests) { req in
-                HStack(spacing: 12) {
-                    FriendPenguinBadge(penguin: req.penguin, size: 42)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(req.penguin.name)
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                        Text("\(req.displayCode) • \(app.text("social.friends.pendingLabel"))")
-                            .font(.system(.caption, design: .rounded))
-                            .foregroundStyle(Palette.inkSecondary)
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+                    seed: 67
+                ) {
+                    HStack(spacing: 12) {
+                        FriendPenguinBadge(penguin: req.penguin, size: 42)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(req.penguin.name)
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+                            Text("\(req.displayCode) • \(app.text("social.friends.pendingLabel"))")
+                                .font(PeelTypography.body(size: 12.5, weight: .regular))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        Spacer()
+                        StitchedPillButton(app.text("social.friends.remove"), role: .cream, compact: true) {
+                            Task { await service.remove(friendID: req.id, commerce: app.commerce) }
+                        }
                     }
-                    Spacer()
-                    Button(app.text("social.friends.remove")) {
-                        Task { await service.remove(friendID: req.id, commerce: app.commerce) }
-                    }
-                    .buttonStyle(PaperButtonStyle(role: .quiet))
                 }
-                .padding(14)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
             }
         }
     }
@@ -322,25 +464,19 @@ struct FriendPenguinBadge: View {
     let size: CGFloat
 
     var body: some View {
+        let stage = PenguinLeveling.progress(forXP: penguin.affectionXP).stage
         ZStack {
             Circle()
-                .fill(Color("glacierSoft"))
-            StickerImageView(asset: .penguinIdle, size: CGSize(width: size * 0.86, height: size * 0.86))
-            if let aura = penguin.outfit[PenguinOutfitSlot.aura.rawValue], !aura.isEmpty {
-                StickerArtwork(name: aura, label: "", tint: Color("butterSoft"))
-                    .frame(width: size * 0.42, height: size * 0.42)
-                    .offset(x: -size * 0.22, y: -size * 0.24)
-            }
-            if let head = penguin.outfit[PenguinOutfitSlot.head.rawValue], !head.isEmpty {
-                StickerArtwork(name: head, label: "", tint: Color("lavenderSoft"))
-                    .frame(width: size * 0.4, height: size * 0.4)
-                    .offset(y: -size * 0.28)
-            }
-            if let neck = penguin.outfit[PenguinOutfitSlot.neck.rawValue], !neck.isEmpty {
-                StickerArtwork(name: neck, label: "", tint: Color("sageSoft"))
-                    .frame(width: size * 0.44, height: size * 0.3)
-                    .offset(y: size * 0.08)
-            }
+                .fill(Palette.butterSoft.opacity(0.65))
+                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1))
+            PenguinRigView(
+                state: .waving,
+                outfitSlots: penguin.outfit,
+                stage: stage,
+                size: size * 0.94,
+                isInteractive: false,
+                showGroundShadow: false
+            )
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
@@ -352,58 +488,84 @@ struct FriendCottageVisitSheet: View {
     @Environment(\.dismiss) private var dismiss
     let friend: FriendSummary
 
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                VStack(spacing: 14) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .fill(Color("glacierSoft"))
-                            .frame(height: 240)
-                        HStack(spacing: 24) {
-                            VStack(spacing: 6) {
-                                FriendPenguinBadge(penguin: PublicPenguinSubset(
-                                    name: app.penguin.state.name,
-                                    outfit: app.penguin.state.outfit,
-                                    mood: app.penguin.state.mood,
-                                    affectionXP: app.penguin.state.affectionXP,
-                                    room: app.penguin.state.room
-                                ), size: 108)
-                                Text(app.penguin.state.name)
-                                    .font(.system(.caption, design: .rounded).weight(.semibold))
-                                    .foregroundStyle(Palette.ink)
-                            }
-                            VStack(spacing: 6) {
-                                FriendPenguinBadge(penguin: friend.penguin, size: 108)
-                                Text(friend.penguin.name)
-                                    .font(.system(.caption, design: .rounded).weight(.semibold))
-                                    .foregroundStyle(Palette.ink)
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 22, leading: 18, bottom: 20, trailing: 18),
+                    seed: 79
+                ) {
+                    VStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(Palette.glacierSoft)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
+                                )
+                                .frame(height: 232)
+
+                            HStack(spacing: 24) {
+                                VStack(spacing: 6) {
+                                    FriendPenguinBadge(penguin: PublicPenguinSubset(
+                                        name: app.penguin.state.name,
+                                        outfit: app.penguin.state.outfit,
+                                        mood: app.penguin.state.mood,
+                                        affectionXP: app.penguin.state.affectionXP,
+                                        room: app.penguin.state.room
+                                    ), size: 104)
+                                    Text(app.penguin.state.name)
+                                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+                                }
+                                VStack(spacing: 6) {
+                                    FriendPenguinBadge(penguin: friend.penguin, size: 104)
+                                    Text(friend.penguin.name)
+                                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+                                }
                             }
                         }
+
+                        Text("\(friend.penguin.name) (\(friend.displayCode))")
+                            .font(PeelTypography.sectionTitle)
+                            .foregroundStyle(Palette.ink)
+
+                        Text(app.text("social.friends.visitSubtitle"))
+                            .font(PeelTypography.body(size: 14, weight: .regular))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .multilineTextAlignment(.center)
                     }
-
-                    Text("\(friend.penguin.name) (\(friend.displayCode))")
-                        .font(.system(.title3, design: .rounded).weight(.bold))
-                        .foregroundStyle(Palette.ink)
-
-                    Text(app.text("social.friends.visitSubtitle"))
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .multilineTextAlignment(.center)
                 }
-                .padding(20)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                .overlay(alignment: .top) {
+                    WashiTapeStrip(style: .butter, width: 92, height: 18, rotationDegrees: -1.5)
+                        .offset(y: -7)
+                }
+                .padding(.top, 6)
 
                 Spacer()
             }
             .padding(20)
-            .background(Palette.canvas.ignoresSafeArea())
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5649_5354))
+                    .ignoresSafeArea()
+            }
             .navigationTitle(app.text("social.friends.visitTitle"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.close")) { dismiss() }
+                    Button(app.text("common.close")) {
+                        PeelHaptics.soft(intensity: 0.5, quietMode: quietMode)
+                        dismiss()
+                    }
+                    .font(PeelTypography.body(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
@@ -417,77 +579,104 @@ struct FriendGiftPackSheet: View {
     let service: FriendsService
     @State private var sendingPackID: String?
 
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(app.format("social.gift.subtitle", friend.penguin.name))
-                        .font(.system(.subheadline, design: .rounded))
+                        .font(PeelTypography.body(size: 14.5, weight: .medium))
                         .foregroundStyle(Palette.inkSecondary)
 
-                    ForEach(app.commerce.catalog.filter { $0.status == "published" }) { pack in
-                        giftRow(pack)
+                    ForEach(Array(app.commerce.catalog.filter { $0.status == "published" }.enumerated()), id: \.element.id) { idx, pack in
+                        giftRow(pack, index: idx)
                     }
                 }
                 .padding(20)
             }
-            .background(Palette.canvas.ignoresSafeArea())
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x4749_4654))
+                    .ignoresSafeArea()
+            }
             .navigationTitle(app.text("social.gift.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.close")) { dismiss() }
+                    Button(app.text("common.close")) {
+                        PeelHaptics.soft(intensity: 0.5, quietMode: quietMode)
+                        dismiss()
+                    }
+                    .font(PeelTypography.body(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
     }
 
-    private func giftRow(_ pack: StickerPack) -> some View {
+    private func giftRow(_ pack: StickerPack, index: Int) -> some View {
         let price = app.commerce.isPro ? pack.proPriceFish : pack.regularPriceFish
         let proBlocked = pack.isProExclusive && !app.commerce.isPro
         let canAfford = app.commerce.balance >= price
+        let enabled = !proBlocked && canAfford && sendingPackID == nil
 
-        return HStack(spacing: 12) {
-            if let firstItem = pack.items.first {
-                StickerArtwork(name: firstItem.itemKey, label: pack.title(language: app.languageCode), tint: Color("lavenderSoft"), source: firstItem.thumbnailURL ?? firstItem.imageURL)
+        let buttonTitle: String = {
+            if proBlocked { return app.text("social.gift.proRequired") }
+            if !canAfford { return app.text("social.gift.insufficientFish") }
+            if price == 0 { return app.text("social.gift.free") }
+            return app.format("social.gift.send", price)
+        }()
+
+        return DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+            seed: index * 13 + 17
+        ) {
+            HStack(spacing: 12) {
+                if let firstItem = pack.items.first {
+                    StickerArtwork(
+                        name: firstItem.itemKey,
+                        label: pack.title(language: app.languageCode),
+                        tint: Palette.lavenderSoft,
+                        source: firstItem.thumbnailURL ?? firstItem.imageURL
+                    )
                     .frame(width: 52, height: 52)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(pack.title(language: app.languageCode))
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                Text(pack.detail(language: app.languageCode))
-                    .font(.system(.caption, design: .rounded))
-                    .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-            Button {
-                sendingPackID = pack.id
-                Task {
-                    let ok = await service.giftStickerPack(to: friend, pack: pack, commerce: app.commerce)
-                    sendingPackID = nil
-                    if ok {
-                        app.showToast(app.format("social.gift.sent", friend.penguin.name))
-                        dismiss()
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(pack.title(language: app.languageCode))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                    Text(pack.detail(language: app.languageCode))
+                        .font(PeelTypography.body(size: 13, weight: .regular))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 6)
+
+                StitchedPillButton(
+                    buttonTitle,
+                    role: enabled ? .primary : .cream,
+                    compact: true,
+                    trailingSticker: (!proBlocked && canAfford && price > 0) ? UIStickerAsset.badgeFishCoin.rawValue : nil
+                ) {
+                    sendingPackID = pack.id
+                    Task {
+                        let ok = await service.giftStickerPack(to: friend, pack: pack, commerce: app.commerce)
+                        sendingPackID = nil
+                        if ok {
+                            PeelHaptics.celebrate(quietMode: quietMode)
+                            app.showToast(app.format("social.gift.sent", friend.penguin.name))
+                            dismiss()
+                        }
                     }
                 }
-            } label: {
-                if proBlocked {
-                    Text(app.text("social.gift.proRequired"))
-                } else if !canAfford {
-                    Text(app.text("social.gift.insufficientFish"))
-                } else if price == 0 {
-                    Text(app.text("social.gift.free"))
-                } else {
-                    Text(app.format("social.gift.send", price))
-                }
+                .disabled(!enabled)
             }
-            .buttonStyle(PaperButtonStyle(role: (!proBlocked && canAfford) ? .primary : .quiet))
-            .disabled(proBlocked || !canAfford || sendingPackID != nil)
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
