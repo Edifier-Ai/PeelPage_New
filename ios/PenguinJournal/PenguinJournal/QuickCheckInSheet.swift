@@ -1,6 +1,7 @@
 import PenguinCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 enum MoodCatalog {
     struct MoodOption: Identifiable {
@@ -37,20 +38,23 @@ enum ActivityCatalog {
     struct ActivityOption: Identifiable {
         let id: String
         let icon: String
+        let tintName: String
+
+        var stickerName: String { "stk_act_\(id)" }
         var labelKey: String { "journal.act.\(id)" }
     }
 
     static let all: [ActivityOption] = [
-        ActivityOption(id: "coffee", icon: "cup.and.saucer.fill"),
-        ActivityOption(id: "walk", icon: "figure.walk"),
-        ActivityOption(id: "reading", icon: "book.fill"),
-        ActivityOption(id: "work", icon: "laptopcomputer"),
-        ActivityOption(id: "exercise", icon: "figure.run"),
-        ActivityOption(id: "friends", icon: "person.2.fill"),
-        ActivityOption(id: "cooking", icon: "fork.knife"),
-        ActivityOption(id: "music", icon: "music.note"),
-        ActivityOption(id: "rest", icon: "moon.zzz.fill"),
-        ActivityOption(id: "movie", icon: "film.fill")
+        ActivityOption(id: "coffee", icon: "cup.and.saucer.fill", tintName: "butterSoft"),
+        ActivityOption(id: "walk", icon: "figure.walk", tintName: "sageSoft"),
+        ActivityOption(id: "reading", icon: "book.fill", tintName: "sageSoft"),
+        ActivityOption(id: "work", icon: "laptopcomputer", tintName: "glacierSoft"),
+        ActivityOption(id: "exercise", icon: "figure.run", tintName: "accentCoralSoft"),
+        ActivityOption(id: "friends", icon: "person.2.fill", tintName: "lavenderSoft"),
+        ActivityOption(id: "cooking", icon: "fork.knife", tintName: "butterSoft"),
+        ActivityOption(id: "music", icon: "music.note", tintName: "lavenderSoft"),
+        ActivityOption(id: "rest", icon: "moon.zzz.fill", tintName: "butterSoft"),
+        ActivityOption(id: "movie", icon: "film.fill", tintName: "lavenderSoft")
     ]
 }
 
@@ -58,102 +62,52 @@ struct QuickCheckInSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var existingEntry: JournalEntry?
     @State private var selectedMood: String = "stk_mood_happy"
     @State private var selectedActivities: [String] = []
     @State private var quickNote: String = ""
 
+    private var quietMode: Bool {
+        app.penguin.state.quietMode
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(app.text("journal.checkin.moodPrompt"))
-                            .font(.system(.headline, design: .rounded))
-                            .foregroundStyle(Palette.ink)
+                    moodSectionCard
+                    activitySectionCard
+                    noteSectionCard
 
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-                            ForEach(MoodCatalog.all) { mood in
-                                let isSelected = selectedMood == mood.id
-                                Button {
-                                    selectedMood = mood.id
-                                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-                                } label: {
-                                    VStack(spacing: 4) {
-                                        StickerArtwork(name: mood.id, label: app.text(mood.labelKey), tint: Color(mood.colorName))
-                                            .frame(width: 48, height: 48)
-                                        Text(app.text(mood.labelKey))
-                                            .font(.system(.caption2, design: .rounded, weight: .semibold))
-                                            .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 74)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        isSelected ? Color(mood.colorName) : Palette.surface,
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .strokeBorder(isSelected ? Palette.lavender : Palette.line, lineWidth: isSelected ? 2 : 1)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(app.text("journal.checkin.activityPrompt"))
-                            .font(.system(.headline, design: .rounded))
-                            .foregroundStyle(Palette.ink)
-
-                        FlowLayout(spacing: 8) {
-                            ForEach(ActivityCatalog.all) { activity in
-                                let isSelected = selectedActivities.contains(activity.id)
-                                Button {
-                                    toggleActivity(activity.id)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: activity.icon)
-                                            .font(.system(size: 13, weight: .semibold))
-                                        Text(app.text(activity.labelKey))
-                                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 44)
-                                    .background(isSelected ? Color("sageSoft") : Palette.surface, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(isSelected ? Palette.sage : Palette.line, lineWidth: isSelected ? 1.5 : 1))
-                                    .foregroundStyle(Palette.ink)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                            }
-                        }
-                    }
-
-                    TextField(app.text("editor.placeholder"), text: $quickNote)
-                        .font(.system(.body, design: .rounded))
-                        .padding(12)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
-
-                    Button(app.text("journal.checkin.save")) {
+                    StitchedPillButton(
+                        app.text("journal.checkin.save"),
+                        role: .primary,
+                        fullWidth: true,
+                        trailingSticker: UIStickerAsset.badgeFishCoin.rawValue
+                    ) {
                         saveCheckIn()
                     }
-                    .buttonStyle(PaperButtonStyle())
-                    .frame(maxWidth: .infinity)
+                    .padding(.top, 2)
                 }
                 .padding(20)
             }
-            .background(Palette.canvas)
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x4348_4B4E))
+                    .ignoresSafeArea()
+            }
             .navigationTitle(app.text("journal.checkin.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(app.text("common.cancel")) { dismiss() }
+                    Button(app.text("common.cancel")) {
+                        PeelHaptics.soft(intensity: 0.5, quietMode: quietMode)
+                        dismiss()
+                    }
+                    .font(PeelTypography.body(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
@@ -165,25 +119,219 @@ struct QuickCheckInSheet: View {
         }
     }
 
-    private func toggleActivity(_ id: String) {
-        if let idx = selectedActivities.firstIndex(of: id) {
-            selectedActivities.remove(at: idx)
-        } else if selectedActivities.count < 3 {
-            selectedActivities.append(id)
-        } else {
-            selectedActivities.removeFirst()
-            selectedActivities.append(id)
+    private var moodSectionCard: some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 22, leading: 16, bottom: 18, trailing: 16),
+            seed: 13
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(app.text("journal.checkin.moodPrompt"))
+                    .font(PeelTypography.sectionTitle)
+                    .foregroundStyle(Palette.ink)
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(MoodCatalog.all) { mood in
+                        let isSelected = selectedMood == mood.id
+                        Button {
+                            PeelHaptics.selection(quietMode: quietMode)
+                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                selectedMood = mood.id
+                            }
+                        } label: {
+                            VStack(spacing: 5) {
+                                StickerArtwork(
+                                    name: mood.id,
+                                    label: app.text(mood.labelKey),
+                                    tint: Color(mood.colorName)
+                                )
+                                .frame(width: 48, height: 48)
+                                .scaleEffect(isSelected ? 1.07 : 1.0)
+
+                                Text(app.text(mood.labelKey))
+                                    .font(PeelTypography.body(size: 12, weight: isSelected ? .bold : .semibold))
+                                    .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 78)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 4)
+                            .background(
+                                isSelected ? Color(mood.colorName) : Palette.canvas,
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .strokeBorder(
+                                        isSelected ? Palette.lavender : Palette.stitchLine.opacity(0.6),
+                                        style: isSelected
+                                            ? StrokeStyle(lineWidth: 1.8)
+                                            : StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [4, 3])
+                                    )
+                            }
+                            .shadow(
+                                color: Palette.shadow.opacity(isSelected ? 0.14 : 0.04),
+                                radius: isSelected ? 5 : 2,
+                                x: 0,
+                                y: isSelected ? 2.5 : 1
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
         }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .butter, width: 92, height: 20, rotationDegrees: -1.6)
+                .offset(y: -8)
+        }
+        .padding(.top, 6)
+    }
+
+    private var activitySectionCard: some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 22, leading: 16, bottom: 18, trailing: 16),
+            seed: 29
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(app.text("journal.checkin.activityPrompt"))
+                    .font(PeelTypography.sectionTitle)
+                    .foregroundStyle(Palette.ink)
+
+                FlowLayout(spacing: 9) {
+                    ForEach(ActivityCatalog.all) { activity in
+                        let isSelected = selectedActivities.contains(activity.id)
+                        Button {
+                            toggleActivity(activity.id)
+                        } label: {
+                            HStack(spacing: 7) {
+                                StickerArtwork(
+                                    name: activity.stickerName,
+                                    label: app.text(activity.labelKey),
+                                    tint: Color(activity.tintName)
+                                )
+                                .frame(width: 26, height: 26)
+                                .scaleEffect(isSelected ? 1.08 : 1.0)
+
+                                Text(app.text(activity.labelKey))
+                                    .font(PeelTypography.body(size: 14, weight: isSelected ? .bold : .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                    .lineLimit(1)
+                            }
+                            .padding(.leading, 9)
+                            .padding(.trailing, 13)
+                            .frame(minHeight: 44)
+                            .background {
+                                Capsule()
+                                    .fill(isSelected ? Palette.sageSoft : Palette.canvas)
+                                    .overlay {
+                                        Capsule()
+                                            .inset(by: 2.5)
+                                            .strokeBorder(
+                                                isSelected ? Palette.waxSage.opacity(0.85) : Palette.stitchLine.opacity(0.55),
+                                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [4, 2.8])
+                                            )
+                                    }
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(
+                                                isSelected ? Palette.waxSage : Palette.stitchLine.opacity(0.65),
+                                                lineWidth: isSelected ? 1.2 : 0.8
+                                            )
+                                    }
+                                    .shadow(
+                                        color: Palette.shadow.opacity(isSelected ? 0.14 : 0.05),
+                                        radius: isSelected ? 4 : 2,
+                                        x: 0,
+                                        y: isSelected ? 2 : 1
+                                    )
+                            }
+                            .scaleEffect(isSelected ? 1.02 : 1.0)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .sageGrid, width: 88, height: 20, rotationDegrees: 1.4)
+                .offset(y: -8)
+        }
+        .padding(.top, 4)
+    }
+
+    private var noteSectionCard: some View {
+        DeckledPaperCard(
+            fill: Palette.surface,
+            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16),
+            seed: 41
+        ) {
+            HStack(spacing: 10) {
+                StickerImageView(asset: .toolFont, size: CGSize(width: 24, height: 24), tiltDegrees: -4)
+                TextField(app.text("editor.placeholder"), text: $quickNote)
+                    .font(PeelTypography.handwrittenNote)
+                    .foregroundStyle(Palette.ink)
+                    .frame(minHeight: 36)
+            }
+        }
+    }
+
+    private func toggleActivity(_ id: String) {
+        PeelHaptics.soft(intensity: 0.6, quietMode: quietMode)
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            if let idx = selectedActivities.firstIndex(of: id) {
+                selectedActivities.remove(at: idx)
+            } else if selectedActivities.count < 3 {
+                selectedActivities.append(id)
+            } else {
+                selectedActivities.removeFirst()
+                selectedActivities.append(id)
+            }
+        }
+    }
+
+    private func encodeNoteRTF(_ text: String, fontSize: Double) -> Data? {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 8
+        paragraph.paragraphSpacing = 12
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: CGFloat(max(12, fontSize)), weight: .regular),
+            .foregroundColor: UIColor(named: "inkPrimary") ?? UIColor.label,
+            .paragraphStyle: paragraph
+        ]
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        return try? attributed.data(
+            from: NSRange(location: 0, length: attributed.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+    }
+
+    private func existingBodyText(for entry: JournalEntry) -> String {
+        if let data = entry.bodyRichData,
+           let attributed = try? NSAttributedString(
+               data: data,
+               options: [.documentType: NSAttributedString.DocumentType.rtf],
+               documentAttributes: nil
+           ),
+           attributed.length > 0 {
+            return attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return entry.plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func saveCheckIn() {
         let today = DateKeys.day(Date(), timeZone: .current)
+        let isBrandNew = (existingEntry == nil)
         let entry: JournalEntry
         if let existingEntry {
             entry = existingEntry
         } else {
             entry = JournalEntry(entryDateKey: today)
+            entry.title = ""
             context.insert(entry)
         }
 
@@ -191,11 +339,15 @@ struct QuickCheckInSheet: View {
         entry.activities = selectedActivities
         let trimmedNote = quickNote.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedNote.isEmpty {
-            if entry.title.isEmpty {
-                entry.title = trimmedNote
-            }
-            if entry.plainTextPreview.isEmpty {
-                entry.plainTextPreview = trimmedNote
+            if isBrandNew {
+                entry.title = ""
+                entry.plainTextPreview = String(trimmedNote.prefix(180))
+                entry.bodyRichData = encodeNoteRTF(trimmedNote, fontSize: entry.fontSize)
+            } else {
+                let prior = existingBodyText(for: entry)
+                let combined = prior.isEmpty ? trimmedNote : (prior + "\n" + trimmedNote)
+                entry.plainTextPreview = String(combined.prefix(180))
+                entry.bodyRichData = encodeNoteRTF(combined, fontSize: entry.fontSize)
             }
         }
         entry.isDraft = false
@@ -226,6 +378,7 @@ struct QuickCheckInSheet: View {
 
         do {
             try context.save()
+            PeelHaptics.celebrate(quietMode: quietMode)
             if grantedFish > 0 {
                 app.showToast(app.format("journal.checkin.saved", grantedFish))
                 Task { await app.commerce.flushRewards() }
@@ -244,36 +397,42 @@ struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? 320
+        let maxWidth = max(1, proposal.width ?? 320)
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > maxWidth && x > 0 {
+            let itemWidth = min(size.width, maxWidth)
+            if x + itemWidth > maxWidth && x > 0 {
                 x = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            x += size.width + spacing
+            x += itemWidth + spacing
             rowHeight = max(rowHeight, size.height)
         }
         return CGSize(width: maxWidth, height: y + rowHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = max(1, bounds.width)
         var x = bounds.minX
         var y = bounds.minY
         var rowHeight: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX && x > bounds.minX {
+            let itemWidth = min(size.width, maxWidth)
+            if x + itemWidth > bounds.maxX && x > bounds.minX {
                 x = bounds.minX
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
+            subview.place(
+                at: CGPoint(x: x, y: y),
+                proposal: ProposedViewSize(width: itemWidth, height: size.height)
+            )
+            x += itemWidth + spacing
             rowHeight = max(rowHeight, size.height)
         }
     }

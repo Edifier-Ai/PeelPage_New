@@ -51,6 +51,10 @@ struct CalendarScreen: View {
         DateKeys.day(Date(), timeZone: .current)
     }
 
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     var body: some View {
         let _ = app.commerce.snapshot
         GeometryReader { proxy in
@@ -90,7 +94,7 @@ struct CalendarScreen: View {
                                     .padding(.top, 4)
                             }
                         }
-                        .padding(.top, 8)
+                        .padding(.top, isPad ? 28 : 8)
 
                         Spacer(minLength: 10)
 
@@ -99,6 +103,9 @@ struct CalendarScreen: View {
                     .frame(minHeight: proxy.size.height)
                 }
             }
+        }
+        .task(id: entries.count) {
+            _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
         }
         .onChange(of: app.isLocked) { _, locked in
             if locked {
@@ -119,13 +126,32 @@ struct CalendarScreen: View {
             }
         }
         .sheet(isPresented: $showJar) {
-            StickerJarView(monthKey: monthKey, monthName: monthShortName, entries: monthEntries) { entryID in
+            StickerJarView(
+                monthKey: monthKey,
+                monthName: monthShortName,
+                monthTitle: monthTitle,
+                entries: monthEntries
+            ) { entryID in
                 showJar = false
                 open(entryID)
             }
         }
         .sheet(isPresented: $showReport) {
             ReportView(entries: entries, selectedMonth: month)
+        }
+        .onAppear { consumeCalendarDeepLinkSheet() }
+        .onChange(of: app.deepLinkSheet) { _, _ in consumeCalendarDeepLinkSheet() }
+    }
+
+    private func consumeCalendarDeepLinkSheet() {
+        guard let target = app.deepLinkSheet else { return }
+        switch target {
+        case "moodjar":
+            app.deepLinkSheet = nil; showJar = true
+        case "report":
+            app.deepLinkSheet = nil; showReport = true
+        default:
+            break
         }
     }
 
@@ -316,8 +342,7 @@ struct CalendarScreen: View {
 
         case .stickers:
             let canvasSticker = dayEntries.lazy.compactMap { page in
-                CanvasItem.decodeJSON(page.canvasLayoutJSON).items
-                    .first { $0.type == "sticker" && $0.isPreviewLocked != true }?.stickerId
+                CanvasSummaryCache.summary(for: page).firstUnlockedStickerID
             }.first
             // BUG-3 fix: fall back to the entry's mood sticker rather than identical notebook icons.
             let resolvedSticker = canvasSticker ?? entry.moodStickerId
@@ -372,7 +397,8 @@ struct CalendarScreen: View {
     // MARK: - Empty Month Slip
 
     private var emptyMonthSlip: some View {
-        DeckledPaperCard(
+        let isFutureMonth = monthKey > DateKeys.month(fromDayKey: todayKey)
+        return DeckledPaperCard(
             fill: Palette.surface,
             padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
             grainOpacity: 0.04,
@@ -384,13 +410,15 @@ struct CalendarScreen: View {
                     Text(app.text("journal.cal.emptyTitle"))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
-                    Text(app.text("cal.empty"))
+                    Text(app.text(isFutureMonth ? "calendar.futureDayNotice" : "cal.empty"))
                         .font(PeelTypography.caption)
                         .foregroundStyle(Palette.inkSecondary)
                 }
                 Spacer(minLength: 4)
-                StitchedPillButton(app.text("cal.write"), role: .sage, compact: true) {
-                    open(JournalStore.createToday(in: context))
+                if !isFutureMonth {
+                    StitchedPillButton(app.text("cal.write"), role: .sage, compact: true) {
+                        open(JournalStore.createToday(in: context))
+                    }
                 }
             }
         }
@@ -607,6 +635,7 @@ struct CalendarScreen: View {
 
     private func dayEntriesSheet(for key: String) -> some View {
         let dayRecords = records(on: key)
+        let isFutureDay = key > todayKey
         return NavigationStack {
             ZStack {
                 Palette.canvas
@@ -615,13 +644,7 @@ struct CalendarScreen: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if dayRecords.isEmpty {
-                            Text(app.text("cal.daySheet.empty"))
-                                .font(PeelTypography.body)
-                                .foregroundStyle(Palette.inkSecondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 18)
-                        } else {
+                        if !dayRecords.isEmpty {
                             Text(app.text("cal.daySheet.entries"))
                                 .font(PeelTypography.cardTitle)
                                 .foregroundStyle(Palette.inkSecondary)
@@ -668,13 +691,46 @@ struct CalendarScreen: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                        } else if !isFutureDay {
+                            Text(app.text("cal.daySheet.empty"))
+                                .font(PeelTypography.body)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 18)
                         }
 
-                        StitchedPillButton(app.text("cal.writeDay"), role: .primary, fullWidth: true) {
-                            nextEntry = JournalStore.create(on: key, in: context)
-                            selectedDay = nil
+                        if isFutureDay {
+                            DeckledPaperCard(
+                                fill: Palette.paperCream,
+                                padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
+                                grainOpacity: 0.045,
+                                seed: 37
+                            ) {
+                                HStack(spacing: 12) {
+                                    StickerArtwork(
+                                        name: "stk_mood_calm",
+                                        label: "",
+                                        tint: Palette.glacierSoft
+                                    )
+                                    .frame(width: 44, height: 44)
+                                    .rotationEffect(.degrees(-4))
+
+                                    Text(app.text("calendar.futureDayNotice"))
+                                        .font(PeelTypography.body(size: 14.5, weight: .medium))
+                                        .foregroundStyle(Palette.inkSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            .padding(.top, 4)
+                        } else {
+                            StitchedPillButton(app.text("cal.writeDay"), role: .primary, fullWidth: true) {
+                                nextEntry = JournalStore.create(on: key, in: context)
+                                selectedDay = nil
+                            }
+                            .padding(.top, 6)
                         }
-                        .padding(.top, 6)
                     }
                     .padding(20)
                 }
@@ -873,6 +929,7 @@ struct StickerJarView: View {
 
     let monthKey: String
     var monthName: String = ""
+    var monthTitle: String = ""
     let entries: [JournalEntry]
     var onOpenEntry: ((UUID) -> Void)? = nil
 
@@ -880,9 +937,11 @@ struct StickerJarView: View {
     @State private var motion = CMMotionManager()
     @State private var tappedEntry: JournalEntry?
     @State private var showMonthCard = false
+    @State private var showShareJar = false
     @State private var claiming = false
 
     private static let claimedMonthsKey = "peel.jar.claimedMonths"
+    private static let rewardThreshold = 15
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
@@ -897,6 +956,14 @@ struct StickerJarView: View {
         monthName.isEmpty ? app.text("cal.jar") : app.format("cal.jarTag", monthName)
     }
 
+    private var resolvedMonthTitle: String {
+        monthTitle.isEmpty ? jarTitle : monthTitle
+    }
+
+    private var monthRecords: [StickerJarRecord] {
+        records.filter { $0.monthKey == monthKey }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -904,7 +971,7 @@ struct StickerJarView: View {
                     .overlay(PaperGrainOverlay(opacity: 0.055))
                     .ignoresSafeArea()
 
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     if jarItems.isEmpty {
                         Spacer()
                         VStack(spacing: 16) {
@@ -929,11 +996,11 @@ struct StickerJarView: View {
                         Text(app.text("journal.jar.tapHint"))
                             .font(PeelTypography.handwrittenNote)
                             .foregroundStyle(Palette.inkSecondary)
-                            .padding(.top, 6)
+                            .padding(.top, 4)
 
                         // Illustrated Mason glass jar framing the live SpriteKit physics simulation
                         GeometryReader { jarProxy in
-                            let jarHeight = max(260, jarProxy.size.height - 8)
+                            let jarHeight = max(240, jarProxy.size.height - 8)
                             let jarWidth = min(jarProxy.size.width - 24, jarHeight * (333.0 / 512.0))
 
                             ZStack {
@@ -947,7 +1014,8 @@ struct StickerJarView: View {
                                 JarRepresentable(
                                     items: jarItems,
                                     motion: motion,
-                                    paused: app.editorOpen || reduceMotion || quietMode,
+                                    isEditorOpen: app.editorOpen,
+                                    allowDeviceTilt: !app.editorOpen && !reduceMotion && !quietMode,
                                     onTapEntry: { id in
                                         if let match = entries.first(where: { $0.id == id }) {
                                             PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
@@ -983,21 +1051,26 @@ struct StickerJarView: View {
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
 
-                        HStack(spacing: 10) {
-                            StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, compact: true) {
-                                showMonthCard = true
+                        jarRewardBanner
+                            .padding(.horizontal, 16)
+
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) {
+                                StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, compact: true) {
+                                    showMonthCard = true
+                                }
+                                StitchedPillButton(app.text("calendar.jar.share"), role: .sage, compact: true) {
+                                    showShareJar = true
+                                }
                             }
 
-                            if entries.count >= 5 {
-                                StitchedPillButton(
-                                    app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward"),
-                                    role: isMonthClaimed ? .sage : .primary,
-                                    compact: true
-                                ) {
-                                    Task { await claimMonthlyReward() }
+                            VStack(spacing: 8) {
+                                StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, fullWidth: true, compact: true) {
+                                    showMonthCard = true
                                 }
-                                .disabled(isMonthClaimed || claiming)
-                                .opacity(isMonthClaimed ? 0.75 : 1)
+                                StitchedPillButton(app.text("calendar.jar.share"), role: .sage, fullWidth: true, compact: true) {
+                                    showShareJar = true
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -1011,12 +1084,92 @@ struct StickerJarView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        PeelHaptics.selection(quietMode: quietMode)
+                        showShareJar = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(app.text("calendar.jar.share"))
+                }
             }
             .sheet(isPresented: $showMonthCard) {
                 monthlyJarCardSheet
             }
+            .sheet(isPresented: $showShareJar) {
+                ShareCardSheet(
+                    initialKind: .moodJar,
+                    jarRecords: monthRecords,
+                    monthTitle: resolvedMonthTitle
+                )
+            }
+        }
+        .onAppear {
+            sanitizeAndSyncJarRecords()
+        }
+        .onChange(of: entries.count) { _, _ in
+            sanitizeAndSyncJarRecords()
+        }
+        .onChange(of: records.count) { _, _ in
+            sanitizeAndSyncJarRecords()
         }
         .onDisappear { motion.stopDeviceMotionUpdates() }
+    }
+
+    @ViewBuilder
+    private var jarRewardBanner: some View {
+        if entries.count >= Self.rewardThreshold || isMonthClaimed {
+            StitchedPillButton(
+                app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward"),
+                role: isMonthClaimed ? .sage : .primary,
+                fullWidth: true,
+                compact: true,
+                trailingSticker: isMonthClaimed ? nil : UIStickerAsset.badgeFishCoin.rawValue
+            ) {
+                Task { await claimMonthlyReward() }
+            }
+            .disabled(isMonthClaimed || claiming)
+            .opacity(isMonthClaimed ? 0.78 : 1)
+        } else {
+            let ratio = min(1.0, CGFloat(entries.count) / CGFloat(Self.rewardThreshold))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 18, height: 18))
+                    Text(String(
+                        format: app.text("calendar.jar.rewardProgress"),
+                        locale: Locale(identifier: app.languageCode),
+                        entries.count,
+                        Self.rewardThreshold
+                    ))
+                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Palette.paperCream)
+                            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.8))
+                        Capsule()
+                            .fill(Palette.butterSoft)
+                            .overlay(Capsule().strokeBorder(Palette.fish.opacity(0.65), lineWidth: 0.8))
+                            .frame(width: max(12, proxy.size.width * ratio))
+                    }
+                }
+                .frame(height: 9)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Palette.paperCream.opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.9)
+            )
+        }
     }
 
     private func snippetPreviewCard(_ entry: JournalEntry) -> some View {
@@ -1082,6 +1235,7 @@ struct StickerJarView: View {
         let topMood = Dictionary(grouping: entries, by: \.moodStickerId)
             .max { $0.value.count < $1.value.count }?.key ?? "stk_mood_happy"
         let uniqueMoods = Array(Set(entries.map(\.moodStickerId)))
+        let canClaim = entries.count >= Self.rewardThreshold && !isMonthClaimed
 
         return NavigationStack {
             ZStack {
@@ -1130,15 +1284,35 @@ struct StickerJarView: View {
                             .offset(y: -10)
                     }
 
-                    StitchedPillButton(
-                        app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward"),
-                        role: isMonthClaimed ? .sage : .primary,
-                        fullWidth: true
-                    ) {
-                        Task { await claimMonthlyReward() }
+                    if isMonthClaimed || canClaim {
+                        StitchedPillButton(
+                            app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward"),
+                            role: isMonthClaimed ? .sage : .primary,
+                            fullWidth: true
+                        ) {
+                            Task { await claimMonthlyReward() }
+                        }
+                        .disabled(!canClaim || claiming)
+                        .opacity(isMonthClaimed ? 0.75 : 1)
+                    } else {
+                        Text(String(
+                            format: app.text("calendar.jar.rewardProgress"),
+                            locale: Locale(identifier: app.languageCode),
+                            entries.count,
+                            Self.rewardThreshold
+                        ))
+                        .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
                     }
-                    .disabled(isMonthClaimed || claiming)
-                    .opacity(isMonthClaimed ? 0.75 : 1)
+
+                    StitchedPillButton(app.text("calendar.jar.share"), role: .cream, fullWidth: true, compact: true) {
+                        showMonthCard = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            showShareJar = true
+                        }
+                    }
 
                     Spacer()
                 }
@@ -1152,11 +1326,11 @@ struct StickerJarView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     private func claimMonthlyReward() async {
-        guard !isMonthClaimed, !claiming else { return }
+        guard entries.count >= Self.rewardThreshold, !isMonthClaimed, !claiming else { return }
         claiming = true
         defer { claiming = false }
         if let grant = await app.commerce.claimReward(reason: "mood_jar", ref: monthKey) {
@@ -1171,31 +1345,112 @@ struct StickerJarView: View {
         }
     }
 
+    private static func defaultInteriorPlacement(for index: Int) -> (x: Double, y: Double, rotation: Double) {
+        let col = index % 4
+        let row = (index / 4) % 5
+        let x = 0.27 + Double(col) * 0.15 + Double((row % 2) == 0 ? 0.0 : 0.03)
+        let y = 0.22 + Double(row) * 0.12
+        let rot = Double((index % 5) - 2) * 0.09
+        return (min(max(x, 0.20), 0.80), min(max(y, 0.18), 0.82), rot)
+    }
+
+    private static func isValidNormalizedPosition(x: Double, y: Double) -> Bool {
+        x.isFinite && y.isFinite && (0.18...0.82).contains(x) && (0.14...0.86).contains(y)
+    }
+
+    private func sanitizeAndSyncJarRecords() {
+        var didMutate = false
+        let currentRecords = monthRecords
+
+        // 1. Repair any previously glitched out-of-bounds StickerJarRecord coordinates
+        for (idx, record) in currentRecords.enumerated() {
+            if !Self.isValidNormalizedPosition(x: record.normalizedX, y: record.normalizedY) {
+                let fallback = Self.defaultInteriorPlacement(for: idx)
+                let clampedX = record.normalizedX.isFinite ? min(max(record.normalizedX, 0.22), 0.78) : fallback.x
+                let repairedX = (record.normalizedX < 0.05 || record.normalizedX > 0.95) ? fallback.x : clampedX
+                let repairedY = (record.normalizedY >= 0.14 && record.normalizedY <= 0.86)
+                    ? record.normalizedY
+                    : fallback.y
+                record.normalizedX = min(max(repairedX, 0.18), 0.82)
+                record.normalizedY = min(max(repairedY, 0.14), 0.86)
+                if !record.rotationRadians.isFinite {
+                    record.rotationRadians = fallback.rotation
+                }
+                didMutate = true
+            }
+        }
+
+        // 2. Ensure every recorded entry in this month has a StickerJarRecord (for ShareCard & persistence)
+        for (idx, entry) in entries.enumerated() {
+            if let existing = currentRecords.first(where: { $0.entryId == entry.id }) {
+                if existing.stickerId != entry.moodStickerId {
+                    existing.stickerId = entry.moodStickerId
+                    didMutate = true
+                }
+            } else {
+                let placement = Self.defaultInteriorPlacement(for: idx)
+                let created = StickerJarRecord(monthKey: monthKey, entryId: entry.id, stickerId: entry.moodStickerId)
+                created.normalizedX = placement.x
+                created.normalizedY = placement.y
+                created.rotationRadians = placement.rotation
+                context.insert(created)
+                didMutate = true
+            }
+        }
+
+        if didMutate {
+            try? context.save()
+        }
+    }
+
     private var jarItems: [JarPiece] {
-        entries.map { entry in
+        entries.enumerated().map { index, entry in
             let existing = records.first { $0.entryId == entry.id && $0.monthKey == monthKey }
+            let validCoord: (Double, Double)? = {
+                guard let ex = existing,
+                      Self.isValidNormalizedPosition(x: ex.normalizedX, y: ex.normalizedY) else {
+                    return nil
+                }
+                return (ex.normalizedX, ex.normalizedY)
+            }()
+            let fallback = Self.defaultInteriorPlacement(for: index)
             return JarPiece(
                 id: entry.id.uuidString,
                 stickerID: entry.moodStickerId,
-                x: existing?.normalizedX,
-                y: existing?.normalizedY,
+                x: validCoord?.0 ?? fallback.x,
+                y: validCoord?.1 ?? fallback.y,
                 rotation: existing?.rotationRadians
             )
         }
     }
 
     private func save(_ pieces: [JarPiece]) {
-        for piece in pieces {
+        guard !pieces.isEmpty else { return }
+        for (idx, piece) in pieces.enumerated() {
             guard let uuid = UUID(uuidString: piece.id) else { continue }
+            let fallback = Self.defaultInteriorPlacement(for: idx)
+            let safeX: Double = {
+                guard let x = piece.x, x.isFinite else { return fallback.x }
+                return min(max(x, 0.18), 0.82)
+            }()
+            let safeY: Double = {
+                guard let y = piece.y, y.isFinite else { return fallback.y }
+                return min(max(y, 0.14), 0.86)
+            }()
+            let safeRot: Double = {
+                guard let r = piece.rotation, r.isFinite else { return 0 }
+                return r
+            }()
             if let record = records.first(where: { $0.entryId == uuid && $0.monthKey == monthKey }) {
-                record.normalizedX = piece.x ?? 0.5
-                record.normalizedY = piece.y ?? 0.5
-                record.rotationRadians = piece.rotation ?? 0
+                record.stickerId = piece.stickerID
+                record.normalizedX = safeX
+                record.normalizedY = safeY
+                record.rotationRadians = safeRot
             } else {
                 let record = StickerJarRecord(monthKey: monthKey, entryId: uuid, stickerId: piece.stickerID)
-                record.normalizedX = piece.x ?? 0.5
-                record.normalizedY = piece.y ?? 0.5
-                record.rotationRadians = piece.rotation ?? 0
+                record.normalizedX = safeX
+                record.normalizedY = safeY
+                record.rotationRadians = safeRot
                 context.insert(record)
             }
         }
@@ -1203,7 +1458,7 @@ struct StickerJarView: View {
     }
 }
 
-struct JarPiece: Identifiable {
+struct JarPiece: Identifiable, Equatable {
     var id: String
     var stickerID: String
     var x: Double?
@@ -1214,7 +1469,8 @@ struct JarPiece: Identifiable {
 struct JarRepresentable: UIViewRepresentable {
     var items: [JarPiece]
     var motion: CMMotionManager
-    var paused: Bool
+    var isEditorOpen: Bool
+    var allowDeviceTilt: Bool
     var onTapEntry: (UUID) -> Void
     var onSettle: ([JarPiece]) -> Void
 
@@ -1222,21 +1478,27 @@ struct JarRepresentable: UIViewRepresentable {
         let view = SKView()
         view.allowsTransparency = true
         view.backgroundColor = .clear
-        let scene = JarScene(size: CGSize(width: 280, height: 360))
+        let scene = JarScene(size: .zero)
         scene.scaleMode = .resizeFill
         scene.backgroundColor = .clear
+        scene.physicsWorld.speed = 0
         scene.onTapEntry = onTapEntry
+        scene.syncItems(items)
         view.presentScene(scene)
-        scene.drop(items)
+        context.coordinator.scene = scene
+        context.coordinator.onSettle = onSettle
         return view
     }
 
     func updateUIView(_ uiView: SKView, context: Context) {
         guard let scene = uiView.scene as? JarScene else { return }
-        scene.isPaused = paused
+        scene.isPaused = isEditorOpen
         scene.onTapEntry = onTapEntry
-        if paused {
+        scene.syncItems(items)
+
+        if !allowDeviceTilt {
             motion.stopDeviceMotionUpdates()
+            scene.physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
         } else if motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive {
             motion.deviceMotionUpdateInterval = 1.0 / 30
             motion.startDeviceMotionUpdates(to: .main) { data, _ in
@@ -1251,7 +1513,8 @@ struct JarRepresentable: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func dismantleUIView(_ uiView: SKView, coordinator: Coordinator) {
-        coordinator.onSettle?(coordinator.scene?.settled() ?? [])
+        guard let settled = coordinator.scene?.settled(), !settled.isEmpty else { return }
+        coordinator.onSettle?(settled)
     }
 
     final class Coordinator {
@@ -1263,9 +1526,39 @@ struct JarRepresentable: UIViewRepresentable {
 final class JarScene: SKScene {
     var onTapEntry: ((UUID) -> Void)?
 
+    private var pendingItems: [JarPiece] = []
+    private var spawnedSignature: String = ""
+    private let stickerRadius: CGFloat = 24
+
+    private var hasValidJarBounds: Bool {
+        size.width > 80 && size.height > 80
+    }
+
+    override func didMove(to view: SKView) {
+        super.didMove(to: view)
+        physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
+        if !hasValidJarBounds {
+            physicsWorld.speed = 0
+        }
+    }
+
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
-        updateJarWalls()
+        guard hasValidJarBounds else {
+            physicsWorld.speed = 0
+            return
+        }
+
+        // 1. Rebuild floor & side walls FIRST before any physics step can run
+        rebuildWalls()
+
+        // 2. Spawn deferred stickers now that real bounds (> 80x80) are observed, or clamp existing ones
+        if spawnedSignature.isEmpty, !pendingItems.isEmpty {
+            spawnAndEnablePhysics(pendingItems)
+        } else if !children.isEmpty {
+            clampExistingNodesInsideJar()
+            physicsWorld.speed = 1
+        }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -1281,60 +1574,128 @@ final class JarScene: SKScene {
         }
     }
 
-    private func updateJarWalls() {
-        guard size.width > 32, size.height > 32 else { return }
-        let boundsRect = CGRect(
-            x: 10,
-            y: 12,
-            width: max(40, size.width - 20),
-            height: max(40, size.height - 20)
+    private var wallInteriorRect: CGRect {
+        let insetX = max(10, size.width * 0.05)
+        let insetY: CGFloat = 12
+        return CGRect(
+            x: insetX,
+            y: insetY,
+            width: max(56, size.width - insetX * 2),
+            height: max(56, size.height - insetY * 2)
         )
-        physicsBody = SKPhysicsBody(edgeLoopFrom: boundsRect)
     }
 
-    func drop(_ items: [JarPiece]) {
-        removeAllChildren()
-        updateJarWalls()
-        physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
-        for (index, item) in items.enumerated() {
-            let node = SKSpriteNode(imageNamed: item.stickerID)
-            if node.texture == nil {
-                node.color = UIColor(named: "accentPolarBlue") ?? .systemTeal
-                node.size = CGSize(width: 54, height: 54)
-            } else {
-                node.size = CGSize(width: 60, height: 60)
-            }
-            node.name = item.id + "|" + item.stickerID
-            if let x = item.x, let y = item.y {
-                let clampedX = min(max(x, 0.18), 0.82)
-                let clampedY = min(max(y, 0.16), 0.84)
-                node.position = CGPoint(x: clampedX * size.width, y: clampedY * size.height)
-                node.zRotation = CGFloat(item.rotation ?? 0)
-            } else {
-                let spread = CGFloat((index % 5) - 2) * 18
-                node.position = CGPoint(
-                    x: min(max(size.width * 0.5 + spread, 42), max(42, size.width - 42)),
-                    y: max(48, size.height - CGFloat(44 + (index % 8) * 14))
-                )
-            }
-            node.physicsBody = SKPhysicsBody(circleOfRadius: 24)
-            node.physicsBody?.restitution = 0.34
-            node.physicsBody?.friction = 0.42
-            node.physicsBody?.allowsRotation = true
-            addChild(node)
+    private func rebuildWalls() {
+        guard hasValidJarBounds else { return }
+        let wallBody = SKPhysicsBody(edgeLoopFrom: wallInteriorRect)
+        wallBody.friction = 0.45
+        wallBody.restitution = 0.25
+        physicsBody = wallBody
+    }
+
+    private func clampExistingNodesInsideJar() {
+        let rect = wallInteriorRect
+        let minX = rect.minX + stickerRadius + 2
+        let maxX = max(minX, rect.maxX - stickerRadius - 2)
+        let minY = rect.minY + stickerRadius + 2
+        let maxY = max(minY, rect.maxY - stickerRadius - 2)
+
+        for node in children {
+            node.position = CGPoint(
+                x: min(max(node.position.x, minX), maxX),
+                y: min(max(node.position.y, minY), maxY)
+            )
         }
     }
 
+    func syncItems(_ items: [JarPiece]) {
+        pendingItems = items
+        let sig = items.map { "\($0.id):\($0.stickerID)" }.joined(separator: ",")
+        guard hasValidJarBounds else {
+            physicsWorld.speed = 0
+            return
+        }
+        if sig != spawnedSignature || children.count != items.count {
+            spawnAndEnablePhysics(items)
+        }
+    }
+
+    private func spawnAndEnablePhysics(_ items: [JarPiece]) {
+        physicsWorld.speed = 0
+        removeAllChildren()
+        rebuildWalls()
+        physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
+
+        let rect = wallInteriorRect
+        let minX = rect.minX + stickerRadius + 2
+        let maxX = max(minX, rect.maxX - stickerRadius - 2)
+        let minY = rect.minY + stickerRadius + 2
+        let maxY = max(minY, rect.maxY - stickerRadius - 2)
+
+        for (index, item) in items.enumerated() {
+            let node: SKSpriteNode
+            if let uiImage = UIImage(named: item.stickerID) {
+                node = SKSpriteNode(texture: SKTexture(image: uiImage))
+                node.size = CGSize(width: 58, height: 58)
+            } else {
+                node = SKSpriteNode(imageNamed: item.stickerID)
+                if node.texture == nil {
+                    node.color = UIColor(named: "accentPolarBlue") ?? .systemTeal
+                    node.size = CGSize(width: 52, height: 52)
+                } else {
+                    node.size = CGSize(width: 58, height: 58)
+                }
+            }
+
+            node.name = item.id + "|" + item.stickerID
+
+            if let x = item.x, let y = item.y,
+               x.isFinite, y.isFinite,
+               (0.18...0.82).contains(x), (0.14...0.86).contains(y) {
+                let targetX = CGFloat(x) * size.width
+                let targetY = CGFloat(y) * size.height
+                node.position = CGPoint(
+                    x: min(max(targetX, minX), maxX),
+                    y: min(max(targetY, minY), maxY)
+                )
+                node.zRotation = CGFloat(item.rotation ?? 0)
+            } else {
+                let spread = CGFloat((index % 5) - 2) * 18
+                let rawX = size.width * 0.5 + spread
+                let rawY = size.height - CGFloat(46 + (index % 7) * 16)
+                node.position = CGPoint(
+                    x: min(max(rawX, minX), maxX),
+                    y: min(max(rawY, minY), maxY)
+                )
+            }
+
+            let body = SKPhysicsBody(circleOfRadius: stickerRadius)
+            body.restitution = 0.30
+            body.friction = 0.44
+            body.linearDamping = 0.18
+            body.allowsRotation = true
+            node.physicsBody = body
+            addChild(node)
+        }
+
+        spawnedSignature = items.map { "\($0.id):\($0.stickerID)" }.joined(separator: ",")
+        physicsWorld.speed = 1
+    }
+
     func settled() -> [JarPiece] {
-        children.compactMap { node in
-            guard let name = node.name, size.width > 0, size.height > 0 else { return nil }
+        guard hasValidJarBounds else { return [] }
+        return children.compactMap { node in
+            guard let name = node.name else { return nil }
             let parts = name.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return nil }
+            let rawX = Double(node.position.x / size.width)
+            let rawY = Double(node.position.y / size.height)
+            guard rawX.isFinite, rawY.isFinite else { return nil }
             return JarPiece(
                 id: parts[0],
                 stickerID: parts[1],
-                x: Double(node.position.x / size.width),
-                y: Double(node.position.y / size.height),
+                x: min(max(rawX, 0.18), 0.82),
+                y: min(max(rawY, 0.14), 0.86),
                 rotation: Double(node.zRotation)
             )
         }
