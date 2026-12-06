@@ -62,16 +62,24 @@ final class ShopSoundFX {
 // MARK: - Gacha Local Persistence & Real Inventory Mapping
 
 enum GachaLocalStore {
-    private static let ownedKey = "peel.progress.gacha.owned"
+    private static let ownedKeyPrefix = "peel.progress.gacha.owned"
 
-    static func ownedIDs() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: ownedKey) ?? [])
+    private static func scopedKey(userID: String) -> String {
+        userID.isEmpty ? ownedKeyPrefix : "\(ownedKeyPrefix).\(userID)"
     }
 
-    static func markOwned(_ id: String) {
-        var set = ownedIDs()
-        set.insert(id)
-        UserDefaults.standard.set(Array(set), forKey: ownedKey)
+    static func ownedIDs(userID: String = "") -> Set<String> {
+        let primary = UserDefaults.standard.stringArray(forKey: scopedKey(userID: userID)) ?? []
+        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: ownedKeyPrefix) ?? [])
+        return Set((primary + legacy).map(GachaEngine.canonicalPrizeID))
+    }
+
+    static func markOwned(_ id: String, userID: String = "") {
+        let canonical = GachaEngine.canonicalPrizeID(id)
+        let key = scopedKey(userID: userID)
+        var set = Set((UserDefaults.standard.stringArray(forKey: key) ?? []).map(GachaEngine.canonicalPrizeID))
+        set.insert(canonical)
+        UserDefaults.standard.set(Array(set), forKey: key)
     }
 
     struct InventoryUnlockSpec {
@@ -81,27 +89,28 @@ enum GachaLocalStore {
     }
 
     static func unlockSpec(for gachaID: String) -> InventoryUnlockSpec {
-        switch gachaID {
+        let canonical = GachaEngine.canonicalPrizeID(gachaID)
+        switch canonical {
         case "gacha_knit_hat":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_knit_hat", "outfit_head_knit", "outfit_head_beanie"]
+                nonConsumableItemIDs: ["gacha_knit_hat", "outfit_head_beanie"]
             )
         case "gacha_star_lantern":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_star_lantern", "decor_slot_lantern", "decor_lamp_warm", "outfit_hand_lantern"]
+                nonConsumableItemIDs: ["gacha_star_lantern", "decor_lamp_warm", "outfit_hand_lantern"]
             )
         case "gacha_crystal_igloo":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_crystal_igloo", "decor_window_crystal", "decor_window_arch"]
+                nonConsumableItemIDs: ["gacha_crystal_igloo", "decor_window_arch"]
             )
-        case "gacha_aurora_tea", "gacha_ice_tea":
+        case "gacha_ice_tea":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: [gachaID, "stk_cozy_cocoa"],
+                nonConsumableItemIDs: ["gacha_ice_tea"],
                 consumableItemIDs: ["food_cocoa"]
             )
         case "gacha_aurora_seal":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_aurora_seal", "stk_item_gacha_seal"]
+                nonConsumableItemIDs: ["gacha_aurora_seal"]
             )
         case "gacha_snow_globe":
             return InventoryUnlockSpec(
@@ -109,7 +118,7 @@ enum GachaLocalStore {
             )
         case "gacha_polaroid_aurora":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_polaroid_aurora", "stk_item_gacha_frame"],
+                nonConsumableItemIDs: ["gacha_polaroid_aurora"],
                 packIDs: ["a1000000-0000-4000-8000-000000000006"]
             )
         case "gacha_crown_penguin":
@@ -117,54 +126,41 @@ enum GachaLocalStore {
                 nonConsumableItemIDs: ["gacha_crown_penguin", "outfit_aura_star"]
             )
         default:
-            return InventoryUnlockSpec(nonConsumableItemIDs: [gachaID])
+            return InventoryUnlockSpec(nonConsumableItemIDs: [canonical])
         }
     }
 
     @MainActor
     static func grantRealInventory(for gachaID: String, commerce: CommerceService, includeConsumables: Bool = true) {
-        let spec = unlockSpec(for: gachaID)
-        let context = commerce.context
-        let allRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
-        var byItemID: [String: OwnedItemRecord] = [:]
-        for row in allRows {
-            byItemID[row.itemID] = row
-        }
+        let canonical = GachaEngine.canonicalPrizeID(gachaID)
+        markOwned(canonical, userID: commerce.currentUserId)
+        let spec = unlockSpec(for: canonical)
 
         for itemID in spec.nonConsumableItemIDs {
             let catalogItem = commerce.items.first { $0.id == itemID }
             let isStackable = catalogItem?.stackable ?? false
-            if let existing = byItemID[itemID] {
-                existing.quantity = isStackable ? (existing.quantity + 1) : max(1, existing.quantity)
-                existing.updatedAt = Date()
-            } else {
-                let created = OwnedItemRecord(itemID: itemID, quantity: 1)
-                context.insert(created)
-                byItemID[itemID] = created
-            }
+            let current = commerce.quantity(of: itemID)
+            let nextQty = isStackable ? (current + 1) : max(1, current)
+            commerce.setOwnedItemQuantity(itemID, quantity: nextQty)
         }
 
         if includeConsumables {
             for itemID in spec.consumableItemIDs {
-                if let existing = byItemID[itemID] {
-                    existing.quantity = max(1, existing.quantity + 1)
-                    existing.updatedAt = Date()
-                } else {
-                    let created = OwnedItemRecord(itemID: itemID, quantity: 1)
-                    context.insert(created)
-                    byItemID[itemID] = created
-                }
+                let current = commerce.quantity(of: itemID)
+                commerce.setOwnedItemQuantity(itemID, quantity: max(1, current + 1))
             }
         }
 
         if !spec.packIDs.isEmpty {
             let ownedPacks = commerce.ownedPackIDs()
             for packID in spec.packIDs where !ownedPacks.contains(packID) {
-                context.insert(OwnedPackRecord(packID: packID, acquiredVia: "gacha", paidFish: 0))
+                commerce.context.insert(
+                    OwnedPackRecord(packID: packID, acquiredVia: "gacha", paidFish: 0, userId: commerce.currentUserId)
+                )
             }
         }
 
-        try? context.save()
+        try? commerce.context.save()
         commerce.snapshot += 1
     }
 }
@@ -204,18 +200,6 @@ struct GachaView: View {
     private var quietMode: Bool { app.penguin.state.quietMode }
     private var allowMotion: Bool { PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode) }
 
-    private var gachaBoxItem: ShopItem {
-        app.commerce.items.first { $0.id == GachaEngine.pullItemID }
-            ?? ShopItem(
-                id: GachaEngine.pullItemID,
-                kind: .gacha,
-                assetKey: "stk_item_gacha_box",
-                regularPriceFish: GachaEngine.pullPriceFish,
-                proPriceFish: GachaEngine.pullPriceFish,
-                stackable: true
-            )
-    }
-
     var body: some View {
         let _ = app.commerce.snapshot
         Group {
@@ -229,7 +213,7 @@ struct GachaView: View {
             }
         }
         .onAppear {
-            let persistedGacha = GachaLocalStore.ownedIDs()
+            let persistedGacha = GachaLocalStore.ownedIDs(userID: app.commerce.currentUserId)
             let ownedQuantities = app.commerce.ownedItemQuantities()
             // Backfill any previously drawn Gacha prizes into SwiftData OwnedItemRecord so Wardrobe & Decor stay unlocked
             for oldID in persistedGacha {
@@ -265,16 +249,21 @@ struct GachaView: View {
     // MARK: - Interactive Vintage Capsule Machine Card
 
     private var interactiveMachineCard: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 4) {
+        let subtitle = app.text("progress.gacha.subtitle").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(spacing: 10) {
+            VStack(spacing: 3) {
                 Text(app.text("gachav2.capsuleTitle"))
                     .font(PeelTypography.sectionTitle)
                     .foregroundStyle(Palette.ink)
-                Text(app.text("progress.gacha.subtitle"))
-                    .font(PeelTypography.caption)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .multilineTextAlignment(.center)
+                }
             }
 
             // Interactive machine stage with rotary brass crank + capsule chute
@@ -290,11 +279,11 @@ struct GachaView: View {
                             ],
                             center: .center,
                             startRadius: 12,
-                            endRadius: 120
+                            endRadius: 110
                         )
                     )
-                    .frame(width: 240, height: 240)
-                    .offset(y: -26)
+                    .frame(width: 216, height: 216)
+                    .offset(y: -22)
                     .allowsHitTesting(false)
 
                 gachaMachineStage
@@ -306,7 +295,7 @@ struct GachaView: View {
                         .transition(.opacity)
                 }
             }
-            .frame(height: 292)
+            .frame(height: 248)
 
             // Status hint + price chip
             HStack(spacing: 8) {
@@ -367,8 +356,8 @@ struct GachaView: View {
     }
 
     private var gachaMachineStage: some View {
-        let machineW: CGFloat = 176
-        let machineH: CGFloat = 286
+        let machineW: CGFloat = 152
+        let machineH: CGFloat = 244
         // obj_gacha_machine.png (391x640) is illustrated in 3/4 view angled right;
         // its brass crank socket sits at x ≈ 0.585 (228/391) and y ≈ 0.705.
         let crankOffsetX = (0.585 - 0.5) * machineW
@@ -658,12 +647,17 @@ struct GachaView: View {
                     .padding(.top, 6)
 
                 if owned {
-                    Text(app.text("shop.owned"))
-                        .font(PeelTypography.body(size: 10, weight: .bold))
-                        .foregroundStyle(Palette.paperCream)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Palette.waxSage, in: Capsule())
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(app.text("editor.owned"))
+                            .font(PeelTypography.body(size: 10, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Palette.paperCream)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Palette.waxSage, in: Capsule())
                 }
             }
 
@@ -816,14 +810,14 @@ struct GachaView: View {
 
     @MainActor
     private func performDrawAndReveal() async {
-        let quote = await app.commerce.purchase(item: gachaBoxItem, quantity: 1)
-        guard quote.canPurchase else {
+        let outcome = await app.commerce.pullGacha(ownedFallbackIDs: ownedIDs)
+        guard let draw = outcome.draw else {
             pulling = false
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
                 crankAngle = 0
                 lastTickStep = 0
             }
-            if quote.block == .insufficientFish {
+            if outcome.insufficientFish {
                 app.showToast(app.text("shop.notEnoughFish"))
             } else {
                 app.showToast(app.text("shop.offline"))
@@ -831,29 +825,8 @@ struct GachaView: View {
             return
         }
 
-        let seed = UInt64.random(in: 1...UInt64.max)
-        let draw = GachaEngine.draw(ownedIDs: ownedIDs, seed: seed)
-
-        if let draw {
-            if draw.isDuplicate {
-                let ref = "gacha_dup:\(draw.entry.id):\(UUID().uuidString)"
-                let granted = await app.commerce.claimReward(reason: "gacha_refund", ref: ref)
-                if granted == nil {
-                    ProgressLocalStore.grantLocalFallback(
-                        commerce: app.commerce,
-                        amount: draw.refundFish,
-                        reason: "gacha_refund",
-                        idempotencyKey: "reward:gacha_refund:\(ref)",
-                        refID: draw.entry.id
-                    )
-                }
-            } else {
-                GachaLocalStore.markOwned(draw.entry.id)
-                GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: app.commerce, includeConsumables: true)
-                ownedIDs.insert(draw.entry.id)
-                ownedIDs.formUnion(app.commerce.ownedItemQuantities().keys)
-            }
-        }
+        ownedIDs.insert(draw.entry.id)
+        ownedIDs.formUnion(app.commerce.ownedItemQuantities().keys)
 
         if allowMotion {
             capsuleSplitProgress = 0

@@ -10,7 +10,7 @@ cottage.door.mailbox	Mailbox	郵便受け	우체통	Briefkasten	Boîte aux lettr
 cottage.door.friends	Friends	ともだち	친구들	Freunde	Amis	Amigos	好友
 cottage.profile.title	Companion Notes	ペンギン手帳	펭귄 수첩	Begleiter-Info	Carnet compagnon	Notas	小企鹅档案
 cottage.profile.quietMode	Quiet Mode	おやすみモード	조용한 모드	Ruhemodus	Mode calme	Modo tranquilo	静谧模式
-cottage.profile.quietHint	Pauses ambient motion, sounds & haptics	動き・音・振動をやさしく抑えます	움직임, 소리, 진동을 잔잔하게 줄여요	Pausiert Bewegung, Ton & Haptik	Met en pause sons, mouvements et retours	Pausa movimiento, sonidos y háptica	柔和关闭常驻动画、音效与轻触震动
+cottage.profile.quietHint	Less motion, sound & haptics	動き・音・振動を控えめに	움직임, 소리, 진동 줄이기	Weniger Bewegung, Ton & Haptik	Moins de sons et mouvements	Menos movimiento y sonido	减弱动画、音效与震动
 cottage.a11y.window	Cottage window	小屋の窓	오두막 창문	Hüttenfenster	Fenêtre du chalet	Ventana de la cabaña	小屋拱窗
 cottage.a11y.lamp	Mushroom lamp	きのこランプ	버섯 램프	Pilzlampe	Lampe champignon	Lámpara seta	蘑菇台灯
 cottage.a11y.moodJar	Open this month's mood jar	今月の気分瓶を開く	이달의 기분 병 열기	Stimmungsglas öffnen	Ouvrir le bocal d'humeur	Abrir frasco de ánimo	打开本月心情罐
@@ -28,7 +28,7 @@ cottage.speech.petted	Hehe, that tickles! Warm flippers ♡	えへへ、くす�
 cottage.speech.dropped	Waddle landing! Soft sage rug!	ふわふわラグに無事ちゃくち！	폭신한 러그에 사뿐히 착지!	Sanfte Landung auf dem Teppich!	Atterrissage tout doux sur le tapis !	¡Aterrizaje suave en la alfombra!	稳稳降落在软绵绵地毯上！
 cottage.speech.lampToggle	Cozy honey glow by the window	窓辺にやさしいはちみつ色の灯り	창가에 은은한 꿀빛 조명이에요	Gemütliches Honiglicht am Fenster	Douce lueur dorée près de la fenêtre	Brillo cálido junto a la ventana	窗边亮起温柔的蜂蜜暖光
 cottage.speech.adventure	Packing postcards from Antarctica!	南極から絵葉書を届けるね！	남극에서 엽서를 보내줄게요!	Postkarten aus der Antarktis!	Des cartes postales d'Antarctique !	¡Postales desde la Antártida!	正在南极给你挑好看的明信片！
-cottage.feed.tapToToss	Tap a treat to toss it to %@	おやつをタップして%@にあげよう	간식을 눌러 %@에게 던져주세요	Tippe auf einen Snack für %@	Touche une friandise pour %@	Toca un bocadillo para %@	轻点零食，投喂给 %@
+cottage.feed.tapToToss	Tap a treat for %@	おやつをタップして%@へ	간식을 눌러 %@에게 주기	Tippe einen Snack für %@	Touche un goûter pour %@	Toca un premio para %@	点零食投喂 %@
 home.greeting.morning	Good morning	おはよう	좋은 아침이에요	Guten Morgen	Bonjour	Buenos días	早上好
 home.greeting.afternoon	Good afternoon	こんにちは	좋은 오후예요	Guten Tag	Bon après-midi	Buenas tardes	下午好
 home.greeting.evening	Good evening	こんばんは	좋은 저녁이에요	Guten Abend	Bonsoir	Buenas noches	晚上好
@@ -48,6 +48,6 @@ cottage.wardrobe.previewBadge	Previewing	試着プレビュー中	시착 미리�
 cottage.wardrobe.currentBadge	Current Outfit	現在のコーデ	현재 착용 중	Aktuelles Outfit	Tenue actuelle	Atuendo actual	当前穿搭
 cottage.wardrobe.tryOn	Try On	試着する	입어보기	Anprobieren	Essayer	Probar	试穿
 cottage.wardrobe.tryingOn	Trying On	試着中	시착 중	Anprobiert	En essai	Puesto	试穿中
-cottage.wardrobe.previewHint	Tap any outfit below to preview it live on %@!	気になる衣装をタップして%@に試着させよう！	아래 의상을 눌러 %@에게 실시간으로 입혀보세요!	Tippe auf ein Outfit, um es live an %@ zu testen!	Touche une tenue pour l'essayer sur %@ !	¡Toca cualquier prenda para probársela a %@!	点按任意服饰，即可在 %@ 身上实时试穿！
+cottage.wardrobe.previewHint	Tap an outfit to try on	タップして試着しよう	의상을 눌러 입혀보세요	Tippen zum Anprobieren	Touche pour essayer	Toca para probar	点按服饰即可试穿
 cottage.wardrobe.previewSpeech	How does this look on me? ✨	えへへ、似合ってるかな？ ✨	헤헤, 잘 어울리나요? ✨	Steht mir das gut? ✨	Ça me va bien ? ✨	¿Qué tal me queda? ✨	嘿嘿，这身好看吗？✨
 cottage.balanceLabel	Dried Fish Pouch	小魚ポケット	보유 생선	Fischbeutel	Bourse de poissons	Bolsa de peces	小鱼干袋

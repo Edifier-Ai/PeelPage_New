@@ -6,7 +6,7 @@ cal.prevMonth	Previous month	前の月	이전 달	Vorheriger Monat	Mois précéd
 cal.nextMonth	Next month	次の月	다음 달	Nächster Monat	Mois suivant	Mes siguiente	下个月
 cal.daySheet.entries	Saved on this day	この日の記録	이 날의 기록	An diesem Tag gespeichert	Enregistré ce jour	Guardado este día	这一天的记录
 cal.daySheet.empty	No pages on this day yet.	この日はまだページがありません。	이 날에는 아직 기록이 없어요.	Noch keine Seite an diesem Tag.	Aucune page ce jour-là.	Aún no hay páginas este día.	这一天还没有写下日记。
-cal.jar.openHint	Tap the jar to shake & peek inside	瓶をタップして中をのぞく	병을 눌러 안을 들여다보세요	Tippe aufs Glas, um hineinzusehen	Touche le bocal pour regarder dedans	Toca el frasco para mirar dentro	点一下玻璃罐，看看这个月的心情
+cal.jar.openHint	Tap jar to peek inside	瓶をタップして中を見る	병을 눌러 안을 보기	Tippe aufs Glas	Touche le bocal	Toca el frasco	轻点玻璃罐查看心情
 cal.report.openHint	Open monthly mood report	月間気分レポートを開く	월간 기분 리포트 열기	Monatsbericht öffnen	Ouvrir le bilan mensuel	Abrir informe mensual	打开本月情绪报告
 editor.ceremony.stamped	Stamped & tucked into your journal!	スタンプを押して手帳に収めました！	도장을 꾹 찍어 일기장에 담았어요!	Abgestempelt und im Heft bewahrt!	Tamponné et rangé dans ton journal !	¡Sellado y guardado en tu diario!	盖好印章，收进手账本啦！
 editor.pouch.label	Pencil pouch	ペンケース	필통	Federmäppchen	Trousse	Estuche	笔袋工具栏
@@ -19,3 +19,8 @@ editor.selection.bringFront	Bring to front	最前面へ	맨 앞으로	Nach ganz 
 editor.selection.resizeRotate	Drag to resize and rotate	ドラッグして拡大縮小・回転	드래그하여 크기 및 회전 조절	Ziehen zum Skalieren und Drehen	Glisser pour redimensionner et pivoter	Arrastrar para escalar y girar	拖拽缩放与旋转
 editor.more.shareCard	Share Card	シェアカードを作成	공유 카드 만들기	Teilen-Karte	Carte à partager	Tarjeta para compartir	生成分享卡片
 editor.more.export	Export Page & PDF	書き出しとPDF	페이지 및 PDF 내보내기	Seite & PDF exportieren	Exporter page et PDF	Exportar página y PDF	导出长图与 PDF
+cal.reportSummaryOne	Mood Report · 1 day	気分レポート · 1日	기분 리포트 · 1일	Stimmungsbericht · 1 Tag	Bilan · 1 jour	Informe · 1 día	情绪报告 · 1天
+editor.gachaStickers.title	Gacha Keepsakes	ガチャコレクション	가챠 컬렉션	Gacha-Schätze	Trésors Gacha	Tesoros Gacha	扭蛋珍藏贴纸
+editor.layer.sticker	Sticker	シール	스티커	Sticker	Sticker	Sticker	贴纸
+editor.format.bold	Bold	太字	굵게	Fett	Gras	Negrita	加粗
+editor.format.italic	Italic	斜体	기울임꼴	Kursiv	Italique	Cursiva	斜体

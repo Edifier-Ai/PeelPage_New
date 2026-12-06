@@ -51,17 +51,35 @@ struct PenguinRoomView: View {
     @State private var eatingResetTask: Task<Void, Never>?
     @State private var pendingCottageFeedArrival: (assetKey: String, lineKey: String)?
 
-    // Friends & Mailbox unread state
+    // Friends, Mailbox & Active Seasonal Event state
     @State private var friendsService = FriendsService()
     @State private var hasUnreadMail = false
-    @State private var debugRoomPreset: PenguinRoomLayout?
+    @State private var hasActiveFestival = false
+
+    private var isAnyModalPresented: Bool {
+        showShop
+            || showDecor
+            || showWorldMap
+            || showEvent
+            || showDoorHub
+            || showFeed
+            || showWardrobe
+            || showProfileSheet
+            || showMoodJar
+            || visitingFriendSheet != nil
+            || openEntry != nil
+            || app.editorOpen
+            || app.showPaywall
+            || app.showShop
+            || app.showLedger
+    }
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
     }
 
     private var effectiveRoomLayout: PenguinRoomLayout {
-        debugRoomPreset ?? app.penguin.state.room
+        app.penguin.state.room
     }
 
     private var isAuroraWallActive: Bool {
@@ -105,7 +123,6 @@ struct PenguinRoomView: View {
 
     private var visitingFriend: FriendSummary? {
         friendsService.snapshot.friends.first(where: { $0.receivedGreetingToday })
-            ?? friendsService.snapshot.friends.first
     }
 
     private var activeSpeechLine: String {
@@ -154,7 +171,7 @@ struct PenguinRoomView: View {
                     visitingFriend: visitingFriend,
                     hasUnreadMail: hasUnreadMail,
                     topContentInset: safeTop + headerTopPadding + 62,
-                    previewRoomOverride: debugRoomPreset,
+                    isOccluded: isAnyModalPresented,
                     onPet: handlePipPet,
                     onPetTick: handlePipPetTick,
                     onDrop: handlePipDrop,
@@ -180,13 +197,14 @@ struct PenguinRoomView: View {
             }
         }
         .task(id: app.languageCode) {
-            applyDebugLaunchRoomPresetIfNeeded()
-            refreshMailUnreadBadge()
+            autoEquipNewGachaKeepsakeIfNeeded()
+            await refreshMailUnreadBadge()
+            await refreshActiveFestivalState()
             await friendsService.refresh(commerce: app.commerce, language: app.languageCode)
             consumeCottageDeepLinkSheet()
         }
-        .onOpenURL { url in
-            applyDebugRoomPreset(from: url)
+        .onChange(of: app.commerce.snapshot) { _, _ in
+            autoEquipNewGachaKeepsakeIfNeeded()
         }
         .onChange(of: app.deepLinkSheet) { _, _ in
             consumeCottageDeepLinkSheet()
@@ -197,6 +215,7 @@ struct PenguinRoomView: View {
         }
         .sheet(isPresented: $showProfileSheet) {
             PenguinCottageProfileSheet(
+                hasActiveFestival: hasActiveFestival,
                 onOpenFeed: { showFeed = true },
                 onOpenWardrobe: { showWardrobe = true },
                 onOpenShop: { showShop = true },
@@ -213,8 +232,10 @@ struct PenguinRoomView: View {
             SeasonalEventSheet()
         }
         .sheet(isPresented: $showDoorHub, onDismiss: {
-            refreshMailUnreadBadge()
-            Task { await friendsService.refresh(commerce: app.commerce, language: app.languageCode) }
+            Task {
+                await refreshMailUnreadBadge()
+                await friendsService.refresh(commerce: app.commerce, language: app.languageCode)
+            }
         }) {
             CottageDoorHubSheet(friendsService: friendsService, initialTab: doorHubInitialTab)
         }
@@ -291,7 +312,8 @@ struct PenguinRoomView: View {
                     .font(PeelTypography.displayTitle)
                     .foregroundStyle(useLightTitle ? Color(red: 0.98, green: 0.95, blue: 0.90) : Palette.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.72)
+                    .minimumScaleFactor(0.54)
+                    .allowsTightening(true)
                     .shadow(
                         color: useLightTitle ? Color.black.opacity(0.58) : Palette.paperCream.opacity(0.88),
                         radius: useLightTitle ? 5 : 4,
@@ -308,7 +330,8 @@ struct PenguinRoomView: View {
                             .font(PeelTypography.body(size: 13.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .minimumScaleFactor(0.62)
+                            .allowsTightening(true)
                     }
                     .padding(.horizontal, isCompactWidth ? 10 : 12)
                     .padding(.vertical, 6)
@@ -321,7 +344,7 @@ struct PenguinRoomView: View {
                 .buttonStyle(StickerPressStyle())
                 .accessibilityLabel(app.text("cottage.a11y.statusPill"))
             }
-            .layoutPriority(0)
+            .layoutPriority(1)
 
             Spacer(minLength: 4)
 
@@ -329,14 +352,16 @@ struct PenguinRoomView: View {
                 FishChip(amount: app.commerce.balance) { app.showLedger = true }
                     .fixedSize()
 
-                // Subtle compact quick badges for Sticker Stall & Seasonal Festival (never truncated on 375pt iPhone 17e)
+                // Subtle compact quick badges for Sticker Stall & live Seasonal Festival
                 HStack(spacing: isCompactWidth ? 5 : 6) {
-                    compactWallBadge(
-                        assetName: "stk_decor_slot_lantern",
-                        label: app.text("world.cottage.event"),
-                        compact: isCompactWidth
-                    ) {
-                        showEvent = true
+                    if hasActiveFestival {
+                        compactWallBadge(
+                            assetName: "stk_decor_slot_lantern",
+                            label: app.text("world.cottage.event"),
+                            compact: isCompactWidth
+                        ) {
+                            showEvent = true
+                        }
                     }
                     compactWallBadge(
                         assetName: UIStickerAsset.shopStorefront.rawValue,
@@ -485,7 +510,8 @@ struct PenguinRoomView: View {
                     .font(PeelTypography.body(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.52)
+                    .allowsTightening(true)
             }
             .frame(maxWidth: .infinity, minHeight: 82)
             .contentShape(Rectangle())
@@ -576,35 +602,98 @@ struct PenguinRoomView: View {
         }
     }
 
-    private func refreshMailUnreadBadge() {
-        let read = MailboxService.readIDs()
-        hasUnreadMail = MailboxLetter.localizedFallbackLetters(language: app.languageCode).contains { !read.contains($0.id) }
-    }
-
-    private func applyDebugLaunchRoomPresetIfNeeded() {
-        #if DEBUG
-        if let routeURL = DemoSeeder.launchRouteURL {
-            applyDebugRoomPreset(from: routeURL)
-        }
-        #endif
-    }
-
-    private func applyDebugRoomPreset(from url: URL) {
-        #if DEBUG
-        guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              let raw = queryItems.first(where: { $0.name == "preset" || $0.name == "theme" })?.value else {
+    private func refreshMailUnreadBadge() async {
+        guard app.commerce.remote != nil else {
+            hasUnreadMail = false
             return
         }
-        if raw.lowercased() == "none" {
-            debugRoomPreset = nil
-            return
+        if app.commerce.accessToken.isEmpty {
+            try? await app.commerce.ensureAuthenticatedSession()
         }
-        debugRoomPreset = RoomPresetBuilder.layout(
-            for: raw,
-            base: app.penguin.state.room,
-            catalog: app.commerce.items
+        let letters = await MailboxService.fetchLetters(
+            remote: app.commerce.remote,
+            language: app.languageCode,
+            accessToken: app.commerce.accessToken
         )
-        #endif
+        let read = MailboxService.readIDs()
+        hasUnreadMail = letters.contains { !read.contains($0.id) }
+    }
+
+    private func autoEquipNewGachaKeepsakeIfNeeded() {
+        let keepsakeIDs = [
+            "gacha_aurora_seal",
+            "gacha_snow_globe",
+            "gacha_polaroid_aurora",
+            "gacha_star_lantern"
+        ]
+        let seenKey = "peel.cottage.seenKeepsakeIDs"
+        var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
+        let ownedKeepsakes = keepsakeIDs.filter { app.commerce.quantity(of: $0) > 0 }
+        guard !ownedKeepsakes.isEmpty else { return }
+
+        let newlyWon = ownedKeepsakes.filter { !seen.contains($0) }
+        guard !newlyWon.isEmpty else { return }
+
+        seen.formUnion(newlyWon)
+        UserDefaults.standard.set(Array(seen), forKey: seenKey)
+
+        if (app.penguin.state.room.slots["keepsake"] ?? "").isEmpty, let firstNew = newlyWon.first {
+            app.penguin.state.room.slots["keepsake"] = firstNew
+            app.penguin.save()
+        }
+    }
+
+    private func refreshActiveFestivalState() async {
+        guard let remote = app.commerce.remote else {
+            hasActiveFestival = false
+            return
+        }
+        if app.commerce.accessToken.isEmpty {
+            try? await app.commerce.ensureAuthenticatedSession()
+        }
+        let baseStr = remote.baseURL.absoluteString.hasSuffix("/")
+            ? remote.baseURL.absoluteString
+            : remote.baseURL.absoluteString + "/"
+        guard var components = URLComponents(string: baseStr + "rest/v1/seasonal_events") else {
+            hasActiveFestival = false
+            return
+        }
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "id,slug,title_i18n,description_i18n,available_from,available_until,tiers,badge_asset_key"),
+            URLQueryItem(name: "is_active", value: "eq.true"),
+            URLQueryItem(name: "order", value: "available_from.desc"),
+            URLQueryItem(name: "limit", value: "5")
+        ]
+        guard let url = components.url else {
+            hasActiveFestival = false
+            return
+        }
+        var req = URLRequest(url: url)
+        req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+        let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
+        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                hasActiveFestival = false
+                return
+            }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .custom { dec in
+                let raw = try dec.singleValueContainer().decode(String.self)
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                if let d = iso.date(from: raw) { return d }
+                iso.formatOptions = [.withInternetDateTime]
+                if let d = iso.date(from: raw) { return d }
+                throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "Invalid date"))
+            }
+            let events = try decoder.decode([SeasonalEvent].self, from: data)
+            hasActiveFestival = events.contains(where: { $0.isActive() })
+        } catch {
+            hasActiveFestival = false
+        }
     }
 }
 
@@ -635,6 +724,7 @@ private struct CottageDoorHubSheet: View {
     @State private var selectedTab: CottageDoorTab = .mailbox
     @State private var letters: [MailboxLetter] = []
     @State private var readIDs: Set<String> = []
+    @State private var loadingLetters = false
 
     var body: some View {
         NavigationStack {
@@ -671,11 +761,19 @@ private struct CottageDoorHubSheet: View {
             }
             .onAppear {
                 selectedTab = initialTab
-                letters = MailboxLetter.localizedFallbackLetters(language: app.languageCode)
             }
             .task {
                 readIDs = MailboxService.readIDs()
-                letters = await MailboxService.fetchLetters(remote: app.commerce.remote, language: app.languageCode)
+                loadingLetters = true
+                if app.commerce.remote != nil && app.commerce.accessToken.isEmpty {
+                    try? await app.commerce.ensureAuthenticatedSession()
+                }
+                letters = await MailboxService.fetchLetters(
+                    remote: app.commerce.remote,
+                    language: app.languageCode,
+                    accessToken: app.commerce.accessToken
+                )
+                loadingLetters = false
             }
         }
     }
@@ -683,7 +781,7 @@ private struct CottageDoorHubSheet: View {
     private var mailboxContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if letters.isEmpty {
+                if letters.isEmpty && !loadingLetters {
                     DeckledPaperCard(
                         fill: Palette.paperCream,
                         padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
@@ -745,26 +843,20 @@ private struct CottageDoorHubSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !isRead {
+                    let hasGift = letter.giftFish > 0 || !(letter.giftItemID?.isEmpty ?? true)
                     HStack(spacing: 10) {
-                        if letter.giftFish > 0 {
+                        if hasGift {
+                            let buttonTitle = letter.giftFish > 0
+                                ? app.format("world.mailbox.claimGift", letter.giftFish)
+                                : app.text("world.mailbox.claimItemGift")
                             StitchedPillButton(
-                                app.format("world.mailbox.claimGift", letter.giftFish),
+                                buttonTitle,
                                 role: .primary,
                                 compact: true,
-                                trailingSticker: UIStickerAsset.badgeFishCoin.rawValue
+                                trailingSticker: letter.giftFish > 0 ? UIStickerAsset.badgeFishCoin.rawValue : nil
                             ) {
                                 Task {
-                                    if app.commerce.remote != nil {
-                                        _ = await app.commerce.claimReward(reason: "return_gift", ref: "mail:\(letter.id)")
-                                    } else {
-                                        ProgressLocalStore.grantLocalFallback(
-                                            commerce: app.commerce,
-                                            amount: letter.giftFish,
-                                            reason: "welcome_gift",
-                                            idempotencyKey: "mail:gift:\(letter.id)",
-                                            refID: letter.id
-                                        )
-                                    }
+                                    await MailboxService.claimGift(letter: letter, commerce: app.commerce)
                                     PeelHaptics.celebrate(quietMode: quietMode)
                                     MailboxService.markRead(letter.id)
                                     readIDs = MailboxService.readIDs()

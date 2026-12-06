@@ -234,8 +234,12 @@ func checkWorld() {
     var layout = PenguinRoomLayout()
     RoomLayoutHelper.equip(itemID: "decor_wp_aurora", slot: .wallpaper, into: &layout)
     RoomLayoutHelper.equip(itemID: "decor_lamp_warm", slot: .lamp, into: &layout)
+    RoomLayoutHelper.equip(itemID: "gacha_aurora_seal", slot: RoomDecorSlot.keepsake, into: &layout)
     expect(RoomLayoutHelper.equippedItemID(for: .wallpaper, in: layout) == "decor_wp_aurora", "equip wallpaper")
     expect(RoomLayoutHelper.equippedItemID(for: .lamp, in: layout) == "decor_lamp_warm", "equip lamp")
+    expect(RoomLayoutHelper.equippedItemID(for: .keepsake, in: layout) == "gacha_aurora_seal", "equip keepsake")
+    let keepsakeDecor = ShopItem(id: "gacha_aurora_seal", kind: .decor, regularPriceFish: 0, proPriceFish: 0, isAvailable: false, metadataJSON: #"{"slot":"keepsake"}"#)
+    expect(RoomLayoutHelper.slot(for: keepsakeDecor) == .keepsake, "keepsake slot decode")
 
     let decorItem = ShopItem(id: "decor_floor_oak", kind: .decor, regularPriceFish: 120, proPriceFish: 80, metadataJSON: #"{"slot":"floor"}"#)
     let bundleItem = ShopItem(id: "bundle_cozy_cottage", kind: .bundle, regularPriceFish: 900, proPriceFish: 600, metadataJSON: #"{"item_ids":["decor_floor_oak"]}"#)
@@ -323,6 +327,9 @@ func checkProgress() {
     expect(quests.count == 3, "daily quests count is 3")
     expect(quests.allSatisfy { (10...15).contains($0.rewardFish) }, "quest rewards 10-15")
     expect(quests.reduce(0) { $0 + $1.rewardFish } <= 45, "quest daily sum <= 45")
+    expect(QuestCatalog.allDailyPool.map(\.id) == ["write_journal", "place_sticker", "care_penguin", "mood_checkin", "extra_journal"], "5 canonical daily quest IDs")
+    expect(QuestCatalog.achievements.map(\.id) == ["first_page", "ten_pages", "fifty_pages", "hundred_pages", "five_moods", "streak_7", "streak_30", "night_owl", "collector"], "9 canonical achievement IDs")
+    expect(GachaEngine.canonicalPrizeID("gacha_aurora_tea") == "gacha_ice_tea", "canonical gacha_ice_tea ID")
 
     let achInput = AchievementProgressInput(
         totalEntries: 12, uniqueMoodCount: 5, currentStreak: 7, hasMidnightEntry: true, ownedCollectionCount: 5
@@ -526,6 +533,7 @@ func checkSkeletonRig() {
     let walkA = SkeletonClipEvaluator.evaluate(state: .walking, time: 0.17, enableBlink: false)
     let walkB = SkeletonClipEvaluator.evaluate(state: .walking, time: 0.51, enableBlink: false)
     expect(walkA.transform(for: .leftFoot).dy < -0.01 && walkB.transform(for: .rightFoot).dy < -0.01, "walking alternates feet")
+    expect(walkA.transform(for: .leftFoot).dy >= -0.020 && walkB.transform(for: .rightFoot).dy >= -0.020, "walking foot lift stays visible below belly")
 
     let wavePose = SkeletonClipEvaluator.evaluate(state: .waving, time: 0.2, enableBlink: false)
     expect(wavePose.transform(for: .rightFlipper).rotationDeg < -70.0 && wavePose.eyes == .happy, "waving raises right flipper")

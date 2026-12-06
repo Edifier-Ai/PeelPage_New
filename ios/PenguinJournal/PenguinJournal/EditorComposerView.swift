@@ -27,6 +27,8 @@ final class ComposerBridge: ObservableObject {
     var onDeletePiece: ((CanvasItem) -> Void)?
     var onTextActivity: (() -> Void)?
     var onPieceDropped: (() -> Void)?
+    var onEditingChanged: ((Bool) -> Void)?
+    var onFormattingChanged: ((Bool, Bool) -> Void)?
     var isDirty = false
 
     func replace(canvas: CanvasDocument) { view?.setCanvas(canvas) }
@@ -34,6 +36,8 @@ final class ComposerBridge: ObservableObject {
     func plain() -> String { view?.textView.text ?? "" }
     func currentCanvas() -> CanvasDocument { view?.canvas ?? .empty }
     func toggleChecklist() { view?.toggleChecklist() }
+    func toggleBold() { view?.toggleBold() }
+    func toggleItalic() { view?.toggleItalic() }
     func insert(_ text: String) { view?.insert(text) }
     func applyTypography(face: JournalTypeface, size: Double, spacing: Double) {
         view?.applyTypography(face: face, size: size, spacing: spacing)
@@ -115,6 +119,12 @@ struct ComposerRepresentable: UIViewRepresentable {
         view.onPieceDropped = {
             bridge.onPieceDropped?()
         }
+        view.onEditingChanged = { isEditing in
+            bridge.onEditingChanged?(isEditing)
+        }
+        view.onFormattingChanged = { isBold, isItalic in
+            bridge.onFormattingChanged?(isBold, isItalic)
+        }
         bridge.view = view
         return view
     }
@@ -143,12 +153,17 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     let placeholder = UILabel()
     let selectionGizmo = PieceSelectionGizmoView()
 
+    static let uncheckedPrefix = "☐ "
+    static let checkedPrefix = "☑ "
+
     var canvas = CanvasDocument.empty
     var onChange: (() -> Void)?
     var onBeforeCanvasMutation: (() -> Void)?
     var onDeletePiece: ((CanvasItem) -> Void)?
     var onTextActivity: (() -> Void)?
     var onPieceDropped: (() -> Void)?
+    var onEditingChanged: ((Bool) -> Void)?
+    var onFormattingChanged: ((Bool, Bool) -> Void)?
     var gestureActive = false
     var images: [String: UIImage] = [:]
     private var pieces: [String: UIView] = [:]
@@ -171,6 +186,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     private lazy var backgroundTap: UITapGestureRecognizer = {
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleBackgroundTap(_:)))
         tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        return tap
+    }()
+
+    private lazy var checkboxTap: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleCheckboxTap(_:)))
+        tap.cancelsTouchesInView = true
         tap.delaysTouchesBegan = false
         tap.delaysTouchesEnded = false
         tap.delegate = self
@@ -212,6 +236,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         textView.textContainerInset = UIEdgeInsets(top: 10, left: 14, bottom: 204, right: 14)
         textView.adjustsFontForContentSizeCategory = true
         textView.addGestureRecognizer(backgroundTap)
+        textView.addGestureRecognizer(checkboxTap)
         addSubview(textView)
 
         placeholder.textColor = UIColor(named: "inkTertiary") ?? .secondaryLabel
@@ -287,6 +312,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         currentFontSize = size
         currentLineSpacing = spacing
 
+        let decodedAttributed: NSMutableAttributedString
         if let rtf,
            let text = try? NSAttributedString(
                data: rtf,
@@ -294,7 +320,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
                documentAttributes: nil
            ),
            text.length > 0 {
-            textView.attributedText = text
+            decodedAttributed = NSMutableAttributedString(attributedString: text)
         } else if let rtf,
                   let textRTFD = try? NSAttributedString(
                       data: rtf,
@@ -302,10 +328,12 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
                       documentAttributes: nil
                   ),
                   textRTFD.length > 0 {
-            textView.attributedText = textRTFD
+            decodedAttributed = NSMutableAttributedString(attributedString: textRTFD)
         } else {
-            textView.text = fallback
+            decodedAttributed = NSMutableAttributedString(string: fallback)
         }
+        Self.upgradeLegacyChecklists(in: decodedAttributed)
+        textView.attributedText = decodedAttributed
         placeholder.isHidden = !textView.text.isEmpty
         textView.accessibilityLabel = placeholder.text
         applyTypography(face: face, size: size, spacing: spacing)
@@ -363,10 +391,35 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     }
 
     func rtfData() -> Data? {
-        try? textView.attributedText.data(
-            from: NSRange(location: 0, length: textView.attributedText.length),
+        guard textView.attributedText.length > 0 else { return nil }
+        let clean = NSMutableAttributedString(attributedString: textView.attributedText)
+        let fullRange = NSRange(location: 0, length: clean.length)
+        clean.removeAttribute(.foregroundColor, range: fullRange)
+        clean.removeAttribute(.strikethroughColor, range: fullRange)
+        return try? clean.data(
+            from: fullRange,
             documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
         )
+    }
+
+    static func upgradeLegacyChecklists(in mutable: NSMutableAttributedString) {
+        let ns = mutable.string as NSString
+        guard ns.length > 0 else { return }
+        var lineRanges: [NSRange] = []
+        var idx = 0
+        while idx < ns.length {
+            let lr = ns.lineRange(for: NSRange(location: idx, length: 0))
+            lineRanges.append(lr)
+            idx = NSMaxRange(lr)
+        }
+        for lr in lineRanges.reversed() {
+            let lineStr = ns.substring(with: lr)
+            if lineStr.hasPrefix("- [ ] ") {
+                mutable.replaceCharacters(in: NSRange(location: lr.location, length: 6), with: uncheckedPrefix)
+            } else if lineStr.hasPrefix("- [x] ") || lineStr.hasPrefix("- [X] ") {
+                mutable.replaceCharacters(in: NSRange(location: lr.location, length: 6), with: checkedPrefix)
+            }
+        }
     }
 
     func applyTypography(face: JournalTypeface, size: Double, spacing: Double) {
@@ -374,27 +427,40 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         currentFontSize = size
         currentLineSpacing = spacing
 
-        let font = Self.font(face: face, size: size)
+        let baseFont = Self.font(face: face, size: size)
         let dynamicInk = UIColor(named: "inkPrimary") ?? .label
         let style = NSMutableParagraphStyle()
         style.lineSpacing = spacing
         style.paragraphSpacing = 12
 
         let savedSelection = textView.selectedRange
+        let existingTypingTraits = (textView.typingAttributes[.font] as? UIFont)?
+            .fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic]) ?? []
+
         textView.textColor = dynamicInk
         placeholder.textColor = UIColor(named: "inkTertiary") ?? .secondaryLabel
-        placeholder.font = font
+        placeholder.font = baseFont
 
         if textView.attributedText.length > 0 {
             let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
+            let fullRange = NSRange(location: 0, length: mutable.length)
+            var fontRuns: [(NSRange, UIFontDescriptor.SymbolicTraits)] = []
+            mutable.enumerateAttribute(.font, in: fullRange, options: []) { value, range, _ in
+                let traits = (value as? UIFont)?.fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic]) ?? []
+                fontRuns.append((range, traits))
+            }
             mutable.addAttributes(
                 [
-                    .font: font,
                     .foregroundColor: dynamicInk,
                     .paragraphStyle: style
                 ],
-                range: NSRange(location: 0, length: mutable.length)
+                range: fullRange
             )
+            for (runRange, traits) in fontRuns {
+                let runFont = Self.font(face: face, size: size, traits: traits)
+                mutable.addAttribute(.font, value: runFont, range: runRange)
+            }
+            Self.applyChecklistAttributes(to: mutable)
             textView.attributedText = mutable
             if savedSelection.location + savedSelection.length <= mutable.length {
                 textView.selectedRange = savedSelection
@@ -402,11 +468,92 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         }
 
         textView.typingAttributes = [
-            .font: font,
+            .font: Self.font(face: face, size: size, traits: existingTypingTraits),
             .foregroundColor: dynamicInk,
             .paragraphStyle: style
         ]
+        notifyFormattingState()
         updateScrollableMetrics()
+    }
+
+    static func applyChecklistAttributes(to storage: NSMutableAttributedString) {
+        let ns = storage.string as NSString
+        guard ns.length > 0 else { return }
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
+        let checkedInk = (UIColor(named: "inkSecondary") ?? .secondaryLabel).withAlphaComponent(0.75)
+        let checkTint = UIColor(named: "waxSage") ?? dynamicInk
+        let boxTint = UIColor(named: "inkSecondary") ?? dynamicInk
+
+        var idx = 0
+        while idx < ns.length {
+            let lineRange = ns.lineRange(for: NSRange(location: idx, length: 0))
+            let lineText = ns.substring(with: lineRange)
+            var contentEnd = NSMaxRange(lineRange)
+            while contentEnd > lineRange.location {
+                let ch = ns.character(at: contentEnd - 1)
+                if ch == 10 || ch == 13 {
+                    contentEnd -= 1
+                } else {
+                    break
+                }
+            }
+            let contentLength = max(0, contentEnd - lineRange.location)
+            let contentRange = NSRange(location: lineRange.location, length: contentLength)
+
+            storage.removeAttribute(.strikethroughStyle, range: lineRange)
+            storage.removeAttribute(.strikethroughColor, range: lineRange)
+            storage.addAttribute(.foregroundColor, value: dynamicInk, range: lineRange)
+
+            if lineText.hasPrefix(checkedPrefix), contentLength >= 2 {
+                let boxRange = NSRange(location: lineRange.location, length: 1)
+                storage.addAttribute(.foregroundColor, value: checkTint, range: boxRange)
+                let bodyLength = contentLength - 2
+                if bodyLength > 0 {
+                    let bodyRange = NSRange(location: lineRange.location + 2, length: bodyLength)
+                    storage.addAttribute(.foregroundColor, value: checkedInk, range: bodyRange)
+                    storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: bodyRange)
+                    storage.addAttribute(.strikethroughColor, value: checkedInk, range: bodyRange)
+                }
+            } else if lineText.hasPrefix(uncheckedPrefix), contentLength >= 1 {
+                let boxRange = NSRange(location: lineRange.location, length: 1)
+                storage.addAttribute(.foregroundColor, value: boxTint, range: boxRange)
+                if contentLength > 1 {
+                    let restRange = NSRange(location: lineRange.location + 1, length: contentLength - 1)
+                    storage.addAttribute(.foregroundColor, value: dynamicInk, range: restRange)
+                }
+            } else if contentRange.length > 0 {
+                storage.addAttribute(.foregroundColor, value: dynamicInk, range: contentRange)
+            }
+            idx = NSMaxRange(lineRange)
+        }
+    }
+
+    private func refreshChecklistStyling() {
+        guard textView.textStorage.length > 0 else { return }
+        let savedRange = textView.selectedRange
+        textView.textStorage.beginEditing()
+        Self.applyChecklistAttributes(to: textView.textStorage)
+        textView.textStorage.endEditing()
+        if savedRange.location + savedRange.length <= textView.textStorage.length {
+            textView.selectedRange = savedRange
+        }
+        sanitizeTypingAttributes()
+    }
+
+    private func sanitizeTypingAttributes() {
+        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
+        var attrs = textView.typingAttributes
+        attrs[.foregroundColor] = dynamicInk
+        attrs.removeValue(forKey: .strikethroughStyle)
+        attrs.removeValue(forKey: .strikethroughColor)
+        if attrs[.font] == nil {
+            attrs[.font] = Self.font(face: currentFace, size: currentFontSize)
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = currentLineSpacing
+        style.paragraphSpacing = 12
+        attrs[.paragraphStyle] = style
+        textView.typingAttributes = attrs
     }
 
     func refreshInkColors() {
@@ -416,40 +563,230 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         }
     }
 
+    func toggleBold() {
+        toggleSymbolicTrait(.traitBold)
+    }
+
+    func toggleItalic() {
+        toggleSymbolicTrait(.traitItalic)
+    }
+
+    private func toggleSymbolicTrait(_ trait: UIFontDescriptor.SymbolicTraits) {
+        let range = textView.selectedRange
+        if range.length > 0, range.location + range.length <= textView.textStorage.length {
+            let sampleFont = textView.textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont
+            let currentlyHas = sampleFont?.fontDescriptor.symbolicTraits.contains(trait) == true
+            textView.textStorage.beginEditing()
+            textView.textStorage.enumerateAttribute(.font, in: range, options: []) { value, runRange, _ in
+                var traits = (value as? UIFont)?.fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic]) ?? []
+                if currentlyHas {
+                    traits.remove(trait)
+                } else {
+                    traits.insert(trait)
+                }
+                let updatedFont = Self.font(face: currentFace, size: currentFontSize, traits: traits)
+                textView.textStorage.addAttribute(.font, value: updatedFont, range: runRange)
+            }
+            textView.textStorage.endEditing()
+            notifyFormattingState()
+            updateScrollableMetrics()
+            onChange?()
+        } else {
+            let currentFont = (textView.typingAttributes[.font] as? UIFont) ?? Self.font(face: currentFace, size: currentFontSize)
+            var traits = currentFont.fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic])
+            if traits.contains(trait) {
+                traits.remove(trait)
+            } else {
+                traits.insert(trait)
+            }
+            textView.typingAttributes[.font] = Self.font(face: currentFace, size: currentFontSize, traits: traits)
+            notifyFormattingState()
+        }
+    }
+
+    private func notifyFormattingState() {
+        let range = textView.selectedRange
+        let font: UIFont?
+        if range.length > 0, range.location < textView.textStorage.length {
+            font = textView.textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont
+        } else {
+            font = textView.typingAttributes[.font] as? UIFont
+        }
+        let traits = font?.fontDescriptor.symbolicTraits ?? []
+        onFormattingChanged?(traits.contains(.traitBold), traits.contains(.traitItalic))
+    }
+
     func toggleChecklist() {
         let text = textView.text ?? ""
         let ns = text as NSString
         let range = textView.selectedRange
-        let line = ns.lineRange(for: range)
-        var lineText = ns.substring(with: line)
-        if lineText.hasPrefix("- [ ] ") {
-            lineText = "- [x] " + lineText.dropFirst(6)
-        } else if lineText.hasPrefix("- [x] ") {
-            lineText = "- [ ] " + lineText.dropFirst(6)
-        } else {
-            lineText = "- [ ] " + lineText
+        if ns.length == 0 {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = currentLineSpacing
+            style.paragraphSpacing = 12
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: Self.font(face: currentFace, size: currentFontSize),
+                .foregroundColor: UIColor(named: "inkPrimary") ?? .label,
+                .paragraphStyle: style
+            ]
+            textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: NSAttributedString(string: Self.uncheckedPrefix, attributes: attrs))
+            textView.selectedRange = NSRange(location: 2, length: 0)
+            refreshChecklistStyling()
+            placeholder.isHidden = !textView.text.isEmpty
+            updateScrollableMetrics()
+            onChange?()
+            return
         }
-        textView.textStorage.replaceCharacters(in: line, with: lineText)
-        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
-        let updatedRange = NSRange(location: line.location, length: (lineText as NSString).length)
-        if updatedRange.location + updatedRange.length <= textView.textStorage.length {
-            textView.textStorage.addAttribute(.foregroundColor, value: dynamicInk, range: updatedRange)
+
+        let safeLoc = min(range.location, ns.length)
+        let line = ns.lineRange(for: NSRange(location: safeLoc, length: min(range.length, ns.length - safeLoc)))
+        let lineText = ns.substring(with: line)
+        let trimmedBody = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var newCursorLocation = range.location
+        if lineText.hasPrefix(Self.uncheckedPrefix) {
+            if trimmedBody == "☐" {
+                textView.textStorage.replaceCharacters(in: NSRange(location: line.location, length: 2), with: "")
+                newCursorLocation = max(line.location, range.location - 2)
+            } else {
+                textView.textStorage.replaceCharacters(in: NSRange(location: line.location, length: 2), with: Self.checkedPrefix)
+                newCursorLocation = range.location
+            }
+        } else if lineText.hasPrefix(Self.checkedPrefix) {
+            textView.textStorage.replaceCharacters(in: NSRange(location: line.location, length: 2), with: "")
+            newCursorLocation = max(line.location, range.location - 2)
+        } else {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = currentLineSpacing
+            style.paragraphSpacing = 12
+            let insertAttrs: [NSAttributedString.Key: Any] = [
+                .font: Self.font(face: currentFace, size: currentFontSize),
+                .foregroundColor: UIColor(named: "inkPrimary") ?? .label,
+                .paragraphStyle: style
+            ]
+            textView.textStorage.insert(NSAttributedString(string: Self.uncheckedPrefix, attributes: insertAttrs), at: line.location)
+            newCursorLocation = range.location + 2
+        }
+
+        let clampedCursor = min(max(0, newCursorLocation), textView.textStorage.length)
+        textView.selectedRange = NSRange(location: clampedCursor, length: 0)
+        refreshChecklistStyling()
+        placeholder.isHidden = !textView.text.isEmpty
+        updateScrollableMetrics()
+        onChange?()
+    }
+
+    private func toggleCheckboxAtLine(_ lineRange: NSRange) {
+        let ns = (textView.text ?? "") as NSString
+        guard lineRange.location + 2 <= ns.length else { return }
+        let prefix = ns.substring(with: NSRange(location: lineRange.location, length: 2))
+        let replacement: String
+        if prefix == Self.uncheckedPrefix {
+            replacement = Self.checkedPrefix
+        } else if prefix == Self.checkedPrefix {
+            replacement = Self.uncheckedPrefix
+        } else {
+            return
+        }
+        PeelHaptics.selection(quietMode: quietMode)
+        let savedRange = textView.selectedRange
+        textView.textStorage.replaceCharacters(in: NSRange(location: lineRange.location, length: 2), with: replacement)
+        refreshChecklistStyling()
+        if textView.isFirstResponder, savedRange.location + savedRange.length <= textView.textStorage.length {
+            textView.selectedRange = savedRange
         }
         placeholder.isHidden = !textView.text.isEmpty
         updateScrollableMetrics()
         onChange?()
     }
 
+    private func hitChecklistLineRange(at pointInTextView: CGPoint) -> NSRange? {
+        let raw = textView.text ?? ""
+        guard !raw.isEmpty else { return nil }
+        let ns = raw as NSString
+        let probePoint = CGPoint(
+            x: max(pointInTextView.x, textView.textContainerInset.left + 8),
+            y: pointInTextView.y
+        )
+        guard let pos = textView.closestPosition(to: probePoint) else { return nil }
+        let offset = min(max(0, textView.offset(from: textView.beginningOfDocument, to: pos)), ns.length)
+        let safeLookup = (offset == ns.length && ns.length > 0) ? (ns.length - 1) : offset
+        let lineRange = ns.lineRange(for: NSRange(location: safeLookup, length: 0))
+        let lineText = ns.substring(with: lineRange)
+        guard lineText.hasPrefix(Self.uncheckedPrefix) || lineText.hasPrefix(Self.checkedPrefix) else {
+            return nil
+        }
+        guard let startPos = textView.position(from: textView.beginningOfDocument, offset: lineRange.location),
+              let endPos = textView.position(from: startPos, offset: min(2, lineRange.length)),
+              let prefixRange = textView.textRange(from: startPos, to: endPos) else {
+            return nil
+        }
+        let glyphRect = textView.firstRect(for: prefixRange)
+        guard !glyphRect.isNull, !glyphRect.isInfinite else { return nil }
+        let hitRect = CGRect(
+            x: 0,
+            y: glyphRect.minY - 10,
+            width: max(glyphRect.maxX + 14, textView.textContainerInset.left + 34),
+            height: max(glyphRect.height + 20, 36)
+        )
+        return hitRect.contains(pointInTextView) ? lineRange : nil
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n", range.length == 0 else { return true }
+        let current = textView.text ?? ""
+        let ns = current as NSString
+        guard range.location <= ns.length else { return true }
+        let lineRange = ns.lineRange(for: range)
+        let lineText = ns.substring(with: lineRange)
+        let cleanLine = lineText.trimmingCharacters(in: CharacterSet.newlines)
+
+        if cleanLine == Self.uncheckedPrefix || cleanLine == "☐" || cleanLine == Self.checkedPrefix || cleanLine == "☑" {
+            let removeLen = min(cleanLine.utf16.count, lineRange.length)
+            textView.textStorage.replaceCharacters(in: NSRange(location: lineRange.location, length: removeLen), with: "")
+            textView.selectedRange = NSRange(location: lineRange.location, length: 0)
+            refreshChecklistStyling()
+            placeholder.isHidden = !textView.text.isEmpty
+            updateScrollableMetrics()
+            onTextActivity?()
+            onChange?()
+            return false
+        }
+
+        if (cleanLine.hasPrefix(Self.uncheckedPrefix) || cleanLine.hasPrefix(Self.checkedPrefix)),
+           range.location >= lineRange.location + 2 {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = currentLineSpacing
+            style.paragraphSpacing = 12
+            let continuation = "\n" + Self.uncheckedPrefix
+            let insertAttrs: [NSAttributedString.Key: Any] = [
+                .font: Self.font(face: currentFace, size: currentFontSize),
+                .foregroundColor: UIColor(named: "inkPrimary") ?? .label,
+                .paragraphStyle: style
+            ]
+            textView.textStorage.replaceCharacters(in: range, with: NSAttributedString(string: continuation, attributes: insertAttrs))
+            textView.selectedRange = NSRange(location: range.location + continuation.utf16.count, length: 0)
+            refreshChecklistStyling()
+            placeholder.isHidden = !textView.text.isEmpty
+            updateScrollableMetrics()
+            onTextActivity?()
+            onChange?()
+            return false
+        }
+        return true
+    }
+
     func insert(_ extra: String) {
-        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
-        textView.typingAttributes[.foregroundColor] = dynamicInk
+        sanitizeTypingAttributes()
         textView.insertText(extra)
+        refreshChecklistStyling()
         placeholder.isHidden = !textView.text.isEmpty
         updateScrollableMetrics()
         onChange?()
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        refreshChecklistStyling()
         placeholder.isHidden = !textView.text.isEmpty
         updateScrollableMetrics()
         rasterizeIfNeeded()
@@ -457,16 +794,23 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         onChange?()
     }
 
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        sanitizeTypingAttributes()
+        notifyFormattingState()
+    }
+
     func textViewDidBeginEditing(_ textView: UITextView) {
-        let dynamicInk = UIColor(named: "inkPrimary") ?? .label
-        textView.typingAttributes[.foregroundColor] = dynamicInk
+        sanitizeTypingAttributes()
         if selectedPieceID != nil {
             selectPiece(id: nil)
         }
+        onEditingChanged?(true)
+        notifyFormattingState()
         rasterizeIfNeeded()
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
+        onEditingChanged?(false)
         rasterizeIfNeeded()
     }
 
@@ -825,6 +1169,14 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         selectPiece(id: nil)
     }
 
+    @objc private func handleCheckboxTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        let pt = gesture.location(in: textView)
+        if let lineRange = hitChecklistLineRange(at: pt) {
+            toggleCheckboxAtLine(lineRange)
+        }
+    }
+
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
         let pageW = currentPageWidth
         let refH = currentRefPageHeight
@@ -1004,7 +1356,7 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     // MARK: - UIGestureRecognizerDelegate
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if gestureRecognizer === backgroundTap {
+        if gestureRecognizer === backgroundTap || gestureRecognizer === checkboxTap {
             var cursor: UIView? = touch.view
             while let current = cursor, current !== textView {
                 if current === selectionGizmo.deleteButton
@@ -1014,6 +1366,10 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
                     return false
                 }
                 cursor = current.superview
+            }
+            if gestureRecognizer === checkboxTap {
+                let pt = touch.location(in: textView)
+                return hitChecklistLineRange(at: pt) != nil
             }
         }
         return true
@@ -1050,14 +1406,24 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         updateScrollableMetrics()
     }
 
-    static func font(face: JournalTypeface, size: Double) -> UIFont {
+    static func font(face: JournalTypeface, size: Double, traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont {
+        let base: UIFont
         if face == .rounded {
-            return UIFont.systemFont(ofSize: size, weight: .regular).rounded()
+            base = UIFont.systemFont(ofSize: size, weight: traits.contains(.traitBold) ? .bold : .regular).rounded()
+        } else if let name = face.uiFontName, let custom = UIFont(name: name, size: size) {
+            base = custom
+        } else {
+            base = UIFont.systemFont(ofSize: size, weight: traits.contains(.traitBold) ? .bold : .regular)
         }
-        if let name = face.uiFontName, let font = UIFont(name: name, size: size) {
-            return font
+        guard !traits.isEmpty else { return base }
+        let combinedTraits = base.fontDescriptor.symbolicTraits.union(traits)
+        if let desc = base.fontDescriptor.withSymbolicTraits(combinedTraits) {
+            return UIFont(descriptor: desc, size: size)
         }
-        return UIFont.systemFont(ofSize: size)
+        let sysDesc = UIFont.systemFont(ofSize: size, weight: traits.contains(.traitBold) ? .bold : .regular).fontDescriptor
+        let traitedSys = sysDesc.withSymbolicTraits(traits) ?? sysDesc
+        let roundedTraited = traitedSys.withDesign(.rounded) ?? traitedSys
+        return UIFont(descriptor: roundedTraited, size: size)
     }
 }
 

@@ -16,39 +16,6 @@ struct MailboxLetter: Identifiable, Codable, Equatable {
         case giftItemID = "gift_item_id"
         case createdAt = "created_at"
     }
-
-    static var fallbackLetters: [MailboxLetter] {
-        localizedFallbackLetters(language: CommerceProfile.preferredSystemLanguageCode())
-    }
-
-    static func localizedFallbackLetters(language: String) -> [MailboxLetter] {
-        [
-            MailboxLetter(
-                id: "welcome_cottage_letter",
-                title: L10n.text("world.mailbox.welcomeTitle", language: language),
-                body: L10n.text("world.mailbox.welcomeBody", language: language),
-                giftFish: 30,
-                giftItemID: nil,
-                createdAt: Date()
-            ),
-            MailboxLetter(
-                id: "aurora_festival_letter",
-                title: L10n.text("world.mailbox.festivalTitle", language: language),
-                body: L10n.text("world.mailbox.festivalBody", language: language),
-                giftFish: 0,
-                giftItemID: nil,
-                createdAt: Date().addingTimeInterval(-3600)
-            ),
-            MailboxLetter(
-                id: "antarctica_postcards_letter",
-                title: L10n.text("world.mailbox.postcardTipTitle", language: language),
-                body: L10n.text("world.mailbox.postcardTipBody", language: language),
-                giftFish: 0,
-                giftItemID: nil,
-                createdAt: Date().addingTimeInterval(-7200)
-            )
-        ]
-    }
 }
 
 private struct RemoteAnnouncementRow: Decodable {
@@ -106,8 +73,7 @@ enum MailboxService {
         language: String = "en",
         accessToken: String = KeychainTokenStore.accessToken
     ) async -> [MailboxLetter] {
-        let fallbacks = MailboxLetter.localizedFallbackLetters(language: language)
-        guard let remote else { return fallbacks }
+        guard let remote else { return [] }
         let url = remote.baseURL.appending(path: "rest/v1/announcements")
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.queryItems = [
@@ -116,7 +82,7 @@ enum MailboxService {
             URLQueryItem(name: "order", value: "created_at.desc"),
             URLQueryItem(name: "limit", value: "20")
         ]
-        guard let requestURL = components?.url else { return fallbacks }
+        guard let requestURL = components?.url else { return [] }
         var req = URLRequest(url: requestURL)
         req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
         let bearer = accessToken.isEmpty ? remote.anonKey : accessToken
@@ -125,11 +91,11 @@ enum MailboxService {
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return fallbacks
+                return []
             }
             let rows = try announcementDecoder().decode([RemoteAnnouncementRow].self, from: data)
             let now = Date()
-            let mapped: [MailboxLetter] = rows.compactMap { row in
+            return rows.compactMap { row in
                 if let startsAt = row.startsAt, startsAt > now { return nil }
                 if let endsAt = row.endsAt, endsAt <= now { return nil }
                 let title = resolveLocalizedText(row.titleI18n ?? [:], language: language)
@@ -144,9 +110,8 @@ enum MailboxService {
                     createdAt: row.createdAt ?? row.startsAt ?? now
                 )
             }
-            return mapped.isEmpty ? fallbacks : mapped
         } catch {
-            return fallbacks
+            return []
         }
     }
 
@@ -290,7 +255,6 @@ struct MailboxSheet: View {
             }
             .task {
                 readIDs = MailboxService.readIDs()
-                letters = MailboxLetter.localizedFallbackLetters(language: app.languageCode)
                 loading = true
                 if app.commerce.remote != nil && app.commerce.accessToken.isEmpty {
                     try? await app.commerce.ensureAuthenticatedSession()

@@ -183,6 +183,37 @@
       "metadata_json": "{\"slot\":\"head\"}"
     },
     {
+      "id": "outfit_neck_sage",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Sage Knit Scarf",
+        "ja": "セージの手編みマフラー",
+        "ko": "세이지 손뜨개 목도리",
+        "de": "Salbei-Strickschal",
+        "fr": "Écharpe tricotée sauge",
+        "es": "Bufanda tejida salvia",
+        "zh": "鼠尾草针织围巾"
+      },
+      "description_i18n": {
+        "en": "Neck slot · Pip's signature cozy sage wool scarf.",
+        "ja": "くび枠・お気に入りのセージ色ウールマフラー。",
+        "ko": "목 슬롯 · 포근한 세이지 울 목도리.",
+        "de": "Hals-Slot · Kuscheliger Salbei-Wollschal.",
+        "fr": "Cou · Douce écharpe en laine sauge.",
+        "es": "Cuello · Suave bufanda de lana salvia.",
+        "zh": "颈饰 · 小企鹅最爱的暖呼呼鼠尾草绿毛线围巾。"
+      },
+      "asset_key": "stk_outfit_neck_sage",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 125,
+      "metadata_json": "{\"slot\":\"neck\"}"
+    },
+    {
       "id": "outfit_neck_scarf",
       "kind": "outfit",
       "title_i18n": {
@@ -429,6 +460,254 @@
       "max_owned": 1,
       "sort_order": 200,
       "metadata_json": "{\"slot\":\"aura\"}"
+    },
+    {
+      "id": "gacha_aurora_seal",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Aurora Baby Seal",
+        "ja": "オーロラアザラシ",
+        "ko": "오로라 아기 물범",
+        "de": "Polarlicht-Robbe",
+        "fr": "Bébé phoque aurore",
+        "es": "Foca aurora",
+        "zh": "极光小海豹"
+      },
+      "description_i18n": {
+        "en": "Keepsake · Gacha collectible figurine for your cottage & journal.",
+        "ja": "記念品・小屋と手帳で使えるガチャ限定マスコット。",
+        "ko": "기념품 · 오두막과 일기장에 꾸밀 수 있는 가챠 한정 피규어.",
+        "de": "Andenken · Gacha-Sammelfigur für Iglu und Tagebuch.",
+        "fr": "Souvenir · Figurine Gacha pour ta cabane et ton cahier.",
+        "es": "Recuerdo · Figurita Gacha para tu cabaña y diario.",
+        "zh": "纪念摆件 · 可摆在小屋或贴进手账的扭蛋限定海豹。"
+      },
+      "asset_key": "stk_item_gacha_seal",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 901,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "gacha_ice_tea",
+      "kind": "food",
+      "title_i18n": {
+        "en": "Glacier Iced Tea",
+        "ja": "氷河アイスティー",
+        "ko": "빙하 아이스티",
+        "de": "Gletscher-Eistee",
+        "fr": "Thé glacé du glacier",
+        "es": "Té helado glaciar",
+        "zh": "冰川冰茶"
+      },
+      "description_i18n": {
+        "en": "Refreshing polar tea collectible (+25 hunger) & journal sticker.",
+        "ja": "ひんやり極地アイスティー。おなか+25＆シール対応。",
+        "ko": "시원한 극지 아이스티 간식 및 다이어리 스티커.",
+        "de": "Erfrischender Gletscher-Eistee & Tagebuch-Sticker.",
+        "fr": "Thé glacé polaire rafraîchissant et sticker de journal.",
+        "es": "Té helado polar refrescante y pegatina de diario.",
+        "zh": "清爽冰川冰茶，可投喂企鹅也可作为手账贴纸。"
+      },
+      "asset_key": "stk_item_gacha_tea",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 902,
+      "metadata_json": "{\"hunger_gain\":25,\"affection_gain\":20,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.cocoa\"}"
+    },
+    {
+      "id": "gacha_snow_globe",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Antarctic Snow Globe",
+        "ja": "南極スノードーム",
+        "ko": "남극 스노우볼",
+        "de": "Antarktis-Schneekugel",
+        "fr": "Boule à neige",
+        "es": "Bola de nieve",
+        "zh": "南极水晶球"
+      },
+      "description_i18n": {
+        "en": "Keepsake · Tiny snow-swirling globe for your cottage & journal.",
+        "ja": "記念品・粉雪が舞う南極スノードーム。",
+        "ko": "기념품 · 눈꽃이 흩날리는 남극 스노우볼.",
+        "de": "Andenken · Kleine Schneekugel für Iglu und Tagebuch.",
+        "fr": "Souvenir · Petite boule à neige pour ta cabane.",
+        "es": "Recuerdo · Pequeña bola de nieve para tu cabaña.",
+        "zh": "纪念摆件 · 飘着细雪的南极微缩水晶球。"
+      },
+      "asset_key": "stk_item_gacha_globe",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 903,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "gacha_polaroid_aurora",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Aurora Polaroid Frame",
+        "ja": "オーロラチェキ枠",
+        "ko": "오로라 폴라로이드",
+        "de": "Polarlicht-Rahmen",
+        "fr": "Cadre Polaroid aurore",
+        "es": "Marco Polaroid aurora",
+        "zh": "极光拍立得相框"
+      },
+      "description_i18n": {
+        "en": "Keepsake · Rare aurora snapshot stand for cottage & journal.",
+        "ja": "記念品・オーロラを閉じ込めたチェキスタンド。",
+        "ko": "기념품 · 오로라 빛을 담은 폴라로이드 액자.",
+        "de": "Andenken · Polarlicht-Sofortbildrahmen.",
+        "fr": "Souvenir · Cadre photo instantané d'aurore.",
+        "es": "Recuerdo · Marco instantáneo de aurora polar.",
+        "zh": "纪念摆件 · 定格极光夜色的拍立得纪念相框。"
+      },
+      "asset_key": "stk_item_gacha_frame",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 904,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "gacha_knit_hat",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Cozy Knit Beanie",
+        "ja": "ぬくぬくニット帽",
+        "ko": "포근 니트 모자",
+        "de": "Gemütliche Strickmütze",
+        "fr": "Bonnet en tricot",
+        "es": "Gorro de punto",
+        "zh": "暖暖针织帽"
+      },
+      "description_i18n": {
+        "en": "Head slot · Rare gacha hand-knitted winter hat.",
+        "ja": "あたま枠・ガチャ限定の手編みニット帽。",
+        "ko": "머리 슬롯 · 가챠 한정 손뜨개 겨울 모자.",
+        "de": "Kopf-Slot · Seltene handgestrickte Gacha-Mütze.",
+        "fr": "Tête · Bonnet tricoté rare du Gacha.",
+        "es": "Cabeza · Gorro tejido raro de Gacha.",
+        "zh": "头饰 · 扭蛋限定的暖绒针织毛线帽。"
+      },
+      "asset_key": "stk_outfit_head_knit",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 905,
+      "metadata_json": "{\"slot\":\"head\"}"
+    },
+    {
+      "id": "gacha_star_lantern",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Starlight Lantern",
+        "ja": "星あかりランタン",
+        "ko": "별빛 랜턴",
+        "de": "Sternenlaterne",
+        "fr": "Lanterne étoilée",
+        "es": "Farol estelar",
+        "zh": "星光小灯笼"
+      },
+      "description_i18n": {
+        "en": "Keepsake · Rare glowing lantern for your cottage & journal.",
+        "ja": "記念品・星あかりが灯る小さなランタン。",
+        "ko": "기념품 · 은은한 별빛이 켜지는 작은 랜턴.",
+        "de": "Andenken · Sanft leuchtende Sternenlaterne.",
+        "fr": "Souvenir · Lanterne étoilée à douce lueur.",
+        "es": "Recuerdo · Pequeño farol de luz estelar.",
+        "zh": "纪念摆件 · 点亮柔和星光的极地小提灯。"
+      },
+      "asset_key": "stk_decor_slot_lantern",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 906,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"aurora\"}"
+    },
+    {
+      "id": "gacha_crown_penguin",
+      "kind": "outfit",
+      "title_i18n": {
+        "en": "Starry Penguin Crown",
+        "ja": "星空の王冠",
+        "ko": "별빛 펭귄 왕관",
+        "de": "Sternenkrone",
+        "fr": "Couronne étoilée",
+        "es": "Corona estelar",
+        "zh": "星空企鹅王冠"
+      },
+      "description_i18n": {
+        "en": "Head slot · Epic gacha crown dusted with polar starlight.",
+        "ja": "あたま枠・星くずが輝くエピック王冠。",
+        "ko": "머리 슬롯 · 별빛이 내려앉은 에픽 왕관.",
+        "de": "Kopf-Slot · Epische Krone mit Sternenglanz.",
+        "fr": "Tête · Couronne épique poussière d'étoiles.",
+        "es": "Cabeza · Corona épica con brillo estelar.",
+        "zh": "头饰 · 缀满南极星辉的史诗扭蛋小王冠。"
+      },
+      "asset_key": "stk_item_gacha_crown",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 907,
+      "metadata_json": "{\"slot\":\"head\"}"
+    },
+    {
+      "id": "gacha_crystal_igloo",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Crystal Igloo Window",
+        "ja": "クリスタルイグルー窓",
+        "ko": "수정 이글루 창문",
+        "de": "Kristall-Iglu-Fenster",
+        "fr": "Fenêtre igloo cristal",
+        "es": "Ventana iglú cristal",
+        "zh": "水晶冰屋窗景"
+      },
+      "description_i18n": {
+        "en": "Window slot · Epic faceted ice window framing polar skies.",
+        "ja": "窓枠・氷の結晶が輝くエピック窓。",
+        "ko": "창문 슬롯 · 극지 하늘을 비추는 에픽 수정 창문.",
+        "de": "Fenster-Slot · Episches Kristallfenster.",
+        "fr": "Fenêtre · Hublot en cristal de glace épique.",
+        "es": "Ventana · Ventanal épico de cristal glaciar.",
+        "zh": "窗户 · 折射极光夜色的史诗水晶冰屋窗。"
+      },
+      "asset_key": "stk_decor_window_crystal",
+      "regular_price_fish": 0,
+      "pro_price_fish": 0,
+      "is_pro_exclusive": false,
+      "is_available": false,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 908,
+      "metadata_json": "{\"slot\":\"window\",\"theme_tag\":\"aurora\"}"
     }
   ]
 }

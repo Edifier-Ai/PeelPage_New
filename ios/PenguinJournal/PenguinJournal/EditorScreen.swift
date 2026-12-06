@@ -11,6 +11,7 @@ struct EditorScreen: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entry: JournalEntry?
     @State private var canvas = CanvasDocument.empty
@@ -51,6 +52,9 @@ struct EditorScreen: View {
     @State private var companionResetTask: Task<Void, Never>?
     @State private var showQuickStickerTray = true
     @State private var isKeyboardVisible = false
+    @State private var isBodyFocused = false
+    @State private var isBoldActive = false
+    @State private var isItalicActive = false
     @State private var activePeelDrag: ActiveStickerPeelDrag?
     @State private var peelGestureLockedAsScroll = false
     @State private var tapJitterCounter = 0
@@ -64,15 +68,19 @@ struct EditorScreen: View {
         app.penguin.state.quietMode
     }
 
+    private var isFormatBarVisible: Bool {
+        isKeyboardVisible || isBodyFocused
+    }
+
     private var bottomCanvasOverlayInset: CGFloat {
-        if isKeyboardVisible {
+        if isFormatBarVisible {
             return 56
         }
         return showQuickStickerTray ? 252 : 156
     }
 
     private var composerBottomInset: CGFloat {
-        if isKeyboardVisible {
+        if isFormatBarVisible {
             return 56
         }
         return showQuickStickerTray ? 296 : 204
@@ -110,8 +118,8 @@ struct EditorScreen: View {
                             .foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
-                            .padding(.top, isKeyboardVisible ? 8 : 12)
-                            .padding(.bottom, isKeyboardVisible ? 4 : 6)
+                            .padding(.top, isFormatBarVisible ? 8 : 12)
+                            .padding(.bottom, isFormatBarVisible ? 4 : 6)
 
                             ComposerRepresentable(
                                 bridge: bridge,
@@ -127,7 +135,7 @@ struct EditorScreen: View {
                             .padding(.horizontal, 10)
                         }
 
-                        if isKeyboardVisible {
+                        if isFormatBarVisible {
                             compactKeyboardToolbar
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                                 .zIndex(3)
@@ -400,7 +408,7 @@ struct EditorScreen: View {
 
     private var editorTopBar: some View {
         let isBusy = importingPhoto || purchasing || ceremonyFishEarned != nil
-        return HStack(spacing: 6) {
+        return HStack(spacing: 4) {
             // Left: translucent cream Close pill + overlapping die-cut mood penguin sticker stamp
             HStack(spacing: -8) {
                 Button {
@@ -408,11 +416,12 @@ struct EditorScreen: View {
                     close(reward: false)
                 } label: {
                     Text(app.text("common.close"))
-                        .font(PeelTypography.body(size: 15, weight: .medium))
+                        .font(PeelTypography.body(size: 14.5, weight: .medium))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                        .padding(.leading, 14)
-                        .padding(.trailing, 18)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.leading, 12)
+                        .padding(.trailing, 16)
                         .frame(minHeight: 38)
                         .background(Palette.paperCream.opacity(0.95), in: Capsule())
                         .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1))
@@ -421,6 +430,7 @@ struct EditorScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(isBusy)
 
                 Button {
@@ -432,7 +442,7 @@ struct EditorScreen: View {
                         label: app.text("editor.mood"),
                         tint: Color(MoodCatalog.colorName(for: entry?.moodStickerId ?? "stk_mood_calm"))
                     )
-                    .frame(width: 46, height: 46)
+                    .frame(width: 44, height: 44)
                     .rotationEffect(.degrees(-4))
                     .shadow(color: Palette.shadow.opacity(0.16), radius: 3, x: 0, y: 2)
                     .frame(minWidth: 44, minHeight: 44)
@@ -442,16 +452,17 @@ struct EditorScreen: View {
                 .disabled(isBusy)
                 .accessibilityLabel(app.text("editor.mood"))
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
 
             Spacer(minLength: 4)
 
-            // Center: handwritten date ("Nov 25, 2026")
+            // Center: handwritten date ("Nov 25, 2026") — compresses smoothly so Close & Save never truncate
             Text(entry.map { displayDate($0.entryDateKey) } ?? "")
                 .font(PeelTypography.sectionTitle)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.72)
-                .layoutPriority(1)
+                .minimumScaleFactor(0.62)
 
             Spacer(minLength: 4)
 
@@ -464,9 +475,11 @@ struct EditorScreen: View {
             ) {
                 attemptSave()
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
             .disabled(isBusy || entry == nil)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background {
             Palette.paperCream.opacity(0.88)
@@ -480,32 +493,50 @@ struct EditorScreen: View {
         }
     }
 
-    // MARK: - Compact 44pt Paper Accessory Toolbar (Shown While Software Keyboard Is Open)
+    // MARK: - Compact 44pt Paper Accessory Toolbar (Software OR Hardware Keyboard Active)
+
+    private var boldLabel: String {
+        let val = app.text("editor.format.bold")
+        return val == "editor.format.bold" ? "Bold" : val
+    }
+
+    private var italicLabel: String {
+        let val = app.text("editor.format.italic")
+        return val == "editor.format.italic" ? "Italic" : val
+    }
 
     private var compactKeyboardToolbar: some View {
-        HStack(spacing: 4) {
-            compactBarButton(systemImage: "textformat.size", labelKey: "editor.font") {
+        HStack(spacing: 2) {
+            compactBarButton(systemImage: "textformat.size", label: app.text("editor.font")) {
                 dismissKeyboard()
                 showType = true
             }
 
-            compactBarButton(systemImage: "checklist", labelKey: "editor.checklist") {
+            compactBarButton(systemImage: "bold", label: boldLabel, isActive: isBoldActive) {
+                bridge.toggleBold()
+            }
+
+            compactBarButton(systemImage: "italic", label: italicLabel, isActive: isItalicActive) {
+                bridge.toggleItalic()
+            }
+
+            compactBarButton(systemImage: "checklist", label: app.text("editor.checklist")) {
                 bridge.toggleChecklist()
                 scheduleSave()
             }
 
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                    .frame(width: 40, height: 44)
+                    .frame(width: 34, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(importingPhoto)
             .accessibilityLabel(app.text("editor.photo"))
 
-            compactBarButton(systemImage: "face.smiling", labelKey: "editor.stickers") {
+            compactBarButton(systemImage: "face.smiling", label: app.text("editor.stickers")) {
                 dismissKeyboard()
                 showStickers = true
             }
@@ -514,14 +545,14 @@ struct EditorScreen: View {
                 toggleDictation()
             } label: {
                 Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic.fill")
-                    .font(.system(size: dictation.isListening ? 19 : 16, weight: .semibold))
+                    .font(.system(size: dictation.isListening ? 18 : 15.5, weight: .semibold))
                     .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
-                    .frame(width: 40, height: 44)
+                    .frame(width: 34, height: 44)
                     .background {
                         if dictation.isListening {
                             Circle()
                                 .fill(Palette.coral.opacity(0.18))
-                                .frame(width: 34, height: 34)
+                                .frame(width: 32, height: 32)
                         }
                     }
                     .contentShape(Rectangle())
@@ -529,10 +560,10 @@ struct EditorScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel(app.text("editor.dictation"))
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             if undoStack.canUndo {
-                compactBarButton(systemImage: "arrow.uturn.backward", labelKey: "editor.undo") {
+                compactBarButton(systemImage: "arrow.uturn.backward", label: app.text("editor.undo")) {
                     performUndo()
                 }
             }
@@ -547,8 +578,8 @@ struct EditorScreen: View {
                         .font(.system(size: 15, weight: .semibold))
                 }
                 .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 46, minHeight: 34)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 42, minHeight: 34)
                 .background(Palette.lavenderSoft.opacity(0.75), in: Capsule())
                 .overlay(
                     Capsule()
@@ -560,7 +591,7 @@ struct EditorScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel(app.text("editor.keyboard.dismiss"))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .frame(height: 44)
         .frame(maxWidth: .infinity)
         .background {
@@ -579,7 +610,8 @@ struct EditorScreen: View {
 
     private func compactBarButton(
         systemImage: String,
-        labelKey: String,
+        label: String,
+        isActive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button {
@@ -587,16 +619,26 @@ struct EditorScreen: View {
             action()
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 40, height: 44)
+                .font(.system(size: 15.5, weight: isActive ? .bold : .semibold))
+                .foregroundStyle(isActive ? Palette.lavender : Palette.ink)
+                .frame(width: 34, height: 34)
+                .background {
+                    if isActive {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Palette.lavenderSoft.opacity(0.78))
+                    }
+                }
+                .frame(width: 34, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(app.text(labelKey))
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func dismissKeyboard() {
+        isBodyFocused = false
+        isKeyboardVisible = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         bridge.view?.endEditing(true)
     }
@@ -642,14 +684,16 @@ struct EditorScreen: View {
 
     private var pencilPouchToolbar: some View {
         ZStack(alignment: .top) {
-            // Illustrated stitched canvas zipper pouch background (static warm cream canvas in both Light & Dark Mode)
+            // Illustrated stitched canvas zipper pouch background (warm-dimmed in Dark Mode so it never glares)
             Group {
                 if let pouchImage = UIImage(named: "obj_pencil_pouch") {
                     Image(uiImage: pouchImage)
                         .resizable()
+                        .brightness(colorScheme == .dark ? -0.22 : 0)
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.76, green: 0.69, blue: 0.61) : .white)
                 } else {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Self.pouchLightPaper)
+                        .fill(colorScheme == .dark ? Color(red: 0.25, green: 0.21, blue: 0.18) : Self.pouchLightPaper)
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
                                 .inset(by: 4)
@@ -682,6 +726,7 @@ struct EditorScreen: View {
                         StickerImageView(asset: .toolPhoto, size: CGSize(width: 46, height: 46), tiltDegrees: -4)
                             .environment(\.colorScheme, .light)
                             .foregroundStyle(Self.pouchDarkInk)
+                            .brightness(colorScheme == .dark ? -0.06 : 0)
                             .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .contentShape(Rectangle())
@@ -690,11 +735,11 @@ struct EditorScreen: View {
                     .accessibilityLabel(app.text("editor.photo"))
                     .disabled(importingPhoto)
 
-                    pouchToolSticker(.toolPaper, tilt: 7, labelKey: "editor.paper") {
+                    pouchToolSticker(.toolPaper, tilt: 7, labelKey: "editor.paper", badgeSymbol: "doc.text") {
                         showPaper = true
                     }
 
-                    pouchToolSticker(.toolPrompt, tilt: -5, labelKey: "editor.prompt") {
+                    pouchToolSticker(.toolPrompt, tilt: -5, labelKey: "editor.prompt", badgeSymbol: "questionmark.bubble.fill") {
                         showPrompts = true
                     }
 
@@ -771,17 +816,38 @@ struct EditorScreen: View {
         tilt: Double,
         selected: Bool = false,
         labelKey: String,
+        badgeSymbol: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button {
             action()
         } label: {
-            StickerImageView(asset: asset, size: CGSize(width: 46, height: 46), tiltDegrees: tilt)
-                .environment(\.colorScheme, .light)
-                .foregroundStyle(Self.pouchDarkInk)
-                .shadow(color: Palette.shadow.opacity(selected ? 0.24 : 0.16), radius: selected ? 4 : 2.5, x: 0, y: 1.5)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .contentShape(Rectangle())
+            ZStack(alignment: .bottomTrailing) {
+                StickerImageView(asset: asset, size: CGSize(width: 46, height: 46), tiltDegrees: tilt)
+                    .environment(\.colorScheme, .light)
+                    .foregroundStyle(Self.pouchDarkInk)
+                    .brightness(colorScheme == .dark ? -0.06 : 0)
+                    .shadow(color: Palette.shadow.opacity(selected ? 0.24 : 0.16), radius: selected ? 4 : 2.5, x: 0, y: 1.5)
+
+                if let badgeSymbol {
+                    Image(systemName: badgeSymbol)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Self.pouchDarkInk)
+                        .frame(width: 18, height: 18)
+                        .background(
+                            Circle()
+                                .fill(colorScheme == .dark ? Color(red: 0.88, green: 0.83, blue: 0.76) : Self.pouchLightPaper)
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Self.pouchStitchTan.opacity(0.95), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.16), radius: 1.5, x: 0, y: 1)
+                        .offset(x: 3, y: 2)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle(selected: selected))
         .accessibilityLabel(app.text(labelKey))
@@ -791,7 +857,19 @@ struct EditorScreen: View {
 
     private var quickPeelEntries: [QuickPeelPayload] {
         let owned = app.commerce.ownedStickerIDs()
+        let quantities = app.commerce.ownedItemQuantities()
+        let localGachaOwned = Set(UserDefaults.standard.stringArray(forKey: "peel.progress.gacha.owned") ?? [])
         var entries: [QuickPeelPayload] = customStickers.map { .custom($0) }
+        let gachaStickers: [StickerItem] = app.commerce.items.compactMap { item in
+            guard item.id.hasPrefix("gacha_"),
+                  item.id != "gacha_antarctic_box",
+                  (quantities[item.id] ?? 0) > 0 || localGachaOwned.contains(item.id) else {
+                return nil
+            }
+            let assetKey = EditorStickersSheet.resolvedGachaAssetKey(for: item)
+            return StickerItem(itemKey: assetKey, isMoodEligible: false, sortOrder: item.sortOrder, imageURL: nil)
+        }
+        entries.append(contentsOf: gachaStickers.map { .catalog($0, isLocked: false) })
         let allCatalogItems = app.commerce.catalog.flatMap(\.items)
         let ownedCatalog = allCatalogItems.filter { owned.contains($0.itemKey) }
         let previewCatalog = allCatalogItems.filter { !owned.contains($0.itemKey) }
@@ -1039,6 +1117,14 @@ struct EditorScreen: View {
         .accessibilityLabel(label)
     }
 
+    private var moreMenuSoundTitle: String {
+        let raw = app.text("editor.sound.title")
+        if raw.count > 18 {
+            return app.text("editor.sound.ambient")
+        }
+        return raw
+    }
+
     private var pouchMoreMenu: some View {
         Menu {
             Button(app.text("editor.more.shareCard"), systemImage: "sparkles.rectangle.stack") {
@@ -1060,7 +1146,7 @@ struct EditorScreen: View {
             }
             Button(app.text("editor.addNote"), systemImage: "note.text") { showNote = true }
             Button(app.text("editor.layers"), systemImage: "square.3.layers.3d") { showLayers = true }
-            Button(app.text("editor.sound.title"), systemImage: soundPlayer.activeAmbient == nil ? "speaker.wave.2" : "speaker.wave.2.fill") {
+            Button(moreMenuSoundTitle, systemImage: soundPlayer.activeAmbient == nil ? "speaker.wave.2" : "speaker.wave.2.fill") {
                 showSounds = true
             }
             if EditorPenguinNoteService.isAvailable {
@@ -1074,7 +1160,9 @@ struct EditorScreen: View {
 
             Button(app.text("editor.delete"), systemImage: "trash", role: .destructive) { confirmDelete = true }
         } label: {
-            // Warm light cotton paper backing + crisp dark dots so it never renders as a black hole on `obj_pencil_pouch` in Dark Mode!
+            let pillFill = colorScheme == .dark
+                ? Color(red: 0.84, green: 0.78, blue: 0.70)
+                : Self.pouchLightPaper
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { _ in
                     Circle()
@@ -1090,7 +1178,7 @@ struct EditorScreen: View {
             }
             .padding(.horizontal, 14)
             .frame(minWidth: 48, minHeight: 36)
-            .background(Self.pouchLightPaper, in: Capsule())
+            .background(pillFill, in: Capsule())
             .overlay(
                 Capsule()
                     .inset(by: 2.5)
@@ -1101,6 +1189,7 @@ struct EditorScreen: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .accessibilityLabel(app.text("editor.more"))
     }
 
@@ -1145,6 +1234,15 @@ struct EditorScreen: View {
         bridge.onPieceDropped = {
             soundPlayer.playSFX(.stickerDrop, quietMode: app.penguin.state.quietMode)
             setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(1.8))
+        }
+        bridge.onEditingChanged = { focused in
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                isBodyFocused = focused
+            }
+        }
+        bridge.onFormattingChanged = { bold, italic in
+            isBoldActive = bold
+            isItalicActive = italic
         }
         bridge.onChange = {
             canvas = bridge.currentCanvas()
@@ -1536,12 +1634,17 @@ struct EditorScreen: View {
                 entry.rewardClaimed = true
                 if !saveContext() { entry.rewardClaimed = false }
                 fishEarned = decision.totalFish
-                Task { await app.commerce.flushRewards() }
             }
             penguinNoteService.clear()
-            ceremonyIsPending = app.commerce.remote != nil
+            ceremonyIsPending = false
             companionActivity = .saved
             ceremonyFishEarned = fishEarned
+            if fishEarned > 0 {
+                Task { @MainActor in
+                    await app.commerce.flushRewards()
+                    ceremonyIsPending = app.commerce.hasPendingUnsyncedJournalReward()
+                }
+            }
             let bodyText = bridge.plain()
             let moodId = entry.moodStickerId
             Task {

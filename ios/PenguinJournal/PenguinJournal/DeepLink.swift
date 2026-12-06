@@ -3,9 +3,11 @@ import Foundation
 enum DeepLink: Equatable {
     case tab(DockTab)
     case compose
+    case openToday
     case paywall
     case ledger
     case shop
+    case shopTab(String)
     case item(id: String)
     case sheet(name: String)
 
@@ -26,6 +28,8 @@ enum DeepLink: Equatable {
             return .tab(.shelf)
         case "compose", "new":
             return .compose
+        case "today", "entry":
+            return .openToday
         case "paywall", "pro":
             return .paywall
         case "ledger", "fish":
@@ -33,6 +37,9 @@ enum DeepLink: Equatable {
         case "shop":
             if let id = queryItems.first(where: { $0.name == "item" })?.value, !id.isEmpty {
                 return .item(id: id)
+            }
+            if let t = queryItems.first(where: { $0.name == "tab" })?.value, !t.isEmpty {
+                return .shopTab(t.lowercased())
             }
             if pathParts.first == "item", pathParts.count >= 2 {
                 return .item(id: pathParts[1])

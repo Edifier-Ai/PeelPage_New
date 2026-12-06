@@ -7,7 +7,13 @@ import {
 } from "@/app/actions";
 import { Banner, Shell } from "@/components/Shell";
 import { loadAchievements, loadQuests, loadRewardRules } from "@/lib/backend";
-import { LOCALES, type AchievementDef, type QuestDef } from "@/lib/types";
+import {
+  ACHIEVEMENT_METRICS,
+  LOCALES,
+  QUEST_TRIGGER_TYPES,
+  type AchievementDef,
+  type QuestDef,
+} from "@/lib/types";
 
 export default async function QuestsPage({
   searchParams,
@@ -84,7 +90,7 @@ export default async function QuestsPage({
               <div className="mb-2 flex items-start justify-between">
                 <div>
                   <p className="text-xs text-mute">
-                    {a.id} · {a.badge_asset_key}
+                    {a.id} · {a.metric} · {a.badge_asset_key}
                   </p>
                   <h3 className="text-lg font-semibold">{a.title_i18n.zh || a.title_i18n.en || a.id}</h3>
                 </div>
@@ -110,11 +116,17 @@ function QuestForm({ quest }: { quest?: QuestDef }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">
           任务 ID
-          <input name="id" defaultValue={quest?.id || ""} readOnly={Boolean(quest)} required placeholder="q_write_today" />
+          <input name="id" defaultValue={quest?.id || ""} readOnly={Boolean(quest)} required placeholder="write_journal" />
         </label>
         <label className="text-sm">
           触发事件 (trigger_type)
-          <input name="trigger_type" defaultValue={quest?.trigger_type || "journal_save"} required />
+          <select name="trigger_type" defaultValue={quest?.trigger_type || "write_journal"} required>
+            {QUEST_TRIGGER_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -156,14 +168,24 @@ function QuestForm({ quest }: { quest?: QuestDef }) {
 function AchievementForm({ achievement }: { achievement?: AchievementDef }) {
   return (
     <form action={saveAchievementAction} className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="text-sm">
           成就 ID
-          <input name="id" defaultValue={achievement?.id || ""} readOnly={Boolean(achievement)} required placeholder="ach_entries_100" />
+          <input name="id" defaultValue={achievement?.id || ""} readOnly={Boolean(achievement)} required placeholder="first_page" />
+        </label>
+        <label className="text-sm">
+          统计维度 (metric)
+          <select name="metric" defaultValue={achievement?.metric || "total_entries"} required>
+            {ACHIEVEMENT_METRICS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="text-sm">
           徽章资源键
-          <input name="badge_asset_key" defaultValue={achievement?.badge_asset_key || ""} placeholder="stk_ach_entries_100" />
+          <input name="badge_asset_key" defaultValue={achievement?.badge_asset_key || ""} placeholder="stk_ach_first_page" />
         </label>
       </div>
       <div className="grid grid-cols-2 gap-3">

@@ -16,8 +16,51 @@ struct EditorStickersSheet: View {
 
     private var quietMode: Bool { app.penguin.state.quietMode }
 
+    private var ownedGachaShopItems: [ShopItem] {
+        let quantities = app.commerce.ownedItemQuantities()
+        let localOwned = Set(UserDefaults.standard.stringArray(forKey: "peel.progress.gacha.owned") ?? [])
+        return app.commerce.items.filter { item in
+            item.id.hasPrefix("gacha_")
+                && item.id != "gacha_antarctic_box"
+                && ((quantities[item.id] ?? 0) > 0 || localOwned.contains(item.id))
+        }
+    }
+
+    static func resolvedGachaAssetKey(for item: ShopItem) -> String {
+        if !item.assetKey.isEmpty, UIImage(named: item.assetKey) != nil {
+            return item.assetKey
+        }
+        switch item.id {
+        case "gacha_aurora_seal": return "stk_item_gacha_seal"
+        case "gacha_snow_globe": return "stk_item_gacha_globe"
+        case "gacha_polaroid_aurora": return "stk_item_gacha_frame"
+        case "gacha_crown_penguin": return "stk_item_gacha_crown"
+        case "gacha_ice_tea", "gacha_aurora_tea": return "stk_item_gacha_tea"
+        case "gacha_star_lantern": return "stk_decor_slot_lantern"
+        case "gacha_knit_hat": return "stk_outfit_head_knit"
+        case "gacha_crystal_igloo": return "stk_decor_slot_aurora_charm"
+        default: return item.assetKey.isEmpty ? item.id : item.assetKey
+        }
+    }
+
+    private var gachaSectionTitle: String {
+        let key = "editor.gachaStickers.title"
+        let localized = app.text(key)
+        if localized != key { return localized }
+        switch app.languageCode {
+        case "zh": return "扭蛋珍藏贴纸"
+        case "ja": return "ガチャコレクション"
+        case "ko": return "가챠 컬렉션"
+        case "de": return "Gacha-Schätze"
+        case "fr": return "Trésors Gacha"
+        case "es": return "Tesoros Gacha"
+        default: return "Gacha Keepsakes"
+        }
+    }
+
     var body: some View {
         let owned = app.commerce.ownedStickerIDs()
+        let ownedPacks = app.commerce.ownedPackIDs()
         NavigationStack {
             ZStack {
                 Palette.canvas
@@ -28,14 +71,19 @@ struct EditorStickersSheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         customStickerSection
 
+                        if !ownedGachaShopItems.isEmpty {
+                            gachaKeepsakesSection
+                        }
+
                         ForEach(app.commerce.catalog) { pack in
+                            let isPackOwned = ownedPacks.contains(pack.id)
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 8) {
                                     Text(pack.title(language: app.languageCode))
                                         .font(PeelTypography.cardTitle)
                                         .foregroundStyle(Palette.ink)
                                     Spacer()
-                                    if app.commerce.ownedPackIDs().contains(pack.id) {
+                                    if isPackOwned {
                                         Text(app.text("editor.owned"))
                                             .font(PeelTypography.body(size: 11.5, weight: .semibold))
                                             .foregroundStyle(Palette.waxSage)
@@ -47,7 +95,7 @@ struct EditorStickersSheet: View {
 
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 12) {
                                     ForEach(pack.items) { item in
-                                        let isOwned = owned.contains(item.itemKey)
+                                        let isOwned = isPackOwned || owned.contains(item.itemKey)
                                         Button {
                                             PeelHaptics.soft(quietMode: quietMode)
                                             onSelectCatalogItem(item, !isOwned)
@@ -57,14 +105,16 @@ struct EditorStickersSheet: View {
                                                 StickerArtwork(name: item.itemKey, label: item.itemKey, tint: Palette.sageSoft)
                                                     .frame(width: 68, height: 68)
                                                     .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.5)
-                                                Text(isOwned ? app.text("editor.owned") : app.text("editor.preview"))
-                                                    .font(PeelTypography.body(size: 11, weight: .semibold))
-                                                    .foregroundStyle(isOwned ? Palette.waxSage : Palette.inkSecondary)
-                                                    .lineLimit(1)
-                                                    .minimumScaleFactor(0.7)
+                                                if !isOwned {
+                                                    Text(app.text("editor.preview"))
+                                                        .font(PeelTypography.body(size: 11, weight: .semibold))
+                                                        .foregroundStyle(Palette.inkSecondary)
+                                                        .lineLimit(1)
+                                                        .minimumScaleFactor(0.7)
+                                                }
                                             }
                                             .padding(8)
-                                            .frame(maxWidth: .infinity, minHeight: 96)
+                                            .frame(maxWidth: .infinity, minHeight: isOwned ? 86 : 96)
                                             .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -96,6 +146,62 @@ struct EditorStickersSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private var gachaKeepsakesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(gachaSectionTitle)
+                    .font(PeelTypography.cardTitle)
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                Text(app.text("editor.owned"))
+                    .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Palette.waxSage)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Palette.sageSoft, in: Capsule())
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 12) {
+                ForEach(ownedGachaShopItems) { shopItem in
+                    let assetKey = Self.resolvedGachaAssetKey(for: shopItem)
+                    let title = shopItem.title(language: app.languageCode)
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        let sticker = StickerItem(
+                            itemKey: assetKey,
+                            isMoodEligible: false,
+                            sortOrder: shopItem.sortOrder,
+                            imageURL: nil
+                        )
+                        onSelectCatalogItem(sticker, false)
+                        isPresented = false
+                    } label: {
+                        VStack(spacing: 5) {
+                            StickerArtwork(name: assetKey, label: title, tint: Palette.lavenderSoft)
+                                .frame(width: 64, height: 64)
+                                .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.5)
+                            Text(title)
+                                .font(PeelTypography.body(size: 11, weight: .medium))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, minHeight: 92)
+                        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(StickerPressStyle())
+                    .accessibilityLabel(title)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -689,12 +795,59 @@ struct EditorLayersSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private var singularStickerLabel: String {
+        let key = "editor.layer.sticker"
+        let localized = app.text(key)
+        if localized != key { return localized }
+        switch app.languageCode {
+        case "zh": return "贴纸"
+        case "ja": return "シール"
+        case "ko": return "스티커"
+        default: return "Sticker"
+        }
+    }
+
     private func layerTitle(_ item: CanvasItem) -> String {
         switch item.type {
-        case "polaroid_photo": app.text("editor.photo")
-        case "sticky_note": item.caption ?? app.text("editor.note")
-        case "washi_tape": app.text("shop.category.washi_tape")
-        default: app.text("editor.stickers")
+        case "polaroid_photo":
+            return app.text("editor.photo")
+        case "sticky_note":
+            let trimmed = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? app.text("editor.note") : trimmed
+        case "washi_tape":
+            return app.text("shop.category.washi_tape")
+        default:
+            guard let stickerId = item.stickerId, !stickerId.isEmpty else {
+                return singularStickerLabel
+            }
+            if stickerId.hasPrefix("tape_") {
+                return app.text("shop.category.washi_tape")
+            }
+            if stickerId.hasPrefix("custom_") {
+                return app.text("editor.customStickers.title")
+            }
+            if MoodCatalog.all.contains(where: { $0.id == stickerId }) {
+                return "\(singularStickerLabel) · \(app.text(MoodCatalog.labelKey(for: stickerId)))"
+            }
+            if let gachaItem = app.commerce.items.first(where: {
+                $0.id == stickerId || $0.assetKey == stickerId || EditorStickersSheet.resolvedGachaAssetKey(for: $0) == stickerId
+            }) {
+                return gachaItem.title(language: app.languageCode)
+            }
+            if app.languageCode == "en" {
+                let readable = stickerId
+                    .replacingOccurrences(of: "stk_", with: "")
+                    .replacingOccurrences(of: "item_", with: "")
+                    .split(separator: "_")
+                    .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+                    .joined(separator: " ")
+                if !readable.isEmpty {
+                    return "\(singularStickerLabel) · \(readable)"
+                }
+            } else if let pack = app.commerce.catalog.first(where: { $0.items.contains(where: { $0.itemKey == stickerId }) }) {
+                return "\(singularStickerLabel) · \(pack.title(language: app.languageCode))"
+            }
+            return singularStickerLabel
         }
     }
 }

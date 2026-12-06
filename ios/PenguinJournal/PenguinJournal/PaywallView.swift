@@ -6,6 +6,7 @@ struct PaywallView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var products: [Product] = []
     @State private var selectedOfferID: String = Billing.annualID
@@ -62,7 +63,7 @@ struct PaywallView: View {
                 .ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
+                VStack(spacing: 13) {
                     topBar
                     heroAuroraArch
                     headlineBlock
@@ -71,9 +72,10 @@ struct PaywallView: View {
                     primaryCTASection
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 10)
-                .padding(.bottom, 26)
+                .padding(.top, 8)
+                .padding(.bottom, 34)
             }
+            .safeAreaPadding(.bottom, 20)
         }
         .task {
             AnalyticsService.shared.track("paywall_view", properties: ["is_pro": app.commerce.isPro ? "true" : "false"])
@@ -132,8 +134,8 @@ struct PaywallView: View {
     // MARK: - Storybook Crowned Penguin in Arched Aurora Window + Wax Seal
 
     private var heroAuroraArch: some View {
-        let archWidth: CGFloat = 236
-        let archHeight: CGFloat = 212
+        let archWidth: CGFloat = 228
+        let archHeight: CGFloat = 198
         let archShape = ArchedCottagePortalShape(bottomCornerRadius: 16)
 
         return ZStack(alignment: .topTrailing) {
@@ -148,10 +150,10 @@ struct PaywallView: View {
                         Image(uiImage: wallImg)
                             .resizable()
                             .scaledToFill()
-                            .opacity(0.22)
+                            .opacity(colorScheme == .dark ? 0.08 : 0.18)
                             .mask(
                                 RadialGradient(
-                                    colors: [Color.clear, Color.clear, Palette.ink],
+                                    colors: [Color.clear, Color.clear, Color.black],
                                     center: .center,
                                     startRadius: 56,
                                     endRadius: 145
@@ -164,6 +166,7 @@ struct PaywallView: View {
                         Image(uiImage: winImg)
                             .resizable()
                             .scaledToFit()
+                            .colorMultiply(colorScheme == .dark ? Color(red: 0.78, green: 0.72, blue: 0.70) : .white)
                             .frame(width: archWidth * 0.90, height: archHeight * 0.88)
                             .offset(y: -4)
                     }
@@ -175,7 +178,8 @@ struct PaywallView: View {
                             Image(uiImage: floorImg)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: archWidth, height: 34)
+                                .colorMultiply(colorScheme == .dark ? Color(red: 0.76, green: 0.70, blue: 0.68) : .white)
+                                .frame(width: archWidth, height: 32)
                                 .clipped()
                         } else {
                             Rectangle()
@@ -462,12 +466,21 @@ struct PaywallView: View {
                 .frame(minHeight: 48)
             }
 
-            Text(app.text("paywallv2.footerNote"))
+            Text(footerNoteText)
                 .font(PeelTypography.caption)
                 .foregroundStyle(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 6)
         }
         .padding(.top, 2)
+    }
+
+    private var footerNoteText: String {
+        if selectedOfferID == Billing.lifetimeID {
+            return app.text("platform.paywall.zeroAds")
+        }
+        return app.text("paywallv2.footerNote")
     }
 
     private var primaryCTATitle: String {
@@ -550,12 +563,17 @@ private struct AuroraNightSkyView: View {
     }
 
     private func skyCanvas(time: TimeInterval) -> some View {
-        ZStack {
+        let deepMidnightTop = Color(.sRGB, red: 23.0 / 255.0, green: 26.0 / 255.0, blue: 46.0 / 255.0, opacity: 1.0)
+        let deepIndigoMid = Color(.sRGB, red: 36.0 / 255.0, green: 43.0 / 255.0, blue: 74.0 / 255.0, opacity: 1.0)
+        let polarHorizon = Color(.sRGB, red: 40.0 / 255.0, green: 62.0 / 255.0, blue: 92.0 / 255.0, opacity: 1.0)
+        let starGlow = Color(.sRGB, red: 1.0, green: 0.96, blue: 0.84, opacity: 1.0)
+
+        return ZStack {
             LinearGradient(
                 colors: [
-                    Palette.ink,
-                    Palette.ink.opacity(0.88),
-                    Palette.polar.opacity(0.65)
+                    deepMidnightTop,
+                    deepIndigoMid,
+                    polarHorizon
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -618,7 +636,7 @@ private struct AuroraNightSkyView: View {
                     star.addQuadCurve(to: CGPoint(x: cx - r, y: cy), control: CGPoint(x: cx - r * 0.24, y: cy + r * 0.24))
                     star.addQuadCurve(to: CGPoint(x: cx, y: cy - r), control: CGPoint(x: cx - r * 0.24, y: cy - r * 0.24))
                     star.closeSubpath()
-                    context.fill(star, with: .color(Palette.cottageGlow.opacity(pulse)))
+                    context.fill(star, with: .color(starGlow.opacity(pulse)))
                 }
             }
             .blur(radius: 1.5)

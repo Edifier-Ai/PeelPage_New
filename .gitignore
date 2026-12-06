@@ -1,11 +1,14 @@
 .DS_Store
+._*
+.stale_admin_nm_*
 .build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
 ios/**/Supabase.plist
-admin/node_modules/
+admin/node_modules
 admin/.next/
+*.tsbuildinfo
 admin/data/store.json
 admin/data/uploads/
 admin/.env

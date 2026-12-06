@@ -21,7 +21,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center justify-between gap-3 px-4 py-4 md:block">
           <div>
             <p className="text-lg font-semibold">PeelPage</p>
-            <p className="text-xs text-mute">{usingRemote() ? "已连接 Supabase" : "演示数据"}</p>
+            <p className="text-xs text-mute">{usingRemote() ? "已连接 Supabase" : "未连接数据库"}</p>
           </div>
           <form action={logout}>
             <button className="text-sm text-mute underline" type="submit">

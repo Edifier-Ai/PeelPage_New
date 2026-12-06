@@ -24,8 +24,11 @@ struct RoomDecorSheet: View {
     }
 
     private var decorItems: [ShopItem] {
-        app.commerce.items.filter {
-            $0.kind == .decor && $0.isAvailable && RoomLayoutHelper.slot(for: $0) == selectedSlot
+        app.commerce.items.filter { item in
+            guard item.kind == .decor, RoomLayoutHelper.slot(for: item) == selectedSlot else {
+                return false
+            }
+            return item.isAvailable || app.commerce.quantity(of: item.id) > 0
         }
     }
 
@@ -75,7 +78,6 @@ struct RoomDecorSheet: View {
             }
             .onAppear {
                 previewLayout = app.penguin.state.room
-                applyDebugLaunchPreviewIfNeeded()
             }
             .onDisappear {
                 previewAnimTask?.cancel()
@@ -159,11 +161,6 @@ struct RoomDecorSheet: View {
                             )
                     )
                     .shadow(color: Palette.shadow.opacity(0.10), radius: 6, y: 2)
-
-                    Text(app.text("world.decor.previewHint"))
-                        .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -308,9 +305,33 @@ struct RoomDecorSheet: View {
                 )
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                ForEach(Array(decorItems.enumerated()), id: \.element.id) { index, item in
-                    decorCard(item, seed: 61 + index * 5)
+            if decorItems.isEmpty {
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 18, leading: 16, bottom: 18, trailing: 16),
+                    grainOpacity: 0.05,
+                    seed: 59
+                ) {
+                    HStack(spacing: 12) {
+                        StickerArtwork(
+                            name: "stk_item_gacha_box",
+                            label: "",
+                            tint: Palette.lavenderSoft
+                        )
+                        .frame(width: 44, height: 44)
+
+                        Text(app.text("world.decor.keepsakeEmpty"))
+                            .font(PeelTypography.body(size: 14, weight: .medium))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    ForEach(Array(decorItems.enumerated()), id: \.element.id) { index, item in
+                        decorCard(item, seed: 61 + index * 5)
+                    }
                 }
             }
         }
@@ -480,20 +501,6 @@ struct RoomDecorSheet: View {
                 previewSpeech = nil
             }
         }
-    }
-
-    private func applyDebugLaunchPreviewIfNeeded() {
-        #if DEBUG
-        guard let routeURL = DemoSeeder.launchRouteURL,
-              let queryItems = URLComponents(url: routeURL, resolvingAgainstBaseURL: false)?.queryItems,
-              let raw = queryItems.first(where: { $0.name == "preview" || $0.name == "preset" })?.value,
-              let resolved = RoomPresetBuilder.layout(for: raw, base: app.penguin.state.room, catalog: app.commerce.items) else {
-            return
-        }
-        previewLayout = resolved
-        previewTargetID = raw
-        previewSpeech = app.text("world.decor.previewSpeech")
-        #endif
     }
 
     private func buyDecor(_ item: ShopItem, quote: ItemPurchaseQuote) {

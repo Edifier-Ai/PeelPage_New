@@ -13,6 +13,7 @@ struct SeasonalEventSheet: View {
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
     @State private var selectedTrack: SeasonalTrackTab = .free
     @State private var remoteEvent: SeasonalEvent?
+    @State private var isLoading = true
     @State private var claimedFree: Set<Int> = []
     @State private var claimedPro: Set<Int> = []
     @State private var busyKey: String?
@@ -22,21 +23,17 @@ struct SeasonalEventSheet: View {
         app.penguin.state.quietMode
     }
 
-    private var event: SeasonalEvent {
-        remoteEvent ?? SeasonalEventEngine.defaultActiveEvent()
-    }
-
-    private var earnedPoints: Int {
+    private func earnedPoints(for event: SeasonalEvent) -> Int {
         let count = entries.filter { entry in
             entry.isRecorded && entry.updatedAt >= event.availableFrom && entry.updatedAt <= event.availableUntil
         }.count
         return count * SeasonalEventEngine.pointsPerJournalEntry
     }
 
-    private var progress: SeasonalEventProgress {
+    private func progress(for event: SeasonalEvent) -> SeasonalEventProgress {
         SeasonalEventProgress(
             eventID: event.id,
-            points: earnedPoints,
+            points: earnedPoints(for: event),
             claimedFreeTiers: Array(claimedFree),
             claimedProTiers: Array(claimedPro)
         )
@@ -54,18 +51,35 @@ struct SeasonalEventSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    eventHeader
+                    if let event = remoteEvent {
+                        eventHeader(event)
 
-                    WashiSegmentBar(
-                        selection: $selectedTrack,
-                        items: trackSegments,
-                        style: .washiTape,
-                        quietMode: quietMode
-                    )
+                        WashiSegmentBar(
+                            selection: $selectedTrack,
+                            items: trackSegments,
+                            style: .washiTape,
+                            quietMode: quietMode
+                        )
 
-                    VStack(spacing: 14) {
-                        ForEach(event.tiers) { tier in
-                            tierCard(tier)
+                        VStack(spacing: 14) {
+                            ForEach(event.tiers) { tier in
+                                tierCard(tier, event: event)
+                            }
+                        }
+                    } else if isLoading {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                    } else {
+                        DeckledPaperCard(
+                            fill: Palette.paperCream,
+                            padding: EdgeInsets(top: 18, leading: 16, bottom: 18, trailing: 16),
+                            seed: 19
+                        ) {
+                            EmptyStage(
+                                asset: .emptyShop,
+                                title: app.text("world.event.empty"),
+                                bodyText: ""
+                            )
                         }
                     }
                 }
@@ -91,16 +105,16 @@ struct SeasonalEventSheet: View {
             .sheet(isPresented: $showLedger) {
                 FishLedgerView()
             }
-            .onAppear(perform: loadClaimed)
             .task {
                 await fetchRemoteActiveEventIfConfigured()
             }
         }
     }
 
-    private var eventHeader: some View {
+    private func eventHeader(_ event: SeasonalEvent) -> some View {
+        let currentPoints = earnedPoints(for: event)
         let maxPoints = max(1, event.tiers.last?.pointsRequired ?? 280)
-        let progressRatio = min(1.0, Double(earnedPoints) / Double(maxPoints))
+        let progressRatio = min(1.0, Double(currentPoints) / Double(maxPoints))
 
         return DeckledPaperCard(
             fill: Palette.paperCream,
@@ -124,7 +138,7 @@ struct SeasonalEventSheet: View {
                         HStack(spacing: 8) {
                             Text(app.format("world.event.daysLeft", event.daysRemaining()))
                             Text("·")
-                            Text(app.format("world.event.points", earnedPoints))
+                            Text(app.format("world.event.points", currentPoints))
                                 .foregroundStyle(Palette.lavender)
                         }
                         .font(PeelTypography.body(size: 13, weight: .semibold))
@@ -167,16 +181,18 @@ struct SeasonalEventSheet: View {
         .padding(.top, 4)
     }
 
-    private func tierCard(_ tier: SeasonalEventTier) -> some View {
+    private func tierCard(_ tier: SeasonalEventTier, event: SeasonalEvent) -> some View {
+        let currentPoints = earnedPoints(for: event)
+        let currentProgress = progress(for: event)
         let isProTrack = selectedTrack == .pro
-        let unlocked = earnedPoints >= tier.pointsRequired
+        let unlocked = currentPoints >= tier.pointsRequired
         let claimed = isProTrack ? claimedPro.contains(tier.tier) : claimedFree.contains(tier.tier)
         let fish = isProTrack ? tier.proRewardFish : tier.freeRewardFish
         let itemID = isProTrack ? tier.proRewardItemID : tier.freeRewardItemID
         let rewardItem = itemID.flatMap { id in app.commerce.items.first(where: { $0.id == id }) }
         let canClaim = isProTrack
-            ? SeasonalEventEngine.canClaimPro(tier: tier, progress: progress, isPro: app.commerce.isPro)
-            : SeasonalEventEngine.canClaimFree(tier: tier, progress: progress)
+            ? SeasonalEventEngine.canClaimPro(tier: tier, progress: currentProgress, isPro: app.commerce.isPro)
+            : SeasonalEventEngine.canClaimFree(tier: tier, progress: currentProgress)
         let lockedByPro = isProTrack && !app.commerce.isPro
 
         return DeckledPaperCard(
@@ -268,7 +284,7 @@ struct SeasonalEventSheet: View {
                         role: canClaim ? .primary : .cream,
                         compact: true
                     ) {
-                        claim(tier: tier, isProTrack: isProTrack)
+                        claim(tier: tier, isProTrack: isProTrack, event: event)
                     }
                     .disabled(!canClaim || busyKey != nil)
                     .opacity(canClaim ? 1.0 : 0.65)
@@ -277,7 +293,7 @@ struct SeasonalEventSheet: View {
         }
     }
 
-    private func claim(tier: SeasonalEventTier, isProTrack: Bool) {
+    private func claim(tier: SeasonalEventTier, isProTrack: Bool, event: SeasonalEvent) {
         let track = isProTrack ? "pro" : "free"
         let key = "\(event.id):\(track):\(tier.tier)"
         guard busyKey == nil else { return }
@@ -285,25 +301,21 @@ struct SeasonalEventSheet: View {
 
         Task {
             let rewardFish = isProTrack ? tier.proRewardFish : tier.freeRewardFish
-            if app.commerce.remote != nil {
-                let granted = await app.commerce.claimReward(reason: "seasonal_event", ref: key)
-                if granted == nil && rewardFish > 0 {
+            if rewardFish > 0 {
+                let granted = await app.commerce.claimReward(
+                    reason: "seasonal_event",
+                    ref: key,
+                    customAmount: rewardFish
+                )
+                if granted == nil {
                     ProgressLocalStore.grantLocalFallback(
                         commerce: app.commerce,
                         amount: rewardFish,
                         reason: "seasonal_event",
-                        idempotencyKey: "event:\(key)",
+                        idempotencyKey: "reward:seasonal_event:\(key)",
                         refID: key
                     )
                 }
-            } else if rewardFish > 0 {
-                ProgressLocalStore.grantLocalFallback(
-                    commerce: app.commerce,
-                    amount: rewardFish,
-                    reason: "seasonal_event",
-                    idempotencyKey: "event:\(key)",
-                    refID: key
-                )
             }
 
             // Grant real OwnedItemRecord rewards into commerce context!
@@ -324,7 +336,7 @@ struct SeasonalEventSheet: View {
             } else {
                 claimedFree.insert(tier.tier)
             }
-            saveClaimed()
+            saveClaimed(for: event)
             busyKey = nil
 
             if let firstID = grantedItemIDs.first,
@@ -337,31 +349,22 @@ struct SeasonalEventSheet: View {
     }
 
     private func upsertOwnedRewardItems(_ itemIDs: [String]) {
-        let context = app.commerce.context
-        let existingRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
-        var byID: [String: OwnedItemRecord] = [:]
-        for row in existingRows {
-            byID[row.itemID] = row
-        }
         for itemID in itemIDs {
             let isStackable = app.commerce.items.first(where: { $0.id == itemID })?.stackable ?? false
-            if let existing = byID[itemID] {
-                existing.quantity = isStackable ? (existing.quantity + 1) : max(1, existing.quantity)
-                existing.updatedAt = Date()
-            } else {
-                let record = OwnedItemRecord(itemID: itemID, quantity: 1)
-                context.insert(record)
-                byID[itemID] = record
-            }
+            let current = app.commerce.quantity(of: itemID)
+            let nextQty = isStackable ? (current + 1) : max(1, current)
+            app.commerce.setOwnedItemQuantity(itemID, quantity: nextQty)
         }
-        try? context.save()
+        try? app.commerce.context.save()
         app.commerce.snapshot += 1
     }
 
     private func fetchRemoteActiveEventIfConfigured() async {
+        isLoading = true
+        defer { isLoading = false }
         guard let remote = app.commerce.remote else { return }
-        if app.commerce.profile.accessToken.isEmpty {
-            await app.commerce.refreshRemote()
+        if app.commerce.accessToken.isEmpty {
+            try? await app.commerce.ensureAuthenticatedSession()
         }
         let baseStr = remote.baseURL.absoluteString.hasSuffix("/")
             ? remote.baseURL.absoluteString
@@ -376,7 +379,7 @@ struct SeasonalEventSheet: View {
         guard let url = components.url else { return }
         var req = URLRequest(url: url)
         req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
-        let bearer = app.commerce.profile.accessToken.isEmpty ? remote.anonKey : app.commerce.profile.accessToken
+        let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         do {
@@ -393,27 +396,29 @@ struct SeasonalEventSheet: View {
                 throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "Invalid date"))
             }
             let events = try decoder.decode([SeasonalEvent].self, from: data)
-            if let active = events.first(where: { $0.isActive() }) ?? events.first {
+            if let active = events.first(where: { $0.isActive() }) {
                 remoteEvent = active
-                loadClaimed()
+                loadClaimed(for: active)
+            } else {
+                remoteEvent = nil
             }
         } catch {
-            // Keep defaultActiveEvent fallback cleanly when offline
+            remoteEvent = nil
         }
     }
 
-    private var freeDefaultsKey: String { "peel.world.event.free.\(event.id)" }
-    private var proDefaultsKey: String { "peel.world.event.pro.\(event.id)" }
+    private func freeDefaultsKey(for event: SeasonalEvent) -> String { "peel.world.event.free.\(event.id)" }
+    private func proDefaultsKey(for event: SeasonalEvent) -> String { "peel.world.event.pro.\(event.id)" }
 
-    private func loadClaimed() {
-        let free = UserDefaults.standard.array(forKey: freeDefaultsKey) as? [Int] ?? []
-        let pro = UserDefaults.standard.array(forKey: proDefaultsKey) as? [Int] ?? []
+    private func loadClaimed(for event: SeasonalEvent) {
+        let free = UserDefaults.standard.array(forKey: freeDefaultsKey(for: event)) as? [Int] ?? []
+        let pro = UserDefaults.standard.array(forKey: proDefaultsKey(for: event)) as? [Int] ?? []
         claimedFree = Set(free)
         claimedPro = Set(pro)
     }
 
-    private func saveClaimed() {
-        UserDefaults.standard.set(Array(claimedFree), forKey: freeDefaultsKey)
-        UserDefaults.standard.set(Array(claimedPro), forKey: proDefaultsKey)
+    private func saveClaimed(for event: SeasonalEvent) {
+        UserDefaults.standard.set(Array(claimedFree), forKey: freeDefaultsKey(for: event))
+        UserDefaults.standard.set(Array(claimedPro), forKey: proDefaultsKey(for: event))
     }
 }

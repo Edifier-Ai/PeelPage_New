@@ -627,10 +627,10 @@ struct StitchedPillButtonStyle: ButtonStyle {
         configuration.label
             .font(PeelTypography.body(size: compact ? 14.5 : 16.5, weight: .semibold))
             .foregroundStyle(role.foregroundColor)
-            .lineLimit(compact ? 1 : 2)
+            .lineLimit(compact && !fullWidth ? 1 : 2)
             .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, compact ? 14 : 22)
+            .minimumScaleFactor(0.72)
+            .padding(.horizontal, compact ? 13 : 20)
             .padding(.vertical, compact ? 9 : 11)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(minHeight: 44)
@@ -700,6 +700,7 @@ extension StitchedPillButton where Label == AnyView {
             AnyView(
                 HStack(spacing: 6) {
                     Text(title)
+                        .minimumScaleFactor(0.72)
                     if let trailingSticker {
                         StickerArtwork(name: trailingSticker, label: "", tint: Palette.butterSoft)
                             .frame(width: 20, height: 20)

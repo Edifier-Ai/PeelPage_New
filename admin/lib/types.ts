@@ -108,6 +108,36 @@ export type RewardRule = {
 
 export type RewardRules = Record<string, RewardRule>;
 
+export type QuestTriggerType =
+  | "write_journal"
+  | "place_sticker"
+  | "care_penguin"
+  | "mood_checkin"
+  | "extra_journal";
+
+export const QUEST_TRIGGER_TYPES: QuestTriggerType[] = [
+  "write_journal",
+  "place_sticker",
+  "care_penguin",
+  "mood_checkin",
+  "extra_journal",
+];
+
+export type AchievementMetric =
+  | "total_entries"
+  | "unique_moods"
+  | "streak_days"
+  | "midnight_entry"
+  | "owned_collection";
+
+export const ACHIEVEMENT_METRICS: AchievementMetric[] = [
+  "total_entries",
+  "unique_moods",
+  "streak_days",
+  "midnight_entry",
+  "owned_collection",
+];
+
 export type QuestDef = {
   id: string;
   title_i18n: Record<string, string>;
@@ -120,6 +150,7 @@ export type QuestDef = {
 
 export type AchievementDef = {
   id: string;
+  metric: AchievementMetric;
   title_i18n: Record<string, string>;
   description_i18n: Record<string, string>;
   badge_asset_key: string;

@@ -114,6 +114,7 @@ struct PenguinCottageProfileSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
+    var hasActiveFestival: Bool = false
     var onOpenFeed: () -> Void
     var onOpenWardrobe: () -> Void
     var onOpenShop: () -> Void
@@ -223,6 +224,8 @@ struct PenguinCottageProfileSheet: View {
                             Text(app.text("cottage.profile.quietHint"))
                                 .font(PeelTypography.caption)
                                 .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(
@@ -248,9 +251,11 @@ struct PenguinCottageProfileSheet: View {
                             dismiss()
                             onOpenShop()
                         }
-                        StitchedPillButton(app.text("world.cottage.event"), role: .sage, fullWidth: true, compact: true) {
-                            dismiss()
-                            onOpenEvent()
+                        if hasActiveFestival {
+                            StitchedPillButton(app.text("world.cottage.event"), role: .sage, fullWidth: true, compact: true) {
+                                dismiss()
+                                onOpenEvent()
+                            }
                         }
                     }
 
@@ -1011,11 +1016,6 @@ struct PenguinWardrobeSheet: View {
                                 lineWidth: isPreviewingChanges ? 1.5 : 1.0
                             )
                     )
-
-                    Text(app.format("cottage.wardrobe.previewHint", app.penguin.displayName))
-                        .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -1118,54 +1118,63 @@ struct PenguinWardrobeSheet: View {
             return Palette.stitchLine.opacity(0.6)
         }()
 
-        return HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             Button {
                 toggleOutfitPreview(item)
             } label: {
                 HStack(spacing: 12) {
                     StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.lavenderSoft)
-                        .frame(width: 52, height: 52)
+                        .frame(width: 54, height: 54)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title(language: app.languageCode))
                             .font(PeelTypography.cardTitle)
                             .foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.leading)
-                        Text(item.detail(language: app.languageCode))
-                            .font(PeelTypography.caption)
-                            .foregroundStyle(Palette.inkSecondary)
-                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        let cleanedDetail = stripRedundantSlotPrefix(item.detail(language: app.languageCode))
+                        if !cleanedDetail.isEmpty {
+                            Text(cleanedDetail)
+                                .font(PeelTypography.caption)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.84)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if equipped {
-                Text(app.text("penguin.equipped"))
-                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Palette.waxSage)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-            } else if owned {
-                StitchedPillButton(app.text("penguin.equip"), role: .sage, compact: true) {
-                    app.penguin.equip(slot: selectedSlot, itemID: item.id)
-                    previewOutfit[selectedSlot.rawValue] = item.id
-                    PeelHaptics.soft(quietMode: quietMode)
-                    triggerWardrobeReaction()
-                }
-            } else {
-                HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if equipped {
+                    Text(app.text("penguin.equipped"))
+                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.waxSage)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(Palette.sageSoft.opacity(0.85), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.waxSage.opacity(0.55), lineWidth: 0.9))
+                } else if owned {
+                    StitchedPillButton(app.text("penguin.equip"), role: .sage, fullWidth: true, compact: true) {
+                        app.penguin.equip(slot: selectedSlot, itemID: item.id)
+                        previewOutfit[selectedSlot.rawValue] = item.id
+                        PeelHaptics.soft(quietMode: quietMode)
+                        triggerWardrobeReaction()
+                    }
+                } else {
                     StitchedPillButton(
                         app.text(isPreviewingThisItem ? "cottage.wardrobe.tryingOn" : "cottage.wardrobe.tryOn"),
                         role: isPreviewingThisItem ? .warm : .cream,
+                        fullWidth: true,
                         compact: true
                     ) {
                         toggleOutfitPreview(item)
                     }
 
-                    StitchedPillButton(role: unaffordable ? .cream : .primary, compact: true) {
+                    StitchedPillButton(role: unaffordable ? .cream : .primary, fullWidth: true, compact: true) {
                         buyOutfitItem(item, quote: quote)
                     } label: {
                         HStack(spacing: 4) {
@@ -1179,12 +1188,24 @@ struct PenguinWardrobeSheet: View {
                 }
             }
         }
-        .padding(12)
+        .padding(14)
         .background(rowFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(rowBorder, lineWidth: isPreviewingThisItem ? 1.4 : 1)
         )
+    }
+
+    private func stripRedundantSlotPrefix(_ raw: String) -> String {
+        for separator in [" · ", "・", " • "] {
+            if let range = raw.range(of: separator) {
+                let rest = raw[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rest.isEmpty {
+                    return rest
+                }
+            }
+        }
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func buyOutfitItem(_ item: ShopItem, quote: ItemPurchaseQuote) {

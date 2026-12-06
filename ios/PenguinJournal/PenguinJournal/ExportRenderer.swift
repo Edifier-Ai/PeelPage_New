@@ -8,31 +8,83 @@ struct JournalPageRenderView: View {
     let entry: JournalEntry
     var blurText: Bool = false
     var pageWidth: CGFloat = 360
+    var languageCodeOverride: String? = nil
 
     private var refPageHeight: CGFloat {
         pageWidth * 1.38
     }
 
-    /// Decodes `.rtf` first (matching `ComposerView.rtfData()`), falling back to `.rtfd` then `plainTextPreview`
-    /// so entries > 180 characters never lose their body text!
-    private var bodyText: String {
-        if let data = entry.bodyRichData {
-            if let attributed = try? NSAttributedString(
+    private var effectiveLanguageCode: String {
+        languageCodeOverride ?? PeelTypography.activeLanguageCode
+    }
+
+    private var localizedDateString: String {
+        let parts = entry.entryDateKey.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return entry.entryDateKey }
+        var comps = DateComponents()
+        comps.year = parts[0]
+        comps.month = parts[1]
+        comps.day = parts[2]
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        guard let date = cal.date(from: comps) else { return entry.entryDateKey }
+        return date.formatted(
+            .dateTime.month(.abbreviated).day().year().locale(Locale(identifier: effectiveLanguageCode))
+        )
+    }
+
+    private var decodedNSAttributedBody: NSAttributedString? {
+        guard let data = entry.bodyRichData else { return nil }
+        let decoded: NSAttributedString? = {
+            if let rtf = try? NSAttributedString(
                 data: data,
                 options: [.documentType: NSAttributedString.DocumentType.rtf],
                 documentAttributes: nil
-            ) {
-                let text = attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { return text }
+            ), !rtf.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return rtf
             }
-            if let attributedRTFD = try? NSAttributedString(
+            if let rtfd = try? NSAttributedString(
                 data: data,
                 options: [.documentType: NSAttributedString.DocumentType.rtfd],
                 documentAttributes: nil
-            ) {
-                let text = attributedRTFD.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { return text }
+            ), !rtfd.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return rtfd
             }
+            return nil
+        }()
+        guard let decoded else { return nil }
+        let mutable = NSMutableAttributedString(attributedString: decoded)
+        ComposerView.upgradeLegacyChecklists(in: mutable)
+        let fullRange = NSRange(location: 0, length: mutable.length)
+        let face = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+        var runs: [(NSRange, UIFontDescriptor.SymbolicTraits)] = []
+        mutable.enumerateAttribute(.font, in: fullRange, options: []) { val, range, _ in
+            let traits = (val as? UIFont)?.fontDescriptor.symbolicTraits.intersection([.traitBold, .traitItalic]) ?? []
+            runs.append((range, traits))
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = scaledLineSpacing
+        style.paragraphSpacing = max(8, 12 * (pageWidth / 390.0))
+        mutable.addAttribute(.paragraphStyle, value: style, range: fullRange)
+        for (range, traits) in runs {
+            let runFont = ComposerView.font(face: face, size: Double(scaledBodyFontSize), traits: traits)
+            mutable.addAttribute(.font, value: runFont, range: range)
+        }
+        ComposerView.applyChecklistAttributes(to: mutable)
+        return mutable
+    }
+
+    private var styledBodyAttributedString: AttributedString? {
+        guard let nsAttr = decodedNSAttributedBody else { return nil }
+        return try? AttributedString(nsAttr, including: \.uiKit)
+    }
+
+    /// Decodes `.rtf` first (matching `ComposerView.rtfData()`), falling back to `.rtfd` then `plainTextPreview`
+    /// so entries > 180 characters never lose their body text!
+    private var bodyText: String {
+        if let nsAttr = decodedNSAttributedBody {
+            let text = nsAttr.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text }
         }
         return entry.plainTextPreview
     }
@@ -62,37 +114,26 @@ struct JournalPageRenderView: View {
         return .system(size: scaledBodyFontSize, weight: .regular, design: .rounded)
     }
 
-    private var measuredPageHeight: CGFloat {
-        let horizontalPadding: CGFloat = 20
-        let contentWidth = max(120, pageWidth - horizontalPadding * 2)
+    /// Measures the WYSIWYG canvas region height (whose `y = 0` matches `ComposerView`'s `textView`/`host` origin!).
+    private var measuredCanvasHeight: CGFloat {
+        let horizontalInset: CGFloat = 19 * (pageWidth / 390.0)
+        let contentWidth = max(120, pageWidth - horizontalInset * 2)
 
-        var textBottom: CGFloat = 20 + 48 // top padding + mood header row
-        let trimmedTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedTitle.isEmpty {
-            let titleFont = UIFont.systemFont(ofSize: max(16, pageWidth * 0.05), weight: .bold)
-            let titleRect = (trimmedTitle as NSString).boundingRect(
-                with: CGSize(width: contentWidth - 52, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: titleFont],
-                context: nil
-            )
-            textBottom = max(textBottom, 20 + 20 + ceil(titleRect.height) + 12)
-        }
-
+        var textBottom: CGFloat = 24
         let trimmedBody = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedBody.isEmpty {
             let face = JournalTypeface(rawValue: entry.fontID) ?? .rounded
             let uiFont = ComposerView.font(face: face, size: Double(scaledBodyFontSize))
             let style = NSMutableParagraphStyle()
             style.lineSpacing = scaledLineSpacing
-            style.paragraphSpacing = 10
+            style.paragraphSpacing = max(8, 12 * (pageWidth / 390.0))
             let bodyRect = (trimmedBody as NSString).boundingRect(
                 with: CGSize(width: contentWidth, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: [.font: uiFont, .paragraphStyle: style],
                 context: nil
             )
-            textBottom += 14 + ceil(bodyRect.height) + 34
+            textBottom = 10 + ceil(bodyRect.height) + 34
         }
 
         var lowestCollageBottom: CGFloat = 0
@@ -105,7 +146,7 @@ struct JournalPageRenderView: View {
             lowestCollageBottom = max(lowestCollageBottom, centerY + extentHalfH + 28)
         }
 
-        return max(refPageHeight, max(textBottom, lowestCollageBottom))
+        return max(refPageHeight * 0.88, max(textBottom, lowestCollageBottom))
     }
 
     private func estimatedItemHeight(for item: CanvasItem, width: CGFloat) -> CGFloat {
@@ -127,18 +168,20 @@ struct JournalPageRenderView: View {
     }
 
     var body: some View {
-        let totalHeight = measuredPageHeight
+        let canvasHeight = measuredCanvasHeight
+        let horizontalBodyInset = max(14, 19 * (pageWidth / 390.0))
         ZStack(alignment: .topLeading) {
             PaperBackground(themeID: entry.paperThemeId)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Header placed ABOVE the canvas ZStack so CanvasItem.y aligns 100% WYSIWYG with EditorScreen!
                 HStack(alignment: .center, spacing: 10) {
                     synchronousMoodStamp
                         .frame(width: 44, height: 44)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.entryDateKey)
-                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                        Text(localizedDateString)
+                            .font(PeelTypography.body(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.inkSecondary)
                         if !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(entry.title)
@@ -150,26 +193,45 @@ struct JournalPageRenderView: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 10)
 
-                if !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(bodyText)
-                        .font(bodyFont)
-                        .lineSpacing(scaledLineSpacing)
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .blur(radius: blurText ? 7 : 0)
+                Rectangle()
+                    .fill(Palette.stitchLine.opacity(0.38))
+                    .frame(height: 0.8)
+                    .padding(.horizontal, 20)
+
+                ZStack(alignment: .topLeading) {
+                    if let styled = styledBodyAttributedString,
+                       !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(styled)
+                            .lineSpacing(scaledLineSpacing)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, horizontalBodyInset)
+                            .padding(.top, 10)
+                            .blur(radius: blurText ? 7 : 0)
+                    } else if !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(bodyText)
+                            .font(bodyFont)
+                            .lineSpacing(scaledLineSpacing)
+                            .foregroundStyle(Palette.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, horizontalBodyInset)
+                            .padding(.top, 10)
+                            .blur(radius: blurText ? 7 : 0)
+                    }
+
+                    ForEach(canvasItems) { item in
+                        canvasElement(item)
+                    }
                 }
-
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-
-            ForEach(canvasItems) { item in
-                canvasElement(item)
+                .frame(width: pageWidth, height: canvasHeight, alignment: .topLeading)
             }
         }
-        .frame(width: pageWidth, height: totalHeight)
+        .frame(width: pageWidth)
         .clipped()
     }
 
@@ -368,9 +430,14 @@ struct JournalPageRenderView: View {
 @MainActor
 enum ExportRenderer {
     static func renderPageImage(entry: JournalEntry, app: AppModel, scale: CGFloat = 3.0) -> UIImage? {
-        let view = JournalPageRenderView(entry: entry, blurText: false, pageWidth: 390)
-            .environment(\.colorScheme, .light)
-            .environment(app)
+        let view = JournalPageRenderView(
+            entry: entry,
+            blurText: false,
+            pageWidth: 390,
+            languageCodeOverride: app.languageCode
+        )
+        .environment(\.colorScheme, .light)
+        .environment(app)
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
         return renderer.uiImage
@@ -465,6 +532,31 @@ struct ExportSheet: View {
         return base.filter(\.isRecorded)
     }
 
+    private var targetSingleEntry: JournalEntry? {
+        if let entry { return entry }
+        return effectiveNotebookEntries.max { a, b in
+            if a.entryDateKey != b.entryDateKey {
+                return a.entryDateKey < b.entryDateKey
+            }
+            return a.updatedAt < b.updatedAt
+        }
+    }
+
+    private var latestPageButtonTitle: String {
+        let key = "social.export.latestPageImage"
+        let localized = app.text(key)
+        if localized != key { return localized }
+        switch app.languageCode {
+        case "zh": return "导出最新一页 (PNG)"
+        case "ja": return "最新ページをPNG書き出し"
+        case "ko": return "최신 페이지 PNG 내보내기"
+        case "de": return "Letzte Seite als PNG"
+        case "fr": return "Dernière page en PNG"
+        case "es": return "Última página en PNG"
+        default: return "Export Latest Page (PNG)"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -473,11 +565,11 @@ struct ExportSheet: View {
                     .ignoresSafeArea()
 
                 ScrollView {
-                    VStack(spacing: 22) {
-                        if let entry {
+                    VStack(spacing: 20) {
+                        if let pageEntry = targetSingleEntry {
+                            let singleTitle = entry != nil ? app.text("social.export.pageImage") : latestPageButtonTitle
                             exportCard(
-                                title: app.text("social.export.pageImage"),
-                                subtitle: app.text("social.export.pageImageDesc"),
+                                title: singleTitle,
                                 tapeStyle: .sageGrid,
                                 seed: 17,
                                 isProTag: false
@@ -490,12 +582,12 @@ struct ExportSheet: View {
                                     .buttonStyle(StitchedPillButtonStyle(role: .primary, fullWidth: true))
                                 } else {
                                     StitchedPillButton(
-                                        app.text("social.export.pageImage"),
+                                        singleTitle,
                                         role: .primary,
                                         fullWidth: true
                                     ) {
                                         PeelHaptics.soft(quietMode: quietMode)
-                                        pagePNGURL = ExportRenderer.exportPagePNG(entry: entry, app: app)
+                                        pagePNGURL = ExportRenderer.exportPagePNG(entry: pageEntry, app: app)
                                     }
                                 }
                             }
@@ -503,7 +595,6 @@ struct ExportSheet: View {
 
                         exportCard(
                             title: app.text("social.export.notebookPDF"),
-                            subtitle: app.text("social.export.notebookPDFDesc"),
                             tapeStyle: .lavender,
                             seed: 31,
                             isProTag: !app.commerce.isPro
@@ -573,7 +664,7 @@ struct ExportSheet: View {
 
     private func exportCard<Action: View>(
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         tapeStyle: WashiTapeStyle,
         seed: Int,
         isProTag: Bool,
@@ -581,7 +672,7 @@ struct ExportSheet: View {
     ) -> some View {
         DeckledPaperCard(
             fill: Palette.paperCream,
-            padding: EdgeInsets(top: 22, leading: 18, bottom: 18, trailing: 18),
+            padding: EdgeInsets(top: 20, leading: 18, bottom: 18, trailing: 18),
             grainOpacity: 0.05,
             seed: seed
         ) {
@@ -604,10 +695,12 @@ struct ExportSheet: View {
                     Spacer(minLength: 0)
                 }
 
-                Text(subtitle)
-                    .font(PeelTypography.body(size: 14))
-                    .foregroundStyle(Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(PeelTypography.body(size: 13.5))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                }
 
                 action()
                     .padding(.top, 2)

@@ -203,4 +203,29 @@ enum JournalStore {
         }
         return eval
     }
+
+    @MainActor
+    @discardableResult
+    static func purgeExpiredSoftDeletedEntries(in context: ModelContext, olderThanDays: Int = 30) -> Int {
+        guard let cutoff = Calendar.current.date(byAdding: .day, value: -max(1, olderThanDays), to: Date()) else {
+            return 0
+        }
+        let expired = (try? context.fetch(FetchDescriptor<JournalEntry>(
+            predicate: #Predicate { $0.isDeletedSoft && $0.updatedAt < cutoff }
+        ))) ?? []
+        guard !expired.isEmpty else { return 0 }
+        let expiredIDs = Set(expired.map(\.id))
+        if let jars = try? context.fetch(FetchDescriptor<StickerJarRecord>()) {
+            for jar in jars {
+                if let entryID = jar.entryId, expiredIDs.contains(entryID) {
+                    context.delete(jar)
+                }
+            }
+        }
+        for entry in expired {
+            context.delete(entry)
+        }
+        try? context.save()
+        return expired.count
+    }
 }

@@ -7,16 +7,16 @@ shopv2.tab.decor	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
 shopv2.tab.items	Items	アイテム	아이템	Items	Objets	Objetos	道具
 shopv2.tab.gacha	Gacha	ガチャ	가챠	Gacha	Gacha	Gacha	扭蛋
 shopv2.gachaBanner.title	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋
-shopv2.gachaBanner.subtitle	A vintage Antarctic Gacha Capsule Machine	南極のレトロなガチャマシンで運だめし	빈티지 남극 가챠 머신에서 뽑아보세요	Antarktis-Kapselautomat voller Schätze	Machine à capsules antarctique rétro	Máquina de cápsulas antártica vintage	复古南极扭蛋机，转出惊喜贴纸与饰品
+shopv2.gachaBanner.subtitle	Rare stickers & keepsakes	限定シール＆小屋の記念品	한정 스티커 & 오두막 소장품	Seltene Sticker & Andenken	Stickers rares & souvenirs	Stickers raros y recuerdos	限定贴纸与小屋摆件
 shopv2.gachaBanner.price	%lld fish	%lld 魚	%lld 물고기	%lld Fische	%lld poissons	%lld peces	%lld 小鱼干
 shopv2.gachaBanner.spin	Spin	まわす	돌리기	Drehen	Tourner	Girar	去转扭蛋
 shopv2.proOnlyShort	only	限定	전용	nur	seul	solo	限定
 shopv2.unbox.title	Fresh from the stall!	屋台から届いたよ！	가판대에서 갓 꺼냈어요!	Frisch vom Stand!	Tout frais de l'étal !	¡Recién salido del puesto!	贴纸小摊新鲜出炉！
-shopv2.unbox.hint	Swipe right along the seam to rip open	点線に沿って右へスワイプして開封	점선을 따라 오른쪽으로 밀어 뜯어보세요	Zum Aufreißen nach rechts wischen	Glisse à droite pour déchirer le sachet	Desliza a la derecha para abrir el sobre	沿虚线向右滑动撕开封口
+shopv2.unbox.hint	Swipe seam to rip open	点線を右へスワイプして開封	점선을 오른쪽으로 밀어 개봉	Naht nach rechts aufreißen	Glisse la couture à droite	Desliza para abrir	沿虚线右滑撕开
 shopv2.unbox.tapFallback	Tap to rip open	タップして開ける	눌러서 뜯기	Tippen zum Öffnen	Toucher pour ouvrir	Tocar para abrir	轻点直接拆开
 shopv2.unbox.revealed	Added to your sticker book!	シール帳に入ったよ！	스티커북에 들어갔어요!	Im Stickerheft gesammelt!	Ajouté à ton cahier !	¡Añadido a tu cuaderno!	已收进你的贴纸册！
 shopv2.unbox.keep	Tuck into journal	手帳にしまう	수첩에 넣기	Ins Heft legen	Ranger dans le journal	Guardar en el diario	收进手账
-gachav2.crankHint	Drag the brass crank clockwise to spin	真ちゅうハンドルを時計回りに回してね	황동 손잡이를 시계 방향으로 돌려보세요	Drehe die Messingkurbel im Uhrzeigersinn	Tourne la manivelle dans le sens horaire	Gira la manivela en sentido horario	顺时针转动黄铜摇柄开始扭蛋
+gachav2.crankHint	Turn crank clockwise to spin	ハンドルを時計回りに回そう	손잡이를 시계 방향으로 돌리기	Kurbel im Uhrzeigersinn drehen	Tourne la manivelle à droite	Gira la manivela	顺时针转动摇柄扭蛋
 gachav2.cranking	Keep cranking…	もう少し回して…	조금만 더 돌려요…	Weiterdrehen…	Continue à tourner…	Sigue girando…	继续转呀…
 gachav2.popping	A capsule dropped!	カプセルが落ちたよ！	캡슐이 나왔어요!	Eine Kapsel fällt!	Une capsule tombe !	¡Cayó una cápsula!	一颗扭蛋滚出来啦！
 gachav2.tapSpin	Tap to spin (60 fish)	タップで1回まわす（60魚）	눌러서 돌리기 (60 물고기)	Tippen zum Drehen (60 Fische)	Toucher pour tourner (60)	Tocar para girar (60 peces)	轻点转一次（60 小鱼干）
@@ -46,13 +46,13 @@ ledgerv2.balanceLabel	Current Fish Pouch	いまの小魚ポケット	현재 보�
 ledgerv2.entriesHeader	Ledger Entries	出入りの記録	장부 내역	Einträge	Écritures	Movimientos	收支明细
 ledgerv2.earned	Earned	獲得	획득	Verdient	Gagné	Ganado	收入
 ledgerv2.spent	Spent	使用	사용	Ausgegeben	Dépensé	Gastado	支出
-shop.notEnoughFish	Not enough dried fish yet — write a page or complete quests to earn more!	小魚がまだ足りません。日記やクエストで集めよう！	생선이 부족해요. 일기나 퀘스트로 모아보세요!	Noch nicht genug Fische — schreibe Tagebuch für mehr!	Pas assez de poissons — écris une page pour en gagner !	Aún faltan peces — ¡escribe hoy para ganar más!	小鱼干还不够哦，写篇手账或完成每日任务就能攒到！
+shop.notEnoughFish	Not enough fish yet	小魚がまだ足りません	물고기가 아직 부족해요	Noch nicht genug Fische	Pas assez de poissons	Aún faltan peces	小鱼干还不够哦
 shopv2.unbox.packCount	%lld stickers	シール %lld 枚	스티커 %lld장	%lld Sticker	%lld stickers	%lld pegatinas	共 %lld 枚贴纸
 quest.title	Daily Quests & Badges	デイリー＆バッジ	일일 퀘스트 & 배지	Quests & Abzeichen	Quêtes & Badges	Misiones e insignias	每日任务与徽章
-questv2.summaryDone	Completed %lld / %lld today	本日の達成 %lld / %lld	오늘 달성 %lld / %lld	Heute %lld / %lld erledigt	%lld / %lld terminées	%lld / %lld completadas	今日已完成 %lld / %lld
+questv2.summaryDone	Done %lld / %lld today	本日 %lld / %lld 達成	오늘 %lld / %lld 완료	Heute %lld / %lld fertig	%lld / %lld aujourd'hui	%lld / %lld hoy	今日 %lld/%lld
 ledgerv2.reason.welcome_gift	Welcome gift	ウェルカムギフト	환영 선물	Willkommensgeschenk	Cadeau de bienvenue	Regalo de bienvenida	初遇见面礼
 ledgerv2.reason.announcement_gift	Mailbox gift	お手紙ギフト	우편함 선물	Briefkasten-Geschenk	Cadeau du courrier	Regalo del buzón	信箱心意礼
 ledgerv2.reason.gacha_draw	Gacha mystery pull	ガチャ抽選	가챠 뽑기	Gacha-Zug	Tirage Gacha	Tirada Gacha	扭蛋盲盒抽取
 ledgerv2.reason.seasonal_event	Seasonal festival reward	季節イベント報酬	시즌 축제 보상	Festival-Belohnung	Récompense du festival	Recompensa del festival	极光节活动奖励
 ledgerv2.reason.gift_sticker_pack	Gifted sticker pack	フレンドへギフト	친구에게 스티커 선물	Stickerpaket verschenkt	Pack offert à un ami	Paquete regalado	赠送好友贴纸包
-gachav2.unlockedInventory	Unlocked in your Wardrobe & Cottage!	きせかえ＆小屋の持ち物に入ったよ！	옷장과 오두막 보관함에 추가됐어요!	Im Kleiderschrank & Iglu freigeschaltet!	Débloqué dans ta garde-robe et cabane !	¡Desbloqueado en tu armario y cabaña!	已同步解锁至企鹅衣橱与小屋库存！
+gachav2.unlockedInventory	Unlocked in Cottage & Journal!	小屋と手帳に解放されたよ！	오두막과 일기장에 잠금 해제!	In Hütte & Heft bereit!	Débloqué cabane & journal !	¡Listo en cabaña y diario!	已解锁至小屋与手账！

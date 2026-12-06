@@ -7,28 +7,29 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		BB0000000000000000000001 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000002 /* WidgetSnapshotStore.swift */; };
-		BB0000000000000000000003 /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000004 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		44D5365B64E34A9C55A68AB3 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */; };
+		744FBF41C6F6A5EFA5E9F66B /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5B233E181DC277370E12B905 /* PenguinCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		BB0000000000000000000005 /* PBXContainerItemProxy */ = {
+		C72A8971C4166C2867121B96 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = AA000000000000000000000B /* Project object */;
+			containerPortal = 6A52D40BF800F7BB5A203426 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = BB0000000000000000000006;
+			remoteGlobalIDString = 82DD074539636651B9D878A4;
 			remoteInfo = PeelPageWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		BB0000000000000000000007 /* Embed Foundation Extensions */ = {
+		2482C29FED97274B2F9C5B10 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				BB0000000000000000000003 /* PeelPageWidgets.appex in Embed Foundation Extensions */,
+				744FBF41C6F6A5EFA5E9F66B /* PeelPageWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -36,207 +37,212 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		AA0000000000000000000006 /* PenguinJournal.app */ = {
-			isa = PBXFileReference;
-			explicitFileType = wrapper.application;
-			includeInIndex = 0;
-			path = PenguinJournal.app;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		BB0000000000000000000004 /* PeelPageWidgets.appex */ = {
-			isa = PBXFileReference;
-			explicitFileType = "wrapper.app-extension";
-			includeInIndex = 0;
-			path = PeelPageWidgets.appex;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		BB0000000000000000000002 /* WidgetSnapshotStore.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = PenguinJournal/WidgetSnapshotStore.swift;
-			sourceTree = "<group>";
-		};
+		38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PeelPageWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7D9CFD7033549AE833F04328 /* PenguinCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PenguinCore; path = ../../Packages/PenguinCore; sourceTree = SOURCE_ROOT; };
+		EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PenguinJournal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		AA000000000000000000000E /* Exceptions for "PenguinJournal" folder in "PenguinJournal" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				PenguinJournal.entitlements,
-			);
-			target = AA0000000000000000000002 /* PenguinJournal */;
-		};
-		BB0000000000000000000008 /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */ = {
+		0FC7F707F260EC0E4025DF4D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
 				PeelPageWidgets.entitlements,
 			);
-			target = BB0000000000000000000006 /* PeelPageWidgets */;
+			target = 82DD074539636651B9D878A4 /* PeelPageWidgets */;
+		};
+		EFE7282E3FA122A4DDC28540 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				PenguinJournal.entitlements,
+			);
+			target = 433707805830CED9E1F8C09F /* PenguinJournal */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		AA0000000000000000000001 /* PenguinJournal */ = {
+		609A985301DE273FB6DB374A /* PeelPageWidgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				AA000000000000000000000E /* Exceptions for "PenguinJournal" folder in "PenguinJournal" target */,
+				0FC7F707F260EC0E4025DF4D /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
-			path = PenguinJournal;
-			sourceTree = "<group>";
-		};
-		BB0000000000000000000009 /* PeelPageWidgets */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				BB0000000000000000000008 /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */,
+			explicitFileTypes = {
+			};
+			explicitFolders = (
 			);
 			path = PeelPageWidgets;
+			sourceTree = "<group>";
+		};
+		950CC3FFFF891F34B243D25A /* PenguinJournal */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				EFE7282E3FA122A4DDC28540 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = PenguinJournal;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		AA0000000000000000000003 /* Frameworks */ = {
+		41B8113EA952502C65BA78B1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		BB0000000000000000000010 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
+				AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		AA0000000000000000000004 = {
+		2098ED19C514FA3DD6790A76 /* PenguinJournal */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000001 /* PenguinJournal */,
-				BB0000000000000000000009 /* PeelPageWidgets */,
-				BB0000000000000000000002 /* WidgetSnapshotStore.swift */,
-				AA0000000000000000000005 /* Products */,
+				F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */,
 			);
+			path = PenguinJournal;
 			sourceTree = "<group>";
 		};
-		AA0000000000000000000005 /* Products */ = {
+		4F796E23224683D960FE66CE /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000006 /* PenguinJournal.app */,
-				BB0000000000000000000004 /* PeelPageWidgets.appex */,
+				7D9CFD7033549AE833F04328 /* PenguinCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		64DEF7D600107F16FAF99283 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */,
+				EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C6F03A16B97748B873A9C66B = {
+			isa = PBXGroup;
+			children = (
+				4F796E23224683D960FE66CE /* Packages */,
+				609A985301DE273FB6DB374A /* PeelPageWidgets */,
+				2098ED19C514FA3DD6790A76 /* PenguinJournal */,
+				950CC3FFFF891F34B243D25A /* PenguinJournal */,
+				64DEF7D600107F16FAF99283 /* Products */,
+			);
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA0000000000000000000002 /* PenguinJournal */ = {
+		433707805830CED9E1F8C09F /* PenguinJournal */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "PenguinJournal" */;
+			buildConfigurationList = 669D401CF8F1C5520ACBD59C /* Build configuration list for PBXNativeTarget "PenguinJournal" */;
 			buildPhases = (
-				AA0000000000000000000008 /* Sources */,
-				AA0000000000000000000003 /* Frameworks */,
-				AA0000000000000000000009 /* Resources */,
-				BB0000000000000000000007 /* Embed Foundation Extensions */,
+				AF9DBE4463062CBE3B092DA5 /* Sources */,
+				15C38B9710DC56821D595BD2 /* Resources */,
+				41B8113EA952502C65BA78B1 /* Frameworks */,
+				2482C29FED97274B2F9C5B10 /* Embed Foundation Extensions */,
+				E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				BB0000000000000000000011 /* PBXTargetDependency */,
+				700B7180DBEDA39226C29912 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				AA0000000000000000000001 /* PenguinJournal */,
+				950CC3FFFF891F34B243D25A /* PenguinJournal */,
 			);
 			name = PenguinJournal;
 			packageProductDependencies = (
-				AA000000000000000000000A /* PenguinCore */,
+				5B233E181DC277370E12B905 /* PenguinCore */,
 			);
 			productName = PenguinJournal;
-			productReference = AA0000000000000000000006 /* PenguinJournal.app */;
+			productReference = EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */;
 			productType = "com.apple.product-type.application";
 		};
-		BB0000000000000000000006 /* PeelPageWidgets */ = {
+		82DD074539636651B9D878A4 /* PeelPageWidgets */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = BB0000000000000000000012 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */;
+			buildConfigurationList = 215F35C8AC8DF9B24CE2A2B0 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */;
 			buildPhases = (
-				BB0000000000000000000013 /* Sources */,
-				BB0000000000000000000010 /* Frameworks */,
-				BB0000000000000000000014 /* Resources */,
+				ED839053B7E8A701FE8C7491 /* Sources */,
+				5654E5F1126C45AF22BF6C20 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				BB0000000000000000000009 /* PeelPageWidgets */,
+				609A985301DE273FB6DB374A /* PeelPageWidgets */,
 			);
 			name = PeelPageWidgets;
 			packageProductDependencies = (
 			);
 			productName = PeelPageWidgets;
-			productReference = BB0000000000000000000004 /* PeelPageWidgets.appex */;
+			productReference = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		AA000000000000000000000B /* Project object */ = {
+		6A52D40BF800F7BB5A203426 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
-				BuildIndependentTargetsInParallel = 1;
+				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
-					AA0000000000000000000002 = {
-						CreatedOnToolsVersion = 16.0;
+					433707805830CED9E1F8C09F = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
 					};
-					BB0000000000000000000006 = {
-						CreatedOnToolsVersion = 16.0;
+					82DD074539636651B9D878A4 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
-			buildConfigurationList = AA000000000000000000000C /* Build configuration list for PBXProject "PenguinJournal" */;
+			buildConfigurationList = 81225E32D5E9EE9ABC52EBBC /* Build configuration list for PBXProject "PenguinJournal" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
-				Base,
+				"zh-Hans",
 				ja,
 				ko,
 				de,
 				fr,
 				es,
-				"zh-Hans",
+				Base,
 			);
-			mainGroup = AA0000000000000000000004;
+			mainGroup = C6F03A16B97748B873A9C66B;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				AA000000000000000000000D /* XCLocalSwiftPackageReference "PenguinCore" */,
+				820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "../../Packages/PenguinCore" */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = AA0000000000000000000005 /* Products */;
+			productRefGroup = 64DEF7D600107F16FAF99283 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA0000000000000000000002 /* PenguinJournal */,
-				BB0000000000000000000006 /* PeelPageWidgets */,
+				433707805830CED9E1F8C09F /* PenguinJournal */,
+				82DD074539636651B9D878A4 /* PeelPageWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		AA0000000000000000000009 /* Resources */ = {
+		15C38B9710DC56821D595BD2 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		BB0000000000000000000014 /* Resources */ = {
+		5654E5F1126C45AF22BF6C20 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -245,78 +251,226 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Configure Bundle Localizations";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nif [ -f \"$PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Delete :CFBundleAllowMixedLocalizations\" \"$PLIST\" 2>/dev/null || true\n  /usr/libexec/PlistBuddy -c \"Add :CFBundleAllowMixedLocalizations bool true\" \"$PLIST\"\n  /usr/libexec/PlistBuddy -c \"Delete :CFBundleLocalizations\" \"$PLIST\" 2>/dev/null || true\n  /usr/libexec/PlistBuddy -c \"Add :CFBundleLocalizations array\" \"$PLIST\"\n  for loc in en zh-Hans ja ko de fr es; do\n    /usr/libexec/PlistBuddy -c \"Add :CFBundleLocalizations: string $loc\" \"$PLIST\"\n  done\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
-		AA0000000000000000000008 /* Sources */ = {
+		AF9DBE4463062CBE3B092DA5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		BB0000000000000000000013 /* Sources */ = {
+		ED839053B7E8A701FE8C7491 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BB0000000000000000000001 /* WidgetSnapshotStore.swift in Sources */,
+				44D5365B64E34A9C55A68AB3 /* WidgetSnapshotStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		BB0000000000000000000011 /* PBXTargetDependency */ = {
+		700B7180DBEDA39226C29912 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = BB0000000000000000000006 /* PeelPageWidgets */;
-			targetProxy = BB0000000000000000000005 /* PBXContainerItemProxy */;
+			target = 82DD074539636651B9D878A4 /* PeelPageWidgets */;
+			targetProxy = C72A8971C4166C2867121B96 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		AA0000000000000000000010 /* Debug */ = {
+		61312AD790D3292E7F08AB02 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				COPY_PHASE_STRIP = NO;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_TESTABILITY = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				ONLY_ACTIVE_ARCH = YES;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
+				INFOPLIST_KEY_CFBundleLocalizations = (
+					en,
+					"zh-Hans",
+					ja,
+					ko,
+					de,
+					fr,
+					es,
+				);
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
-			name = Debug;
+			name = Release;
 		};
-		AA0000000000000000000011 /* Release */ = {
+		67853CFE84BE69834D169D48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
+				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
+				INFOPLIST_KEY_CFBundleLocalizations = (
+					en,
+					"zh-Hans",
+					ja,
+					ko,
+					de,
+					fr,
+					es,
+				);
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		788AE85A83ED2A747A96159E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
 				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
-				VALIDATE_PRODUCT = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
 		};
-		AA0000000000000000000012 /* Debug */ = {
+		A05812E3D989D73108E46282 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
 				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
+				INFOPLIST_KEY_CFBundleLocalizations = (
+					en,
+					"zh-Hans",
+					ja,
+					ko,
+					de,
+					fr,
+					es,
+				);
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
@@ -326,165 +480,172 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
-		AA0000000000000000000013 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
-				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		BB0000000000000000000015 /* Debug */ = {
+		B8558FC35CBFAB9FE8918C3D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
+				INFOPLIST_KEY_CFBundleLocalizations = (
+					en,
+					"zh-Hans",
+					ja,
+					ko,
+					de,
+					fr,
+					es,
+				);
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
-		BB0000000000000000000016 /* Release */ = {
+		E4950313E17BF0E1704F1C5D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				LD_RUNPATH_SEARCH_PATHS = (
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
+					"DEBUG=1",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 			};
-			name = Release;
+			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		BB0000000000000000000012 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */ = {
+		215F35C8AC8DF9B24CE2A2B0 /* Build configuration list for PBXNativeTarget "PeelPageWidgets" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BB0000000000000000000015 /* Debug */,
-				BB0000000000000000000016 /* Release */,
+				B8558FC35CBFAB9FE8918C3D /* Debug */,
+				61312AD790D3292E7F08AB02 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = Debug;
 		};
-		AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "PenguinJournal" */ = {
+		669D401CF8F1C5520ACBD59C /* Build configuration list for PBXNativeTarget "PenguinJournal" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				AA0000000000000000000012 /* Debug */,
-				AA0000000000000000000013 /* Release */,
+				A05812E3D989D73108E46282 /* Debug */,
+				67853CFE84BE69834D169D48 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = Debug;
 		};
-		AA000000000000000000000C /* Build configuration list for PBXProject "PenguinJournal" */ = {
+		81225E32D5E9EE9ABC52EBBC /* Build configuration list for PBXProject "PenguinJournal" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				AA0000000000000000000010 /* Debug */,
-				AA0000000000000000000011 /* Release */,
+				E4950313E17BF0E1704F1C5D /* Debug */,
+				788AE85A83ED2A747A96159E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		AA000000000000000000000D /* XCLocalSwiftPackageReference "PenguinCore" */ = {
+		820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "../../Packages/PenguinCore" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../Packages/PenguinCore;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		AA000000000000000000000A /* PenguinCore */ = {
+		5B233E181DC277370E12B905 /* PenguinCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = AA000000000000000000000D /* XCLocalSwiftPackageReference "PenguinCore" */;
 			productName = PenguinCore;
 		};
 /* End XCSwiftPackageProductDependency section */
-
 	};
-	rootObject = AA000000000000000000000B /* Project object */;
+	rootObject = 6A52D40BF800F7BB5A203426 /* Project object */;
 }

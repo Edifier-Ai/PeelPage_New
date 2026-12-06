@@ -25,6 +25,10 @@ enum KeychainTokenStore {
         write("", account: refreshAccount)
     }
 
+    private static func simDefaultsKey(for account: String) -> String {
+        "peel.sim.keychain.\(account)"
+    }
+
     private static func write(_ value: String, account: String) {
         lock.lock()
         if value.isEmpty {
@@ -40,15 +44,28 @@ enum KeychainTokenStore {
             kSecAttrAccount as String: account
         ]
         SecItemDelete(baseQuery as CFDictionary)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else {
+            #if targetEnvironment(simulator)
+            UserDefaults.standard.removeObject(forKey: simDefaultsKey(for: account))
+            #endif
+            return
+        }
 
         var addQuery = baseQuery
         addQuery[kSecValueData as String] = Data(value.utf8)
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(addQuery as CFDictionary, nil)
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement || status != errSecSuccess {
+            UserDefaults.standard.set(value, forKey: simDefaultsKey(for: account))
+        } else {
+            UserDefaults.standard.set(value, forKey: simDefaultsKey(for: account))
+        }
+        #else
         if status != errSecSuccess && status != errSecMissingEntitlement {
             // In-memory fallback already holds `value` cleanly for this session.
         }
+        #endif
     }
 
     private static func read(account: String) -> String {
@@ -70,6 +87,17 @@ enum KeychainTokenStore {
             lock.unlock()
             return str
         }
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement || status != errSecSuccess {
+            if let simStored = UserDefaults.standard.string(forKey: simDefaultsKey(for: account)),
+               !simStored.isEmpty {
+                lock.lock()
+                memoryFallback[account] = simStored
+                lock.unlock()
+                return simStored
+            }
+        }
+        #endif
         lock.lock()
         let fallback = memoryFallback[account] ?? ""
         lock.unlock()
@@ -216,11 +244,13 @@ final class CommerceProfile {
 
 @Model
 final class OwnedItemRecord {
+    var userId: String = ""
     var itemID: String = ""
     var quantity: Int = 0
     var updatedAt: Date = Date()
 
-    init(itemID: String, quantity: Int) {
+    init(itemID: String, quantity: Int, userId: String = "") {
+        self.userId = userId
         self.itemID = itemID
         self.quantity = quantity
     }
@@ -228,12 +258,14 @@ final class OwnedItemRecord {
 
 @Model
 final class OwnedPackRecord {
+    var userId: String = ""
     var packID: String = ""
     var acquiredVia: String = ""
     var paidFish: Int = 0
     var acquiredAt: Date = Date()
 
-    init(packID: String, acquiredVia: String, paidFish: Int) {
+    init(packID: String, acquiredVia: String, paidFish: Int, userId: String = "") {
+        self.userId = userId
         self.packID = packID
         self.acquiredVia = acquiredVia
         self.paidFish = paidFish
@@ -242,6 +274,7 @@ final class OwnedPackRecord {
 
 @Model
 final class FishLedgerRecord {
+    var userId: String = ""
     var idempotencyKey: String = ""
     var delta: Int = 0
     var balanceAfter: Int = 0
@@ -251,7 +284,8 @@ final class FishLedgerRecord {
     var createdAt: Date = Date()
     var remoteSynced: Bool = true
 
-    init(grant: FishGrant, balanceAfter: Int, remoteSynced: Bool) {
+    init(grant: FishGrant, balanceAfter: Int, remoteSynced: Bool, userId: String = "") {
+        self.userId = userId
         self.idempotencyKey = grant.idempotencyKey
         self.delta = grant.delta
         self.balanceAfter = balanceAfter

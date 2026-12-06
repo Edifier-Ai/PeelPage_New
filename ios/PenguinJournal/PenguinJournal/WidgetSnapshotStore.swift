@@ -99,6 +99,29 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? "en"
     }
 
+    static var empty: WidgetSnapshot {
+        let today = WidgetSnapshotStore.dayKey(for: Date())
+        let sys = Locale.current.language.languageCode?.identifier.lowercased() ?? "en"
+        let code = sys.hasPrefix("zh") ? "zh" : String(sys.prefix(2))
+        return WidgetSnapshot(
+            version: 2,
+            updatedAt: Date(),
+            penguinName: "Pip",
+            penguinMood: "calm",
+            penguinLevel: 1,
+            hunger: 85,
+            fishBalance: 0,
+            wroteToday: false,
+            streakDays: 0,
+            petCountToday: 0,
+            lastPetDay: today,
+            weekMoods: [],
+            memoryLine: "",
+            quietMode: false,
+            languageCode: code
+        )
+    }
+
     static var placeholder: WidgetSnapshot {
         let today = WidgetSnapshotStore.dayKey(for: Date())
         let labels = ["M", "T", "W", "T", "F", "S", "S"]
@@ -182,7 +205,7 @@ enum WidgetSnapshotStore {
             return decoded
         }
 
-        return .placeholder
+        return .empty
     }
 
     static func save(_ snapshot: WidgetSnapshot) {

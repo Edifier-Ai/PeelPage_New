@@ -23,6 +23,7 @@ private struct CalendarDaySlot: Identifiable, Hashable {
 struct CalendarScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \JournalEntry.entryDateKey) private var entries: [JournalEntry]
     var open: (UUID) -> Void
@@ -87,16 +88,10 @@ struct CalendarScreen: View {
 
                             plannerGrid
                                 .padding(.horizontal, 16)
-
-                            if monthEntries.isEmpty {
-                                emptyMonthSlip
-                                    .padding(.horizontal, 16)
-                                    .padding(.top, 4)
-                            }
                         }
-                        .padding(.top, isPad ? 28 : 8)
+                        .padding(.top, isPad ? 24 : 6)
 
-                        Spacer(minLength: 10)
+                        Spacer(minLength: 6)
 
                         woodenDeskShowcase
                     }
@@ -105,6 +100,7 @@ struct CalendarScreen: View {
             }
         }
         .task(id: entries.count) {
+            JournalStore.purgeExpiredSoftDeletedEntries(in: context)
             _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
         }
         .onChange(of: app.isLocked) { _, locked in
@@ -241,20 +237,26 @@ struct CalendarScreen: View {
         }
     }
 
+    private var cellRowHeight: CGFloat {
+        let rows = max(1, daySlots.count / 7)
+        return rows >= 6 ? 52 : 58
+    }
+
     @ViewBuilder
     private func dayCell(_ slot: CalendarDaySlot) -> some View {
+        let rowHeight = cellRowHeight
         if !slot.isCurrentMonth {
             VStack(alignment: .trailing, spacing: 0) {
                 Text("\(slot.dayNumber)")
                     .font(PeelTypography.body(size: 11, weight: .regular).monospacedDigit())
-                    .foregroundStyle(Palette.inkTertiary.opacity(0.45))
+                    .foregroundStyle(colorScheme == .dark ? Palette.inkSecondary.opacity(0.45) : Palette.inkTertiary.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 4)
                     .padding(.trailing, 5)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 64)
+            .frame(height: rowHeight)
             .accessibilityHidden(true)
         } else {
             let dayEntries = records(on: slot.dateKey)
@@ -290,16 +292,16 @@ struct CalendarScreen: View {
                     if slot.isToday {
                         HandDrawnCoralCircle()
                             .stroke(
-                                Palette.coral.opacity(0.88),
-                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+                                Palette.coral.opacity(0.90),
+                                style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round)
                             )
-                            .padding(.horizontal, -3)
-                            .padding(.vertical, -2)
+                            .padding(3.5)
                             .allowsHitTesting(false)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 64)
+                .frame(height: rowHeight)
+                .clipped()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -308,9 +310,17 @@ struct CalendarScreen: View {
     }
 
     private func dayNumberColor(slot: CalendarDaySlot, hasEntry: Bool) -> Color {
-        if slot.isToday { return Palette.ink }
-        if slot.isFuture { return Palette.inkTertiary.opacity(0.68) }
-        return hasEntry ? Palette.ink : Palette.inkSecondary.opacity(0.78)
+        if slot.isToday || hasEntry {
+            return Palette.ink
+        }
+        if slot.isFuture {
+            return colorScheme == .dark
+                ? Color(red: 0.67, green: 0.63, blue: 0.59)
+                : Color(red: 0.44, green: 0.40, blue: 0.37)
+        }
+        return colorScheme == .dark
+            ? Color(red: 0.77, green: 0.73, blue: 0.69)
+            : Palette.inkSecondary
     }
 
     private func triggerDayTap(_ dateKey: String) {
@@ -394,65 +404,68 @@ struct CalendarScreen: View {
         }
     }
 
-    // MARK: - Empty Month Slip
-
-    private var emptyMonthSlip: some View {
-        let isFutureMonth = monthKey > DateKeys.month(fromDayKey: todayKey)
-        return DeckledPaperCard(
-            fill: Palette.surface,
-            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
-            grainOpacity: 0.04,
-            seed: 29
-        ) {
-            HStack(spacing: 12) {
-                StickerImageView(asset: .emptyJournal, size: CGSize(width: 44, height: 44), tiltDegrees: -4)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.text("journal.cal.emptyTitle"))
-                        .font(PeelTypography.cardTitle)
-                        .foregroundStyle(Palette.ink)
-                    Text(app.text(isFutureMonth ? "calendar.futureDayNotice" : "cal.empty"))
-                        .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
-                }
-                Spacer(minLength: 4)
-                if !isFutureMonth {
-                    StitchedPillButton(app.text("cal.write"), role: .sage, compact: true) {
-                        open(JournalStore.createToday(in: context))
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Wooden Desk Strip Showcase (Mood Jar + Paperclip Mood Report)
 
     private var woodenDeskShowcase: some View {
-        ZStack(alignment: .bottom) {
-            woodenDeskPlank
+        let isFutureMonth = monthKey > DateKeys.month(fromDayKey: todayKey)
+        return VStack(spacing: 4) {
+            if monthEntries.isEmpty {
+                HStack(spacing: 8) {
+                    Text(app.text(isFutureMonth ? "calendar.futureDayNotice" : "journal.cal.emptyTitle"))
+                        .font(PeelTypography.body(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
-            HStack(alignment: .bottom, spacing: 18) {
-                moodJarDeskButton
-                    .flightAnchor(.moodJar)
-
-                Spacer(minLength: 8)
-
-                moodReportDeskButton
+                    if !isFutureMonth {
+                        Button {
+                            PeelHaptics.soft(quietMode: quietMode)
+                            open(JournalStore.createToday(in: context))
+                        } label: {
+                            Text(app.text("cal.write"))
+                                .font(PeelTypography.body(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.stickerWhite)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(Palette.waxSage, in: Capsule())
+                        }
+                        .buttonStyle(StickerPressStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 22)
-            .padding(.bottom, 10)
+
+            ZStack(alignment: .bottom) {
+                woodenDeskPlank
+
+                HStack(alignment: .bottom, spacing: 18) {
+                    moodJarDeskButton
+                        .flightAnchor(.moodJar)
+
+                    Spacer(minLength: 8)
+
+                    moodReportDeskButton
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 10)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 
     private var woodenDeskPlank: some View {
         Color.clear
-            .frame(height: 68)
+            .frame(height: 64)
             .overlay {
                 if let floorImage = UIImage(named: "scene_floor_oak") {
                     Image(uiImage: floorImage)
                         .resizable()
                         .scaledToFill()
+                        .brightness(colorScheme == .dark ? -0.26 : 0)
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.72, green: 0.63, blue: 0.54) : .white)
                 } else {
                     LinearGradient(
                         colors: [Palette.woodWarm, Palette.woodWarm.opacity(0.86)],
@@ -497,20 +510,22 @@ struct CalendarScreen: View {
                             Image(uiImage: jarImage)
                                 .resizable()
                                 .scaledToFit()
+                                .brightness(colorScheme == .dark ? -0.10 : 0)
+                                .colorMultiply(colorScheme == .dark ? Color(red: 0.88, green: 0.84, blue: 0.80) : .white)
                         } else {
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
                                 .strokeBorder(Palette.stitchLine, lineWidth: 2)
                                 .background(Palette.glacierSoft.opacity(0.25), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         }
                     }
-                    .frame(width: 102, height: 144)
+                    .frame(width: 98, height: 136)
                 }
 
                 // Hanging kraft paper tag tied to the jar's twine collar
                 jarHangingTag
-                    .offset(x: 20, y: 24)
+                    .offset(x: 22, y: 22)
             }
-            .padding(.trailing, 18)
+            .padding(.trailing, 20)
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle())
@@ -547,6 +562,12 @@ struct CalendarScreen: View {
         .allowsHitTesting(false)
     }
 
+    private var jarTagMonthLabel: String {
+        let abbreviated = month.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: app.languageCode)))
+        let tag = app.format("cal.jarTag", monthShortName)
+        return tag.count > 10 ? app.format("cal.jarTag", abbreviated) : tag
+    }
+
     private var jarHangingTag: some View {
         VStack(spacing: 2) {
             Circle()
@@ -554,16 +575,17 @@ struct CalendarScreen: View {
                 .background(Circle().fill(Palette.paperCream))
                 .frame(width: 6, height: 6)
 
-            Text(app.format("cal.jarTag", monthShortName))
-                .font(PeelTypography.handwritten(size: 12.5, relativeTo: .caption, uiStyle: .caption1, fallbackWeight: .semibold))
+            Text(jarTagMonthLabel)
+                .font(PeelTypography.handwritten(size: 12, relativeTo: .caption, uiStyle: .caption1, fallbackWeight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.72)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 6)
-        .frame(width: 54)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(minWidth: 56, maxWidth: 72)
+        .fixedSize(horizontal: true, vertical: false)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Palette.kraft)
@@ -573,15 +595,30 @@ struct CalendarScreen: View {
                 .strokeBorder(Palette.woodDark.opacity(0.65), lineWidth: 1)
         )
         .shadow(color: Palette.shadow.opacity(0.18), radius: 3, x: 0, y: 2)
-        .rotationEffect(.degrees(22))
+        .rotationEffect(.degrees(18))
         .allowsHitTesting(false)
     }
 
     private var moodReportDeskButton: some View {
         let count = monthEntries.count
-        let caption = count > 0
-            ? app.format("cal.reportSummary", count)
-            : app.text("journal.report.title")
+        let caption: String = {
+            guard count > 0 else { return app.text("journal.report.title") }
+            if count == 1 {
+                let oneKey = "cal.reportSummaryOne"
+                let localized = app.text(oneKey)
+                if localized != oneKey { return localized }
+                switch app.languageCode {
+                case "zh": return "情绪报告 · 1天"
+                case "ja": return "気分レポート · 1日"
+                case "ko": return "기분 리포트 · 1일"
+                case "de": return "Stimmungsbericht · 1 Tag"
+                case "fr": return "Bilan · 1 jour"
+                case "es": return "Informe · 1 día"
+                default: return "Mood Report · 1 day"
+                }
+            }
+            return app.format("cal.reportSummary", count)
+        }()
 
         return Button {
             PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
@@ -599,6 +636,8 @@ struct CalendarScreen: View {
                         Image(uiImage: reportCard)
                             .resizable()
                             .scaledToFit()
+                            .brightness(colorScheme == .dark ? -0.20 : 0)
+                            .colorMultiply(colorScheme == .dark ? Color(red: 0.79, green: 0.74, blue: 0.67) : .white)
                     } else {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Palette.paperCream)
@@ -608,7 +647,7 @@ struct CalendarScreen: View {
                             )
                     }
                 }
-                .frame(width: 138, height: 136)
+                .frame(width: 132, height: 130)
                 .shadow(color: Palette.shadow.opacity(0.16), radius: 5, x: 0, y: 3)
 
                 // Crisp caption pill anchored cleanly on the tabletop card's lower margin
@@ -621,7 +660,7 @@ struct CalendarScreen: View {
                     .padding(.vertical, 3)
                     .background(Palette.paperCream.opacity(0.94), in: Capsule())
                     .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.7))
-                    .offset(x: -3, y: -15)
+                    .offset(x: -3, y: -14)
                     .rotationEffect(.degrees(2.2))
             }
             .contentShape(Rectangle())
@@ -895,17 +934,17 @@ private struct DottedPlannerGridLines: Shape {
 private struct HandDrawnCoralCircle: Shape {
     func path(in rect: CGRect) -> Path {
         let cx = rect.midX
-        let cy = rect.midY + 1
-        let rx = rect.width * 0.53
-        let ry = rect.height * 0.51
+        let cy = rect.midY
+        let rx = rect.width * 0.44
+        let ry = rect.height * 0.44
         let steps = 42
 
         var path = Path()
-        // Slightly over-drawn (0 to 2.12*pi) organic hand-sketched pencil loop
+        // Slightly over-drawn (0 to 2.10*pi) organic hand-sketched pencil loop, strictly bounded inside cell
         for i in 0...steps {
             let t = Double(i) / Double(steps)
             let theta = -0.35 + t * (.pi * 2.10)
-            let wobble = 1.0 + 0.032 * sin(theta * 3.0 + 0.6) + 0.020 * cos(theta * 5.0)
+            let wobble = 1.0 + 0.028 * sin(theta * 3.0 + 0.6) + 0.018 * cos(theta * 5.0)
             let x = cx + cos(theta) * rx * CGFloat(wobble)
             let y = cy + sin(theta) * ry * CGFloat(wobble)
             let point = CGPoint(x: x, y: y)
@@ -1492,6 +1531,7 @@ struct JarRepresentable: UIViewRepresentable {
         scene.backgroundColor = .clear
         scene.physicsWorld.speed = 0
         scene.onTapEntry = onTapEntry
+        scene.onAutoSettle = onSettle
         scene.syncItems(items)
         view.presentScene(scene)
         context.coordinator.scene = scene
@@ -1501,8 +1541,15 @@ struct JarRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: SKView, context: Context) {
         guard let scene = uiView.scene as? JarScene else { return }
-        scene.isPaused = isEditorOpen
+        if isEditorOpen {
+            scene.isPaused = true
+            uiView.isPaused = true
+        } else if !scene.isAutoSettledPaused {
+            scene.isPaused = false
+            uiView.isPaused = false
+        }
         scene.onTapEntry = onTapEntry
+        scene.onAutoSettle = onSettle
         scene.syncItems(items)
 
         if !allowDeviceTilt {
@@ -1510,9 +1557,18 @@ struct JarRepresentable: UIViewRepresentable {
             scene.physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
         } else if motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive {
             motion.deviceMotionUpdateInterval = 1.0 / 30
-            motion.startDeviceMotionUpdates(to: .main) { data, _ in
+            motion.startDeviceMotionUpdates(to: .main) { [weak coordinator = context.coordinator] data, _ in
                 guard let gravity = data?.gravity else { return }
-                scene.physicsWorld.gravity = CGVector(dx: gravity.x * 9.8, dy: gravity.y * 9.8)
+                let target = CGVector(dx: gravity.x * 9.8, dy: gravity.y * 9.8)
+                let prev = coordinator?.lastGravity ?? CGVector(dx: 0, dy: -6.5)
+                let delta = hypot(target.dx - prev.dx, target.dy - prev.dy)
+                if delta > 0.35 {
+                    coordinator?.lastGravity = target
+                    scene.physicsWorld.gravity = target
+                    scene.wakeFromRest(jolt: delta > 1.8)
+                } else if !scene.isAutoSettledPaused {
+                    scene.physicsWorld.gravity = target
+                }
             }
         }
         context.coordinator.scene = scene
@@ -1529,14 +1585,19 @@ struct JarRepresentable: UIViewRepresentable {
     final class Coordinator {
         var scene: JarScene?
         var onSettle: (([JarPiece]) -> Void)?
+        var lastGravity = CGVector(dx: 0, dy: -6.5)
     }
 }
 
 final class JarScene: SKScene {
     var onTapEntry: ((UUID) -> Void)?
+    var onAutoSettle: (([JarPiece]) -> Void)?
+    private(set) var isAutoSettledPaused = false
 
     private var pendingItems: [JarPiece] = []
     private var spawnedSignature: String = ""
+    private var settledDuration: TimeInterval = 0
+    private var lastFrameTimestamp: TimeInterval = 0
 
     private var currentSpriteSide: CGFloat {
         min(58, max(40, size.width * 0.225))
@@ -1573,21 +1634,68 @@ final class JarScene: SKScene {
             spawnAndEnablePhysics(pendingItems)
         } else if !children.isEmpty {
             clampExistingNodesInsideJar()
+            wakeFromRest(jolt: false)
+        }
+    }
+
+    override func update(_ currentTime: TimeInterval) {
+        super.update(currentTime)
+        guard hasValidJarBounds, physicsWorld.speed > 0 else { return }
+        let dt = lastFrameTimestamp > 0 ? min(0.1, max(0, currentTime - lastFrameTimestamp)) : 0
+        lastFrameTimestamp = currentTime
+
+        let bodies = children.compactMap(\.physicsBody)
+        guard !bodies.isEmpty else { return }
+        let allQuiet = bodies.allSatisfy { body in
+            hypot(body.velocity.dx, body.velocity.dy) < 8.5 && abs(body.angularVelocity) < 0.35
+        }
+        if allQuiet {
+            settledDuration += dt
+            if settledDuration >= 0.80 {
+                settledDuration = 0
+                isAutoSettledPaused = true
+                onAutoSettle?(settled())
+                isPaused = true
+                view?.isPaused = true
+            }
+        } else {
+            settledDuration = 0
+        }
+    }
+
+    func wakeFromRest(jolt: Bool) {
+        settledDuration = 0
+        lastFrameTimestamp = 0
+        isAutoSettledPaused = false
+        isPaused = false
+        view?.isPaused = false
+        if hasValidJarBounds {
             physicsWorld.speed = 1
+        }
+        if jolt {
+            for node in children {
+                node.physicsBody?.applyImpulse(CGVector(
+                    dx: CGFloat.random(in: -3.5...3.5),
+                    dy: CGFloat.random(in: 1.5...5.5)
+                ))
+            }
         }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        wakeFromRest(jolt: false)
         guard let touch = touches.first else { return }
         let location = touch.location(in: self)
         for node in nodes(at: location) {
             if let name = node.name,
                let idString = name.split(separator: "|", maxSplits: 1).first,
                let uuid = UUID(uuidString: String(idString)) {
+                node.physicsBody?.applyImpulse(CGVector(dx: CGFloat.random(in: -2.0...2.0), dy: 4.0))
                 onTapEntry?(uuid)
                 return
             }
         }
+        wakeFromRest(jolt: true)
     }
 
     private var wallInteriorRect: CGRect {
@@ -1698,7 +1806,7 @@ final class JarScene: SKScene {
         }
 
         spawnedSignature = items.map { "\($0.id):\($0.stickerID)" }.joined(separator: ",")
-        physicsWorld.speed = 1
+        wakeFromRest(jolt: false)
     }
 
     func settled() -> [JarPiece] {

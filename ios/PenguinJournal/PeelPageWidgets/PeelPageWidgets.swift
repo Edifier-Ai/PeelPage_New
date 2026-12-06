@@ -268,114 +268,254 @@ private enum WidgetCopy {
     }
 }
 
-// MARK: - Crisp Custom Vector Penguin & Mood Badges (Zero System Emoji)
+// MARK: - Signature Soft Periwinkle-Lavender Mochi Penguin & Hand-Drawn Mood Stamps
+
+private enum WidgetMochiPalette {
+    static let outlineInk = Color(.sRGB, red: 94.0 / 255.0, green: 79.0 / 255.0, blue: 75.0 / 255.0, opacity: 1.0)
+    static let innerDivider = Color(.sRGB, red: 122.0 / 255.0, green: 107.0 / 255.0, blue: 102.0 / 255.0, opacity: 0.72)
+    static let eyeEspresso = Color(.sRGB, red: 72.0 / 255.0, green: 56.0 / 255.0, blue: 51.0 / 255.0, opacity: 1.0)
+    static let catchlight = Color(.sRGB, red: 1.0, green: 0.99, blue: 0.965, opacity: 0.96)
+
+    // Signature PeelPage Mochi periwinkle-lavender coat (#BEB8D1 -> #A099B6) & cream belly (#FBF8F0)
+    static let coatTop = Color(.sRGB, red: 190.0 / 255.0, green: 184.0 / 255.0, blue: 209.0 / 255.0, opacity: 1.0)
+    static let coatMid = Color(.sRGB, red: 179.0 / 255.0, green: 173.0 / 255.0, blue: 198.0 / 255.0, opacity: 1.0)
+    static let coatHip = Color(.sRGB, red: 160.0 / 255.0, green: 153.0 / 255.0, blue: 182.0 / 255.0, opacity: 1.0)
+    static let crownHighlight = Color(.sRGB, red: 224.0 / 255.0, green: 219.0 / 255.0, blue: 240.0 / 255.0, opacity: 0.88)
+    static let bellyCream = Color(.sRGB, red: 251.0 / 255.0, green: 248.0 / 255.0, blue: 240.0 / 255.0, opacity: 1.0)
+
+    static let beakGold = Color(.sRGB, red: 246.0 / 255.0, green: 202.0 / 255.0, blue: 143.0 / 255.0, opacity: 1.0)
+    static let mouthCoral = Color(.sRGB, red: 210.0 / 255.0, green: 128.0 / 255.0, blue: 118.0 / 255.0, opacity: 1.0)
+    static let blushRose = Color(.sRGB, red: 244.0 / 255.0, green: 160.0 / 255.0, blue: 156.0 / 255.0, opacity: 1.0)
+
+    static let scarfSage = Color(.sRGB, red: 142.0 / 255.0, green: 172.0 / 255.0, blue: 144.0 / 255.0, opacity: 1.0)
+    static let scarfCoral = Color(.sRGB, red: 226.0 / 255.0, green: 138.0 / 255.0, blue: 124.0 / 255.0, opacity: 1.0)
+    static let scarfRib = Color(.sRGB, red: 248.0 / 255.0, green: 242.0 / 255.0, blue: 228.0 / 255.0, opacity: 0.65)
+    static let stickerBacking = Color(.sRGB, red: 0.992, green: 0.984, blue: 0.965, opacity: 1.0)
+    static let stickerRim = Color(.sRGB, red: 0.84, green: 0.79, blue: 0.71, opacity: 1.0)
+}
 
 private struct WidgetPenguinBadge: View {
     let mood: String
     var size: CGFloat = 38
-
-    private let headSlate = Color(red: 0.224, green: 0.239, blue: 0.282)
-    private let faceCream = Color(red: 0.988, green: 0.976, blue: 0.949)
-    private let eyeInk = Color(red: 0.149, green: 0.125, blue: 0.106)
-    private let beakAmber = Color(red: 0.933, green: 0.624, blue: 0.235)
-    private let blushCoral = Color(red: 0.925, green: 0.569, blue: 0.549)
-    private let scarfSage = Color(red: 0.443, green: 0.627, blue: 0.514)
-    private let stickerBacking = Color(red: 0.992, green: 0.984, blue: 0.965)
 
     var body: some View {
         Canvas { context, canvasSize in
             let w = canvasSize.width
             let h = canvasSize.height
             let cx = w * 0.5
-            let cy = h * 0.5
-
-            // Die-cut warm sticker backing
-            let bgRect = CGRect(x: w * 0.04, y: h * 0.04, width: w * 0.92, height: h * 0.92)
-            context.fill(Path(ellipseIn: bgRect), with: .color(stickerBacking))
-
-            // Penguin plump head dome
-            let headRect = CGRect(x: w * 0.14, y: h * 0.12, width: w * 0.72, height: h * 0.68)
-            context.fill(Path(ellipseIn: headRect), with: .color(headSlate))
-
-            // Warm ivory facial mask (two soft overlapping cheeks + brow)
-            let leftMask = CGRect(x: w * 0.23, y: h * 0.28, width: w * 0.32, height: h * 0.44)
-            let rightMask = CGRect(x: w * 0.45, y: h * 0.28, width: w * 0.32, height: h * 0.44)
-            let centerMask = CGRect(x: w * 0.30, y: h * 0.34, width: w * 0.40, height: h * 0.39)
-            context.fill(Path(ellipseIn: leftMask), with: .color(faceCream))
-            context.fill(Path(ellipseIn: rightMask), with: .color(faceCream))
-            context.fill(Path(ellipseIn: centerMask), with: .color(faceCream))
-
-            // Rosy cheek blush
-            let blushL = CGRect(x: w * 0.24, y: h * 0.50, width: w * 0.12, height: h * 0.075)
-            let blushR = CGRect(x: w * 0.64, y: h * 0.50, width: w * 0.12, height: h * 0.075)
-            context.fill(Path(ellipseIn: blushL), with: .color(blushCoral.opacity(0.62)))
-            context.fill(Path(ellipseIn: blushR), with: .color(blushCoral.opacity(0.62)))
-
-            // Expressive eyes in constant dark penguinEyeInk
             let lower = mood.lowercased()
-            let eyeY = h * 0.44
-            let leftEyeX = w * 0.36
-            let rightEyeX = w * 0.64
+            let strokeW = max(1.1, w * 0.036)
+            let thinW = max(0.8, w * 0.022)
+
+            // 1. Die-cut warm cream sticker medallion backing
+            let bgRect = CGRect(x: w * 0.03, y: h * 0.03, width: w * 0.94, height: h * 0.94)
+            context.fill(Path(ellipseIn: bgRect), with: .color(WidgetMochiPalette.stickerBacking))
+
+            // 2. Stubby outspread baby flippers in soft periwinkle-lavender coat
+            for sgn: CGFloat in [-1.0, 1.0] {
+                var wing = Path()
+                wing.move(to: CGPoint(x: cx + sgn * w * 0.25, y: h * 0.47))
+                wing.addQuadCurve(
+                    to: CGPoint(x: cx + sgn * w * 0.41, y: h * 0.63),
+                    control: CGPoint(x: cx + sgn * w * 0.42, y: h * 0.50)
+                )
+                wing.addQuadCurve(
+                    to: CGPoint(x: cx + sgn * w * 0.26, y: h * 0.67),
+                    control: CGPoint(x: cx + sgn * w * 0.36, y: h * 0.71)
+                )
+                wing.closeSubpath()
+                context.fill(wing, with: .color(WidgetMochiPalette.coatMid))
+                context.stroke(
+                    wing,
+                    with: .color(WidgetMochiPalette.outlineInk),
+                    style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round)
+                )
+            }
+
+            // 3. One-piece plump baby-schema Mochi coat (#BEB8D1 -> #A099B6)
+            var coat = Path()
+            coat.move(to: CGPoint(x: cx, y: h * 0.13))
+            coat.addCurve(
+                to: CGPoint(x: cx + w * 0.31, y: h * 0.42),
+                control1: CGPoint(x: cx + w * 0.21, y: h * 0.13),
+                control2: CGPoint(x: cx + w * 0.30, y: h * 0.26)
+            )
+            coat.addCurve(
+                to: CGPoint(x: cx, y: h * 0.86),
+                control1: CGPoint(x: cx + w * 0.34, y: h * 0.67),
+                control2: CGPoint(x: cx + w * 0.24, y: h * 0.86)
+            )
+            coat.addCurve(
+                to: CGPoint(x: cx - w * 0.31, y: h * 0.42),
+                control1: CGPoint(x: cx - w * 0.24, y: h * 0.86),
+                control2: CGPoint(x: cx - w * 0.34, y: h * 0.67)
+            )
+            coat.addCurve(
+                to: CGPoint(x: cx, y: h * 0.13),
+                control1: CGPoint(x: cx - w * 0.30, y: h * 0.26),
+                control2: CGPoint(x: cx - w * 0.21, y: h * 0.13)
+            )
+            coat.closeSubpath()
+
+            context.fill(
+                coat,
+                with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: WidgetMochiPalette.coatTop, location: 0.0),
+                        .init(color: WidgetMochiPalette.coatMid, location: 0.58),
+                        .init(color: WidgetMochiPalette.coatHip, location: 1.0)
+                    ]),
+                    startPoint: CGPoint(x: cx, y: h * 0.13),
+                    endPoint: CGPoint(x: cx, y: h * 0.86)
+                )
+            )
+
+            // Pale-lilac forehead shine arc
+            var shine = Path()
+            shine.move(to: CGPoint(x: cx - w * 0.20, y: h * 0.27))
+            shine.addQuadCurve(
+                to: CGPoint(x: cx - w * 0.05, y: h * 0.17),
+                control: CGPoint(x: cx - w * 0.15, y: h * 0.19)
+            )
+            context.stroke(
+                shine,
+                with: .color(WidgetMochiPalette.crownHighlight),
+                style: StrokeStyle(lineWidth: max(1.2, w * 0.038), lineCap: .round)
+            )
+
+            // 4. Airy widow's-peak cream facial mask + round tummy (#FBF8F0)
+            var belly = Path()
+            belly.move(to: CGPoint(x: cx, y: h * 0.36))
+            belly.addCurve(
+                to: CGPoint(x: cx + w * 0.23, y: h * 0.44),
+                control1: CGPoint(x: cx + w * 0.05, y: h * 0.24),
+                control2: CGPoint(x: cx + w * 0.25, y: h * 0.25)
+            )
+            belly.addCurve(
+                to: CGPoint(x: cx, y: h * 0.84),
+                control1: CGPoint(x: cx + w * 0.25, y: h * 0.66),
+                control2: CGPoint(x: cx + w * 0.18, y: h * 0.84)
+            )
+            belly.addCurve(
+                to: CGPoint(x: cx - w * 0.23, y: h * 0.44),
+                control1: CGPoint(x: cx - w * 0.18, y: h * 0.84),
+                control2: CGPoint(x: cx - w * 0.25, y: h * 0.66)
+            )
+            belly.addCurve(
+                to: CGPoint(x: cx, y: h * 0.36),
+                control1: CGPoint(x: cx - w * 0.25, y: h * 0.25),
+                control2: CGPoint(x: cx - w * 0.05, y: h * 0.24)
+            )
+            belly.closeSubpath()
+
+            context.fill(belly, with: .color(WidgetMochiPalette.bellyCream))
+            context.stroke(
+                belly,
+                with: .color(WidgetMochiPalette.innerDivider),
+                style: StrokeStyle(lineWidth: thinW, lineCap: .round, lineJoin: .round)
+            )
+            context.stroke(
+                coat,
+                with: .color(WidgetMochiPalette.outlineInk),
+                style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round)
+            )
+
+            // 5. Soft rosy-peach cheek blush
+            let blushL = CGRect(x: cx - w * 0.22, y: h * 0.44, width: w * 0.11, height: h * 0.065)
+            let blushR = CGRect(x: cx + w * 0.11, y: h * 0.44, width: w * 0.11, height: h * 0.065)
+            context.fill(Path(ellipseIn: blushL), with: .color(WidgetMochiPalette.blushRose.opacity(0.66)))
+            context.fill(Path(ellipseIn: blushR), with: .color(WidgetMochiPalette.blushRose.opacity(0.66)))
+
+            // 6. Kawaii eyes
+            let eyeY = h * 0.385
+            let leftEyeX = cx - w * 0.125
+            let rightEyeX = cx + w * 0.125
 
             if lower.contains("happy") || lower.contains("cozy") {
                 for ex in [leftEyeX, rightEyeX] {
                     var arc = Path()
-                    arc.move(to: CGPoint(x: ex - w * 0.055, y: eyeY + h * 0.015))
+                    arc.move(to: CGPoint(x: ex - w * 0.048, y: eyeY + h * 0.014))
                     arc.addQuadCurve(
-                        to: CGPoint(x: ex + w * 0.055, y: eyeY + h * 0.015),
-                        control: CGPoint(x: ex, y: eyeY - h * 0.055)
+                        to: CGPoint(x: ex + w * 0.048, y: eyeY + h * 0.014),
+                        control: CGPoint(x: ex, y: eyeY - h * 0.048)
                     )
                     context.stroke(
                         arc,
-                        with: .color(eyeInk),
-                        style: StrokeStyle(lineWidth: max(1.6, w * 0.048), lineCap: .round)
+                        with: .color(WidgetMochiPalette.outlineInk),
+                        style: StrokeStyle(lineWidth: max(1.3, w * 0.040), lineCap: .round)
                     )
                 }
             } else if lower.contains("sleep") {
                 for ex in [leftEyeX, rightEyeX] {
                     var lid = Path()
-                    lid.move(to: CGPoint(x: ex - w * 0.055, y: eyeY))
+                    lid.move(to: CGPoint(x: ex - w * 0.046, y: eyeY))
                     lid.addQuadCurve(
-                        to: CGPoint(x: ex + w * 0.055, y: eyeY),
-                        control: CGPoint(x: ex, y: eyeY + h * 0.045)
+                        to: CGPoint(x: ex + w * 0.046, y: eyeY),
+                        control: CGPoint(x: ex, y: eyeY + h * 0.038)
                     )
                     context.stroke(
                         lid,
-                        with: .color(eyeInk),
-                        style: StrokeStyle(lineWidth: max(1.5, w * 0.045), lineCap: .round)
+                        with: .color(WidgetMochiPalette.outlineInk),
+                        style: StrokeStyle(lineWidth: max(1.2, w * 0.038), lineCap: .round)
                     )
                 }
             } else {
-                let r = max(2.0, w * 0.052)
+                let rx = max(1.6, w * 0.038)
+                let ry = max(1.9, h * 0.046)
                 for ex in [leftEyeX, rightEyeX] {
-                    let eyeRect = CGRect(x: ex - r, y: eyeY - r, width: r * 2, height: r * 2)
-                    context.fill(Path(ellipseIn: eyeRect), with: .color(eyeInk))
-                    let glint = CGRect(x: ex - r * 0.45, y: eyeY - r * 0.55, width: r * 0.65, height: r * 0.65)
-                    context.fill(Path(ellipseIn: glint), with: .color(.white))
+                    let eyeRect = CGRect(x: ex - rx, y: eyeY - ry, width: rx * 2, height: ry * 2)
+                    context.fill(Path(ellipseIn: eyeRect), with: .color(WidgetMochiPalette.eyeEspresso))
+                    let glint = CGRect(x: ex - rx * 0.45, y: eyeY - ry * 0.52, width: rx * 0.72, height: rx * 0.72)
+                    context.fill(Path(ellipseIn: glint), with: .color(WidgetMochiPalette.catchlight))
                 }
             }
 
-            // Plump amber diamond/rounded beak
+            // 7. Honey-gold rounded beak + coral smile
             var beak = Path()
-            beak.move(to: CGPoint(x: cx, y: h * 0.46))
-            beak.addQuadCurve(to: CGPoint(x: cx + w * 0.085, y: h * 0.525), control: CGPoint(x: cx + w * 0.075, y: h * 0.47))
-            beak.addQuadCurve(to: CGPoint(x: cx, y: h * 0.585), control: CGPoint(x: cx + w * 0.055, y: h * 0.58))
-            beak.addQuadCurve(to: CGPoint(x: cx - w * 0.085, y: h * 0.525), control: CGPoint(x: cx - w * 0.055, y: h * 0.58))
+            beak.move(to: CGPoint(x: cx, y: h * 0.405))
+            beak.addQuadCurve(to: CGPoint(x: cx + w * 0.072, y: h * 0.455), control: CGPoint(x: cx + w * 0.068, y: h * 0.41))
+            beak.addQuadCurve(to: CGPoint(x: cx, y: h * 0.505), control: CGPoint(x: cx + w * 0.052, y: h * 0.50))
+            beak.addQuadCurve(to: CGPoint(x: cx - w * 0.072, y: h * 0.455), control: CGPoint(x: cx - w * 0.052, y: h * 0.50))
+            beak.addQuadCurve(to: CGPoint(x: cx, y: h * 0.405), control: CGPoint(x: cx - w * 0.068, y: h * 0.41))
             beak.closeSubpath()
-            context.fill(beak, with: .color(beakAmber))
+            context.fill(beak, with: .color(WidgetMochiPalette.beakGold))
+            if lower.contains("happy") || lower.contains("excit") {
+                let mouthRect = CGRect(x: cx - w * 0.036, y: h * 0.455, width: w * 0.072, height: h * 0.036)
+                context.fill(Path(ellipseIn: mouthRect), with: .color(WidgetMochiPalette.mouthCoral))
+            }
+            context.stroke(
+                beak,
+                with: .color(WidgetMochiPalette.outlineInk),
+                style: StrokeStyle(lineWidth: thinW)
+            )
 
-            // Cozy knitted sage scarf collar
-            let scarfRect = CGRect(x: w * 0.22, y: h * 0.70, width: w * 0.56, height: h * 0.15)
-            context.fill(Path(roundedRect: scarfRect, cornerRadius: h * 0.075), with: .color(scarfSage))
-            let tailRect = CGRect(x: cx + w * 0.06, y: h * 0.76, width: w * 0.13, height: h * 0.15)
-            context.fill(Path(roundedRect: tailRect, cornerRadius: w * 0.045), with: .color(scarfSage))
+            // 8. Plush knitted sage/coral scarf collar + wide fringed scarf tail
+            let scarfColor = (lower.contains("excit") || lower.contains("curious"))
+                ? WidgetMochiPalette.scarfCoral
+                : WidgetMochiPalette.scarfSage
 
+            let tailRect = CGRect(x: cx + w * 0.04, y: h * 0.57, width: w * 0.145, height: h * 0.22)
+            let tailPath = Path(roundedRect: tailRect, cornerRadius: w * 0.05)
+            context.fill(tailPath, with: .color(scarfColor))
+            context.stroke(tailPath, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: thinW))
+
+            let collarRect = CGRect(x: cx - w * 0.28, y: h * 0.515, width: w * 0.56, height: h * 0.135)
+            let collarPath = Path(roundedRect: collarRect, cornerRadius: h * 0.068)
+            context.fill(collarPath, with: .color(scarfColor))
+            for frac: CGFloat in [-0.14, 0.0, 0.14] {
+                var rib = Path()
+                rib.move(to: CGPoint(x: cx + w * frac, y: collarRect.minY + h * 0.02))
+                rib.addLine(to: CGPoint(x: cx + w * frac, y: collarRect.maxY - h * 0.02))
+                context.stroke(rib, with: .color(WidgetMochiPalette.scarfRib), style: StrokeStyle(lineWidth: thinW, lineCap: .round))
+            }
+            context.stroke(collarPath, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: thinW * 1.15))
+
+            // Outer sticker rim
             context.stroke(
                 Path(ellipseIn: bgRect),
-                with: .color(Color(red: 0.82, green: 0.77, blue: 0.69)),
-                lineWidth: 1.0
+                with: .color(WidgetMochiPalette.stickerRim),
+                lineWidth: 0.9
             )
-            _ = cy
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -387,39 +527,163 @@ private struct WidgetMoodStamp: View {
     let hasEntry: Bool
     let theme: WidgetStationeryTheme
 
-    private var iconSpec: (symbol: String, color: Color) {
+    private enum MoodFaceKind {
+        case none, happy, cozy, coffee, rainy, star, sleepy, writing, calm
+    }
+
+    private var kind: MoodFaceKind {
         let lower = token.lowercased()
-        if !hasEntry || lower == "none" || lower == "·" {
-            return ("circle.dotted", theme.inkMuted.opacity(0.45))
+        if !hasEntry || lower == "none" || lower == "·" { return .none }
+        if lower.contains("happy") { return .happy }
+        if lower.contains("cozy") { return .cozy }
+        if lower.contains("coffee") { return .coffee }
+        if lower.contains("rain") { return .rainy }
+        if lower.contains("star") { return .star }
+        if lower.contains("sleep") { return .sleepy }
+        if lower.contains("writ") { return .writing }
+        return .calm
+    }
+
+    private var faceFill: Color {
+        switch kind {
+        case .none: return theme.surface
+        case .happy: return Color(.sRGB, red: 0.99, green: 0.91, blue: 0.72, opacity: 1.0)
+        case .cozy: return Color(.sRGB, red: 0.98, green: 0.84, blue: 0.82, opacity: 1.0)
+        case .coffee: return Color(.sRGB, red: 0.95, green: 0.86, blue: 0.76, opacity: 1.0)
+        case .rainy: return Color(.sRGB, red: 0.84, green: 0.89, blue: 0.96, opacity: 1.0)
+        case .star: return Color(.sRGB, red: 0.89, green: 0.86, blue: 0.97, opacity: 1.0)
+        case .sleepy: return Color(.sRGB, red: 0.87, green: 0.85, blue: 0.95, opacity: 1.0)
+        case .writing: return Color(.sRGB, red: 0.85, green: 0.92, blue: 0.85, opacity: 1.0)
+        case .calm: return Color(.sRGB, red: 0.88, green: 0.93, blue: 0.86, opacity: 1.0)
         }
-        if lower.contains("happy") { return ("sun.max.fill", theme.fishGold) }
-        if lower.contains("cozy") { return ("heart.fill", theme.coral) }
-        if lower.contains("coffee") { return ("cup.and.saucer.fill", theme.fishGold) }
-        if lower.contains("rain") { return ("cloud.rain.fill", theme.lavender) }
-        if lower.contains("star") { return ("sparkles", theme.fishGold) }
-        if lower.contains("sleep") { return ("moon.zzz.fill", theme.lavender) }
-        if lower.contains("writ") { return ("pencil.and.scribble", theme.sage) }
-        return ("leaf.fill", theme.sage)
+    }
+
+    private var accentColor: Color {
+        switch kind {
+        case .none: return theme.stitch
+        case .happy, .coffee, .star: return theme.fishGold
+        case .cozy: return theme.coral
+        case .rainy, .sleepy: return theme.lavender
+        case .writing, .calm: return theme.sage
+        }
     }
 
     var body: some View {
-        let spec = iconSpec
+        let currentKind = kind
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(hasEntry ? spec.color.opacity(theme.isDark ? 0.22 : 0.18) : theme.surface)
+                .fill(hasEntry ? accentColor.opacity(theme.isDark ? 0.20 : 0.14) : theme.surface)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(
-                            hasEntry ? spec.color.opacity(0.45) : theme.stitch.opacity(0.65),
-                            lineWidth: 0.9
+                            hasEntry ? accentColor.opacity(0.42) : theme.stitch.opacity(0.65),
+                            style: hasEntry
+                                ? StrokeStyle(lineWidth: 0.9)
+                                : StrokeStyle(lineWidth: 0.9, dash: [3, 2.5])
                         )
                 )
 
-            Image(systemName: spec.symbol)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(spec.color)
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let cx = w * 0.5
+                let cy = h * 0.53
+
+                if currentKind == .none {
+                    let dotR: CGFloat = 2.0
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: cx - dotR, y: h * 0.5 - dotR, width: dotR * 2, height: dotR * 2)),
+                        with: .color(theme.inkMuted.opacity(0.38))
+                    )
+                    return
+                }
+
+                // Hand-drawn round Mochi mood face medallion
+                let r = min(w, h) * 0.34
+                let faceRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: faceRect), with: .color(faceFill))
+                context.stroke(
+                    Path(ellipseIn: faceRect),
+                    with: .color(WidgetMochiPalette.outlineInk),
+                    style: StrokeStyle(lineWidth: 1.15)
+                )
+
+                // Rosy cheeks
+                for sgn: CGFloat in [-1.0, 1.0] {
+                    let cheek = CGRect(x: cx + sgn * r * 0.52 - 2.3, y: cy + r * 0.04, width: 4.6, height: 2.8)
+                    context.fill(Path(ellipseIn: cheek), with: .color(WidgetMochiPalette.blushRose.opacity(0.72)))
+                }
+
+                // Eyes
+                let eyeY = cy - r * 0.14
+                for sgn: CGFloat in [-1.0, 1.0] {
+                    let ex = cx + sgn * r * 0.38
+                    switch currentKind {
+                    case .happy, .cozy, .star:
+                        var arc = Path()
+                        arc.move(to: CGPoint(x: ex - 2.1, y: eyeY + 0.8))
+                        arc.addQuadCurve(to: CGPoint(x: ex + 2.1, y: eyeY + 0.8), control: CGPoint(x: ex, y: eyeY - 2.2))
+                        context.stroke(arc, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
+                    case .sleepy, .rainy:
+                        var lid = Path()
+                        lid.move(to: CGPoint(x: ex - 2.0, y: eyeY))
+                        lid.addQuadCurve(to: CGPoint(x: ex + 2.0, y: eyeY), control: CGPoint(x: ex, y: eyeY + 1.8))
+                        context.stroke(lid, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    default:
+                        let er: CGFloat = 1.45
+                        context.fill(Path(ellipseIn: CGRect(x: ex - er, y: eyeY - er, width: er * 2, height: er * 2)), with: .color(WidgetMochiPalette.eyeEspresso))
+                    }
+                }
+
+                // Tiny hand-drawn smile / beak curve
+                var mouth = Path()
+                if currentKind == .rainy {
+                    mouth.move(to: CGPoint(x: cx - 2.0, y: cy + r * 0.30))
+                    mouth.addQuadCurve(to: CGPoint(x: cx + 2.0, y: cy + r * 0.30), control: CGPoint(x: cx, y: cy + r * 0.18))
+                } else {
+                    mouth.move(to: CGPoint(x: cx - 2.4, y: cy + r * 0.18))
+                    mouth.addQuadCurve(to: CGPoint(x: cx + 2.4, y: cy + r * 0.18), control: CGPoint(x: cx, y: cy + r * 0.40))
+                }
+                context.stroke(mouth, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+
+                // Hand-drawn miniature corner charm per mood
+                switch currentKind {
+                case .cozy:
+                    var heart = Path()
+                    let hx = w * 0.78, hy = h * 0.23
+                    heart.move(to: CGPoint(x: hx, y: hy + 2.6))
+                    heart.addCurve(to: CGPoint(x: hx, y: hy - 1.2), control1: CGPoint(x: hx - 3.4, y: hy + 0.4), control2: CGPoint(x: hx - 1.8, y: hy - 2.6))
+                    heart.addCurve(to: CGPoint(x: hx, y: hy + 2.6), control1: CGPoint(x: hx + 1.8, y: hy - 2.6), control2: CGPoint(x: hx + 3.4, y: hy + 0.4))
+                    context.fill(heart, with: .color(WidgetMochiPalette.scarfCoral))
+                case .star, .happy:
+                    var sp = Path()
+                    let sx = w * 0.78, sy = h * 0.22, sr: CGFloat = 3.2
+                    sp.move(to: CGPoint(x: sx, y: sy - sr))
+                    sp.addQuadCurve(to: CGPoint(x: sx + sr, y: sy), control: CGPoint(x: sx + 0.8, y: sy - 0.8))
+                    sp.addQuadCurve(to: CGPoint(x: sx, y: sy + sr), control: CGPoint(x: sx + 0.8, y: sy + 0.8))
+                    sp.addQuadCurve(to: CGPoint(x: sx - sr, y: sy), control: CGPoint(x: sx - 0.8, y: sy + 0.8))
+                    sp.addQuadCurve(to: CGPoint(x: sx, y: sy - sr), control: CGPoint(x: sx - 0.8, y: sy - 0.8))
+                    context.fill(sp, with: .color(WidgetMochiPalette.beakGold))
+                case .rainy:
+                    var drop = Path()
+                    let dx = w * 0.78, dy = h * 0.22
+                    drop.move(to: CGPoint(x: dx, y: dy - 2.6))
+                    drop.addQuadCurve(to: CGPoint(x: dx, y: dy + 2.4), control: CGPoint(x: dx + 2.8, y: dy + 1.2))
+                    drop.addQuadCurve(to: CGPoint(x: dx, y: dy - 2.6), control: CGPoint(x: dx - 2.8, y: dy + 1.2))
+                    context.fill(drop, with: .color(WidgetMochiPalette.coatHip))
+                case .calm, .writing:
+                    var leaf = Path()
+                    leaf.move(to: CGPoint(x: cx, y: cy - r))
+                    leaf.addQuadCurve(to: CGPoint(x: cx + 3.6, y: cy - r - 3.2), control: CGPoint(x: cx + 3.2, y: cy - r - 0.2))
+                    leaf.addQuadCurve(to: CGPoint(x: cx, y: cy - r), control: CGPoint(x: cx + 0.4, y: cy - r - 3.4))
+                    context.fill(leaf, with: .color(WidgetMochiPalette.scarfSage))
+                default:
+                    break
+                }
+            }
         }
         .frame(width: 34, height: 34)
+        .accessibilityHidden(true)
     }
 }
 

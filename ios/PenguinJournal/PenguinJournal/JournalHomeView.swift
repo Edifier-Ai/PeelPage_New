@@ -36,6 +36,8 @@ private enum NotebookCoverPalette {
 struct JournalHomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: [SortDescriptor(\JournalEntry.entryDateKey, order: .reverse),
@@ -185,13 +187,28 @@ struct JournalHomeView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, isPad ? 26 : 2)
-                .padding(.bottom, 24)
+                .padding(.bottom, 44)
             }
+            .safeAreaPadding(.bottom, 12)
             .scrollDismissesKeyboard(.interactively)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [
+                        Palette.canvas.opacity(0.0),
+                        Palette.canvas.opacity(0.86)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 18)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
 
             topSafeAreaPaperScrim
         }
         .task(id: entries.count) {
+            JournalStore.purgeExpiredSoftDeletedEntries(in: context)
             _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
         }
         .onChange(of: recorded.count) { _, _ in
@@ -287,15 +304,18 @@ struct JournalHomeView: View {
             Text(app.text(greetingKey))
                 .font(PeelTypography.displayTitle)
                 .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.68)
+                .layoutPriority(1)
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 4)
 
             FishChip(amount: app.commerce.balance) { app.showLedger = true }
+                .fixedSize(horizontal: true, vertical: false)
 
             streakPill
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -386,10 +406,12 @@ struct JournalHomeView: View {
                                     .resizable()
                                     .scaledToFill()
                                     .frame(width: w * 0.34, height: h)
+                                    .brightness(colorScheme == .dark ? -0.26 : 0)
+                                    .colorMultiply(colorScheme == .dark ? Color(red: 0.72, green: 0.62, blue: 0.52) : .white)
                                     .clipped()
                                     .mask(
                                         LinearGradient(
-                                            colors: [Color.clear, Palette.ink, Palette.ink],
+                                            colors: [Color.clear, Color.black, Color.black],
                                             startPoint: .leading,
                                             endPoint: .trailing
                                         )
@@ -458,12 +480,12 @@ struct JournalHomeView: View {
                         .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
-                        .minimumScaleFactor(0.82)
-                        .frame(maxWidth: w * 0.44)
+                        .minimumScaleFactor(0.72)
+                        .frame(maxWidth: w * 0.47)
                         .position(x: w * 0.455, y: h * 0.5)
                 }
             }
-            .frame(height: 68)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 84 : 68)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -515,43 +537,31 @@ struct JournalHomeView: View {
                         .padding(.trailing, 30)
                 }
 
-                // Stitched lavender CTA + Tactile 10s Mood sticker pill
-                HStack(spacing: 8) {
-                    StitchedPillButton(app.text(ctaKey), role: .primary, fullWidth: true, compact: true) {
-                        if let entry = todayEntry {
-                            open(entry.id)
-                        } else {
-                            compose(nil)
+                // Stitched lavender CTA + Tactile 10s Mood sticker pill (stacks cleanly at accessibility sizes so neither truncates)
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 8) {
+                        StitchedPillButton(app.text(ctaKey), role: .primary, fullWidth: true, compact: true) {
+                            if let entry = todayEntry {
+                                open(entry.id)
+                            } else {
+                                compose(nil)
+                            }
                         }
+
+                        quickMoodButton(fullWidth: true)
                     }
-
-                    Button {
-                        PeelHaptics.soft(quietMode: quietMode)
-                        showQuickCheckIn = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            StickerArtwork(
-                                name: todayEntry?.moodStickerId ?? "stk_mood_happy",
-                                label: "",
-                                tint: Palette.lavenderSoft
-                            )
-                            .frame(width: 28, height: 28)
-                            .rotationEffect(.degrees(-3))
-
-                            Text(app.text("home.quickMood"))
-                                .font(PeelTypography.body(size: 13, weight: .semibold))
-                                .foregroundStyle(Palette.ink)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.8)
+                } else {
+                    HStack(spacing: 8) {
+                        StitchedPillButton(app.text(ctaKey), role: .primary, fullWidth: true, compact: true) {
+                            if let entry = todayEntry {
+                                open(entry.id)
+                            } else {
+                                compose(nil)
+                            }
                         }
-                        .padding(.horizontal, 11)
-                        .frame(minHeight: 44)
-                        .background(Palette.paperCream.opacity(0.95), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
-                        .shadow(color: Palette.shadow.opacity(0.09), radius: 4, y: 2)
+
+                        quickMoodButton(fullWidth: false)
                     }
-                    .buttonStyle(StickerPressStyle())
                 }
 
                 // 7-day colorful penguin mood sticker stamp row
@@ -563,6 +573,36 @@ struct JournalHomeView: View {
                 .offset(x: 12, y: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func quickMoodButton(fullWidth: Bool) -> some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            showQuickCheckIn = true
+        } label: {
+            HStack(spacing: 6) {
+                StickerArtwork(
+                    name: todayEntry?.moodStickerId ?? "stk_mood_happy",
+                    label: "",
+                    tint: Palette.lavenderSoft
+                )
+                .frame(width: 28, height: 28)
+                .rotationEffect(.degrees(-3))
+
+                Text(app.text("home.quickMood"))
+                    .font(PeelTypography.body(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, 11)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
+            .background(Palette.paperCream.opacity(0.95), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(0.09), radius: 4, y: 2)
+        }
+        .buttonStyle(StickerPressStyle())
     }
 
     private var recentDaysMoodStrip: some View {
@@ -696,7 +736,9 @@ struct JournalHomeView: View {
                 }
             }
 
-            notebookActionToolbar
+            if showNotebookActionToolbar {
+                notebookActionToolbar
+            }
 
             if isSearchFilterExpanded {
                 searchFilterDrawer
@@ -730,7 +772,7 @@ struct JournalHomeView: View {
                     EmptyStage(
                         asset: .emptyJournal,
                         title: app.text(folderID == nil ? "home.empty.title" : "home.folderEmpty"),
-                        bodyText: app.text(folderID == nil ? "home.empty.body" : "home.folderEmpty"),
+                        bodyText: folderID == nil ? app.text("home.empty.body") : "",
                         actionTitle: selectedFolder != nil ? app.text("home.newEntry") : nil,
                         action: selectedFolder.map { folder in { compose(folder) } }
                     )
@@ -770,6 +812,10 @@ struct JournalHomeView: View {
         .foregroundStyle(Palette.ink)
     }
 
+    private var showNotebookActionToolbar: Bool {
+        !recorded.isEmpty || !journal.isEmpty || isSearchFilterExpanded || hasActiveSearchOrFilters
+    }
+
     private var notebookActionToolbar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -777,8 +823,10 @@ struct JournalHomeView: View {
                     searchFilterToggleButton
                 }
 
-                readingModeActionButton
-                exportNotebookActionButton
+                if !recorded.isEmpty {
+                    readingModeActionButton
+                    exportNotebookActionButton
+                }
             }
             .padding(.trailing, 16)
         }
@@ -1242,16 +1290,17 @@ struct JournalHomeView: View {
             .padding(.leading, 2)
             .padding(.trailing, 28)
         }
-        .overlay(alignment: .trailing) {
-            LinearGradient(
-                colors: [Palette.canvas.opacity(0.0), Palette.canvas.opacity(0.92)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 20)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        .mask(
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(
+                    colors: [Color.black, Color.clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 22)
+            }
+        )
     }
 
     private func chip(_ title: String, folder: JournalFolder?) -> some View {

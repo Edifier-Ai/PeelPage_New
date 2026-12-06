@@ -105,15 +105,16 @@ enum PeelTypography {
     }
 
     static var body: Font {
-        .system(.body, design: .rounded)
+        scaledRoundedSystemFont(size: 16.5, weight: .regular, uiStyle: .body, monospacedDigits: false, maxPointSize: 23.5)
     }
 
     static var caption: Font {
-        .system(.caption, design: .rounded)
+        scaledRoundedSystemFont(size: 12.5, weight: .regular, uiStyle: .caption1, monospacedDigits: false, maxPointSize: 17.5)
     }
 
     static var fishDigits: Font {
-        .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
+        scaledRoundedSystemFont(size: 15, weight: .semibold, uiStyle: .subheadline, monospacedDigits: true, maxPointSize: 21)
+            .monospacedDigit()
     }
 
     // MARK: - Parameterized Helpers
@@ -203,11 +204,23 @@ enum PeelTypography {
 
     // MARK: - Cascaded & Dynamic-Type-Scaled Font Construction
 
+    private static func cappedMaxPointSize(for baseSize: CGFloat, isHandwritten: Bool = false) -> CGFloat {
+        if baseSize >= 30 { return 44 }
+        if baseSize >= 26 { return 39 }
+        if baseSize >= 22 { return 33 }
+        if baseSize >= 19 { return 28.5 }
+        if baseSize >= 16.5 { return 24 }
+        if baseSize >= 14.5 { return 21 }
+        if baseSize >= 13 { return 19 }
+        return min(17.5, baseSize * 1.42)
+    }
+
     private static func scaledRoundedSystemFont(
         size: CGFloat,
         weight: UIFont.Weight,
         uiStyle: UIFont.TextStyle,
-        monospacedDigits: Bool
+        monospacedDigits: Bool,
+        maxPointSize: CGFloat? = nil
     ) -> Font {
         let sysFont = UIFont.systemFont(ofSize: size, weight: weight)
         var descriptor = sysFont.fontDescriptor.withDesign(.rounded) ?? sysFont.fontDescriptor
@@ -221,8 +234,8 @@ enum PeelTypography {
             ])
         }
         let baseFont = UIFont(descriptor: descriptor, size: size)
-        let maxPointSize = max(size * 1.85, size + 12)
-        let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont, maximumPointSize: maxPointSize)
+        let cap = maxPointSize ?? cappedMaxPointSize(for: size)
+        let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont, maximumPointSize: cap)
         return Font(scaledFont)
     }
 
@@ -266,7 +279,12 @@ enum PeelTypography {
         }()
 
         guard let primaryName = resolvedPrimary else {
-            return .system(textStyle, design: .rounded).weight(swiftUIWeight(fallbackWeight))
+            return scaledRoundedSystemFont(
+                size: size,
+                weight: fallbackWeight,
+                uiStyle: uiStyle,
+                monospacedDigits: false
+            )
         }
 
         let roundedFallback = UIFont.systemFont(ofSize: size, weight: fallbackWeight)
@@ -285,7 +303,7 @@ enum PeelTypography {
         ])
 
         let baseFont = UIFont(descriptor: descriptor, size: size)
-        let maxPointSize = max(size * 1.85, size + 14)
+        let maxPointSize = cappedMaxPointSize(for: size, isHandwritten: true)
         let scaledFont = UIFontMetrics(forTextStyle: uiStyle).scaledFont(for: baseFont, maximumPointSize: maxPointSize)
         return Font(scaledFont)
     }

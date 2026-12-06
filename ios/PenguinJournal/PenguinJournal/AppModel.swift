@@ -61,9 +61,6 @@ final class AppModel {
             syncError = message
             showToast(message)
         }
-        #if DEBUG
-        DemoSeeder.seedIfNeeded(app: self)
-        #endif
         refreshWidgetSnapshot()
     }
 
@@ -82,8 +79,14 @@ final class AppModel {
     func setLanguage(_ code: String) {
         languageCode = code
         UserDefaults.standard.set(code, forKey: "peel.language")
+        let appleLang = (code == "zh") ? "zh-Hans" : code
+        UserDefaults.standard.set([appleLang], forKey: "AppleLanguages")
         commerce.setLanguage(code)
         refreshWidgetSnapshot()
+    }
+
+    var systemLocaleIdentifier: String {
+        languageCode == "zh" ? "zh-Hans" : languageCode
     }
 
     func feedPenguin(on day: String) -> Bool {
@@ -332,15 +335,33 @@ final class AppModel {
 
 enum PrivacyPIN {
     private static let service = "com.peelpage.penguinjournal.pin"
+    private static let pinLengthKey = "peel.lock.pinLength"
+    #if targetEnvironment(simulator)
+    private static let simPinFallbackKey = "peel.sim.keychain.pin"
+    #endif
     private static let lock = NSLock()
     private nonisolated(unsafe) static var memoryPIN: String?
 
     static var hasPIN: Bool { read() != nil }
 
+    static var pinLength: Int {
+        let stored = UserDefaults.standard.integer(forKey: pinLengthKey)
+        if (4...6).contains(stored) {
+            return stored
+        }
+        if let existing = read(), (4...6).contains(existing.count) {
+            return existing.count
+        }
+        return 4
+    }
+
     static func set(_ pin: String) {
         lock.lock()
         memoryPIN = pin
         lock.unlock()
+
+        let clampedLength = min(6, max(4, pin.count))
+        UserDefaults.standard.set(clampedLength, forKey: pinLengthKey)
 
         let data = Data(pin.utf8)
         let query: [String: Any] = [
@@ -353,9 +374,17 @@ enum PrivacyPIN {
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(add as CFDictionary, nil)
-        if status != errSecSuccess && status != errSecMissingEntitlement {
-            // memoryPIN preserves session lock capability when simulator keychain is unavailable.
+        #if targetEnvironment(simulator)
+        if status == errSecSuccess {
+            UserDefaults.standard.removeObject(forKey: simPinFallbackKey)
+        } else {
+            UserDefaults.standard.set(pin, forKey: simPinFallbackKey)
         }
+        #else
+        if status != errSecSuccess && status != errSecMissingEntitlement {
+            // memoryPIN preserves session lock capability when keychain is unavailable.
+        }
+        #endif
     }
 
     static func matches(_ pin: String) -> Bool {
@@ -367,6 +396,11 @@ enum PrivacyPIN {
         lock.lock()
         memoryPIN = nil
         lock.unlock()
+
+        UserDefaults.standard.removeObject(forKey: pinLengthKey)
+        #if targetEnvironment(simulator)
+        UserDefaults.standard.removeObject(forKey: simPinFallbackKey)
+        #endif
 
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -394,6 +428,14 @@ enum PrivacyPIN {
             lock.unlock()
             return value
         }
+        #if targetEnvironment(simulator)
+        if let simValue = UserDefaults.standard.string(forKey: simPinFallbackKey), !simValue.isEmpty {
+            lock.lock()
+            memoryPIN = simValue
+            lock.unlock()
+            return simValue
+        }
+        #endif
         lock.lock()
         let fallback = memoryPIN
         lock.unlock()

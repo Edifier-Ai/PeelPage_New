@@ -73,12 +73,15 @@ public enum RoomSlot: String, Codable, CaseIterable, Identifiable, Sendable {
     case lamp
     case plant
     case shelf
+    case keepsake
 
     public var id: String { rawValue }
     public var isBaseLayer: Bool {
         self == .wallpaper || self == .floor || self == .window
     }
 }
+
+public typealias RoomDecorSlot = RoomSlot
 
 public struct RoomDecorMetadata: Codable, Equatable, Sendable {
     public var slot: String
@@ -137,7 +140,7 @@ public enum RoomLayoutHelper {
         case .wallpaper: value = layout.wallpaper
         case .floor: value = layout.floor
         case .window: value = layout.window
-        case .rug, .desk, .lamp, .plant, .shelf:
+        case .rug, .desk, .lamp, .plant, .shelf, .keepsake:
             value = layout.slots[slot.rawValue]
         }
         return (value ?? "").isEmpty ? nil : value
@@ -149,7 +152,7 @@ public enum RoomLayoutHelper {
         case .wallpaper: layout.wallpaper = value
         case .floor: layout.floor = value
         case .window: layout.window = value
-        case .rug, .desk, .lamp, .plant, .shelf:
+        case .rug, .desk, .lamp, .plant, .shelf, .keepsake:
             if value.isEmpty {
                 layout.slots.removeValue(forKey: slot.rawValue)
             } else {

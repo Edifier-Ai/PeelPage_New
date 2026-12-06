@@ -1,12 +1,10 @@
 {
-  "images": [
+  "images" : [
     {
-      "filename": "stk_pro_scarf.png",
-      "idiom": "universal"
+      "filename" : "stk_pro_scarf.png",
+      "idiom" : "universal"
     }
   ],
-  "info": {
-    "author": "xcode",
-    "version": 1
-  }
+  "info" : { "author" : "xcode", "version" : 1 },
+  "properties" : { "template-rendering-intent" : "original" }
 }

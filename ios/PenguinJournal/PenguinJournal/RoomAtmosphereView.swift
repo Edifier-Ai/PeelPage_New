@@ -1,5 +1,114 @@
 import PenguinCore
 import SwiftUI
+import UIKit
+
+// MARK: - SceneDecorSpriteStore (Removes Outer Die-Cut Sticker Rim for Painted Room Integration)
+
+@MainActor
+private enum SceneDecorSpriteStore {
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(named name: String) -> UIImage? {
+        if let hit = cache[name] {
+            return hit
+        }
+        guard let raw = UIImage(named: name) else {
+            return nil
+        }
+        guard name.hasPrefix("stk_"), let cg = raw.cgImage else {
+            cache[name] = raw
+            return raw
+        }
+        let cleaned = stripOuterStickerRim(from: cg, scale: raw.scale, orientation: raw.imageOrientation) ?? raw
+        cache[name] = cleaned
+        return cleaned
+    }
+
+    private static func stripOuterStickerRim(
+        from cgImage: CGImage,
+        scale: CGFloat,
+        orientation: UIImage.Orientation
+    ) -> UIImage? {
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w > 8, h > 8, w <= 1024, h <= 1024 else { return nil }
+
+        let bytesPerRow = w * 4
+        let totalBytes = bytesPerRow * h
+        var pixels = [UInt8](repeating: 0, count: totalBytes)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        @inline(__always)
+        func isRimPixel(at idx: Int) -> Bool {
+            let o = idx * 4
+            let a = Int(pixels[o + 3])
+            if a < 36 { return true }
+            let r = min(255, Int(pixels[o]) * 255 / max(1, a))
+            let g = min(255, Int(pixels[o + 1]) * 255 / max(1, a))
+            let b = min(255, Int(pixels[o + 2]) * 255 / max(1, a))
+            let mn = min(r, min(g, b))
+            let mx = max(r, max(g, b))
+            return mn >= 152 && (mx - mn) <= 44
+        }
+
+        var visited = [UInt8](repeating: 0, count: w * h)
+        var queue = [Int]()
+        queue.reserveCapacity(w * 8)
+
+        @inline(__always)
+        func seed(_ x: Int, _ y: Int) {
+            let idx = y * w + x
+            if visited[idx] == 0 && isRimPixel(at: idx) {
+                visited[idx] = 1
+                queue.append(idx)
+            }
+        }
+
+        for x in 0..<w {
+            seed(x, 0)
+            seed(x, h - 1)
+        }
+        for y in 0..<h {
+            seed(0, y)
+            seed(w - 1, y)
+        }
+
+        var head = 0
+        while head < queue.count {
+            let idx = queue[head]
+            head += 1
+            let o = idx * 4
+            pixels[o] = 0
+            pixels[o + 1] = 0
+            pixels[o + 2] = 0
+            pixels[o + 3] = 0
+
+            let x = idx % w
+            let y = idx / w
+            if x > 0 { seed(x - 1, y) }
+            if x + 1 < w { seed(x + 1, y) }
+            if y > 0 { seed(x, y - 1) }
+            if y + 1 < h { seed(x, y + 1) }
+        }
+
+        guard let outCG = ctx.makeImage() else { return nil }
+        return UIImage(cgImage: outCG, scale: scale, orientation: orientation)
+    }
+}
 
 // MARK: - RoomSceneView (Full-Bleed Layered Painted Cottage Interior)
 
@@ -17,6 +126,7 @@ struct RoomSceneView: View {
     var topContentInset: CGFloat = 0
     var previewRoomOverride: PenguinRoomLayout? = nil
     var isPreviewStage: Bool = false
+    var isOccluded: Bool = false
 
     var onPet: () -> Void
     var onPetTick: (() -> Void)? = nil
@@ -44,7 +154,7 @@ struct RoomSceneView: View {
     }
 
     private var animationsEnabled: Bool {
-        PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode)
+        !isOccluded && PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode)
     }
 
     private var activeAdventure: PenguinAdventureState? {
@@ -123,16 +233,32 @@ struct RoomSceneView: View {
                             .fill(Palette.shadow.opacity(0.20))
                             .frame(width: unit * 0.145, height: unit * 0.042)
                             .offset(y: -unit * 0.008)
-                        StickerArtwork(
-                            name: plantItem.assetKey,
-                            label: plantItem.title(language: app.languageCode),
-                            tint: Palette.sageSoft
-                        )
-                        .frame(width: unit * 0.195, height: unit * 0.195)
-                        .shadow(color: Palette.shadow.opacity(0.16), radius: 4, y: 2)
+                        if let plantImg = SceneDecorSpriteStore.image(named: plantItem.assetKey) {
+                            Image(uiImage: plantImg)
+                                .resizable()
+                                .scaledToFit()
+                                .colorMultiply(colorScheme == .dark ? Color(red: 0.80, green: 0.76, blue: 0.74) : .white)
+                                .frame(width: unit * 0.195, height: unit * 0.195)
+                                .shadow(color: Palette.shadow.opacity(0.16), radius: 4, y: 2)
+                        } else {
+                            StickerArtwork(
+                                name: plantItem.assetKey,
+                                label: plantItem.title(language: app.languageCode),
+                                tint: Palette.sageSoft
+                            )
+                            .frame(width: unit * 0.195, height: unit * 0.195)
+                            .shadow(color: Palette.shadow.opacity(0.16), radius: 4, y: 2)
+                        }
                     }
                     .position(x: W * 0.352, y: floorTopY + sceneH * 0.018)
                     .allowsHitTesting(false)
+                }
+
+                // 7b. Equipped Gacha keepsake perched beside the writing desk / wall nook
+                if let keepsakeItem = resolvedKeepsakeItem {
+                    keepsakeLayer(item: keepsakeItem, unit: unit)
+                        .position(x: W * 0.785, y: floorTopY + sceneH * 0.032)
+                        .allowsHitTesting(false)
                 }
 
                 // 8. Woven Cream Rug or Knitted Sage Rug centered on the floor
@@ -164,7 +290,7 @@ struct RoomSceneView: View {
                 // 13. Warm contextual storybook speech bubble centered above Pip & pointing directly toward Pip on the rug
                 if let line = speechLine, !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     CottagePipSpeechBubble(text: line, tailHorizontalFraction: 0.52)
-                        .frame(maxWidth: min(isPreviewStage ? 160 : 196, W * 0.52))
+                        .frame(maxWidth: min(isPreviewStage ? 176 : 236, W * 0.64))
                         .scaleEffect(isPreviewStage ? 0.88 : 1.0, anchor: .bottom)
                         .position(x: W * 0.49, y: usableTop + sceneH * (isPreviewStage ? 0.255 : 0.285))
                         .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
@@ -409,10 +535,11 @@ struct RoomSceneView: View {
                 .frame(width: portholeSide * 0.61, height: portholeSide * 0.61)
                 .clipShape(Circle())
 
-                if let portholeImg = UIImage(named: "scene_window_porthole") ?? UIImage(named: "stk_decor_window_porthole") {
+                if let portholeImg = UIImage(named: "scene_window_porthole") ?? SceneDecorSpriteStore.image(named: "stk_decor_window_porthole") {
                     Image(uiImage: portholeImg)
                         .resizable()
                         .scaledToFit()
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.80, green: 0.74, blue: 0.72) : .white)
                         .frame(width: portholeSide, height: portholeSide)
                 }
             } else {
@@ -506,7 +633,7 @@ struct RoomSceneView: View {
                     .offset(y: -height * 0.22)
                     .allowsHitTesting(false)
 
-                if let lampItem = customLampItem, let warmLampImg = UIImage(named: lampItem.assetKey) {
+                if let lampItem = customLampItem, let warmLampImg = SceneDecorSpriteStore.image(named: lampItem.assetKey) {
                     // Keep the 3-legged wooden stool base from scene_lamp_mushroom and perch the painted Warm Table Lamp on top
                     if let stoolBase = UIImage(named: "scene_lamp_mushroom") {
                         Image(uiImage: stoolBase)
@@ -555,7 +682,7 @@ struct RoomSceneView: View {
         let customShelfItem = equippedItem(for: .shelf)
 
         return ZStack(alignment: .bottom) {
-            if let shelfItem = customShelfItem, let customShelfImg = UIImage(named: shelfItem.assetKey) {
+            if let shelfItem = customShelfItem, let customShelfImg = SceneDecorSpriteStore.image(named: shelfItem.assetKey) {
                 Button {
                     guard !isPreviewStage else { return }
                     PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
@@ -566,10 +693,11 @@ struct RoomSceneView: View {
                             .resizable()
                             .scaledToFit()
                             .scaleEffect(x: -1, y: 1)
-                            .frame(width: shelfW * 1.28, height: shelfW * 1.28)
+                            .colorMultiply(colorScheme == .dark ? Color(red: 0.80, green: 0.74, blue: 0.72) : .white)
+                            .frame(width: shelfW * 1.24, height: shelfW * 1.24)
                             .shadow(color: Palette.shadow.opacity(0.15), radius: 4, y: 2)
 
-                        if let charmImg = UIImage(named: "stk_decor_slot_aurora_charm") {
+                        if let charmImg = SceneDecorSpriteStore.image(named: "stk_decor_slot_aurora_charm") {
                             Image(uiImage: charmImg)
                                 .resizable()
                                 .scaledToFit()
@@ -629,11 +757,13 @@ struct RoomSceneView: View {
             onOpenCompose?()
         } label: {
             ZStack {
-                if let deskItem = customDeskItem, let birchImg = UIImage(named: deskItem.assetKey) {
+                if let deskItem = customDeskItem, let birchImg = SceneDecorSpriteStore.image(named: deskItem.assetKey) {
                     Image(uiImage: birchImg)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: width * 1.18, height: height * 1.18)
+                        .colorMultiply(colorScheme == .dark ? Color(red: 0.80, green: 0.74, blue: 0.72) : .white)
+                        .frame(width: width * 1.04, height: height * 1.04)
+                        .offset(y: height * 0.04)
                         .shadow(color: Palette.shadow.opacity(0.16), radius: 5, y: 3)
                 } else if let deskImg = UIImage(named: "scene_desk_journal") {
                     Image(uiImage: deskImg)
@@ -693,11 +823,12 @@ struct RoomSceneView: View {
         let customRugItem = equippedItem(for: .rug)
 
         return ZStack {
-            if let rugItem = customRugItem, let creamRugImg = UIImage(named: rugItem.assetKey) {
+            if let rugItem = customRugItem, let creamRugImg = SceneDecorSpriteStore.image(named: rugItem.assetKey) {
                 Image(uiImage: creamRugImg)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: width * 1.08, height: width * 1.08)
+                    .colorMultiply(colorScheme == .dark ? Color(red: 0.82, green: 0.78, blue: 0.76) : .white)
+                    .frame(width: width * 1.06, height: width * 1.06)
                     .frame(width: width, height: height)
                     .shadow(color: Palette.shadow.opacity(0.15), radius: 6, y: 3)
             } else if let rugImg = UIImage(named: "scene_rug_sage") {
@@ -768,7 +899,7 @@ struct RoomSceneView: View {
                         stage: app.penguin.levelProgress.stage,
                         size: size * 0.86,
                         isInteractive: false,
-                        animated: true,
+                        animated: animationsEnabled,
                         showGroundShadow: true
                     )
                     .opacity(ready ? 1.0 : 0.82)
@@ -789,8 +920,8 @@ struct RoomSceneView: View {
                 penguinState: app.penguin.state,
                 baseState: resolvedPipBaseState,
                 size: size,
-                allowDrag: !isPreviewStage,
-                allowWander: !isPreviewStage && overrideAnimState == nil,
+                allowDrag: !isPreviewStage && animationsEnabled,
+                allowWander: !isPreviewStage && overrideAnimState == nil && animationsEnabled,
                 wanderRange: wanderRange,
                 speechBubble: nil,
                 showGroundShadow: true,
@@ -811,6 +942,41 @@ struct RoomSceneView: View {
     }
 
     // MARK: - Helpers
+
+    private var resolvedKeepsakeItem: ShopItem? {
+        if let explicitID = layout.slots["keepsake"], !explicitID.isEmpty {
+            return app.commerce.items.first(where: { $0.id == explicitID })
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func keepsakeLayer(item: ShopItem, unit: CGFloat) -> some View {
+        let side = unit * 0.165
+        ZStack(alignment: .bottom) {
+            Ellipse()
+                .fill(Palette.shadow.opacity(0.18))
+                .frame(width: side * 0.72, height: side * 0.22)
+                .offset(y: -side * 0.02)
+
+            if let sprite = SceneDecorSpriteStore.image(named: item.assetKey) {
+                Image(uiImage: sprite)
+                    .resizable()
+                    .scaledToFit()
+                    .colorMultiply(colorScheme == .dark ? Color(red: 0.84, green: 0.80, blue: 0.78) : .white)
+                    .frame(width: side, height: side)
+                    .shadow(color: Palette.shadow.opacity(0.16), radius: 3.5, y: 2)
+            } else {
+                StickerArtwork(
+                    name: item.assetKey,
+                    label: item.title(language: app.languageCode),
+                    tint: Palette.glacierSoft
+                )
+                .frame(width: side, height: side)
+                .shadow(color: Palette.shadow.opacity(0.16), radius: 3.5, y: 2)
+            }
+        }
+    }
 
     private func equippedItem(for slot: RoomSlot) -> ShopItem? {
         guard let itemID = RoomLayoutHelper.equippedItemID(for: slot, in: layout) else { return nil }
@@ -837,9 +1003,7 @@ private struct MiniShelfMoodJar: View {
     let height: CGFloat
 
     private var displayedMoods: [String] {
-        let fallback = ["stk_mood_happy", "stk_mood_cozy", "stk_mood_calm", "stk_mood_cocoa"]
-        let source = moodIDs.isEmpty ? fallback : Array(moodIDs.prefix(5))
-        return source
+        Array(moodIDs.prefix(5))
     }
 
     var body: some View {
@@ -1232,7 +1396,8 @@ struct CottagePipSpeechBubble: View {
             .font(PeelTypography.bubbleText)
             .foregroundStyle(Palette.ink)
             .multilineTextAlignment(.center)
-            .lineLimit(2)
+            .lineLimit(3)
+            .minimumScaleFactor(0.72)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .padding(.top, 8)

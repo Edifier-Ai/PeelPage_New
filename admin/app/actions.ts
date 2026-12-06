@@ -32,6 +32,7 @@ import {
   upsertShopItem,
   upsertTemplate,
 } from "@/lib/backend";
+import { inferAchievementMetric } from "@/lib/store";
 import {
   AdminError,
   LOCALES,
@@ -82,7 +83,9 @@ function constantTimeEquals(a: string, b: string): boolean {
 
 export async function login(formData: FormData) {
   const configuredPassword = (process.env.ADMIN_PASSWORD || "").trim();
-  if (process.env.NODE_ENV === "production" && !configuredPassword) {
+  const allowDevDefault =
+    process.env.ALLOW_DEV_DEFAULT_PASSWORD === "1" && process.env.NODE_ENV !== "production";
+  if (!configuredPassword && !allowDevDefault) {
     redirect("/login?error=config");
   }
   const email = String(formData.get("email") || "").trim();
@@ -307,7 +310,7 @@ export async function saveQuestAction(formData: FormData) {
       id,
       title_i18n: readI18n(formData, "title"),
       description_i18n: readI18n(formData, "desc"),
-      trigger_type: String(formData.get("trigger_type") || "journal_save").trim(),
+      trigger_type: String(formData.get("trigger_type") || "write_journal").trim(),
       target_count: Number(formData.get("target_count") || 1),
       reward_fish: Number(formData.get("reward_fish") || 10),
       is_active: formData.get("is_active") === "on",
@@ -341,8 +344,10 @@ export async function saveAchievementAction(formData: FormData) {
   try {
     const achievements = await loadAchievements();
     const id = String(formData.get("id") || "").trim();
+    const metricRaw = String(formData.get("metric") || "").trim();
     const entry = {
       id,
+      metric: inferAchievementMetric(id, metricRaw),
       title_i18n: readI18n(formData, "title"),
       description_i18n: readI18n(formData, "desc"),
       badge_asset_key: String(formData.get("badge_asset_key") || "").trim(),

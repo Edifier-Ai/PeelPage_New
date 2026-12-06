@@ -60,7 +60,9 @@ struct ShopView: View {
     private var tabItems: [ShopItem] {
         let _ = app.commerce.snapshot
         let kinds = Set(tab.itemKinds)
-        return app.commerce.items.filter { $0.isAvailable && kinds.contains($0.kind) }
+        return app.commerce.items.filter {
+            $0.isAvailable && !$0.id.hasPrefix("gacha_") && kinds.contains($0.kind)
+        }
     }
 
     private var segmentItems: [WashiSegmentItem<ShopTab>] {
@@ -80,7 +82,7 @@ struct ShopView: View {
                     stallHeaderSection
                     hangingTabsRail
                     contentBody
-                        .padding(.top, 14)
+                        .padding(.top, tab == .gacha ? 8 : 14)
                         .padding(.bottom, 32)
                 }
             }
@@ -164,6 +166,16 @@ struct ShopView: View {
 
                 Spacer(minLength: 6)
 
+                if tab == .gacha {
+                    Text(app.text("shopv2.stallTitle"))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 6)
+                }
+
                 HStack(spacing: 5) {
                     Button {
                         PeelHaptics.soft(quietMode: quietMode)
@@ -191,65 +203,68 @@ struct ShopView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 10)
+            .padding(.bottom, tab == .gacha ? 8 : 0)
 
-            // Handwritten stall signboard with dedicated breathing room above the snowy roof & striped canopy
-            Text(app.text("shopv2.stallTitle"))
-                .font(PeelTypography.displayTitle)
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 6)
-                .accessibilityAddTraits(.isHeader)
+            if tab != .gacha {
+                // Handwritten stall signboard with dedicated breathing room above the snowy roof & striped canopy
+                Text(app.text("shopv2.stallTitle"))
+                    .font(PeelTypography.displayTitle)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
+                    .accessibilityAddTraits(.isHeader)
 
-            // Snowy wooden stall with live skeletal shopkeeper Pip behind the counter
-            ZStack(alignment: .top) {
-                if let stallImage = UIImage(named: "scene_shop_stall") {
-                    Image(uiImage: stallImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: stallHeight)
-                } else {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Palette.woodWarm.opacity(0.45))
-                        .frame(height: stallHeight)
-                }
-
-                // Live skeletal shopkeeper Pip peeking cheerfully behind the wooden counter
-                GeometryReader { geo in
-                    let h = geo.size.height
-                    let counterTopY = h * 0.822
-                    let rigSize = min(max(h * 0.56, 104), 120)
-
-                    ZStack(alignment: .top) {
-                        Button {
-                            shopkeeperBounceToken += 1
-                            PeelHaptics.soft(quietMode: quietMode)
-                        } label: {
-                            PenguinRigView(
-                                state: .shopkeeper,
-                                outfitSlots: app.penguin.state.outfit,
-                                stage: app.penguin.levelProgress.stage,
-                                size: rigSize,
-                                isInteractive: false,
-                                showGroundShadow: false,
-                                impulseToken: shopkeeperBounceToken,
-                                propOverride: .shopkeeper
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(app.penguin.displayName)
-                        .position(x: geo.size.width * 0.5, y: counterTopY - rigSize * 0.25)
+                // Snowy wooden stall with live skeletal shopkeeper Pip behind the counter
+                ZStack(alignment: .top) {
+                    if let stallImage = UIImage(named: "scene_shop_stall") {
+                        Image(uiImage: stallImage)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: stallHeight)
+                    } else {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Palette.woodWarm.opacity(0.45))
+                            .frame(height: stallHeight)
                     }
-                    .frame(width: geo.size.width, height: counterTopY, alignment: .top)
-                    .clipped()
+
+                    // Live skeletal shopkeeper Pip peeking cheerfully behind the wooden counter
+                    GeometryReader { geo in
+                        let h = geo.size.height
+                        let counterTopY = h * 0.822
+                        let rigSize = min(max(h * 0.56, 104), 120)
+
+                        ZStack(alignment: .top) {
+                            Button {
+                                shopkeeperBounceToken += 1
+                                PeelHaptics.soft(quietMode: quietMode)
+                            } label: {
+                                PenguinRigView(
+                                    state: .shopkeeper,
+                                    outfitSlots: app.penguin.state.outfit,
+                                    stage: app.penguin.levelProgress.stage,
+                                    size: rigSize,
+                                    isInteractive: false,
+                                    showGroundShadow: false,
+                                    impulseToken: shopkeeperBounceToken,
+                                    propOverride: .shopkeeper
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(app.penguin.displayName)
+                            .position(x: geo.size.width * 0.5, y: counterTopY - rigSize * 0.25)
+                        }
+                        .frame(width: geo.size.width, height: counterTopY, alignment: .top)
+                        .clipped()
+                    }
+                    .frame(height: stallHeight)
                 }
-                .frame(height: stallHeight)
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
         }
     }
 
@@ -380,18 +395,12 @@ struct ShopView: View {
                 Color.clear
                     .frame(width: 82, height: 108)
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(app.text("shopv2.gachaBanner.title"))
                         .font(PeelTypography.sectionTitle)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-
-                    Text(app.text("shopv2.gachaBanner.subtitle"))
-                        .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
@@ -863,19 +872,15 @@ struct StickerPackUnboxingModal: View {
                 .overlay(PaperGrainOverlay(opacity: 0.06, seed: 0x554E_4258))
                 .ignoresSafeArea()
 
-            VStack(spacing: 20) {
-                VStack(spacing: 6) {
-                    Text(isRipped ? app.text("shopv2.unbox.revealed") : app.text("shopv2.unbox.title"))
-                        .font(PeelTypography.pageTitle)
-                        .foregroundStyle(Palette.ink)
-                        .multilineTextAlignment(.center)
-                    Text(pack.title(language: app.languageCode))
-                        .font(PeelTypography.handwrittenNote)
-                        .foregroundStyle(Palette.inkSecondary)
-                }
-                .padding(.top, 24)
+            VStack(spacing: 14) {
+                Text(isRipped ? app.text("shopv2.unbox.revealed") : app.text("shopv2.unbox.title"))
+                    .font(PeelTypography.pageTitle)
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 20)
+                    .padding(.horizontal, 20)
 
-                Spacer(minLength: 10)
+                Spacer(minLength: 4)
 
                 // Interactive rip-open pouch stage
                 ZStack {
@@ -893,9 +898,9 @@ struct StickerPackUnboxingModal: View {
                             }
                         )
                 }
-                .frame(height: 310)
+                .frame(height: 296)
 
-                Spacer(minLength: 10)
+                Spacer(minLength: 4)
 
                 if isRipped {
                     StitchedPillButton(
@@ -907,11 +912,16 @@ struct StickerPackUnboxingModal: View {
                     .padding(.horizontal, 24)
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
                 } else {
+                    let hintText = app.text("shopv2.unbox.hint").trimmingCharacters(in: .whitespacesAndNewlines)
                     VStack(spacing: 10) {
-                        Text(app.text("shopv2.unbox.hint"))
-                            .font(PeelTypography.body(size: 14, weight: .medium))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .multilineTextAlignment(.center)
+                        if !hintText.isEmpty {
+                            Text(hintText)
+                                .font(PeelTypography.body(size: 13.5, weight: .medium))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .multilineTextAlignment(.center)
+                        }
 
                         StitchedPillButton(
                             app.text("shopv2.unbox.tapFallback"),
@@ -923,15 +933,16 @@ struct StickerPackUnboxingModal: View {
                     .padding(.horizontal, 24)
                 }
             }
-            .padding(.bottom, 28)
+            .padding(.bottom, 24)
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
     private var pouchInteractiveBody: some View {
-        let pouchW: CGFloat = 250
-        let pouchH: CGFloat = 190
+        let pouchW: CGFloat = 264
+        let pouchH: CGFloat = 204
+        let tearInk = Color(red: 0.25, green: 0.19, blue: 0.14)
 
         return ZStack(alignment: .top) {
             // Main kraft pouch body
@@ -951,6 +962,9 @@ struct StickerPackUnboxingModal: View {
                     Text(pack.title(language: app.languageCode))
                         .font(PeelTypography.sectionTitle)
                         .foregroundStyle(pouchInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 16)
                     Text(app.format("shopv2.unbox.packCount", pack.items.count))
                         .font(PeelTypography.caption)
                         .foregroundStyle(pouchInk.opacity(0.76))
@@ -959,52 +973,71 @@ struct StickerPackUnboxingModal: View {
             }
             .frame(width: pouchW, height: pouchH)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Palette.shadow.opacity(0.24), radius: 12, x: 0, y: 6)
-            .offset(y: isRipped ? 58 : 14)
+            .shadow(color: Palette.shadow.opacity(0.22), radius: 11, x: 0, y: 5)
+            .offset(y: isRipped ? 56 : 16)
             .opacity(isRipped ? 0.55 : 1.0)
             .scaleEffect(isRipped ? 0.92 : 1.0)
 
-            // Rip-open top crimp strip with dashed tear line + pull handle
+            // Soft washi-perforated kraft tear strip with paper pull tab
             if !isRipped {
                 VStack(spacing: 0) {
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Palette.woodWarm.opacity(0.92))
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.95, green: 0.89, blue: 0.78),
+                                        Color(red: 0.89, green: 0.80, blue: 0.66)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Palette.woodDark.opacity(0.75), lineWidth: 1.2)
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(tearInk.opacity(0.32), lineWidth: 1)
                             )
 
-                        // Progress tear slit highlight
+                        // Soft sage/butter paper reveal slit as user slides right
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Palette.lavenderSoft.opacity(0.7))
-                            .frame(width: max(46, pouchW * ripProgress))
+                            .fill(Palette.sageSoft.opacity(0.72))
+                            .frame(width: max(48, pouchW * ripProgress))
 
-                        // Dashed crimp tear line
+                        // Delicate perforated tear seam along bottom of crimp strip
                         Path { p in
-                            p.move(to: CGPoint(x: 12, y: 36))
-                            p.addLine(to: CGPoint(x: pouchW - 12, y: 36))
+                            p.move(to: CGPoint(x: 12, y: 34))
+                            p.addLine(to: CGPoint(x: pouchW - 12, y: 34))
                         }
-                        .stroke(Palette.woodDark, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                        .stroke(tearInk.opacity(0.45), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [4, 4]))
 
-                        // Pull handle tab sliding right along the seam
-                        HStack(spacing: 4) {
-                            Image(systemName: "scissors")
-                                .font(.system(size: 13, weight: .bold))
-                            Image(systemName: "chevron.right.2")
-                                .font(.system(size: 12, weight: .bold))
+                        // Tactile stitched paper pull tab sliding along the perforation
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(tearInk.opacity(0.38))
+                                .frame(width: 4, height: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .bold))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .opacity(0.65)
                         }
-                        .foregroundStyle(Palette.stickerWhite)
+                        .foregroundStyle(tearInk)
                         .padding(.horizontal, 12)
-                        .frame(height: 32)
-                        .background(Palette.lavender, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.stickerWhite.opacity(0.65), lineWidth: 1))
-                        .shadow(color: Palette.shadow.opacity(0.22), radius: 4, x: 0, y: 2)
-                        .offset(x: 6 + ripProgress * (pouchW - 76))
+                        .frame(height: 28)
+                        .background(
+                            Color(red: 0.99, green: 0.96, blue: 0.90),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(tearInk.opacity(0.38), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                        )
+                        .shadow(color: Palette.shadow.opacity(0.14), radius: 3, x: 0, y: 1.5)
+                        .offset(x: 6 + ripProgress * (pouchW - 64))
                     }
-                    .frame(width: pouchW, height: 42)
-                    .rotationEffect(.degrees(Double(-ripProgress) * 14), anchor: .topTrailing)
-                    .offset(x: ripProgress * 14, y: -ripProgress * 18)
+                    .frame(width: pouchW, height: 38)
+                    .rotationEffect(.degrees(Double(-ripProgress) * 12), anchor: .topTrailing)
+                    .offset(x: ripProgress * 12, y: -ripProgress * 16)
                 }
                 .offset(y: 4)
                 .contentShape(Rectangle().inset(by: -16))
@@ -1147,34 +1180,8 @@ struct ProMonthlyPerksCard: View {
 
     private func claimPerks() {
         Task {
-            if let giftItem = app.commerce.items.first(where: { $0.id == ProPerks.monthlyGiftItemID }) {
-                _ = await app.commerce.purchase(item: giftItem, quantity: 1)
-            }
-            if let freezeItem = app.commerce.items.first(where: { $0.id == StreakCalculator.freezeItemID }) {
-                let ownedFreezes = app.commerce.quantity(of: StreakCalculator.freezeItemID)
-                if ProPerks.canClaimMonthlyFreeze(
-                    isPro: app.commerce.isPro,
-                    monthKey: currentMonth,
-                    claimedMonths: claimedMonths,
-                    ownedFreezes: ownedFreezes
-                ) {
-                    let freeFreeze = ShopItem(
-                        id: freezeItem.id,
-                        kind: freezeItem.kind,
-                        titleI18n: freezeItem.titleI18n,
-                        descriptionI18n: freezeItem.descriptionI18n,
-                        assetKey: freezeItem.assetKey,
-                        regularPriceFish: 0,
-                        proPriceFish: 0,
-                        isProExclusive: false,
-                        isAvailable: true,
-                        stackable: true,
-                        maxOwned: freezeItem.maxOwned,
-                        sortOrder: freezeItem.sortOrder
-                    )
-                    _ = await app.commerce.purchase(item: freeFreeze, quantity: 1)
-                }
-            }
+            let ok = await app.commerce.claimProMonthlyPerks(monthKey: currentMonth)
+            guard ok else { return }
             ProgressLocalStore.markProMonthClaimed(currentMonth)
             claimedMonths.insert(currentMonth)
             PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
@@ -1216,9 +1223,14 @@ struct ShopItemCard: View {
 
                 HStack(spacing: 5) {
                     if !item.stackable && owned >= 1 {
-                        Text(app.text("shop.owned"))
-                            .font(PeelTypography.body(size: 11.5, weight: .bold))
-                            .foregroundStyle(Palette.waxSage)
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text(app.text("editor.owned"))
+                                .font(PeelTypography.body(size: 11.5, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Palette.waxSage)
                     } else {
                         HStack(spacing: 3) {
                             StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 15, height: 15))
@@ -1322,9 +1334,13 @@ struct ShopItemDetail: View {
                         }
 
                         if quote.status == "already_owned" {
-                            Text(app.text("shop.owned"))
-                                .font(PeelTypography.cardTitle)
-                                .foregroundStyle(Palette.waxSage)
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .foregroundStyle(Palette.waxSage)
+                                Text(app.text("editor.owned"))
+                                    .font(PeelTypography.cardTitle)
+                                    .foregroundStyle(Palette.waxSage)
+                            }
                         } else if quote.block == .maxOwnedReached {
                             Text(app.text("progress.shop.maxed"))
                                 .font(PeelTypography.cardTitle)

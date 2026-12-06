@@ -11,10 +11,10 @@ progress.shop.ownedCount	Owned: %lld	所持: %lld	보유: %lld	Besitz: %lld	Poss
 progress.shop.maxed	Maxed	上限	최대	Max	Max	Máx	已达上限
 progress.shop.buyCount	Buy (%lld fish)	買う（%lld 魚）	구매 (%lld 물고기)	Kaufen (%lld Fisch)	Acheter (%lld)	Comprar (%lld)	购买（%lld 小鱼干）
 progress.shop.proPerks.title	Pro Monthly Perks	Pro月間特典	Pro 월간 혜택	Pro-Monatsvorteile	Avantages Pro du mois	Ventajas Pro del mes	Pro 本月专属福利
-progress.shop.proPerks.body	Claim 1 free Streak Freeze and this month's Starlight Charm.	今月の無料フリーズ1枚と限定チャームを受け取れます。	이달의 무료 보호권 1장과 한정 참을 받으세요.	Hol dir 1 kostenlosen Serienschutz & den Monatsanhänger.	Récupère 1 glaçon gratuit et la breloque du mois.	Reclama 1 hielo gratis y el amuleto del mes.	免费领取本月 1 张连胜冻结卡与限定星光挂饰。
+progress.shop.proPerks.body	Free Freeze & monthly charm	無料フリーズ＆今月のチャーム	무료 보호권 & 이달의 참	Gratis-Eis & Monatsanhänger	Glaçon & breloque offerts	Hielo y amuleto gratis	免费领冻结卡与月度挂饰
 progress.shop.proPerks.claim	Claim Monthly Perks	今月の特典を受け取る	이달의 혜택 받기	Vorteile einlösen	Réclamer	Reclamar	领取本月福利
 progress.shop.proPerks.claimed	Claimed This Month	今月は受取済み	이번 달 수령 완료	Diesen Monat eingelöst	Réclamé ce mois-ci	Reclamado este mes	本月已领取
-progress.shop.proPerks.success	Monthly Pro perks claimed!	Pro月間特典を受け取りました！	Pro 월간 혜택을 받았습니다!	Pro-Vorteile erhalten!	Avantages Pro reçus !	¡Ventajas Pro reclamadas!	已领取本月 Pro 福利！
+progress.shop.proPerks.success	Pro perks claimed!	Pro特典を受け取りました！	Pro 혜택 수령 완료!	Pro-Vorteile eingelöst!	Avantages Pro reçus !	¡Ventajas Pro listas!	已领取Pro月度福利！
 progress.quests.title	Daily Quests & Badges	デイリー＆バッジ	일일 퀘스트 & 배지	Quests & Abzeichen	Quêtes & Badges	Misiones e insignias	每日任务与徽章
 progress.quests.dailyHeader	Today's 3 Quests	きょうの3つのタスク	오늘의 퀘스트 3개	Heutige 3 Quests	3 quêtes du jour	3 misiones de hoy	今日 3 件小事
 progress.quests.achievementsHeader	Milestone Badges	実績バッジ	달성 배지	Meilenstein-Abzeichen	Badges d'étapes	Insignias de logro	成就徽章
@@ -27,28 +27,28 @@ progress.quest.care_penguin	Feed or pet your penguin	ペンギンにごはん・
 progress.quest.mood_checkin	Log today's mood	きょうの気分を記録する	오늘의 기분 기록하기	Heutige Stimmung festhalten	Noter ton humeur du jour	Registrar tu estado de ánimo	记录今天的心情
 progress.quest.extra_journal	Write a second note today	きょう2つ目のメモを書く	오늘 두 번째 기록 남기기	Zweite Notiz heute schreiben	Écrire une deuxième note	Escribir una segunda nota	今天再写 1 篇记录
 progress.ach.first_page.title	First Page	はじめの一歩	첫 페이지	Erste Seite	Première page	Primera página	第一页
-progress.ach.first_page.detail	Write your very first journal entry.	はじめての日記を書こう。	첫 번째 일기를 작성하세요.	Schreibe deinen ersten Eintrag.	Écris ta toute première page.	Escribe tu primera entrada.	写下你的第一篇手账。
+progress.ach.first_page.detail	Write your first entry	最初の日記を書こう	첫 일기를 작성하세요	Ersten Eintrag schreiben	Écris ta première page	Escribe tu primera nota	写下第一篇手账
 progress.ach.ten_pages.title	Cozy Habit	10ページの思い出	10편의 기록	10 Seiten	10 pages	10 páginas	十页日记
-progress.ach.ten_pages.detail	Save 10 journal entries.	日記を10件保存しよう。	일기 10편을 저장하세요.	Speichere 10 Einträge.	Enregistre 10 pages.	Guarda 10 entradas.	累计保存 10 篇手账。
+progress.ach.ten_pages.detail	Save 10 journal entries	日記を10件保存しよう	일기 10편 저장하기	10 Einträge speichern	Enregistre 10 pages	Guarda 10 entradas	累计保存10篇手账
 progress.ach.fifty_pages.title	Paper Keeper	50ページの物語	50편의 이야기	50 Seiten	50 pages	50 páginas	五十页故事
-progress.ach.fifty_pages.detail	Save 50 journal entries.	日記を50件保存しよう。	일기 50편을 저장하세요.	Speichere 50 Einträge.	Enregistre 50 pages.	Guarda 50 entradas.	累计保存 50 篇手账。
+progress.ach.fifty_pages.detail	Save 50 journal entries	日記を50件保存しよう	일기 50편 저장하기	50 Einträge speichern	Enregistre 50 pages	Guarda 50 entradas	累计保存50篇手账
 progress.ach.hundred_pages.title	Penguin Chronicler	100ページの旅	100편의 여정	100 Seiten	100 pages	100 páginas	百页手账家
-progress.ach.hundred_pages.detail	Save 100 journal entries.	日記を100件保存しよう。	일기 100편을 저장하세요.	Speichere 100 Einträge.	Enregistre 100 pages.	Guarda 100 entradas.	累计保存 100 篇手账。
+progress.ach.hundred_pages.detail	Save 100 journal entries	日記を100件保存しよう	일기 100편 저장하기	100 Einträge speichern	Enregistre 100 pages	Guarda 100 entradas	累计保存100篇手账
 progress.ach.five_moods.title	Mood Collector	5つの気分	5가지 기분	5 Stimmungen	5 humeurs	5 emociones	五彩心情
-progress.ach.five_moods.detail	Use 5 different mood stickers.	5種類の気分ステッカーを使おう。	5가지 다른 기분 스티커를 사용하세요.	Nutze 5 verschiedene Stimmungen.	Utilise 5 humeurs différentes.	Usa 5 estados distintos.	收集并使用 5 种不同心情贴纸。
+progress.ach.five_moods.detail	Use 5 mood stickers	5種類の気分シールを使う	5가지 기분 스티커 사용	5 Stimmungen nutzen	Utilise 5 humeurs	Usa 5 estados	使用5种心情贴纸
 progress.ach.streak_7.title	7-Day Flame	7日連続	7일 연속	7-Tage-Serie	Série de 7 jours	Racha de 7 días	七日连胜
-progress.ach.streak_7.detail	Keep a 7-day writing streak.	7日連続で日記を続けよう。	7일 연속 일기를 이어가세요.	Halte eine 7-Tage-Serie.	Tiens une série de 7 jours.	Mantén 7 días seguidos.	达成连续 7 天写作连胜。
+progress.ach.streak_7.detail	Keep a 7-day streak	7日連続で記録しよう	7일 연속 기록하기	7-Tage-Serie halten	Série de 7 jours	Mantén 7 días seguidos	达成连续7天写作
 progress.ach.streak_30.title	Winter Legend	30日連続	30일 연속	30-Tage-Serie	Série de 30 jours	Racha de 30 días	三十日传奇
-progress.ach.streak_30.detail	Keep a 30-day writing streak.	30日連続で日記を続けよう。	30일 연속 일기를 이어가세요.	Halte eine 30-Tage-Serie.	Tiens une série de 30 jours.	Mantén 30 días seguidos.	达成连续 30 天写作连胜。
+progress.ach.streak_30.detail	Keep a 30-day streak	30日連続で記録しよう	30일 연속 기록하기	30-Tage-Serie halten	Série de 30 jours	Mantén 30 días seguidos	达成连续30天写作
 progress.ach.night_owl.title	Night Owl Penguin	夜ふかしペンギン	올빼미 펭귄	Nachteule	Oiseau de nuit	Búho nocturno	夜猫子企鹅
-progress.ach.night_owl.detail	Write a page after midnight.	深夜0時〜5時に日記を書こう。	자정 이후에 일기를 작성하세요.	Schreibe nach Mitternacht.	Écris après minuit.	Escribe después de medianoche.	在午夜 0 点至 5 点之间写一次手账。
+progress.ach.night_owl.detail	Write after midnight	深夜0時以降に書こう	자정 이후에 일기 쓰기	Nach Mitternacht schreiben	Écris après minuit	Escribe tras medianoche	在午夜后写一篇手账
 progress.ach.collector.title	Cottage Collector	コレクター	수집가	Sammler	Collectionneur	Coleccionista	小屋收藏家
-progress.ach.collector.detail	Own 5 packs or shop items.	パックやアイテムを5つ集めよう。	팩이나 아이템을 5개 모으세요.	Besitze 5 Pakete oder Items.	Possède 5 packs ou objets.	Ten 5 paquetes u objetos.	拥有 5 件商店物品或贴纸包。
+progress.ach.collector.detail	Own 5 packs or items	アイテムを5つ集めよう	아이템 5개 모으기	5 Pakete oder Items	Possède 5 objets	Ten 5 artículos	拥有5件物品或贴纸包
 progress.gacha.title	Antarctic Gacha	南極ガチャ	남극 가챠	Antarktis-Gacha	Gacha antarctique	Gacha antártico	南极扭蛋机
-progress.gacha.subtitle	60 fish per pull. Duplicates refund 15–20 fish!	1回60魚。重複時は15〜20魚を返還！	1회 60물고기. 중복 시 15~20 환급!	60 Fische pro Zug. Duplikate geben 15–20 zurück!	60 poissons par tirage. Doublons: 15–20 remboursés !	60 peces por tirada. ¡Duplicados devuelven 15–20!	每次 60 小鱼干，抽到重复自动返还 15–20 小鱼干！
+progress.gacha.subtitle	Duplicates refund 15–20 fish	重複時は15〜20魚を返還	중복 시 15~20 물고기 환급	Duplikate geben 15–20 Fisch	Doublons : 15–20 rendus	Duplicados dan 15–20 peces	重复返还15–20小鱼
 progress.gacha.pull	Pull Gacha (60 fish)	ガチャを引く（60魚）	뽑기 (60 물고기)	Ziehen (60 Fisch)	Tirer (60 poissons)	Tirar (60 peces)	抽一次（60 小鱼干）
 progress.gacha.new	NEW!	NEW!	NEW!	NEU!	NOUVEAU !	¡NUEVO!	新获得！
-progress.gacha.duplicate	Duplicate! Refunded +%lld fish	重複！+%lld 魚返還	중복! +%lld 물고기 환급	Duplikat! +%lld Fisch zurück	Doublon ! +%lld remboursés	¡Duplicado! +%lld devueltos	重复获得！返还 +%lld 小鱼干
+progress.gacha.duplicate	Duplicate · +%lld fish	重複 · +%lld 魚返還	중복 · +%lld 환급	Duplikat · +%lld Fisch	Doublon · +%lld poissons	Duplicado · +%lld peces	重复·返还+%lld鱼
 progress.gacha.poolTitle	Prize Pool	ラインナップ	획득 가능 목록	Gewinnpool	Liste des prix	Premios posibles	奖池一览
 progress.gacha.rarity.common	Common	ノーマル	일반	Gewöhnlich	Commun	Común	普通
 progress.gacha.rarity.rare	Rare	レア	레어	Selten	Rare	Raro	稀有
@@ -61,7 +61,7 @@ progress.gacha.item.knit_hat	Cozy Knit Beanie	ぬくぬくニット帽	포근 �
 progress.gacha.item.star_lantern	Starlight Lantern	星あかりランタン	별빛 랜턴	Sternenlaterne	Lanterne étoilée	Farol estelar	星光小灯笼
 progress.gacha.item.crown_penguin	Starry Penguin Crown	星空の王冠	별빛 펭귄 왕관	Sternenkrone	Couronne étoilée	Corona estelar	星空企鹅王冠
 progress.gacha.item.crystal_igloo	Crystal Igloo Window	クリスタルイグルー窓	수정 이글루 창문	Kristall-Iglu-Fenster	Fenêtre igloo cristal	Ventana iglú cristal	水晶冰屋窗景
-progress.freeze.banner	Protected by Ice Freeze (%lld left)	氷フリーズで保護中（残り%lld）	얼음 보호권 적용 중 (%lld 남음)	Durch Eis geschützt (%lld übrig)	Protégé par glaçon (%lld)	Protegido por hielo (%lld)	冰块冻结卡已保护连胜（剩 %lld 张）
+progress.freeze.banner	Streak protected (%lld left)	氷フリーズ保護中（残%lld）	보호권 적용 (%lld 남음)	Geschützt (%lld übrig)	Série protégée (%lld)	Racha protegida (%lld)	冻结卡护航·剩%lld张
 progress.reason.item_purchase	Shop item purchase	ショップアイテム購入	상점 아이템 구매	Item-Kauf	Achat d'objet	Compra de artículo	购买商店物品
 progress.reason.quest	Daily quest reward	デイリータスク報酬	일일 퀘스트 보상	Quest-Belohnung	Récompense de quête	Recompensa de misión	每日任务奖励
 progress.reason.achievement	Achievement badge	実績バッジ報酬	업적 배지 보상	Abzeichen-Belohnung	Badge d'étape	Insignia de logro	成就徽章奖励

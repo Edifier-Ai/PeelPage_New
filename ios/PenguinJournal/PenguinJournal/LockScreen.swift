@@ -9,7 +9,10 @@ struct LockScreen: View {
     @State private var wrong = false
     @State private var shakeTrigger: CGFloat = 0
 
-    private let maxDigits = 6
+    private var requiredDigits: Int {
+        PrivacyPIN.pinLength
+    }
+
     private let keypadRows: [[String]] = [
         ["1", "2", "3"],
         ["4", "5", "6"],
@@ -42,17 +45,10 @@ struct LockScreen: View {
                         VStack(spacing: 16) {
                             companionMedallion
 
-                            VStack(spacing: 4) {
-                                Text(app.text("privacy.enter"))
-                                    .font(PeelTypography.sectionTitle)
-                                    .foregroundStyle(Palette.ink)
-                                    .multilineTextAlignment(.center)
-
-                                Text(app.text("lock.subtitle"))
-                                    .font(PeelTypography.caption)
-                                    .foregroundStyle(Palette.inkSecondary)
-                                    .multilineTextAlignment(.center)
-                            }
+                            Text(app.text("privacy.enter"))
+                                .font(PeelTypography.sectionTitle)
+                                .foregroundStyle(Palette.ink)
+                                .multilineTextAlignment(.center)
 
                             pinDotsRow
                                 .modifier(ShakeOffsetEffect(animatableData: shakeTrigger))
@@ -62,17 +58,14 @@ struct LockScreen: View {
                                     .font(PeelTypography.caption)
                                     .foregroundStyle(Palette.coral)
                                     .multilineTextAlignment(.center)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                     .transition(.opacity)
                             }
 
                             keypadGrid
 
-                            if pin.count >= 4 {
-                                StitchedPillButton(app.text("privacy.unlock"), role: .primary, fullWidth: true) {
-                                    unlock()
-                                }
-                                .padding(.top, 2)
-                            } else if biometricEnabled {
+                            if biometricEnabled {
                                 StitchedPillButton(app.text("privacy.face"), role: .cream, fullWidth: true, compact: true) {
                                     Task { await face() }
                                 }
@@ -138,8 +131,8 @@ struct LockScreen: View {
     }
 
     private var pinDotsRow: some View {
-        HStack(spacing: 10) {
-            ForEach(0..<maxDigits, id: \.self) { index in
+        HStack(spacing: 12) {
+            ForEach(0..<requiredDigits, id: \.self) { index in
                 let filled = index < pin.count
                 ZStack {
                     Circle()
@@ -270,25 +263,17 @@ struct LockScreen: View {
             pin = ""
             wrong = false
         }
-        guard pin.count < maxDigits else { return }
+        guard pin.count < requiredDigits else { return }
         PeelHaptics.selection(quietMode: quietMode)
         pin.append(digit)
 
-        if pin.count >= 4 && PrivacyPIN.matches(pin) {
-            completeUnlock()
-            return
+        if pin.count == requiredDigits {
+            if PrivacyPIN.matches(pin) {
+                completeUnlock()
+            } else {
+                triggerWrong()
+            }
         }
-        if pin.count == maxDigits {
-            triggerWrong()
-        }
-    }
-
-    private func unlock() {
-        guard PrivacyPIN.matches(pin) else {
-            triggerWrong()
-            return
-        }
-        completeUnlock()
     }
 
     private func completeUnlock() {

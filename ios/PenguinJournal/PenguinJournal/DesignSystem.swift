@@ -230,23 +230,27 @@ struct EmptyStage: View {
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 16) {
-            StickerImageView(asset: asset, size: CGSize(width: 120, height: 120), tiltDegrees: -2)
+        VStack(spacing: 12) {
+            StickerImageView(asset: asset, size: CGSize(width: 102, height: 102), tiltDegrees: -2)
             Text(title)
-                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .font(PeelTypography.sectionTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(bodyText)
-                .font(.system(.body, design: .rounded))
-                .foregroundStyle(Palette.inkSecondary)
-                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if !bodyText.isEmpty, bodyText != title {
+                Text(bodyText)
+                    .font(PeelTypography.body(size: 15))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(PaperButtonStyle())
             }
         }
-        .padding(24)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
     }
 }

@@ -20,22 +20,153 @@ struct RemoteEndpoint {
     }
 }
 
+struct RemoteQuestDefinition: Codable, Identifiable, Equatable {
+    var id: String
+    var titleI18n: [String: String]
+    var descriptionI18n: [String: String]
+    var triggerType: String
+    var targetCount: Int
+    var rewardFish: Int
+    var isActive: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case titleI18n = "title_i18n"
+        case descriptionI18n = "description_i18n"
+        case triggerType = "trigger_type"
+        case targetCount = "target_count"
+        case rewardFish = "reward_fish"
+        case isActive = "is_active"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        titleI18n = try c.decodeIfPresent([String: String].self, forKey: .titleI18n) ?? [:]
+        descriptionI18n = try c.decodeIfPresent([String: String].self, forKey: .descriptionI18n) ?? [:]
+        triggerType = try c.decodeIfPresent(String.self, forKey: .triggerType) ?? id
+        targetCount = max(1, try c.decodeIfPresent(Int.self, forKey: .targetCount) ?? 1)
+        rewardFish = max(0, try c.decodeIfPresent(Int.self, forKey: .rewardFish) ?? 10)
+        isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+    }
+
+    var resolvedKind: DailyQuestKind {
+        DailyQuestKind.resolve(triggerType.isEmpty ? id : triggerType)
+    }
+
+    func title(language: String) -> String? {
+        let code = String(language.prefix(2)).lowercased()
+        let val = titleI18n[language] ?? titleI18n[code] ?? titleI18n["en"] ?? titleI18n["zh"]
+        let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func detail(language: String) -> String? {
+        let code = String(language.prefix(2)).lowercased()
+        let val = descriptionI18n[language] ?? descriptionI18n[code] ?? descriptionI18n["en"] ?? descriptionI18n["zh"]
+        let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+struct RemoteAchievementDefinition: Codable, Identifiable, Equatable {
+    var id: String
+    var metric: String?
+    var titleI18n: [String: String]
+    var descriptionI18n: [String: String]
+    var badgeAssetKey: String
+    var threshold: Int
+    var rewardFish: Int
+    var isActive: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case metric
+        case titleI18n = "title_i18n"
+        case descriptionI18n = "description_i18n"
+        case badgeAssetKey = "badge_asset_key"
+        case threshold
+        case rewardFish = "reward_fish"
+        case isActive = "is_active"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        metric = try c.decodeIfPresent(String.self, forKey: .metric)
+        titleI18n = try c.decodeIfPresent([String: String].self, forKey: .titleI18n) ?? [:]
+        descriptionI18n = try c.decodeIfPresent([String: String].self, forKey: .descriptionI18n) ?? [:]
+        badgeAssetKey = try c.decodeIfPresent(String.self, forKey: .badgeAssetKey) ?? ""
+        threshold = max(1, try c.decodeIfPresent(Int.self, forKey: .threshold) ?? 1)
+        rewardFish = max(0, try c.decodeIfPresent(Int.self, forKey: .rewardFish) ?? 20)
+        isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+    }
+
+    var resolvedMetric: AchievementMetric {
+        if let metric, let parsed = AchievementMetric(rawValue: metric.lowercased()) {
+            return parsed
+        }
+        return AchievementMetric.inferred(for: id)
+    }
+
+    func title(language: String) -> String? {
+        let code = String(language.prefix(2)).lowercased()
+        let val = titleI18n[language] ?? titleI18n[code] ?? titleI18n["en"] ?? titleI18n["zh"]
+        let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func detail(language: String) -> String? {
+        let code = String(language.prefix(2)).lowercased()
+        let val = descriptionI18n[language] ?? descriptionI18n[code] ?? descriptionI18n["en"] ?? descriptionI18n["zh"]
+        let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+struct GachaPullResponseOutcome {
+    var draw: GachaDrawResult?
+    var insufficientFish: Bool = false
+    var errorMessage: String? = nil
+}
+
 @MainActor
 @Observable
 final class CommerceService {
+    private static let lastRemoteUserDefaultsKey = "peel.commerce.lastRemoteUserId"
+    private static var questsCacheURL: URL {
+        URL.cachesDirectory.appending(path: "PeelPage-remote-quests.json")
+    }
+    private static var achievementsCacheURL: URL {
+        URL.cachesDirectory.appending(path: "PeelPage-remote-achievements.json")
+    }
+
+    static let fullDefaultRewardRules = RewardRules(rules: [
+        "quest": RewardRule(amount: 15, dailyCap: 45),
+        "achievement": RewardRule(amount: 50, dailyCap: 500),
+        "friend_greeting": RewardRule(amount: 5, dailyCap: 15),
+        "adventure_return": RewardRule(amount: 20, dailyCap: 60),
+        "seasonal_event": RewardRule(amount: 20, dailyCap: 100),
+        "gacha_refund": RewardRule(amount: 15, dailyCap: 120),
+        "mood_jar": RewardRule(amount: 50, dailyCap: 50),
+        "return_gift": RewardRule(amount: 30, dailyCap: 30)
+    ])
+
     let context: ModelContext
     private(set) var profile: CommerceProfile
     private(set) var catalog: [StickerPack] = []
     private(set) var items: [ShopItem] = []
     private(set) var rules: EconomyRules = .p0Default
-    private(set) var rewardRules: RewardRules = .p0Default
+    private(set) var rewardRules: RewardRules = CommerceService.fullDefaultRewardRules
+    private(set) var remoteQuests: [RemoteQuestDefinition] = []
+    private(set) var remoteAchievements: [RemoteAchievementDefinition] = []
     private(set) var shopError: String?
     private(set) var isLoadingShop = false
     var snapshot = 0
     let remote: RemoteEndpoint?
     @ObservationIgnored var onSnapshotChange: (() -> Void)?
     @ObservationIgnored private var sessionTask: Task<Void, Error>?
-    @ObservationIgnored private var flushingRewards = false
+    @ObservationIgnored private var activeFlushTask: Task<Void, Never>?
 
     var accessToken: String {
         get { KeychainTokenStore.accessToken }
@@ -45,6 +176,10 @@ final class CommerceService {
     var refreshToken: String {
         get { KeychainTokenStore.refreshToken }
         set { KeychainTokenStore.refreshToken = newValue }
+    }
+
+    var currentUserId: String {
+        profile.revenuecatAppUserId
     }
 
     init(context: ModelContext) {
@@ -61,12 +196,65 @@ final class CommerceService {
             context.insert(created)
             profile = created
         }
+        let bundledItems = CatalogLoader.bundledItems()
         catalog = (remote == nil ? nil : CatalogLoader.cachedRemote()) ?? CatalogLoader.bundled()
-        items = (remote == nil ? nil : CatalogLoader.cachedRemoteItems()) ?? CatalogLoader.bundledItems()
-        grantWelcomeIfNeeded(remoteConfigured: remote != nil)
+        items = Self.mergeItems(
+            bundled: bundledItems,
+            remote: remote == nil ? nil : CatalogLoader.cachedRemoteItems()
+        )
+        if remote != nil {
+            remoteQuests = Self.loadCachedQuests() ?? []
+            remoteAchievements = Self.loadCachedAchievements() ?? []
+        }
+        grantWelcomeIfNeeded()
         claimFreePacks()
         try? context.save()
         note()
+    }
+
+    private static func mergeItems(bundled: [ShopItem], remote: [ShopItem]?) -> [ShopItem] {
+        guard let remote, !remote.isEmpty else { return bundled }
+        var byID: [String: ShopItem] = [:]
+        for item in bundled {
+            byID[item.id] = item
+        }
+        for item in remote {
+            byID[item.id] = item
+        }
+        return byID.values.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.id < $1.id
+        }
+    }
+
+    private static func loadCachedQuests() -> [RemoteQuestDefinition]? {
+        guard let data = try? Data(contentsOf: questsCacheURL),
+              let rows = try? JSONDecoder().decode([RemoteQuestDefinition].self, from: data) else {
+            return nil
+        }
+        return rows.filter(\.isActive)
+    }
+
+    private static func cacheQuests(_ rows: [RemoteQuestDefinition]) {
+        guard let data = try? JSONEncoder().encode(rows) else { return }
+        try? data.write(to: questsCacheURL, options: .atomic)
+    }
+
+    private static func loadCachedAchievements() -> [RemoteAchievementDefinition]? {
+        guard let data = try? Data(contentsOf: achievementsCacheURL),
+              let rows = try? JSONDecoder().decode([RemoteAchievementDefinition].self, from: data) else {
+            return nil
+        }
+        return rows.filter(\.isActive)
+    }
+
+    private static func cacheAchievements(_ rows: [RemoteAchievementDefinition]) {
+        guard let data = try? JSONEncoder().encode(rows) else { return }
+        try? data.write(to: achievementsCacheURL, options: .atomic)
+    }
+
+    private func belongsToCurrentUser(_ rowUserId: String) -> Bool {
+        rowUserId.isEmpty || currentUserId.isEmpty || rowUserId == currentUserId
     }
 
     private func note() {
@@ -89,7 +277,7 @@ final class CommerceService {
 
     func ownedPackIDs() -> Set<String> {
         let rows = (try? context.fetch(FetchDescriptor<OwnedPackRecord>())) ?? []
-        return Set(rows.map(\.packID))
+        return Set(rows.filter { belongsToCurrentUser($0.userId) }.map(\.packID))
     }
 
     func ownedStickerIDs() -> Set<String> {
@@ -99,8 +287,44 @@ final class CommerceService {
 
     func ledger() -> [FishLedgerRecord] {
         var descriptor = FetchDescriptor<FishLedgerRecord>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        descriptor.fetchLimit = 200
-        return (try? context.fetch(descriptor)) ?? []
+        descriptor.fetchLimit = 250
+        let all = (try? context.fetch(descriptor)) ?? []
+        var filtered: [FishLedgerRecord] = []
+        var seenWelcome = false
+        for row in all where belongsToCurrentUser(row.userId) {
+            if row.reasonType == RewardCalculator.welcomeReason || row.reasonType == "welcome_gift" {
+                if seenWelcome { continue }
+                seenWelcome = true
+            }
+            filtered.append(row)
+            if filtered.count >= 200 { break }
+        }
+        return filtered
+    }
+
+    func hasPendingUnsyncedJournalReward() -> Bool {
+        guard remote != nil else { return false }
+        let pending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+            predicate: #Predicate { !$0.remoteSynced }
+        ))) ?? []
+        return pending.contains {
+            belongsToCurrentUser($0.userId) && (
+                $0.reasonType == RewardCalculator.journalReason
+                    || $0.reasonType == RewardCalculator.streakReason
+            )
+        }
+    }
+
+    func hasUnsyncedRewards() -> Bool {
+        guard remote != nil else { return false }
+        let pending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+            predicate: #Predicate { !$0.remoteSynced }
+        ))) ?? []
+        return pending.contains {
+            belongsToCurrentUser($0.userId)
+                && $0.reasonType != RewardCalculator.welcomeReason
+                && $0.reasonType != "welcome_gift"
+        }
     }
 
     func quote(for pack: StickerPack) -> PurchaseQuote {
@@ -111,14 +335,15 @@ final class CommerceService {
         let rows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>(predicate: #Predicate {
             $0.itemID == itemID
         }))) ?? []
-        return rows.first?.quantity ?? 0
+        return rows.first(where: { belongsToCurrentUser($0.userId) })?.quantity ?? 0
     }
 
     func ownedItemQuantities() -> [String: Int] {
         let rows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
         var result: [String: Int] = [:]
-        for row in rows where row.quantity > 0 {
-            result[row.itemID] = row.quantity
+        for row in rows where row.quantity > 0 && belongsToCurrentUser(row.userId) {
+            let key = GachaEngine.canonicalPrizeID(row.itemID)
+            result[key] = max(result[key] ?? 0, row.quantity)
         }
         return result
     }
@@ -142,7 +367,7 @@ final class CommerceService {
             await flushRewards()
             do {
                 let result = try await remotePurchaseItem(itemID: item.id, quantity: quantity, idempotencyKey: idempotencyKey)
-                profile.fishBalance = result.balance
+                profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
                 if result.status == "purchased" {
                     setOwnedItemQuantity(item.id, quantity: result.quantity ?? (self.quantity(of: item.id) + quantity))
                 } else if result.status == "already_owned" {
@@ -186,6 +411,117 @@ final class CommerceService {
         return quote
     }
 
+    func pullGacha(ownedFallbackIDs: Set<String> = []) async -> GachaPullResponseOutcome {
+        guard balance >= GachaEngine.pullPriceFish else {
+            return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
+        }
+        let idempotencyKey = "gacha:\(UUID().uuidString)"
+        if remote != nil {
+            await flushRewards()
+            do {
+                let resp = try await remotePullGacha(idempotencyKey: idempotencyKey)
+                let prizeID = GachaEngine.canonicalPrizeID(resp.itemID)
+                let rarity = GachaRarity(rawValue: resp.rarity.lowercased()) ?? .common
+                let entry = GachaEngine.entry(for: prizeID) ?? GachaPoolEntry(
+                    id: prizeID,
+                    assetKey: items.first(where: { $0.id == prizeID })?.assetKey ?? "stk_item_gacha_seal",
+                    titleKey: "progress.gacha.item.aurora_seal",
+                    rarity: rarity,
+                    weight: 10
+                )
+                let draw = GachaDrawResult(
+                    entry: entry,
+                    isDuplicate: resp.isDuplicate,
+                    refundFish: resp.refundFish
+                )
+                profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
+                GachaLocalStore.markOwned(prizeID)
+                GachaLocalStore.grantRealInventory(
+                    for: prizeID,
+                    commerce: self,
+                    includeConsumables: !resp.isDuplicate
+                )
+                try? context.save()
+                try? await pullLedger()
+                note()
+                return GachaPullResponseOutcome(draw: draw)
+            } catch {
+                if !Self.isNetworkUnreachableError(error) {
+                    let message = error.localizedDescription
+                    shopError = message
+                    let insufficient = message.uppercased().contains("INSUFFICIENT_FISH")
+                    return GachaPullResponseOutcome(
+                        draw: nil,
+                        insufficientFish: insufficient,
+                        errorMessage: message
+                    )
+                }
+                // Network unreachable -> fall back cleanly to offline local draw + unsynced ledger rows
+            }
+        }
+
+        let canonicalOwned = Set(ownedFallbackIDs.map(GachaEngine.canonicalPrizeID))
+            .union(Set(ownedItemQuantities().keys))
+        guard let draw = GachaEngine.draw(ownedIDs: canonicalOwned, seed: UInt64.random(in: 1...UInt64.max)) else {
+            return GachaPullResponseOutcome(draw: nil)
+        }
+        let synced = remote == nil
+        let pullGrant = FishGrant(
+            delta: -GachaEngine.pullPriceFish,
+            reasonType: "gacha_pull",
+            idempotencyKey: idempotencyKey,
+            refID: GachaEngine.pullItemID
+        )
+        applyLocal(pullGrant, remoteSynced: synced)
+        if draw.isDuplicate && draw.refundFish > 0 {
+            let refundGrant = FishGrant(
+                delta: draw.refundFish,
+                reasonType: "gacha_refund",
+                idempotencyKey: "\(idempotencyKey):refund",
+                refID: draw.entry.id
+            )
+            applyLocal(refundGrant, remoteSynced: synced)
+        } else {
+            GachaLocalStore.markOwned(draw.entry.id)
+            GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: self, includeConsumables: true)
+        }
+        try? context.save()
+        note()
+        return GachaPullResponseOutcome(draw: draw)
+    }
+
+    @discardableResult
+    func claimProMonthlyPerks(monthKey: String) async -> Bool {
+        guard isPro, !monthKey.isEmpty else { return false }
+        if remote != nil {
+            await flushRewards()
+            do {
+                let resp = try await remoteClaimProMonthlyPerks(
+                    monthKey: monthKey,
+                    idempotencyKey: "pro_perks:\(monthKey):\(UUID().uuidString)"
+                )
+                setOwnedItemQuantity(ProPerks.monthlyGiftItemID, quantity: self.quantity(of: ProPerks.monthlyGiftItemID) + 1)
+                if resp.grantedFreeze == true {
+                    let nextFreezes = min(StreakCalculator.maxOwnedFreezes, self.quantity(of: StreakCalculator.freezeItemID) + 1)
+                    setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: nextFreezes)
+                }
+                try? context.save()
+                note()
+                return true
+            } catch {
+                // If StoreKit Pro is local-only or offline, grant local monthly perks without deducting fish
+            }
+        }
+        setOwnedItemQuantity(ProPerks.monthlyGiftItemID, quantity: self.quantity(of: ProPerks.monthlyGiftItemID) + 1)
+        let currentFreezes = self.quantity(of: StreakCalculator.freezeItemID)
+        if currentFreezes < StreakCalculator.maxOwnedFreezes {
+            setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: min(StreakCalculator.maxOwnedFreezes, currentFreezes + 1))
+        }
+        try? context.save()
+        note()
+        return true
+    }
+
     @discardableResult
     func consume(item: ShopItem, quantity: Int = 1, context consumeContext: String = "") async -> Bool {
         let current = self.quantity(of: item.id)
@@ -212,17 +548,32 @@ final class CommerceService {
     }
 
     @discardableResult
-    func claimReward(reason: String, ref: String) async -> FishGrant? {
+    func claimReward(reason: String, ref: String, customAmount: Int? = nil) async -> FishGrant? {
         let today = DateKeys.day(Date(), timeZone: .current)
         let rows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
             $0.reasonType == reason
         }))) ?? []
-        let earnedToday = rows
+        let userRows = rows.filter { belongsToCurrentUser($0.userId) }
+        let earnedToday = userRows
             .filter { DateKeys.day($0.createdAt, timeZone: .current) == today }
             .reduce(0) { $0 + max(0, $1.delta) }
-        let key = "reward:\(reason):\(today):\(ref)"
+        let key = reason == "achievement"
+            ? "reward:achievement:\(ref)"
+            : "reward:\(reason):\(today):\(ref)"
         let alreadyClaimed = ledgerRow(key) != nil
-        guard let grant = rewardRules.decide(
+            || (reason == "achievement" && userRows.contains { $0.refID == ref && $0.delta > 0 })
+
+        let effectiveRules: RewardRules
+        if let customAmount, customAmount > 0 {
+            var copy = rewardRules.rules
+            let existingCap = copy[reason]?.dailyCap ?? max(customAmount, 500)
+            copy[reason] = RewardRule(amount: customAmount, dailyCap: max(existingCap, customAmount))
+            effectiveRules = RewardRules(rules: copy)
+        } else {
+            effectiveRules = rewardRules
+        }
+
+        guard let grant = effectiveRules.decide(
             reason: reason,
             refID: ref,
             earnedTodayForReason: earnedToday,
@@ -248,9 +599,9 @@ final class CommerceService {
     func reward(entryID: String, dateKey: String, streakDays: Int, alreadyClaimed: Bool) -> JournalRewardDecision {
         let dayReference = "day:\(dateKey)"
         let journalReason = RewardCalculator.journalReason
-        let rows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+        let rows = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
             $0.refID == dayReference && $0.reasonType == journalReason
-        }))) ?? []
+        }))) ?? []).filter { belongsToCurrentUser($0.userId) }
         let rewardKey = "journal:\(dateKey):\(entryID)"
         let streakKey = "streak7:\(dateKey):\(streakDays)"
         let earned = rows.reduce(0) { $0 + $1.delta }
@@ -289,7 +640,7 @@ final class CommerceService {
             await flushRewards()
             do {
                 let result = try await remotePurchase(pack)
-                profile.fishBalance = result.balance
+                profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
                 if result.status == "purchased" || result.status == "already_owned" {
                     rememberOwned(packID: pack.id, via: result.acquiredVia ?? result.status, paid: result.paid ?? 0)
                 }
@@ -359,16 +710,6 @@ final class CommerceService {
         }
     }
 
-    #if DEBUG
-    func setPreviewPro(_ enabled: Bool) {
-        profile.isProFlag = enabled
-        profile.proSource = enabled ? "debug" : "none"
-        profile.proExpiresAt = enabled ? nil : Date()
-        try? context.save()
-        note()
-    }
-    #endif
-
     func applyStoreKit(active: Bool, expires: Date?, lifetime: Bool) {
         profile.isProFlag = active
         profile.proSource = lifetime ? "lifetime" : (active ? "subscription" : "none")
@@ -398,15 +739,42 @@ final class CommerceService {
     }
 
     func flushRewards() async {
-        guard remote != nil, !flushingRewards else { return }
-        flushingRewards = true
-        defer { flushingRewards = false }
-        let allPending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+        guard remote != nil else { return }
+        if let existingTask = activeFlushTask {
+            await existingTask.value
+        }
+        let task = Task { @MainActor in
+            await performFlushPass()
+        }
+        activeFlushTask = task
+        await task.value
+        if activeFlushTask == task {
+            activeFlushTask = nil
+        }
+    }
+
+    private func performFlushPass() async {
+        guard remote != nil else { return }
+        let allPending = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(
             predicate: #Predicate { !$0.remoteSynced },
             sortBy: [SortDescriptor(\.createdAt)]
-        ))) ?? []
+        ))) ?? []).filter { belongsToCurrentUser($0.userId) }
+
+        guard !allPending.isEmpty else { return }
+
+        // Welcome fish is granted server-side by handle_new_user on signup; never replay via claim_reward
+        for row in allPending where row.reasonType == RewardCalculator.welcomeReason || row.reasonType == "welcome_gift" {
+            if row.idempotencyKey == "onboarding:welcome_fish" {
+                context.delete(row)
+            } else {
+                row.remoteSynced = true
+            }
+        }
+
         let journalPending = allPending.filter {
-            $0.reasonType == RewardCalculator.journalReason || $0.reasonType == RewardCalculator.streakReason
+            !$0.remoteSynced && (
+                $0.reasonType == RewardCalculator.journalReason || $0.reasonType == RewardCalculator.streakReason
+            )
         }
         var seenEntries = Set<String>()
         for row in journalPending where row.reasonType == RewardCalculator.journalReason {
@@ -416,33 +784,41 @@ final class CommerceService {
             let entryID = parts[2]
             if seenEntries.contains(entryID) { continue }
             seenEntries.insert(entryID)
-            let streakRow = journalPending.first { $0.reasonType == RewardCalculator.streakReason && $0.idempotencyKey.hasPrefix("streak7:\(dateKey):") }
+            let streakRow = journalPending.first {
+                $0.reasonType == RewardCalculator.streakReason && $0.idempotencyKey.hasPrefix("streak7:\(dateKey):")
+            }
             let streakDays = streakRow.flatMap { Int($0.idempotencyKey.split(separator: ":").last.map(String.init) ?? "") } ?? 0
             do {
                 let balance = try await remoteClaim(dateKey: dateKey, entryID: entryID, streakDays: streakDays)
                 row.remoteSynced = true
                 streakRow?.remoteSynced = true
-                profile.fishBalance = balance
+                profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
                 shopError = error.localizedDescription
             }
         }
 
         let genericPending = allPending.filter {
-            $0.reasonType != RewardCalculator.journalReason
+            !$0.remoteSynced
+                && $0.reasonType != RewardCalculator.journalReason
                 && $0.reasonType != RewardCalculator.streakReason
+                && $0.reasonType != RewardCalculator.welcomeReason
+                && $0.reasonType != "welcome_gift"
                 && $0.delta > 0
-                && $0.idempotencyKey.hasPrefix("reward:")
         }
         for row in genericPending {
+            let mappedReason = Self.canonicalRewardReason(row.reasonType)
+            let effectiveKey = row.idempotencyKey.count >= 4
+                ? row.idempotencyKey
+                : "reward:\(mappedReason):\(row.refID.isEmpty ? UUID().uuidString : row.refID)"
             do {
                 let balance = try await remoteClaimReward(
-                    reason: row.reasonType,
+                    reason: mappedReason,
                     refID: row.refID,
-                    idempotencyKey: row.idempotencyKey
+                    idempotencyKey: effectiveKey
                 )
                 row.remoteSynced = true
-                profile.fishBalance = balance
+                profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
                 shopError = error.localizedDescription
             }
@@ -451,13 +827,39 @@ final class CommerceService {
         note()
     }
 
-    private func grantWelcomeIfNeeded(remoteConfigured: Bool) {
-        guard !profile.welcomeGranted else { return }
-        if remoteConfigured {
-            profile.welcomeGranted = true
-            return
+    private static func canonicalRewardReason(_ raw: String) -> String {
+        switch raw {
+        case "adventure_reward": return "adventure_return"
+        default: return raw
         }
-        let grant = RewardCalculator.welcomeGrant(rules: rules, userID: profile.revenuecatAppUserId)
+    }
+
+    private func unsyncedLocalDelta() -> Int {
+        let pending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+            predicate: #Predicate { !$0.remoteSynced }
+        ))) ?? []
+        return pending
+            .filter {
+                belongsToCurrentUser($0.userId)
+                    && $0.reasonType != RewardCalculator.welcomeReason
+                    && $0.reasonType != "welcome_gift"
+            }
+            .reduce(0) { $0 + $1.delta }
+    }
+
+    private func reconciledBalance(remoteBalance: Int) -> Int {
+        max(0, remoteBalance + unsyncedLocalDelta())
+    }
+
+    private func grantWelcomeIfNeeded() {
+        guard !profile.welcomeGranted else { return }
+        let key = remote == nil ? "welcome:\(profile.revenuecatAppUserId)" : "welcome:local"
+        let grant = FishGrant(
+            delta: max(0, rules.welcomeBonusFish),
+            reasonType: RewardCalculator.welcomeReason,
+            idempotencyKey: key,
+            refID: "welcome"
+        )
         applyLocal(grant, remoteSynced: true)
         profile.welcomeGranted = true
     }
@@ -471,19 +873,21 @@ final class CommerceService {
 
     private func rememberOwned(packID: String, via: String, paid: Int) {
         guard !ownedPackIDs().contains(packID) else { return }
-        context.insert(OwnedPackRecord(packID: packID, acquiredVia: via, paidFish: paid))
+        context.insert(OwnedPackRecord(packID: packID, acquiredVia: via, paidFish: paid, userId: currentUserId))
     }
 
-    private func setOwnedItemQuantity(_ itemID: String, quantity: Int) {
+    func setOwnedItemQuantity(_ itemID: String, quantity: Int) {
+        let canonicalID = GachaEngine.canonicalPrizeID(itemID)
         let clamped = max(0, quantity)
-        let existing = (try? context.fetch(FetchDescriptor<OwnedItemRecord>(predicate: #Predicate {
-            $0.itemID == itemID
-        }))) ?? []
+        let existing = ((try? context.fetch(FetchDescriptor<OwnedItemRecord>(predicate: #Predicate {
+            $0.itemID == canonicalID
+        }))) ?? []).filter { belongsToCurrentUser($0.userId) }
         if let row = existing.first {
+            row.userId = currentUserId
             row.quantity = clamped
             row.updatedAt = Date()
         } else if clamped > 0 {
-            context.insert(OwnedItemRecord(itemID: itemID, quantity: clamped))
+            context.insert(OwnedItemRecord(itemID: canonicalID, quantity: clamped, userId: currentUserId))
         }
     }
 
@@ -507,11 +911,14 @@ final class CommerceService {
         let next = profile.fishBalance + grant.delta
         guard next >= 0 else { return }
         profile.fishBalance = next
-        context.insert(FishLedgerRecord(grant: grant, balanceAfter: next, remoteSynced: remoteSynced))
+        context.insert(FishLedgerRecord(grant: grant, balanceAfter: next, remoteSynced: remoteSynced, userId: currentUserId))
     }
 
     private func ledgerRow(_ key: String) -> FishLedgerRecord? {
-        try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate { $0.idempotencyKey == key })).first
+        let rows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+            $0.idempotencyKey == key
+        }))) ?? []
+        return rows.first { belongsToCurrentUser($0.userId) }
     }
 
     func ensureAuthenticatedSession() async throws {
@@ -520,7 +927,7 @@ final class CommerceService {
 
     func applyAnnouncementGiftResult(fishBalance: Int?, giftItemID: String?) {
         if let fishBalance {
-            profile.fishBalance = fishBalance
+            profile.fishBalance = reconciledBalance(remoteBalance: fishBalance)
         }
         if let giftItemID, !giftItemID.isEmpty {
             setOwnedItemQuantity(giftItemID, quantity: self.quantity(of: giftItemID) + 1)
@@ -576,10 +983,52 @@ final class CommerceService {
     }
 
     private func saveSession(_ session: AuthSession) {
+        let newUserID = session.user.id
+        let previousRemoteUID = UserDefaults.standard.string(forKey: Self.lastRemoteUserDefaultsKey) ?? ""
+        let initialLocalUID = profile.revenuecatAppUserId
+
         accessToken = session.accessToken
         refreshToken = session.refreshToken ?? ""
-        profile.revenuecatAppUserId = session.user.id
+        profile.revenuecatAppUserId = newUserID
+
+        if !previousRemoteUID.isEmpty && previousRemoteUID != newUserID {
+            purgeRecordsNotMatching(userID: newUserID)
+        } else {
+            adoptProvisionalLocalRecords(from: initialLocalUID, to: newUserID)
+        }
+        UserDefaults.standard.set(newUserID, forKey: Self.lastRemoteUserDefaultsKey)
         try? context.save()
+    }
+
+    private func adoptProvisionalLocalRecords(from oldLocalUID: String, to newUserID: String) {
+        let ledgerRows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
+        for row in ledgerRows where row.userId.isEmpty || row.userId == oldLocalUID {
+            row.userId = newUserID
+        }
+        let itemRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
+        for row in itemRows where row.userId.isEmpty || row.userId == oldLocalUID {
+            row.userId = newUserID
+        }
+        let packRows = (try? context.fetch(FetchDescriptor<OwnedPackRecord>())) ?? []
+        for row in packRows where row.userId.isEmpty || row.userId == oldLocalUID {
+            row.userId = newUserID
+        }
+    }
+
+    private func purgeRecordsNotMatching(userID: String) {
+        let ledgerRows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
+        for row in ledgerRows where row.userId != userID {
+            context.delete(row)
+        }
+        let itemRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
+        for row in itemRows where row.userId != userID {
+            context.delete(row)
+        }
+        let packRows = (try? context.fetch(FetchDescriptor<OwnedPackRecord>())) ?? []
+        for row in packRows where row.userId != userID {
+            context.delete(row)
+        }
+        claimFreePacks()
     }
 
     private func resolved(_ path: String) -> URL? {
@@ -606,7 +1055,7 @@ final class CommerceService {
         let rows = try Self.remoteDecoder().decode([RemoteProfile].self, from: data)
         guard let row = rows.first else { return }
         profile.displayCode = row.displayCode
-        profile.fishBalance = row.fishBalance
+        profile.fishBalance = reconciledBalance(remoteBalance: row.fishBalance)
         profile.isProFlag = row.isPro
         profile.proSource = row.proSource ?? profile.proSource
         profile.proExpiresAt = row.proExpiresAt
@@ -634,7 +1083,12 @@ final class CommerceService {
            let http = itemsResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
            let remoteItems = try? Self.remoteDecoder().decode([RemoteUserItem].self, from: itemsData) {
             for row in remoteItems {
-                setOwnedItemQuantity(row.itemId, quantity: row.quantity)
+                let canonicalID = GachaEngine.canonicalPrizeID(row.itemId)
+                setOwnedItemQuantity(canonicalID, quantity: row.quantity)
+                if canonicalID.hasPrefix("gacha_") && canonicalID != GachaEngine.pullItemID && row.quantity > 0 {
+                    GachaLocalStore.markOwned(canonicalID)
+                    GachaLocalStore.grantRealInventory(for: canonicalID, commerce: self, includeConsumables: false)
+                }
             }
         }
         try context.save()
@@ -645,11 +1099,33 @@ final class CommerceService {
         let (data, response) = try await URLSession.shared.data(for: request)
         try throwIfNeeded(data: data, response: response)
         let rows = try Self.remoteDecoder().decode([RemoteLedger].self, from: data)
+
+        let expectedWelcomeKey = "welcome:\(currentUserId)"
+        let hasRemoteWelcome = rows.contains { $0.idempotencyKey == expectedWelcomeKey || $0.reasonType == RewardCalculator.welcomeReason }
+        if hasRemoteWelcome {
+            let allLocal = (try? context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
+            for localRow in allLocal where
+                (localRow.reasonType == RewardCalculator.welcomeReason || localRow.reasonType == "welcome_gift" || localRow.idempotencyKey == "welcome:local" || localRow.idempotencyKey == "onboarding:welcome_fish")
+                && localRow.idempotencyKey != expectedWelcomeKey {
+                context.delete(localRow)
+            }
+        }
+
         for row in rows {
-            let grant = FishGrant(delta: row.delta, reasonType: row.reasonType,
-                                  idempotencyKey: row.idempotencyKey, refID: row.refId ?? "")
+            let grant = FishGrant(
+                delta: row.delta,
+                reasonType: row.reasonType,
+                idempotencyKey: row.idempotencyKey,
+                refID: row.refId ?? ""
+            )
             let existing = ledgerRow(row.idempotencyKey)
-            let record = existing ?? FishLedgerRecord(grant: grant, balanceAfter: row.balanceAfter, remoteSynced: true)
+            let record = existing ?? FishLedgerRecord(
+                grant: grant,
+                balanceAfter: row.balanceAfter,
+                remoteSynced: true,
+                userId: currentUserId
+            )
+            record.userId = currentUserId
             record.delta = row.delta
             record.balanceAfter = row.balanceAfter
             record.createdAt = row.createdAt
@@ -694,7 +1170,37 @@ final class CommerceService {
                 enum CodingKeys: String, CodingKey { case configValue = "config_value" }
             }
             if let row = try? JSONDecoder().decode([RewardRow].self, from: rewardData).first {
-                rewardRules = row.configValue
+                var merged = Self.fullDefaultRewardRules.rules
+                for (k, v) in row.configValue.rules {
+                    merged[k] = v
+                }
+                rewardRules = RewardRules(rules: merged)
+            }
+        }
+
+        if let questReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.quest_definitions"),
+           let (questData, questResp) = try? await URLSession.shared.data(for: questReq),
+           let http = questResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            struct QuestRow: Decodable {
+                var configValue: [RemoteQuestDefinition]
+                enum CodingKeys: String, CodingKey { case configValue = "config_value" }
+            }
+            if let row = try? JSONDecoder().decode([QuestRow].self, from: questData).first {
+                Self.cacheQuests(row.configValue)
+                remoteQuests = row.configValue.filter(\.isActive)
+            }
+        }
+
+        if let achReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.achievement_definitions"),
+           let (achData, achResp) = try? await URLSession.shared.data(for: achReq),
+           let http = achResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            struct AchRow: Decodable {
+                var configValue: [RemoteAchievementDefinition]
+                enum CodingKeys: String, CodingKey { case configValue = "config_value" }
+            }
+            if let row = try? JSONDecoder().decode([AchRow].self, from: achData).first {
+                Self.cacheAchievements(row.configValue)
+                remoteAchievements = row.configValue.filter(\.isActive)
             }
         }
     }
@@ -706,7 +1212,7 @@ final class CommerceService {
         guard let remoteItems = CatalogLoader.decodeRemoteItems(data) else { return }
         if !remoteItems.isEmpty {
             CatalogLoader.cacheRemoteItems(data)
-            items = remoteItems
+            items = Self.mergeItems(bundled: CatalogLoader.bundledItems(), remote: remoteItems)
         }
     }
 
@@ -761,6 +1267,29 @@ final class CommerceService {
         return try JSONDecoder().decode(ItemPurchaseResponse.self, from: data)
     }
 
+    private func remotePullGacha(idempotencyKey: String) async throws -> GachaPullRPCResponse {
+        try await ensureSession()
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_idempotency_key": idempotencyKey
+        ])
+        let request = try authorizedRequest(path: "rest/v1/rpc/pull_gacha", method: "POST", body: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        return try JSONDecoder().decode(GachaPullRPCResponse.self, from: data)
+    }
+
+    private func remoteClaimProMonthlyPerks(monthKey: String, idempotencyKey: String) async throws -> ProMonthlyPerksRPCResponse {
+        try await ensureSession()
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_month_key": monthKey,
+            "p_idempotency_key": idempotencyKey
+        ])
+        let request = try authorizedRequest(path: "rest/v1/rpc/claim_pro_monthly_perks", method: "POST", body: payload)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try throwIfNeeded(data: data, response: response)
+        return try JSONDecoder().decode(ProMonthlyPerksRPCResponse.self, from: data)
+    }
+
     private func remoteConsumeItem(itemID: String, quantity: Int, idempotencyKey: String, refID: String) async throws -> Int {
         try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
@@ -788,6 +1317,22 @@ final class CommerceService {
         try throwIfNeeded(data: data, response: response)
         let decoded = try JSONDecoder().decode(RewardResponse.self, from: data)
         return decoded.fishBalance
+    }
+
+    private static func isNetworkUnreachableError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        let unreachableCodes: Set<Int> = [
+            NSURLErrorNotConnectedToInternet,
+            NSURLErrorNetworkConnectionLost,
+            NSURLErrorTimedOut,
+            NSURLErrorCannotFindHost,
+            NSURLErrorCannotConnectToHost,
+            NSURLErrorDNSLookupFailed,
+            NSURLErrorDataNotAllowed,
+            NSURLErrorInternationalRoamingOff
+        ]
+        return unreachableCodes.contains(ns.code)
     }
 
     private func throwIfNeeded(data: Data, response: URLResponse) throws {
@@ -849,6 +1394,34 @@ private struct ItemPurchaseResponse: Decodable {
         case acquiredVia = "acquired_via"
         case balance = "fish_balance"
         case quantity
+    }
+}
+
+private struct GachaPullRPCResponse: Decodable {
+    var status: String
+    var itemID: String
+    var rarity: String
+    var isDuplicate: Bool
+    var refundFish: Int
+    var fishBalance: Int
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case itemID = "item_id"
+        case rarity
+        case isDuplicate = "is_duplicate"
+        case refundFish = "refund_fish"
+        case fishBalance = "fish_balance"
+    }
+}
+
+private struct ProMonthlyPerksRPCResponse: Decodable {
+    var status: String
+    var grantedFreeze: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case grantedFreeze = "granted_freeze"
     }
 }
 

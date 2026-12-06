@@ -17,7 +17,12 @@ struct ReadingModeView: View {
     private var quietMode: Bool { app.penguin.state.quietMode }
 
     private var recordedEntries: [JournalEntry] {
-        entries.filter(\.isRecorded).sorted { $0.entryDateKey < $1.entryDateKey }
+        entries.filter(\.isRecorded).sorted { a, b in
+            if a.entryDateKey != b.entryDateKey {
+                return a.entryDateKey < b.entryDateKey
+            }
+            return a.createdAt < b.createdAt
+        }
     }
 
     private var currentEntry: JournalEntry? {
@@ -72,7 +77,8 @@ struct ReadingModeView: View {
                                             JournalPageRenderView(
                                                 entry: entry,
                                                 blurText: false,
-                                                pageWidth: targetPageWidth
+                                                pageWidth: targetPageWidth,
+                                                languageCodeOverride: app.languageCode
                                             )
                                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                                             .overlay(

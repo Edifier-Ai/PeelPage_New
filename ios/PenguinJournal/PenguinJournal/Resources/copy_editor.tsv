@@ -5,23 +5,23 @@ editor.redo	Redo	やり直す	다시 실행	Wiederholen	Rétablir	Rehacer	重做
 editor.combos.title	Collage Combos	コラージュセット	콜라주 조합	Collage-Sets	Combos collage	Combos de collage	常用拼贴组合
 editor.combos.saveCurrent	Save current stickers as combo	現在のステッカーを保存	현재 스티커 조합 저장	Aktuelle Sticker als Set speichern	Enregistrer les autocollants	Guardar pegatinas como combo	保存当前贴纸为组合
 editor.combos.saved	Saved Combos	保存済みセット	저장된 조합	Gespeicherte Sets	Combos enregistrés	Combos guardados	已保存组合
-editor.combos.empty	No saved combos yet. Add stickers or tape to a page, then save them here.	まだ保存されたセットはありません。	저장된 조합이 아직 없어요.	Noch keine Sets gespeichert.	Aucun combo enregistré.	Aún no hay combos guardados.	还没有保存的组合。先贴上贴纸或胶带再来保存吧。
+editor.combos.empty	Add stickers first to save	ステッカーを貼ってから保存	스티커를 붙인 뒤 저장하세요	Erst Sticker platzieren	Ajoute d'abord des stickers	Añade stickers para guardar	先贴贴纸再保存组合
 editor.combos.count	%d items	%d個	%d개	%d Elemente	%d éléments	%d elementos	%d 个元素
 editor.combos.nameTitle	Name this combo	セット名	조합 이름	Set benennen	Nommer ce combo	Nombrar este combo	为组合命名
 editor.combos.namePlaceholder	Cozy corner	お気に入り配置	아늑한 코너	Gemütliche Ecke	Coin douillet	Rincón acogedor	暖心角落
 editor.dictation	Dictate	音声入力	음성 입력	Diktieren	Dicter	Dictar	语音速记
 editor.dictation.stop	Stop dictation	音声入力を停止	음성 입력 중지	Diktat stoppen	Arrêter la dictée	Detener dictado	停止语音
 editor.dictation.listening	Listening on device…	端末内で認識中…	기기에서 듣는 중…	Auf Gerät zuhören…	Écoute sur l'appareil…	Escuchando en el dispositivo…	正在本地识别…
-editor.dictation.unavailable	On-device dictation is unavailable on this device.	この端末ではオフライン音声入力を利用できません。	이 기기에서는 온디바이스 음성 입력을 사용할 수 없어요.	Geräteinternes Diktat ist nicht verfügbar.	La dictée sur l'appareil n'est pas disponible.	El dictado en el dispositivo no está disponible.	当前设备暂不支持本地语音速记。
-editor.dictation.denied	Please allow Microphone and Speech Recognition in Settings.	設定でマイクと音声認識を許可してください。	설정에서 마이크와 음성 인식을 허용해 주세요.	Bitte Mikrofon und Spracherkennung erlauben.	Veuillez autoriser le micro et la dictée.	Permite el micrófono y el reconocimiento de voz.	请在系统设置中允许麦克风与语音识别权限。
-editor.dictation.onDeviceOnly	On-device speech model is not downloaded yet.	端末内音声モデルがまだありません。	온디바이스 음성 모델이 아직 준비되지 않았어요.	Geräteinternes Sprachmodell fehlt noch.	Modèle vocal hors ligne non téléchargé.	Modelo de voz local aún no descargado.	本地离线语音模型尚未准备就绪。
+editor.dictation.unavailable	Dictation unavailable on device	この端末では音声入力不可	이 기기는 음성 입력 미지원	Diktat hier nicht verfügbar	Dictée locale indisponible	Dictado local no disponible	当前设备不支持语音
+editor.dictation.denied	Allow Mic & Speech in Settings	設定でマイクと音声認識を許可	설정에서 마이크 권한 허용	Mikrofon in Einstellungen erlauben	Autorise le micro dans Réglages	Permite micrófono en Ajustes	请在设置开启麦克风权限
+editor.dictation.onDeviceOnly	Offline speech model loading	音声モデルを準備中です	오프라인 음성 모델 준비 중	Sprachmodell wird geladen	Modèle vocal en préparation	Preparando modelo de voz	离线语音模型准备中
 editor.ai.toggle	Penguin's Note (On-Device)	ペンギンのひとこと（端末内）	펭귄의 한마디 (온디바이스)	Pinguin-Notiz (Lokal)	Mot du pingouin (Local)	Nota del pingüino (Local)	企鹅回应（端侧 AI）
 editor.ai.noteTitle	Penguin's Note	ペンギンのひとこと	펭귄의 한마디	Pinguin-Notiz	Mot du pingouin	Nota del pingüino	企鹅的小纸条
 editor.ceremony.saved	Page tucked into your journal!	ページを保存しました！	일기장에 저장했어요!	Seite im Tagebuch gespeichert!	Page rangée dans ton journal !	¡Página guardada en tu diario!	这一页已收进手账本！
-editor.sound.title	Sounds & Atmosphere	サウンド	사운드 및 분위기	Klang & Atmosphäre	Sons et ambiance	Sonidos y ambiente	白噪音与音效
+editor.sound.title	Ambient Sounds	環境サウンド	배경 사운드	Klänge & Natur	Sons d'ambiance	Sonidos suaves	环境音效
 editor.sound.ambient	Ambient Sounds	環境音	배경 사운드	Umgebungsgeräusche	Sons d'ambiance	Sonidos ambientales	专注环境音
 editor.sound.sfx	Tactile sound effects	効果音	효과음	Soundeffekte	Effets sonores	Efectos de sonido	贴纸与翻页音效
-editor.sound.quietNotice	Quiet mode is on. Sounds are muted.	静かモードがオンのため消音中です。	조용한 모드가 켜져 있어 무음 상태예요.	Ruhemodus ist aktiv. Töne sind stumm.	Mode calme actif. Sons coupés.	El modo tranquilo está activo.	静默模式已开启，声音已暂停。
+editor.sound.quietNotice	Muted in Quiet Mode	おやすみモード中は消音	조용한 모드에서는 무음	Im Ruhemodus stumm	Muet en mode calme	Silenciado en modo calmo	安静模式下已静音
 editor.sound.fireplace	Crackling Fireplace	暖炉の火	장작 타는 소리	Kaminfeuer	Feu de cheminée	Chimenea	壁炉柴火
 editor.sound.snowfall	Soft Snowfall	静かな雪	잔잔한 눈	Leiser Schneefall	Neige douce	Nieve suave	落雪沙沙
 editor.sound.pencil	Pencil on Paper	鉛筆の音	연필 사각임	Bleistift auf Papier	Crayon sur papier	Lápiz en papel	铅笔写字声
@@ -30,3 +30,5 @@ editor.sound.cafe	Cozy Cafe	カフェの空気	아늑한 카페	Gemütliches Caf
 editor.customStickers.title	My PNG Stickers	マイPNGステッカー	내 PNG 스티커	Eigene PNG-Sticker	Mes autocollants PNG	Mis pegatinas PNG	我的自定义 PNG 贴纸
 editor.customStickers.import	Import PNG	PNGを追加	PNG 가져오기	PNG importieren	Importer un PNG	Importar PNG	导入 PNG
 editor.customStickers.pro	Pro: Import PNG	Pro: PNG追加	Pro: PNG 가져오기	Pro: PNG importieren	Pro : Importer PNG	Pro: Importar PNG	Pro 专享：导入 PNG
+editor.peelTray.hint	Drag or tap to place	ドラッグかタップで貼る	드래그하거나 탭해 붙이기	Ziehen oder tippen	Glisser ou toucher	Arrastra o toca	拖拽或点按贴到纸上
+editor.peelTray.all	All Stickers	すべて見る	전체 보기	Alle Sticker	Tous	Todos	展开全部

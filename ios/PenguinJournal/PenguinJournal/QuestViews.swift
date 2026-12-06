@@ -3,30 +3,40 @@ import SwiftData
 import SwiftUI
 
 enum ProgressLocalStore {
-    private static func questClaimKey(day: String) -> String {
-        "peel.progress.quests.claimed.\(day)"
+    private static func questClaimKey(day: String, userID: String = "") -> String {
+        userID.isEmpty ? "peel.progress.quests.claimed.\(day)" : "peel.progress.quests.claimed.\(userID).\(day)"
     }
 
-    static func claimedQuests(day: String) -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: questClaimKey(day: day)) ?? [])
+    static func claimedQuests(day: String, userID: String = "") -> Set<String> {
+        let primary = UserDefaults.standard.stringArray(forKey: questClaimKey(day: day, userID: userID)) ?? []
+        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: questClaimKey(day: day)) ?? [])
+        return Set(primary + legacy)
     }
 
-    static func markQuestClaimed(_ questID: String, day: String) {
-        var set = claimedQuests(day: day)
+    static func markQuestClaimed(_ questID: String, day: String, userID: String = "") {
+        let key = questClaimKey(day: day, userID: userID)
+        var set = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         set.insert(questID)
-        UserDefaults.standard.set(Array(set), forKey: questClaimKey(day: day))
+        UserDefaults.standard.set(Array(set), forKey: key)
     }
 
     private static let achievementClaimKey = "peel.progress.achievements.claimed"
 
-    static func claimedAchievements() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: achievementClaimKey) ?? [])
+    private static func scopedAchievementKey(userID: String) -> String {
+        userID.isEmpty ? achievementClaimKey : "\(achievementClaimKey).\(userID)"
     }
 
-    static func markAchievementClaimed(_ id: String) {
-        var set = claimedAchievements()
+    static func claimedAchievements(userID: String = "") -> Set<String> {
+        let primary = UserDefaults.standard.stringArray(forKey: scopedAchievementKey(userID: userID)) ?? []
+        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: achievementClaimKey) ?? [])
+        return Set(primary + legacy)
+    }
+
+    static func markAchievementClaimed(_ id: String, userID: String = "") {
+        let key = scopedAchievementKey(userID: userID)
+        var set = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         set.insert(id)
-        UserDefaults.standard.set(Array(set), forKey: achievementClaimKey)
+        UserDefaults.standard.set(Array(set), forKey: key)
     }
 
     private static let proMonthlyClaimKey = "peel.progress.pro.monthlyClaims"
@@ -50,9 +60,9 @@ enum ProgressLocalStore {
         refID: String
     ) {
         guard amount > 0 else { return }
-        let existing = (try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+        let existing = ((try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
             $0.idempotencyKey == idempotencyKey
-        }))) ?? []
+        }))) ?? []).filter { $0.userId.isEmpty || $0.userId == commerce.currentUserId }
         guard existing.isEmpty else { return }
         let nextBalance = max(0, commerce.profile.fishBalance + amount)
         commerce.profile.fishBalance = nextBalance
@@ -65,7 +75,8 @@ enum ProgressLocalStore {
         let row = FishLedgerRecord(
             grant: grant,
             balanceAfter: nextBalance,
-            remoteSynced: commerce.remote == nil
+            remoteSynced: commerce.remote == nil,
+            userId: commerce.currentUserId
         )
         commerce.context.insert(row)
         try? commerce.context.save()
@@ -102,7 +113,90 @@ struct QuestSheetView: View {
     }
 
     private var dailyQuests: [DailyQuestDefinition] {
-        QuestCatalog.dailyQuests(for: today)
+        let remote = app.commerce.remoteQuests
+        if !remote.isEmpty {
+            let mappedPool = remote.map { q in
+                DailyQuestDefinition(
+                    id: q.id,
+                    kind: q.resolvedKind,
+                    titleKey: "progress.quest.\(q.resolvedKind.rawValue)",
+                    rewardFish: q.rewardFish,
+                    targetCount: q.targetCount,
+                    titleI18n: q.titleI18n,
+                    descriptionI18n: q.descriptionI18n,
+                    isActive: q.isActive
+                )
+            }
+            return QuestCatalog.dailyQuests(for: today, pool: mappedPool)
+        }
+        return QuestCatalog.dailyQuests(for: today)
+    }
+
+    private var activeAchievements: [AchievementDefinition] {
+        let remote = app.commerce.remoteAchievements
+        if !remote.isEmpty {
+            return remote.map { a in
+                AchievementDefinition(
+                    id: a.id,
+                    assetKey: a.badgeAssetKey.isEmpty ? "stk_ach_first_page" : a.badgeAssetKey,
+                    titleKey: "progress.ach.\(a.id).title",
+                    detailKey: "progress.ach.\(a.id).detail",
+                    targetCount: a.threshold,
+                    rewardFish: a.rewardFish,
+                    metric: a.resolvedMetric,
+                    titleI18n: a.titleI18n,
+                    descriptionI18n: a.descriptionI18n,
+                    isActive: a.isActive
+                )
+            }
+        }
+        return QuestCatalog.achievements
+    }
+
+    private func localizedQuestTitle(_ quest: DailyQuestDefinition) -> String {
+        if let remoteHit = app.commerce.remoteQuests.first(where: { $0.id == quest.id }),
+           let custom = remoteHit.title(language: app.languageCode) {
+            return custom
+        }
+        return app.text(quest.titleKey)
+    }
+
+    private func localizedAchievementTitle(_ ach: AchievementDefinition) -> String {
+        if let remoteHit = app.commerce.remoteAchievements.first(where: { $0.id == ach.id }),
+           let custom = remoteHit.title(language: app.languageCode) {
+            return custom
+        }
+        return app.text(ach.titleKey)
+    }
+
+    private func localizedAchievementDetail(_ ach: AchievementDefinition) -> String {
+        if let remoteHit = app.commerce.remoteAchievements.first(where: { $0.id == ach.id }),
+           let custom = remoteHit.detail(language: app.languageCode) {
+            return custom
+        }
+        return app.text(ach.detailKey)
+    }
+
+    private func resolvedAchievementProgress(_ ach: AchievementDefinition) -> Int {
+        let direct = QuestCatalog.progressValue(for: ach, input: achievementInput)
+        if direct > 0 { return direct }
+        let lower = ach.id.lowercased()
+        if lower.contains("entries") || lower.contains("page") {
+            return achievementInput.totalEntries
+        }
+        if lower.contains("mood") {
+            return achievementInput.uniqueMoodCount
+        }
+        if lower.contains("streak") {
+            return achievementInput.currentStreak
+        }
+        if lower.contains("night") || lower.contains("midnight") {
+            return achievementInput.hasMidnightEntry ? 1 : 0
+        }
+        if lower.contains("collect") {
+            return achievementInput.ownedCollectionCount
+        }
+        return 0
     }
 
     private var segmentItems: [WashiSegmentItem<QuestSheetTab>] {
@@ -153,7 +247,7 @@ struct QuestSheetView: View {
                         .padding(.top, 4)
                     } else {
                         VStack(spacing: 14) {
-                            ForEach(Array(QuestCatalog.achievements.enumerated()), id: \.element.id) { idx, ach in
+                            ForEach(Array(activeAchievements.enumerated()), id: \.element.id) { idx, ach in
                                 achievementRow(ach, index: idx)
                             }
                         }
@@ -183,8 +277,19 @@ struct QuestSheetView: View {
                 FishLedgerView()
             }
             .onAppear {
-                claimedQuests = ProgressLocalStore.claimedQuests(day: today)
-                claimedAchievements = ProgressLocalStore.claimedAchievements()
+                let uid = app.commerce.currentUserId
+                var questSet = ProgressLocalStore.claimedQuests(day: today, userID: uid)
+                var achSet = ProgressLocalStore.claimedAchievements(userID: uid)
+                for row in app.commerce.ledger() where row.delta > 0 {
+                    if row.reasonType == "quest", row.refID.hasPrefix("\(today):") {
+                        let qid = String(row.refID.dropFirst(today.count + 1))
+                        if !qid.isEmpty { questSet.insert(qid) }
+                    } else if row.reasonType == "achievement", !row.refID.isEmpty {
+                        achSet.insert(row.refID)
+                    }
+                }
+                claimedQuests = questSet
+                claimedAchievements = achSet
             }
         }
     }
@@ -228,19 +333,16 @@ struct QuestSheetView: View {
         let todayEntries = recordedEntries.filter { $0.entryDateKey == today }
         switch quest.kind {
         case .writeJournal:
-            return todayEntries.contains { entry in
-                let bodyCount = entry.plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines).count
-                let hasTitle = !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                return bodyCount >= 10 || hasTitle
-            }
+            return todayEntries.count >= max(1, quest.targetCount)
         case .placeSticker:
-            return todayEntries.contains { !CanvasItem.decodeJSON($0.canvasLayoutJSON).items.isEmpty }
+            let placedCount = todayEntries.reduce(0) { $0 + CanvasItem.decodeJSON($1.canvasLayoutJSON).items.count }
+            return placedCount >= max(1, quest.targetCount)
         case .carePenguin:
             return app.penguin.state.fedLog.contains(today) || app.penguin.state.lastPetDay == today
         case .moodCheckIn:
             return todayEntries.contains { !$0.moodStickerId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         case .extraJournal:
-            return todayEntries.count >= 2
+            return todayEntries.count >= max(2, quest.targetCount)
         }
     }
 
@@ -276,7 +378,7 @@ struct QuestSheetView: View {
                     .frame(width: 46, height: 46)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(app.text(quest.titleKey))
+                    Text(localizedQuestTitle(quest))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -322,7 +424,7 @@ struct QuestSheetView: View {
     }
 
     private func achievementRow(_ ach: AchievementDefinition, index: Int) -> some View {
-        let current = QuestCatalog.progressValue(for: ach, input: achievementInput)
+        let current = resolvedAchievementProgress(ach)
         let unlocked = current >= ach.targetCount
         let claimed = claimedAchievements.contains(ach.id)
         let ratio = min(1.0, Double(current) / Double(max(1, ach.targetCount)))
@@ -338,11 +440,11 @@ struct QuestSheetView: View {
                     .opacity(unlocked ? 1 : 0.58)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(app.text(ach.titleKey))
+                    Text(localizedAchievementTitle(ach))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
 
-                    Text(app.text(ach.detailKey))
+                    Text(localizedAchievementDetail(ach))
                         .font(PeelTypography.body(size: 13, weight: .regular))
                         .foregroundStyle(Palette.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -421,7 +523,7 @@ struct QuestSheetView: View {
         busyID = quest.id
         Task {
             let ref = "\(today):\(quest.id)"
-            let granted = await app.commerce.claimReward(reason: "quest", ref: ref)
+            let granted = await app.commerce.claimReward(reason: "quest", ref: ref, customAmount: quest.rewardFish)
             if granted == nil {
                 ProgressLocalStore.grantLocalFallback(
                     commerce: app.commerce,
@@ -432,7 +534,7 @@ struct QuestSheetView: View {
                 )
             }
             PeelHaptics.celebrate(quietMode: quietMode)
-            ProgressLocalStore.markQuestClaimed(quest.id, day: today)
+            ProgressLocalStore.markQuestClaimed(quest.id, day: today, userID: app.commerce.currentUserId)
             claimedQuests.insert(quest.id)
             busyID = nil
             app.showToast("+\(granted?.delta ?? quest.rewardFish)")
@@ -443,7 +545,7 @@ struct QuestSheetView: View {
         guard busyID == nil else { return }
         busyID = ach.id
         Task {
-            let granted = await app.commerce.claimReward(reason: "achievement", ref: ach.id)
+            let granted = await app.commerce.claimReward(reason: "achievement", ref: ach.id, customAmount: ach.rewardFish)
             if granted == nil {
                 ProgressLocalStore.grantLocalFallback(
                     commerce: app.commerce,
@@ -454,7 +556,7 @@ struct QuestSheetView: View {
                 )
             }
             PeelHaptics.celebrate(quietMode: quietMode)
-            ProgressLocalStore.markAchievementClaimed(ach.id)
+            ProgressLocalStore.markAchievementClaimed(ach.id, userID: app.commerce.currentUserId)
             claimedAchievements.insert(ach.id)
             busyID = nil
             app.showToast("+\(granted?.delta ?? ach.rewardFish)")

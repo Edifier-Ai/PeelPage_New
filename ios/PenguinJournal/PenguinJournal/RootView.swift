@@ -22,6 +22,10 @@ struct RootView: View {
         UIDevice.current.userInterfaceIdiom == .pad
     }
 
+    private var isModalBlocking: Bool {
+        app.isLocked || app.penguin.needsOnboarding
+    }
+
     var body: some View {
         let _ = app.commerce.snapshot
         ZStack {
@@ -48,11 +52,15 @@ struct RootView: View {
                 }
                 .frame(maxWidth: isPad ? 1080 : 720)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                dock
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
+
+                if !isModalBlocking {
+                    dock
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
+                }
             }
-            .accessibilityHidden(app.isLocked || app.penguin.needsOnboarding)
+            .allowsHitTesting(!isModalBlocking)
+            .accessibilityHidden(isModalBlocking)
 
             if app.penguin.needsOnboarding {
                 OnboardingView {
@@ -91,6 +99,7 @@ struct RootView: View {
             PeelFlightOverlay(coordinator: app.flights)
                 .zIndex(80)
         }
+        .environment(\.locale, Locale(identifier: app.systemLocaleIdentifier))
         .coordinateSpace(name: PeelFlightSpace.name)
         .onPreferenceChange(FlightAnchorPreferenceKey.self) { anchors in
             app.flights.registerAnchors(anchors)
@@ -201,16 +210,6 @@ struct RootView: View {
             } else {
                 app.penguin.markOpened()
             }
-            #if DEBUG
-            if let routeURL = DemoSeeder.launchRouteURL {
-                try? await Task.sleep(for: .milliseconds(500))
-                if app.isLocked {
-                    pendingDeepLink = routeURL
-                } else {
-                    handleDeepLink(routeURL)
-                }
-            }
-            #endif
             await Billing.refresh(app: app)
             app.reconcileCloudSync()
             app.refreshWidgetSnapshot()
@@ -305,7 +304,24 @@ struct RootView: View {
     }
 
     private func compose(folder: JournalFolder? = nil, stickerKey: String? = nil) {
-        let id = JournalStore.createToday(in: app.journalContainer.mainContext, folder: folder)
+        let todayKey = DateKeys.day(Date(), timeZone: .current)
+        let context = app.journalContainer.mainContext
+        let todayEntries = (try? context.fetch(
+            FetchDescriptor<JournalEntry>(
+                predicate: #Predicate { $0.entryDateKey == todayKey && !$0.isDeletedSoft },
+                sortBy: [SortDescriptor(\JournalEntry.updatedAt, order: .reverse)]
+            )
+        )) ?? []
+
+        if let existingDraft = todayEntries.first(where: { !$0.isRecorded && ($0.isDraft || !$0.hasContent) }) {
+            if let folder, existingDraft.folder == nil {
+                existingDraft.folder = folder
+            }
+            openEntry = OpenEntry(id: existingDraft.id, stickerKey: stickerKey)
+            return
+        }
+
+        let id = JournalStore.createToday(in: context, folder: folder)
         openEntry = OpenEntry(id: id, stickerKey: stickerKey)
     }
 

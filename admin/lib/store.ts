@@ -2,20 +2,25 @@ import fs from "fs";
 import path from "path";
 import type {
   AchievementDef,
-  AnalyticsEvent,
-  Announcement,
-  CuratedTemplate,
+  AchievementMetric,
   EconomyRules,
   Pack,
   QuestDef,
   RewardRules,
-  SeasonalEvent,
   ShopItem,
   Store,
 } from "./types";
 
 const file = path.join(process.cwd(), "data", "store.json");
 const catalogPath = path.join(process.cwd(), "..", "shared", "seed-catalog.json");
+const iosResourcesDir = path.join(
+  process.cwd(),
+  "..",
+  "ios",
+  "PenguinJournal",
+  "PenguinJournal",
+  "Resources"
+);
 
 export const defaultRules: EconomyRules = {
   welcome_bonus_fish: 50,
@@ -28,275 +33,440 @@ export const defaultRules: EconomyRules = {
 
 export const defaultRewardRules: RewardRules = {
   quest: { amount: 15, daily_cap: 45 },
+  achievement: { amount: 50, daily_cap: 500 },
   friend_greeting: { amount: 5, daily_cap: 15 },
   adventure_return: { amount: 20, daily_cap: 60 },
+  seasonal_event: { amount: 20, daily_cap: 100 },
+  gacha_refund: { amount: 15, daily_cap: 120 },
   mood_jar: { amount: 50, daily_cap: 50 },
   return_gift: { amount: 30, daily_cap: 30 },
 };
 
-export const defaultShopItems: ShopItem[] = [
-  {
-    id: "food_small_fish",
-    kind: "food",
-    title_i18n: { en: "Crispy Anchovy", zh: "香酥小鱼干" },
-    description_i18n: { en: "A classic crunchy snack for Pip.", zh: "企鹅最爱的日常小零食。" },
-    asset_key: "stk_food_anchovy",
-    regular_price_fish: 15,
-    pro_price_fish: 10,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: true,
-    max_owned: 99,
-    sort_order: 10,
-    metadata_json: JSON.stringify({ hunger: 25, affection: 10 }),
-  },
-  {
-    id: "food_hot_cocoa",
-    kind: "food",
-    title_i18n: { en: "Warm Cocoa", zh: "热可可" },
-    description_i18n: { en: "Cozy mug with tiny marshmallows.", zh: "带棉花糖的暖心热可可。" },
-    asset_key: "stk_food_cocoa",
-    regular_price_fish: 30,
-    pro_price_fish: 20,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: true,
-    max_owned: 99,
-    sort_order: 20,
-    metadata_json: JSON.stringify({ hunger: 40, affection: 20 }),
-  },
-  {
-    id: "consumable_streak_freeze",
-    kind: "consumable",
-    title_i18n: { en: "Ice Streak Freeze", zh: "冰块冻结卡" },
-    description_i18n: { en: "Protects your streak for one missed day.", zh: "断签一天时自动保护你的连续记录。" },
-    asset_key: "stk_item_freeze",
-    regular_price_fish: 50,
-    pro_price_fish: 40,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: true,
-    max_owned: 2,
-    sort_order: 30,
-    metadata_json: JSON.stringify({ effect: "streak_freeze" }),
-  },
-  {
-    id: "outfit_head_beret",
-    kind: "outfit",
-    title_i18n: { en: "Lavender Beret", zh: "薰衣草贝雷帽" },
-    description_i18n: { en: "A soft artist beret for cozy days.", zh: "画家风的柔软贝雷帽。" },
-    asset_key: "stk_outfit_head_beret",
-    regular_price_fish: 120,
-    pro_price_fish: 80,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: false,
-    max_owned: 1,
-    sort_order: 40,
-    metadata_json: JSON.stringify({ slot: "head" }),
-  },
-  {
-    id: "decor_rug_cloud",
-    kind: "decor",
-    title_i18n: { en: "Fluffy Cloud Rug", zh: "云朵地毯" },
-    description_i18n: { en: "Warm plush rug for the igloo floor.", zh: "放在冰屋地板上的软绵绵地毯。" },
-    asset_key: "stk_decor_rug_cloud",
-    regular_price_fish: 180,
-    pro_price_fish: 120,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: false,
-    max_owned: 1,
-    sort_order: 50,
-    metadata_json: JSON.stringify({ slot: "rug" }),
-  },
-  {
-    id: "gacha_antarctic_box",
-    kind: "gacha",
-    title_i18n: { en: "Antarctic Mystery Box", zh: "南极盲盒扭蛋" },
-    description_i18n: { en: "Pull a random rare sticker or decor!", zh: "随机抽出限定贴纸或小屋家具。" },
-    asset_key: "stk_item_gacha",
-    regular_price_fish: 60,
-    pro_price_fish: 45,
-    sale_price_fish: null,
-    sale_until: null,
-    is_pro_exclusive: false,
-    is_available: true,
-    stackable: true,
-    max_owned: null,
-    sort_order: 60,
-    metadata_json: JSON.stringify({ duplicate_refund: 15 }),
-  },
-];
+export function inferAchievementMetric(id: string, explicit?: string): AchievementMetric {
+  if (
+    explicit === "total_entries" ||
+    explicit === "unique_moods" ||
+    explicit === "streak_days" ||
+    explicit === "midnight_entry" ||
+    explicit === "owned_collection"
+  ) {
+    return explicit;
+  }
+  const lower = id.toLowerCase();
+  if (lower.includes("mood")) return "unique_moods";
+  if (lower.includes("streak")) return "streak_days";
+  if (lower.includes("night") || lower.includes("midnight")) return "midnight_entry";
+  if (lower.includes("collect")) return "owned_collection";
+  return "total_entries";
+}
 
 export const defaultQuests: QuestDef[] = [
   {
-    id: "q_write_today",
-    title_i18n: { en: "Write today's page", zh: "写下今天的一页" },
-    description_i18n: { en: "Save a journal entry or quick check-in", zh: "保存一篇手账或快速心情打卡" },
-    trigger_type: "journal_save",
+    id: "write_journal",
+    title_i18n: {
+      en: "Write a journal entry today",
+      ja: "きょう1ページ書く",
+      ko: "오늘 일기 1편 쓰기",
+      de: "Heute einen Eintrag schreiben",
+      fr: "Écrire une page aujourd'hui",
+      es: "Escribir una entrada hoy",
+      zh: "今天写 1 篇日记",
+    },
+    description_i18n: {
+      en: "Save any journal entry or quick mood check-in today.",
+      ja: "きょうの日記または10秒気分チェックを保存しよう。",
+      ko: "오늘 일기나 빠른 기분 기록을 저장하세요.",
+      de: "Speichere heute einen Eintrag oder Stimmungs-Check-in.",
+      fr: "Enregistre une page ou une humeur rapide aujourd'hui.",
+      es: "Guarda una entrada o estado rápido hoy.",
+      zh: "今天保存任意一篇手账或 10 秒快速打卡。",
+    },
+    trigger_type: "write_journal",
     target_count: 1,
     reward_fish: 15,
     is_active: true,
   },
   {
-    id: "q_place_sticker",
-    title_i18n: { en: "Peel & place a sticker", zh: "贴上一枚贴纸" },
-    description_i18n: { en: "Decorate any page with a sticker", zh: "在手账页上贴一枚贴纸" },
-    trigger_type: "sticker_place",
+    id: "place_sticker",
+    title_i18n: {
+      en: "Decorate a page with a sticker",
+      ja: "ページにステッカーを貼る",
+      ko: "페이지에 스티커 붙이기",
+      de: "Seite mit Sticker verzieren",
+      fr: "Ajouter un sticker sur une page",
+      es: "Decorar con una pegatina",
+      zh: "在手账页贴 1 张贴纸",
+    },
+    description_i18n: {
+      en: "Peel and place at least one sticker on today's page.",
+      ja: "きょうのページにステッカーを1枚以上貼ろう。",
+      ko: "오늘 페이지에 스티커를 1장 이상 붙여보세요.",
+      de: "Klebe mindestens einen Sticker auf die heutige Seite.",
+      fr: "Ajoute au moins un sticker sur la page du jour.",
+      es: "Coloca al menos una pegatina en la página de hoy.",
+      zh: "在今天的手账页上贴至少 1 张贴纸。",
+    },
+    trigger_type: "place_sticker",
     target_count: 1,
     reward_fish: 10,
     is_active: true,
   },
   {
-    id: "q_care_penguin",
-    title_i18n: { en: "Care for your penguin", zh: "照顾小企鹅" },
-    description_i18n: { en: "Pet or feed your penguin today", zh: "今天摸摸或喂食一次小企鹅" },
-    trigger_type: "penguin_care",
+    id: "care_penguin",
+    title_i18n: {
+      en: "Feed or pet your penguin",
+      ja: "ペンギンにごはん・なでなで",
+      ko: "펭귄 돌봐주기",
+      de: "Pinguin füttern oder streicheln",
+      fr: "Nourrir ou caresser le pingouin",
+      es: "Alimentar o acariciar al pingüino",
+      zh: "喂食或摸摸小企鹅",
+    },
+    description_i18n: {
+      en: "Visit the cottage to pet or feed your penguin today.",
+      ja: "小屋でペンギンをなでるかおやつをあげよう。",
+      ko: "오두막에서 펭귄을 쓰다듬거나 간식을 주세요.",
+      de: "Streichle oder füttere deinen Pinguin heute im Iglu.",
+      fr: "Caresse ou nourris ton pingouin au chalet aujourd'hui.",
+      es: "Acaricia o alimenta a tu pingüino hoy en la cabaña.",
+      zh: "今天去小屋摸摸或投喂一次小企鹅。",
+    },
+    trigger_type: "care_penguin",
+    target_count: 1,
+    reward_fish: 15,
+    is_active: true,
+  },
+  {
+    id: "mood_checkin",
+    title_i18n: {
+      en: "Log today's mood",
+      ja: "きょうの気分を記録する",
+      ko: "오늘의 기분 기록하기",
+      de: "Heutige Stimmung festhalten",
+      fr: "Noter ton humeur du jour",
+      es: "Registrar tu estado de ánimo",
+      zh: "记录今天的心情",
+    },
+    description_i18n: {
+      en: "Drop a mood sticker into your jar for today.",
+      ja: "きょうの気分ステッカーを瓶に入れよう。",
+      ko: "오늘의 기분 스티커를 유리병에 담아보세요.",
+      de: "Lege heute einen Stimmungssticker ins Glas.",
+      fr: "Glisse une humeur du jour dans ton bocal.",
+      es: "Guarda tu estado de ánimo de hoy en el frasco.",
+      zh: "记录今天的心情贴纸并投进心情罐。",
+    },
+    trigger_type: "mood_checkin",
     target_count: 1,
     reward_fish: 10,
+    is_active: true,
+  },
+  {
+    id: "extra_journal",
+    title_i18n: {
+      en: "Write a second note today",
+      ja: "きょう2つ目のメモを書く",
+      ko: "오늘 두 번째 기록 남기기",
+      de: "Zweite Notiz heute schreiben",
+      fr: "Écrire une deuxième note",
+      es: "Escribir una segunda nota",
+      zh: "今天再写 1 篇记录",
+    },
+    description_i18n: {
+      en: "Save 2 journal entries on the same day.",
+      ja: "同じ日に2つの日記を保存しよう。",
+      ko: "오늘 하루 동안 기록 2개를 저장하세요.",
+      de: "Speichere heute 2 Einträge.",
+      fr: "Enregistre 2 notes aujourd'hui.",
+      es: "Guarda 2 entradas hoy.",
+      zh: "同一天内保存 2 篇手账记录。",
+    },
+    trigger_type: "extra_journal",
+    target_count: 2,
+    reward_fish: 15,
     is_active: true,
   },
 ];
 
 export const defaultAchievements: AchievementDef[] = [
   {
-    id: "ach_entries_10",
-    title_i18n: { en: "First Ten Pages", zh: "最初的十页" },
-    description_i18n: { en: "Write 10 journal entries", zh: "累计写下 10 篇手账" },
-    badge_asset_key: "stk_ach_entries_10",
+    id: "first_page",
+    metric: "total_entries",
+    title_i18n: {
+      en: "First Page",
+      ja: "はじめの一歩",
+      ko: "첫 페이지",
+      de: "Erste Seite",
+      fr: "Première page",
+      es: "Primera página",
+      zh: "第一页",
+    },
+    description_i18n: {
+      en: "Write your very first journal entry.",
+      ja: "はじめての日記を書こう。",
+      ko: "첫 번째 일기를 작성하세요.",
+      de: "Schreibe deinen ersten Eintrag.",
+      fr: "Écris ta toute première page.",
+      es: "Escribe tu primera entrada.",
+      zh: "写下你的第一篇手账。",
+    },
+    badge_asset_key: "stk_ach_first_page",
+    threshold: 1,
+    reward_fish: 20,
+    is_active: true,
+  },
+  {
+    id: "ten_pages",
+    metric: "total_entries",
+    title_i18n: {
+      en: "Cozy Habit",
+      ja: "10ページの思い出",
+      ko: "10편의 기록",
+      de: "10 Seiten",
+      fr: "10 pages",
+      es: "10 páginas",
+      zh: "十页日记",
+    },
+    description_i18n: {
+      en: "Save 10 journal entries.",
+      ja: "日記を10件保存しよう。",
+      ko: "일기 10편을 저장하세요.",
+      de: "Speichere 10 Einträge.",
+      fr: "Enregistre 10 pages.",
+      es: "Guarda 10 entradas.",
+      zh: "累计保存 10 篇手账。",
+    },
+    badge_asset_key: "stk_ach_ten_pages",
     threshold: 10,
-    reward_fish: 40,
+    reward_fish: 50,
     is_active: true,
   },
   {
-    id: "ach_entries_50",
-    title_i18n: { en: "Cozy Chronicler", zh: "温暖记录者" },
-    description_i18n: { en: "Write 50 journal entries", zh: "累计写下 50 篇手账" },
-    badge_asset_key: "stk_ach_entries_50",
+    id: "fifty_pages",
+    metric: "total_entries",
+    title_i18n: {
+      en: "Paper Keeper",
+      ja: "50ページの物語",
+      ko: "50편의 이야기",
+      de: "50 Seiten",
+      fr: "50 pages",
+      es: "50 páginas",
+      zh: "五十页故事",
+    },
+    description_i18n: {
+      en: "Save 50 journal entries.",
+      ja: "日記を50件保存しよう。",
+      ko: "일기 50편을 저장하세요.",
+      de: "Speichere 50 Einträge.",
+      fr: "Enregistre 50 pages.",
+      es: "Guarda 50 entradas.",
+      zh: "累计保存 50 篇手账。",
+    },
+    badge_asset_key: "stk_ach_fifty_pages",
     threshold: 50,
-    reward_fish: 120,
+    reward_fish: 150,
     is_active: true,
   },
   {
-    id: "ach_moods_5",
-    title_i18n: { en: "Mood Explorer", zh: "情绪收集家" },
-    description_i18n: { en: "Collect 5 distinct mood stickers", zh: "收集 5 种不同的心情贴纸" },
-    badge_asset_key: "stk_ach_moods_5",
+    id: "hundred_pages",
+    metric: "total_entries",
+    title_i18n: {
+      en: "Penguin Chronicler",
+      ja: "100ページの旅",
+      ko: "100편의 여정",
+      de: "100 Seiten",
+      fr: "100 pages",
+      es: "100 páginas",
+      zh: "百页手账家",
+    },
+    description_i18n: {
+      en: "Save 100 journal entries.",
+      ja: "日記を100件保存しよう。",
+      ko: "일기 100편을 저장하세요.",
+      de: "Speichere 100 Einträge.",
+      fr: "Enregistre 100 pages.",
+      es: "Guarda 100 entradas.",
+      zh: "累计保存 100 篇手账。",
+    },
+    badge_asset_key: "stk_ach_hundred_pages",
+    threshold: 100,
+    reward_fish: 300,
+    is_active: true,
+  },
+  {
+    id: "five_moods",
+    metric: "unique_moods",
+    title_i18n: {
+      en: "Mood Collector",
+      ja: "5つの気分",
+      ko: "5가지 기분",
+      de: "5 Stimmungen",
+      fr: "5 humeurs",
+      es: "5 emociones",
+      zh: "五彩心情",
+    },
+    description_i18n: {
+      en: "Use 5 different mood stickers.",
+      ja: "5種類の気分ステッカーを使おう。",
+      ko: "5가지 다른 기분 스티커를 사용하세요.",
+      de: "Nutze 5 verschiedene Stimmungen.",
+      fr: "Utilise 5 humeurs différentes.",
+      es: "Usa 5 estados distintos.",
+      zh: "收集并使用 5 种不同心情贴纸。",
+    },
+    badge_asset_key: "stk_ach_five_moods",
     threshold: 5,
     reward_fish: 30,
     is_active: true,
   },
-];
-
-export const defaultEvents: SeasonalEvent[] = [
   {
-    id: "evt_aurora_lantern_s1",
-    slug: "aurora-lantern",
-    title_i18n: { en: "Aurora Lantern Festival", zh: "极光灯笼节", ja: "オーロラランタン祭" },
+    id: "streak_7",
+    metric: "streak_days",
+    title_i18n: {
+      en: "7-Day Flame",
+      ja: "7日連続",
+      ko: "7일 연속",
+      de: "7-Tage-Serie",
+      fr: "Série de 7 jours",
+      es: "Racha de 7 días",
+      zh: "七日连胜",
+    },
     description_i18n: {
-      en: "Journal daily during the 14-day festival to earn lantern points and cozy cottage rewards.",
-      zh: "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。",
+      en: "Keep a 7-day writing streak.",
+      ja: "7日連続で日記を続けよう。",
+      ko: "7일 연속 일기를 이어가세요.",
+      de: "Halte eine 7-Tage-Serie.",
+      fr: "Tiens une série de 7 jours.",
+      es: "Mantén 7 días seguidos.",
+      zh: "达成连续 7 天写作连胜。",
     },
-    available_from: new Date(Date.now() - 86400_000 * 3).toISOString(),
-    available_until: new Date(Date.now() + 86400_000 * 11).toISOString(),
-    tiers: [
-      { index: 0, points_required: 30, free_fish: 20, pro_fish: 30 },
-      { index: 1, points_required: 80, free_item_id: "food_hot_cocoa", pro_item_id: "decor_rug_cloud" },
-    ],
-    badge_asset_key: "stk_ui_event_lantern",
+    badge_asset_key: "stk_ach_streak_7",
+    threshold: 7,
+    reward_fish: 50,
+    is_active: true,
+  },
+  {
+    id: "streak_30",
+    metric: "streak_days",
+    title_i18n: {
+      en: "Winter Legend",
+      ja: "30日連続",
+      ko: "30일 연속",
+      de: "30-Tage-Serie",
+      fr: "Série de 30 jours",
+      es: "Racha de 30 días",
+      zh: "三十日传奇",
+    },
+    description_i18n: {
+      en: "Keep a 30-day writing streak.",
+      ja: "30日連続で日記を続けよう。",
+      ko: "30일 연속 일기를 이어가세요.",
+      de: "Halte eine 30-Tage-Serie.",
+      fr: "Tiens une série de 30 jours.",
+      es: "Mantén 30 días seguidos.",
+      zh: "达成连续 30 天写作连胜。",
+    },
+    badge_asset_key: "stk_ach_streak_30",
+    threshold: 30,
+    reward_fish: 150,
+    is_active: true,
+  },
+  {
+    id: "night_owl",
+    metric: "midnight_entry",
+    title_i18n: {
+      en: "Night Owl Penguin",
+      ja: "夜ふかしペンギン",
+      ko: "올빼미 펭귄",
+      de: "Nachteule",
+      fr: "Oiseau de nuit",
+      es: "Búho nocturno",
+      zh: "夜猫子企鹅",
+    },
+    description_i18n: {
+      en: "Write a page after midnight.",
+      ja: "深夜0時〜5時に日記を書こう。",
+      ko: "자정 이후에 일기를 작성하세요.",
+      de: "Schreibe nach Mitternacht.",
+      fr: "Écris après minuit.",
+      es: "Escribe después de medianoche.",
+      zh: "在午夜 0 点至 5 点之间写一次手账。",
+    },
+    badge_asset_key: "stk_ach_night_owl",
+    threshold: 1,
+    reward_fish: 25,
+    is_active: true,
+  },
+  {
+    id: "collector",
+    metric: "owned_collection",
+    title_i18n: {
+      en: "Cottage Collector",
+      ja: "コレクター",
+      ko: "수집가",
+      de: "Sammler",
+      fr: "Collectionneur",
+      es: "Coleccionista",
+      zh: "小屋收藏家",
+    },
+    description_i18n: {
+      en: "Own 5 packs or shop items.",
+      ja: "パックやアイテムを5つ集めよう。",
+      ko: "팩이나 아이템을 5개 모으세요.",
+      de: "Besitze 5 Pakete oder Items.",
+      fr: "Possède 5 packs ou objets.",
+      es: "Ten 5 paquetes u objetos.",
+      zh: "拥有 5 件商店物品或贴纸包。",
+    },
+    badge_asset_key: "stk_ach_collector",
+    threshold: 5,
+    reward_fish: 40,
     is_active: true,
   },
 ];
 
-export const defaultAnnouncements: Announcement[] = [
-  {
-    id: "d1000000-0000-4000-8000-000000000001",
-    kind: "penguin_letter",
-    title_i18n: { en: "A letter from Pip", zh: "来自小企鹅的问候信" },
-    body_i18n: {
-      en: "I tidied up the igloo and saved some crunchy fish for you!",
-      zh: "我把冰屋收拾得暖呼呼的，还给你留了一点小鱼干！",
-    },
-    gift_fish: 30,
-    gift_item_id: null,
-    min_app_version: null,
-    starts_at: new Date().toISOString(),
-    ends_at: null,
-    is_active: true,
-  },
-];
-
-export const defaultTemplates: CuratedTemplate[] = [
-  {
-    id: "tpl_three_gratitudes",
-    category: "mindfulness",
-    title_i18n: { en: "Three Little Joys", zh: "三件感恩小事" },
-    description_i18n: { en: "Gentle daily reflection with three small wins.", zh: "用三件微小的好事收尾今天。" },
-    preview_asset_key: "stk_tpl_gratitude",
-    prompt_i18n: { en: "1. \n2. \n3. ", zh: "今天值得开心的小事：\n1. \n2. \n3. " },
-    canvas_json: { stickers: [] },
-    is_pro_only: false,
-    is_active: true,
-    sort_order: 10,
-  },
-  {
-    id: "tpl_cafe_note",
-    category: "lifestyle",
-    title_i18n: { en: "Cozy Cafe Log", zh: "咖啡馆探店" },
-    description_i18n: { en: "Capture the drink, music, and mood.", zh: "记录今天喝到的饮品与角落氛围。" },
-    preview_asset_key: "stk_tpl_cafe",
-    prompt_i18n: { en: "Cafe:\nOrdered:\nFavorite moment:", zh: "店名：\n点了什么：\n最喜欢的一刻：" },
-    canvas_json: { stickers: [] },
-    is_pro_only: true,
-    is_active: true,
-    sort_order: 20,
-  },
-];
-
-function seedAnalyticsEvents(now: string): AnalyticsEvent[] {
-  return [
-    {
-      id: "e1000000-0000-4000-8000-000000000001",
-      user_id: "b1000000-0000-4000-8000-000000000001",
-      event_name: "editor_open",
-      properties: { source: "today_card" },
-      app_version: "1.1.0",
-      platform: "ios",
-      created_at: now,
-    },
-    {
-      id: "e1000000-0000-4000-8000-000000000002",
-      user_id: "b1000000-0000-4000-8000-000000000001",
-      event_name: "penguin_feed",
-      properties: { item_id: "food_small_fish" },
-      app_version: "1.1.0",
-      platform: "ios",
-      created_at: now,
-    },
-    {
-      id: "e1000000-0000-4000-8000-000000000003",
-      user_id: "b1000000-0000-4000-8000-000000000002",
-      event_name: "jar_open",
-      properties: { month: "2026-11" },
-      app_version: "1.1.0",
-      platform: "ios",
-      created_at: now,
-    },
+function loadBundledShopItems(): ShopItem[] {
+  const files = [
+    "seed-items-penguin.json",
+    "seed-items-progress.json",
+    "seed-items-world.json",
   ];
+  const byId = new Map<string, ShopItem>();
+  for (const name of files) {
+    const fullPath = path.join(iosResourcesDir, name);
+    if (!fs.existsSync(fullPath)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as {
+        items?: Array<Partial<ShopItem> & { id: string; kind: ShopItem["kind"] }>;
+      };
+      for (const raw of parsed.items ?? []) {
+        byId.set(raw.id, {
+          id: raw.id,
+          kind: raw.kind,
+          title_i18n: raw.title_i18n ?? {},
+          description_i18n: raw.description_i18n ?? {},
+          asset_key: raw.asset_key ?? "",
+          regular_price_fish: raw.regular_price_fish ?? 0,
+          pro_price_fish: raw.pro_price_fish ?? 0,
+          sale_price_fish: raw.sale_price_fish ?? null,
+          sale_until: raw.sale_until ?? null,
+          is_pro_exclusive: raw.is_pro_exclusive ?? false,
+          is_available: raw.is_available ?? true,
+          stackable: raw.stackable ?? false,
+          max_owned: raw.max_owned ?? null,
+          sort_order: raw.sort_order ?? 100,
+          metadata_json: raw.metadata_json ?? "{}",
+        });
+      }
+    } catch {
+      // Ignore malformed local seed file
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => a.sort_order - b.sort_order);
 }
 
 function seedPacks(): Pack[] {
+  if (!fs.existsSync(catalogPath)) return [];
   const raw = JSON.parse(fs.readFileSync(catalogPath, "utf8")) as { packs: Pack[] };
   return raw.packs.map((pack) => ({
     ...pack,
@@ -308,113 +478,52 @@ function seedPacks(): Pack[] {
   }));
 }
 
-function seed(): Store {
-  const now = new Date().toISOString();
+function emptyStore(): Store {
   return {
     packs: seedPacks(),
-    shopItems: defaultShopItems,
-    users: [
-      {
-        id: "b1000000-0000-4000-8000-000000000001",
-        display_code: "PG-8492A1",
-        revenuecat_app_user_id: "rc_demo_8492",
-        fish_balance: 320,
-        is_pro: false,
-        pro_source: "none",
-        pro_expires_at: null,
-        owned_pack_ids: ["a1000000-0000-4000-8000-000000000001"],
-      },
-      {
-        id: "b1000000-0000-4000-8000-000000000002",
-        display_code: "PG-PRO001",
-        revenuecat_app_user_id: "rc_demo_pro",
-        fish_balance: 80,
-        is_pro: true,
-        pro_source: "lifetime",
-        pro_expires_at: null,
-        owned_pack_ids: [
-          "a1000000-0000-4000-8000-000000000001",
-          "a1000000-0000-4000-8000-000000000002",
-        ],
-      },
-    ],
-    ledger: [
-      {
-        id: "c1000000-0000-4000-8000-000000000001",
-        user_id: "b1000000-0000-4000-8000-000000000001",
-        delta: 50,
-        balance_after: 50,
-        reason_type: "welcome_gift",
-        note: "初次见面",
-        created_at: now,
-      },
-      {
-        id: "c1000000-0000-4000-8000-000000000002",
-        user_id: "b1000000-0000-4000-8000-000000000001",
-        delta: 270,
-        balance_after: 320,
-        reason_type: "journal_reward",
-        note: "此前写作",
-        created_at: now,
-      },
-      {
-        id: "c1000000-0000-4000-8000-000000000003",
-        user_id: "b1000000-0000-4000-8000-000000000002",
-        delta: 50,
-        balance_after: 50,
-        reason_type: "welcome_gift",
-        note: "初次见面",
-        created_at: now,
-      },
-      {
-        id: "c1000000-0000-4000-8000-000000000004",
-        user_id: "b1000000-0000-4000-8000-000000000002",
-        delta: 30,
-        balance_after: 80,
-        reason_type: "journal_reward",
-        note: "一篇",
-        created_at: now,
-      },
-    ],
+    shopItems: loadBundledShopItems(),
+    users: [],
+    ledger: [],
     audit: [],
     rules: defaultRules,
     rewardRules: defaultRewardRules,
     quests: defaultQuests,
     achievements: defaultAchievements,
-    events: defaultEvents,
-    announcements: defaultAnnouncements,
-    templates: defaultTemplates,
-    analyticsEvents: seedAnalyticsEvents(now),
+    events: [],
+    announcements: [],
+    templates: [],
+    analyticsEvents: [],
   };
 }
 
 export function loadStore(): Store {
+  const base = emptyStore();
   if (!fs.existsSync(file)) {
-    const created = seed();
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(created, null, 2));
-    return created;
+    return base;
   }
   const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
-  const fallback = seed();
+  const rawAchievements = parsed.achievements && parsed.achievements.length > 0 ? parsed.achievements : base.achievements;
   return {
-    packs: (parsed.packs ?? fallback.packs).map((p) => ({
+    packs: (parsed.packs ?? base.packs).map((p) => ({
       ...p,
       author_name: p.author_name ?? "",
       author_url: p.author_url ?? "",
     })),
-    shopItems: parsed.shopItems ?? fallback.shopItems,
-    users: parsed.users ?? fallback.users,
-    ledger: parsed.ledger ?? fallback.ledger,
-    audit: parsed.audit ?? fallback.audit,
-    rules: parsed.rules ?? fallback.rules,
-    rewardRules: parsed.rewardRules ?? fallback.rewardRules,
-    quests: parsed.quests ?? fallback.quests,
-    achievements: parsed.achievements ?? fallback.achievements,
-    events: parsed.events ?? fallback.events,
-    announcements: parsed.announcements ?? fallback.announcements,
-    templates: parsed.templates ?? fallback.templates,
-    analyticsEvents: parsed.analyticsEvents ?? fallback.analyticsEvents,
+    shopItems: parsed.shopItems ?? base.shopItems,
+    users: parsed.users ?? [],
+    ledger: parsed.ledger ?? [],
+    audit: parsed.audit ?? [],
+    rules: parsed.rules ?? base.rules,
+    rewardRules: parsed.rewardRules ?? base.rewardRules,
+    quests: parsed.quests && parsed.quests.length > 0 ? parsed.quests : base.quests,
+    achievements: rawAchievements.map((a) => ({
+      ...a,
+      metric: inferAchievementMetric(a.id, a.metric),
+    })),
+    events: parsed.events ?? [],
+    announcements: parsed.announcements ?? [],
+    templates: parsed.templates ?? [],
+    analyticsEvents: parsed.analyticsEvents ?? [],
   };
 }
 

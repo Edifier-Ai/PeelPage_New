@@ -76,10 +76,21 @@ struct QuickCheckInSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 14) {
                     moodSectionCard
                     activitySectionCard
                     noteSectionCard
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 14)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(Palette.stitchLine.opacity(0.45))
+                        .frame(height: 0.8)
 
                     StitchedPillButton(
                         app.text("journal.checkin.save"),
@@ -89,9 +100,14 @@ struct QuickCheckInSheet: View {
                     ) {
                         saveCheckIn()
                     }
-                    .padding(.top, 2)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
                 }
-                .padding(20)
+                .background {
+                    Palette.paperCream.opacity(0.96)
+                        .overlay(PaperGrainOverlay(opacity: 0.04, seed: 0x4348_4B50))
+                        .ignoresSafeArea(edges: .bottom)
+                }
             }
             .background {
                 Palette.canvas
@@ -111,6 +127,8 @@ struct QuickCheckInSheet: View {
                 }
             }
         }
+        .presentationDetents([.height(540), .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             if let existingEntry {
                 selectedMood = existingEntry.moodStickerId
@@ -267,15 +285,17 @@ struct QuickCheckInSheet: View {
     private var noteSectionCard: some View {
         DeckledPaperCard(
             fill: Palette.surface,
-            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16),
+            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
             seed: 41
         ) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 StickerImageView(asset: .toolFont, size: CGSize(width: 24, height: 24), tiltDegrees: -4)
-                TextField(app.text("editor.placeholder"), text: $quickNote)
+                    .padding(.top, 4)
+                TextField(app.text("editor.placeholder"), text: $quickNote, axis: .vertical)
+                    .lineLimit(2...3)
                     .font(PeelTypography.handwrittenNote)
                     .foregroundStyle(Palette.ink)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 40)
             }
         }
     }
@@ -294,33 +314,90 @@ struct QuickCheckInSheet: View {
         }
     }
 
-    private func encodeNoteRTF(_ text: String, fontSize: Double) -> Data? {
+    private func makeDefaultNoteAttributes(for entry: JournalEntry, fallbackFont: UIFont? = nil) -> [NSAttributedString.Key: Any] {
+        let face = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+        let resolvedFont: UIFont = {
+            if face != .rounded {
+                return ComposerView.font(face: face, size: max(12, entry.fontSize))
+            }
+            if let fallbackFont {
+                let cleanDesc = fallbackFont.fontDescriptor.withSymbolicTraits([]) ?? fallbackFont.fontDescriptor
+                return UIFont(descriptor: cleanDesc, size: fallbackFont.pointSize)
+            }
+            return ComposerView.font(face: .rounded, size: max(12, entry.fontSize))
+        }()
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 8
+        paragraph.lineSpacing = CGFloat(max(4, entry.lineSpacing))
         paragraph.paragraphSpacing = 12
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: CGFloat(max(12, fontSize)), weight: .regular),
-            .foregroundColor: UIColor(named: "inkPrimary") ?? UIColor.label,
+        return [
+            .font: resolvedFont,
             .paragraphStyle: paragraph
         ]
-        let attributed = NSAttributedString(string: text, attributes: attributes)
-        return try? attributed.data(
-            from: NSRange(location: 0, length: attributed.length),
+    }
+
+    private func archiveCleanRTF(_ attributed: NSAttributedString) -> Data? {
+        guard attributed.length > 0 else { return nil }
+        let clean = NSMutableAttributedString(attributedString: attributed)
+        let fullRange = NSRange(location: 0, length: clean.length)
+        clean.removeAttribute(.foregroundColor, range: fullRange)
+        clean.removeAttribute(.strikethroughColor, range: fullRange)
+        return try? clean.data(
+            from: fullRange,
             documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
         )
     }
 
-    private func existingBodyText(for entry: JournalEntry) -> String {
-        if let data = entry.bodyRichData,
-           let attributed = try? NSAttributedString(
-               data: data,
-               options: [.documentType: NSAttributedString.DocumentType.rtf],
-               documentAttributes: nil
-           ),
-           attributed.length > 0 {
-            return attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func decodedMutableBody(for entry: JournalEntry) -> NSMutableAttributedString {
+        if let data = entry.bodyRichData {
+            if let rtfAttr = try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ), rtfAttr.length > 0 {
+                let mutable = NSMutableAttributedString(attributedString: rtfAttr)
+                ComposerView.upgradeLegacyChecklists(in: mutable)
+                return mutable
+            }
+            if let rtfdAttr = try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtfd],
+                documentAttributes: nil
+            ), rtfdAttr.length > 0 {
+                let mutable = NSMutableAttributedString(attributedString: rtfdAttr)
+                ComposerView.upgradeLegacyChecklists(in: mutable)
+                return mutable
+            }
         }
-        return entry.plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview = entry.plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !preview.isEmpty else { return NSMutableAttributedString() }
+        return NSMutableAttributedString(string: preview, attributes: makeDefaultNoteAttributes(for: entry))
+    }
+
+    private func appendNotePreservingRichText(_ note: String, to entry: JournalEntry, isBrandNew: Bool) {
+        if isBrandNew {
+            let fresh = NSAttributedString(string: note, attributes: makeDefaultNoteAttributes(for: entry))
+            entry.plainTextPreview = String(note.prefix(180))
+            entry.bodyRichData = archiveCleanRTF(fresh)
+            return
+        }
+
+        let mutable = decodedMutableBody(for: entry)
+        let existingTrimmed = mutable.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if existingTrimmed.isEmpty {
+            let fresh = NSAttributedString(string: note, attributes: makeDefaultNoteAttributes(for: entry))
+            entry.plainTextPreview = String(note.prefix(180))
+            entry.bodyRichData = archiveCleanRTF(fresh)
+            return
+        }
+
+        let trailingFont = mutable.attribute(.font, at: max(0, mutable.length - 1), effectiveRange: nil) as? UIFont
+        let appendAttrs = makeDefaultNoteAttributes(for: entry, fallbackFont: trailingFont)
+        let separator = mutable.string.hasSuffix("\n") ? "" : "\n"
+        mutable.append(NSAttributedString(string: separator + note, attributes: appendAttrs))
+
+        let combinedPlain = mutable.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.plainTextPreview = String(combinedPlain.prefix(180))
+        entry.bodyRichData = archiveCleanRTF(mutable)
     }
 
     private func saveCheckIn() {
@@ -341,14 +418,8 @@ struct QuickCheckInSheet: View {
         if !trimmedNote.isEmpty {
             if isBrandNew {
                 entry.title = ""
-                entry.plainTextPreview = String(trimmedNote.prefix(180))
-                entry.bodyRichData = encodeNoteRTF(trimmedNote, fontSize: entry.fontSize)
-            } else {
-                let prior = existingBodyText(for: entry)
-                let combined = prior.isEmpty ? trimmedNote : (prior + "\n" + trimmedNote)
-                entry.plainTextPreview = String(combined.prefix(180))
-                entry.bodyRichData = encodeNoteRTF(combined, fontSize: entry.fontSize)
             }
+            appendNotePreservingRichText(trimmedNote, to: entry, isBrandNew: isBrandNew)
         }
         entry.isDraft = false
         entry.updatedAt = Date()

@@ -223,27 +223,33 @@ struct EditorSaveCeremonyView: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 26, height: 26))
-                    .scaleEffect(fishArrived || skipMotion ? 1.0 : 0.55)
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 26, height: 26))
+                        .scaleEffect(fishArrived || skipMotion ? 1.0 : 0.55)
 
-                Text(
-                    isRemotePending
-                        ? app.text("fish.pending")
-                        : app.format("fish.gained", fishEarned)
+                    Text(app.format("fish.gained", fishEarned))
+                        .font(PeelTypography.fishDigits(size: 16, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Palette.butterSoft, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .inset(by: 2.5)
+                        .strokeBorder(Palette.stitchLine.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 )
-                .font(PeelTypography.fishDigits(size: 16, weight: .bold))
-                .foregroundStyle(Palette.ink)
+                .scaleEffect(fishArrived || skipMotion ? 1.0 : 0.88)
+
+                if isRemotePending {
+                    Text(app.text("fish.pending"))
+                        .font(PeelTypography.body(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(Palette.butterSoft, in: Capsule())
-            .overlay(
-                Capsule()
-                    .inset(by: 2.5)
-                    .strokeBorder(Palette.stitchLine.opacity(0.75), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            )
-            .scaleEffect(fishArrived || skipMotion ? 1.0 : 0.88)
         }
     }
 

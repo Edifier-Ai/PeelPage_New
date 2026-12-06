@@ -4,6 +4,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     var onWriteFirstPage: () -> Void
 
     @State private var step = 0
@@ -32,6 +33,10 @@ struct OnboardingView: View {
     private var resolvedChosenName: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? defaultPenguinName : trimmed
+    }
+
+    private var inputSurface: Color {
+        colorScheme == .dark ? Palette.elevated : Palette.surface
     }
 
     var body: some View {
@@ -96,10 +101,15 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(app.text("penguin.onboarding.adoptBody"))
-                .font(PeelTypography.body)
-                .foregroundStyle(Palette.inkSecondary)
-                .multilineTextAlignment(.center)
+            let adoptBody = app.text("penguin.onboarding.adoptBody").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !adoptBody.isEmpty {
+                Text(adoptBody)
+                    .font(PeelTypography.body)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+            }
 
             TextField(
                 app.text("penguin.onboarding.namePlaceholder"),
@@ -116,7 +126,7 @@ struct OnboardingView: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .frame(maxWidth: 260, minHeight: 46)
-            .background(Palette.stickerWhite, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(inputSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Palette.stitchLine, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
@@ -137,7 +147,6 @@ struct OnboardingView: View {
             }
 
             Button {
-                app.penguin.grantWelcomeFish(50)
                 PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
                 PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 1
@@ -165,7 +174,7 @@ struct OnboardingView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 15)
                 .frame(minWidth: 56, minHeight: 44)
-                .background(isSelected ? Palette.lavenderSoft : Palette.stickerWhite, in: Capsule())
+                .background(isSelected ? Palette.lavenderSoft : inputSurface, in: Capsule())
                 .overlay(
                     Capsule()
                         .strokeBorder(
@@ -206,10 +215,15 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(app.text("penguin.onboarding.giftBody"))
-                .font(PeelTypography.body)
-                .foregroundStyle(Palette.inkSecondary)
-                .multilineTextAlignment(.center)
+            let giftBody = app.text("penguin.onboarding.giftBody").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !giftBody.isEmpty {
+                Text(giftBody)
+                    .font(PeelTypography.body)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+            }
             Button {
                 PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 2
@@ -235,10 +249,15 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(app.format("penguin.onboarding.writeBody", chosenName))
-                .font(PeelTypography.body)
-                .foregroundStyle(Palette.inkSecondary)
-                .multilineTextAlignment(.center)
+            let writeBody = app.format("penguin.onboarding.writeBody", chosenName).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !writeBody.isEmpty {
+                Text(writeBody)
+                    .font(PeelTypography.body)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+            }
             Button {
                 app.penguin.adopt(name: chosenName)
                 onWriteFirstPage()

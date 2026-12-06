@@ -79,22 +79,22 @@ public enum PenguinBoneID: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .root:         return RigPoint(x: 0.00, y: 0.40)
         case .pelvis:       return RigPoint(x: 0.00, y: -0.14)
-        case .leftFoot:     return RigPoint(x: -0.14, y: 0.11)
-        case .rightFoot:    return RigPoint(x: 0.14, y: 0.11)
+        case .leftFoot:     return RigPoint(x: -0.106, y: 0.058)
+        case .rightFoot:    return RigPoint(x: 0.106, y: 0.058)
         case .torso:        return RigPoint(x: 0.00, y: -0.22)
-        case .leftFlipper:  return RigPoint(x: -0.235, y: -0.025)
-        case .rightFlipper: return RigPoint(x: 0.235, y: -0.025)
+        case .leftFlipper:  return RigPoint(x: -0.204, y: -0.076)
+        case .rightFlipper: return RigPoint(x: 0.204, y: -0.076)
         case .head:         return RigPoint(x: 0.00, y: -0.18)
-        case .eyes:         return RigPoint(x: 0.00, y: -0.012)
-        case .beak:         return RigPoint(x: 0.00, y: 0.036)
-        case .blush:        return RigPoint(x: 0.00, y: 0.040)
-        case .headSocket:   return RigPoint(x: 0.00, y: -0.195)
-        case .neckSocket:   return RigPoint(x: 0.00, y: -0.056)
+        case .eyes:         return RigPoint(x: 0.00, y: -0.056)
+        case .beak:         return RigPoint(x: 0.00, y: -0.024)
+        case .blush:        return RigPoint(x: 0.00, y: -0.010)
+        case .headSocket:   return RigPoint(x: 0.00, y: -0.232)
+        case .neckSocket:   return RigPoint(x: 0.00, y: -0.086)
         case .scarfNeck:    return RigPoint(x: 0.00, y: 0.00)
-        case .scarfTail1:   return RigPoint(x: 0.135, y: 0.030)
-        case .scarfTail2:   return RigPoint(x: 0.000, y: 0.134)
-        case .bodySocket:   return RigPoint(x: 0.00, y: 0.105)
-        case .handSocket:   return RigPoint(x: 0.055, y: 0.115)
+        case .scarfTail1:   return RigPoint(x: 0.108, y: 0.022)
+        case .scarfTail2:   return RigPoint(x: 0.000, y: 0.088)
+        case .bodySocket:   return RigPoint(x: 0.00, y: 0.082)
+        case .handSocket:   return RigPoint(x: 0.032, y: 0.088)
         case .auraSocket:   return RigPoint(x: 0.00, y: -0.44)
         }
     }
@@ -391,14 +391,14 @@ public struct SpringBoneState: Equatable, Sendable {
         let substeps = max(1, Int(ceil(clampedDT / (1.0 / 120.0))))
         let h = clampedDT / Double(substeps)
 
-        // Tuned spring constants for warm hand-animated secondary motion
-        let k1 = 115.0
-        let c1 = 11.5
-        let k2 = 88.0
-        let c2 = 9.8
-        let kSquash = 230.0
-        let cSquash = 14.5
-        let gazeSpeed = 10.0
+        // Tuned plush mochi spring constants for warm hand-animated secondary motion
+        let k1 = 92.0
+        let c1 = 9.6
+        let k2 = 68.0
+        let c2 = 8.2
+        let kSquash = 185.0
+        let cSquash = 12.8
+        let gazeSpeed = 9.2
 
         let clampedTargetX = min(1.0, max(-1.0, targetGaze.x))
         let clampedTargetY = min(1.0, max(-1.0, targetGaze.y))
@@ -598,43 +598,74 @@ public enum SkeletonClipEvaluator {
         }
     }
 
-    // MARK: - Individual Animation Clips (12 States)
+    // MARK: - Individual Animation Clips (12 States — Baby-Schema Kawaii Acting)
+
+    private static func smoothPulse(_ x: Double, start: Double, end: Double, feather: Double) -> Double {
+        guard x > start && x < end else { return 0 }
+        let rampIn = min(1.0, max(0.0, (x - start) / max(0.001, feather)))
+        let rampOut = min(1.0, max(0.0, (end - x) / max(0.001, feather)))
+        let u = min(rampIn, rampOut)
+        return u * u * (3.0 - 2.0 * u)
+    }
 
     private static func evaluateIdle(t: Double) -> RigPose {
-        let breath = sin(t * (2.0 * .pi / 3.2))
-        let sway = sin(t * (2.0 * .pi / 4.6))
-        let headLag = sin((t - 0.42) * (2.0 * .pi / 4.6))
+        // Multi-harmonic organic breathing + gentle weight shift + overlapping head follow-through
+        let breath = sin(t * (2.0 * .pi / 3.4))
+        let sway = sin(t * (2.0 * .pi / 5.2))
+        let headLag = sin((t - 0.52) * (2.0 * .pi / 5.2))
+        let microRock = sin(t * (2.0 * .pi / 2.6)) * 0.35
+
+        // Periodic endearing micro-moments every 6.8s (strictly 0 around t = 0..2.5s so static/blend tests stay open-eyed):
+        // - Warm happy crescent smile + cheerful wing lift matching stk_penguin_idle.png!
+        let rawCycle = (t / 6.8).truncatingRemainder(dividingBy: 1.0)
+        let norm = rawCycle < 0 ? rawCycle + 1.0 : rawCycle
+        let smileMoment = smoothPulse(norm, start: 0.44, end: 0.86, feather: 0.07)
+        let flutterMoment = smoothPulse(norm, start: 0.24, end: 0.38, feather: 0.05)
+        let patWave = sin(t * (2.0 * .pi / 0.48)) * flutterMoment
 
         var pose = RigPose(
-            eyes: .open,
-            beak: .closed,
-            blushIntensity: 0.88 + 0.06 * breath,
-            shadowScale: 1.0 - 0.02 * breath
+            eyes: smileMoment > 0.48 ? .happy : .open,
+            beak: smileMoment > 0.56 ? .smileOpen : .closed,
+            blushIntensity: 0.96 + 0.06 * breath + 0.20 * smileMoment,
+            shadowScale: 1.0 - 0.022 * breath
         )
+        pose.set(.root, BoneTransform(
+            dy: -smileMoment * 0.010,
+            scaleX: 1.0 + smileMoment * 0.014 - breath * 0.010,
+            scaleY: 1.0 - smileMoment * 0.010 + breath * 0.018
+        ))
         pose.set(.pelvis, BoneTransform(
-            dx: sway * 0.008,
-            dy: -breath * 0.007
+            dx: sway * 0.009,
+            dy: -breath * 0.005
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: sway * 2.2,
-            scaleX: 1.0 - breath * 0.015,
-            scaleY: 1.0 + breath * 0.026
+            rotationDeg: sway * 1.9 + microRock * 0.7,
+            scaleX: 1.0 - breath * 0.011,
+            scaleY: 1.0 + breath * 0.018
         ))
         pose.set(.head, BoneTransform(
-            dy: -breath * 0.005,
-            rotationDeg: headLag * 3.1
+            dx: headLag * 0.004,
+            dy: -breath * 0.005 + smileMoment * 0.004,
+            rotationDeg: headLag * 3.2 + smileMoment * 5.2
         ))
+        // Symmetric open baby-penguin wings that lift cheerfully during happy smile moments (matches stk_penguin_idle.png!)
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 9.0 + breath * 4.5 + sway * 2.5
+            rotationDeg: 44.0 + breath * 4.2 + patWave * 10.0 + smileMoment * 68.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -9.0 - breath * 4.5 + sway * 2.5
+            rotationDeg: -44.0 - breath * 4.2 - patWave * 10.0 - smileMoment * 68.0
+        ))
+        pose.set(.leftFoot, BoneTransform(
+            rotationDeg: 13.0 + sway * 2.2
+        ))
+        pose.set(.rightFoot, BoneTransform(
+            rotationDeg: -13.0 + sway * 2.2
         ))
         pose.set(.scarfTail1, BoneTransform(
-            rotationDeg: -sway * 3.5
+            rotationDeg: -sway * 4.2 - smileMoment * 3.0
         ))
         pose.set(.scarfTail2, BoneTransform(
-            rotationDeg: -headLag * 4.5
+            rotationDeg: -headLag * 5.4
         ))
         return pose
     }
@@ -648,81 +679,86 @@ public enum SkeletonClipEvaluator {
         let rightLift = max(0.0, -sin(phase))
 
         var pose = RigPose(
-            eyes: .open,
+            eyes: .happy,
             beak: .closed,
-            blushIntensity: 0.92,
+            blushIntensity: 0.98,
             shadowScale: 1.0 - doubleBounce * 0.07
         )
         pose.set(.root, BoneTransform(
-            dy: -doubleBounce * 0.024,
-            scaleX: 1.0 + (1.0 - doubleBounce) * 0.028,
-            scaleY: 1.0 - (1.0 - doubleBounce) * 0.024
+            dy: -doubleBounce * 0.026,
+            scaleX: 1.0 + (1.0 - doubleBounce) * 0.032,
+            scaleY: 1.0 - (1.0 - doubleBounce) * 0.026
         ))
         pose.set(.pelvis, BoneTransform(
-            dx: stride * 0.032,
-            rotationDeg: stride * 3.5
+            dx: stride * 0.026,
+            rotationDeg: stride * 3.2
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: stride * 6.5,
-            scaleY: 1.0 + doubleBounce * 0.018
+            rotationDeg: stride * 5.2,
+            scaleY: 1.0 + doubleBounce * 0.020
         ))
+        // Cute baby-penguin waddle head counter-balance with slight lag
         pose.set(.head, BoneTransform(
-            dy: -doubleBounce * 0.008,
-            rotationDeg: -stride * 3.2
+            dy: -doubleBounce * 0.009,
+            rotationDeg: -stride * 3.8
         ))
         pose.set(.leftFoot, BoneTransform(
-            dx: -cos(phase) * 0.024,
-            dy: -leftLift * 0.052,
-            rotationDeg: leftLift * 18.0
+            dx: -cos(phase) * 0.020,
+            dy: -leftLift * 0.016,
+            rotationDeg: leftLift * 15.0
         ))
         pose.set(.rightFoot, BoneTransform(
-            dx: cos(phase) * 0.024,
-            dy: -rightLift * 0.052,
-            rotationDeg: -rightLift * 18.0
+            dx: cos(phase) * 0.020,
+            dy: -rightLift * 0.016,
+            rotationDeg: -rightLift * 15.0
         ))
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 22.0 + stride * 18.0
+            rotationDeg: 24.0 + stride * 14.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -22.0 + stride * 18.0
+            rotationDeg: -24.0 + stride * 14.0
         ))
         pose.set(.scarfTail1, BoneTransform(
-            rotationDeg: -10.0 - stride * 8.0
+            rotationDeg: -8.0 - stride * 7.5
         ))
         pose.set(.scarfTail2, BoneTransform(
-            rotationDeg: -8.0 - cos(phase) * 10.0
+            rotationDeg: -6.0 - cos(phase) * 9.5
         ))
         return pose
     }
 
     private static func evaluateWaving(t: Double) -> RigPose {
-        let sway = sin(t * (2.0 * .pi / 1.3))
-        let wave = sin(t * (2.0 * .pi / 0.38))
-        let hop = abs(sin(t * (2.0 * .pi / 1.3)))
+        let sway = sin(t * (2.0 * .pi / 1.35))
+        let wave = sin(t * (2.0 * .pi / 0.42))
+        let hop = abs(sin(t * (2.0 * .pi / 1.35)))
 
         var pose = RigPose(
             eyes: .happy,
             beak: .smileOpen,
-            blushIntensity: 1.05,
+            blushIntensity: 1.08,
             shadowScale: 1.0 - hop * 0.04
         )
         pose.set(.root, BoneTransform(
-            dy: -hop * 0.018,
-            scaleX: 1.0 - hop * 0.02,
-            scaleY: 1.0 + hop * 0.028
+            dy: -hop * 0.020,
+            scaleX: 1.0 - hop * 0.022,
+            scaleY: 1.0 + hop * 0.030
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: -3.5 + sway * 3.0
+            rotationDeg: -3.2 + sway * 3.0
         ))
         pose.set(.head, BoneTransform(
-            rotationDeg: 5.5 + sway * 3.5
+            dy: -hop * 0.006,
+            rotationDeg: 6.0 + sway * 4.2
         ))
+        // Relaxed baby flipper on left while right flipper waves high and cheerfully (matches stk_penguin_waving.png!)
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 18.0 + sway * 6.0
+            rotationDeg: 34.0 + sway * 5.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -116.0 + wave * 24.0
+            rotationDeg: -124.0 + wave * 18.0
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 13.0 + sway * 2.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -13.0 + sway * 2.0))
         pose.set(.scarfTail1, BoneTransform(
             rotationDeg: -sway * 7.0
         ))
@@ -733,62 +769,63 @@ public enum SkeletonClipEvaluator {
     }
 
     private static func evaluateHappyBounce(t: Double) -> RigPose {
-        let cycle = (t / 0.92).truncatingRemainder(dividingBy: 1.0)
+        let cycle = (t / 0.94).truncatingRemainder(dividingBy: 1.0)
         let norm = cycle < 0 ? cycle + 1.0 : cycle
-        // 0.00..0.18 squash anticipation, 0.18..0.72 airborne arc, 0.72..1.00 squash settle
+        // Soft plush anticipation -> buoyant hop -> squishy landing
         let jumpHeight: Double
         let scaleY: Double
         if norm < 0.18 {
             let u = norm / 0.18
             jumpHeight = 0
-            scaleY = 1.0 - 0.11 * sin(u * .pi * 0.5)
+            scaleY = 1.0 - 0.10 * sin(u * .pi * 0.5)
         } else if norm < 0.74 {
             let u = (norm - 0.18) / 0.56
             jumpHeight = sin(u * .pi)
-            scaleY = 1.0 + 0.09 * sin(u * .pi)
+            scaleY = 1.0 + 0.085 * sin(u * .pi)
         } else {
             let u = (norm - 0.74) / 0.26
             jumpHeight = 0
-            scaleY = 1.0 - 0.09 * sin(u * .pi)
+            scaleY = 1.0 - 0.085 * sin(u * .pi)
         }
         let scaleX = 1.0 / sqrt(scaleY)
-        let flap = sin(norm * 2.0 * .pi)
+        let tilt = sin(norm * 2.0 * .pi)
 
         var pose = RigPose(
             eyes: .happy,
             beak: .smileOpen,
-            blushIntensity: 1.18,
-            shadowScale: 1.0 - jumpHeight * 0.22
+            blushIntensity: 1.20,
+            shadowScale: 1.0 - jumpHeight * 0.20
         )
         pose.set(.root, BoneTransform(
-            dy: -jumpHeight * 0.095,
+            dy: -jumpHeight * 0.088,
             scaleX: scaleX,
             scaleY: scaleY
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: flap * 4.0
+            rotationDeg: tilt * 3.5
         ))
         pose.set(.head, BoneTransform(
-            dy: -jumpHeight * 0.012,
-            rotationDeg: -flap * 4.5
+            dy: -jumpHeight * 0.014,
+            rotationDeg: -tilt * 5.2
         ))
+        // Both chubby flippers lift up happily like concept_02_home.jpg!
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 62.0 + jumpHeight * 48.0
+            rotationDeg: 82.0 + jumpHeight * 38.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -62.0 - jumpHeight * 48.0
+            rotationDeg: -82.0 - jumpHeight * 38.0
         ))
         pose.set(.leftFoot, BoneTransform(
-            dy: jumpHeight * 0.022,
-            rotationDeg: jumpHeight * 14.0
+            dy: jumpHeight * 0.018,
+            rotationDeg: jumpHeight * 12.0
         ))
         pose.set(.rightFoot, BoneTransform(
-            dy: jumpHeight * 0.022,
-            rotationDeg: -jumpHeight * 14.0
+            dy: jumpHeight * 0.018,
+            rotationDeg: -jumpHeight * 12.0
         ))
-        pose.set(.blush, BoneTransform(scaleX: 1.15, scaleY: 1.15))
-        pose.set(.scarfTail1, BoneTransform(rotationDeg: -jumpHeight * 18.0))
-        pose.set(.scarfTail2, BoneTransform(rotationDeg: -jumpHeight * 14.0))
+        pose.set(.blush, BoneTransform(scaleX: 1.16, scaleY: 1.16))
+        pose.set(.scarfTail1, BoneTransform(rotationDeg: -jumpHeight * 16.0))
+        pose.set(.scarfTail2, BoneTransform(rotationDeg: -jumpHeight * 12.0))
         return pose
     }
 
@@ -800,59 +837,69 @@ public enum SkeletonClipEvaluator {
         var pose = RigPose(
             eyes: .happy,
             beak: isOpen ? .chomp : .closed,
-            blushIntensity: 1.15 + 0.1 * max(0, chompPhase),
+            blushIntensity: 1.18 + 0.10 * max(0, chompPhase),
             shadowScale: 1.02
         )
+        pose.set(.root, BoneTransform(
+            dy: -max(0, chompPhase) * 0.008,
+            scaleX: 1.015 + 0.018 * chompPhase,
+            scaleY: 0.985 - 0.016 * chompPhase
+        ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: sway * 3.8,
-            scaleX: 1.02 + 0.022 * chompPhase,
-            scaleY: 0.985 - 0.018 * chompPhase
+            rotationDeg: sway * 3.4
         ))
         pose.set(.head, BoneTransform(
-            dy: 0.016 + 0.012 * chompPhase,
-            rotationDeg: sway * 4.5 + chompPhase * 3.0
+            dy: 0.012 + 0.010 * chompPhase,
+            rotationDeg: sway * 5.0 + chompPhase * 2.8
         ))
         pose.set(.beak, BoneTransform(
             scaleX: 1.0 + 0.08 * max(0, chompPhase),
-            scaleY: 1.0 + 0.22 * max(0, chompPhase)
+            scaleY: 1.0 + 0.20 * max(0, chompPhase)
         ))
+        // Both chubby flippers tucked happily in front of his mouth/tummy holding the treat!
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: -22.0 - chompPhase * 9.0
+            rotationDeg: -32.0 - chompPhase * 8.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: 22.0 + chompPhase * 9.0
+            rotationDeg: 32.0 + chompPhase * 8.0
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 13.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -13.0))
         return pose
     }
 
     private static func evaluatePettedBliss(t: Double) -> RigPose {
-        let sway = sin(t * (2.0 * .pi / 1.55))
-        let purr = sin(t * (2.0 * .pi / 0.19))
+        let sway = sin(t * (2.0 * .pi / 1.65))
+        let purr = sin(t * (2.0 * .pi / 0.22))
 
         var pose = RigPose(
             eyes: .bliss,
             beak: .closed,
-            blushIntensity: 1.32,
+            blushIntensity: 1.35,
             shadowScale: 1.06
         )
         pose.set(.root, BoneTransform(
-            scaleX: 1.06 + purr * 0.008,
-            scaleY: 0.945 - purr * 0.006
+            scaleX: 1.065 + purr * 0.007,
+            scaleY: 0.940 - purr * 0.006
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: sway * 5.0
+            rotationDeg: sway * 4.5
         ))
         pose.set(.head, BoneTransform(
-            dy: 0.022,
-            rotationDeg: sway * 7.5
+            dy: 0.024,
+            rotationDeg: sway * 8.5,
+            scaleX: 1.02,
+            scaleY: 0.97
         ))
-        pose.set(.blush, BoneTransform(scaleX: 1.24, scaleY: 1.18))
+        pose.set(.blush, BoneTransform(scaleX: 1.25, scaleY: 1.20))
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: -14.0 + purr * 3.5
+            rotationDeg: -26.0 + purr * 3.5
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: 14.0 - purr * 3.5
+            rotationDeg: 26.0 - purr * 3.5
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 14.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -14.0))
         return pose
     }
 
@@ -860,7 +907,6 @@ public enum SkeletonClipEvaluator {
         let breath = sin(t * (2.0 * .pi / 4.2))
         let nodCycle = (t / 4.2).truncatingRemainder(dividingBy: 1.0)
         let norm = nodCycle < 0 ? nodCycle + 1.0 : nodCycle
-        // Slowly droop down (0..0.76), then gently catch & lift (0.76..1.0)
         let droop: Double
         if norm < 0.76 {
             let u = norm / 0.76
@@ -873,161 +919,176 @@ public enum SkeletonClipEvaluator {
         var pose = RigPose(
             eyes: .sleepy,
             beak: (breath > 0.78) ? .oMouth : .closed,
-            blushIntensity: 0.72,
+            blushIntensity: 0.78,
             shadowScale: 1.03
         )
         pose.set(.torso, BoneTransform(
-            rotationDeg: droop * 3.5,
-            scaleX: 1.015 - breath * 0.018,
-            scaleY: 0.985 + breath * 0.030
+            rotationDeg: droop * 3.0,
+            scaleX: 1.015 - breath * 0.016,
+            scaleY: 0.985 + breath * 0.026
         ))
         pose.set(.head, BoneTransform(
-            dy: 0.012 + droop * 0.036,
-            rotationDeg: droop * 10.5
+            dy: 0.014 + droop * 0.032,
+            rotationDeg: droop * 9.5
         ))
-        pose.set(.leftFlipper, BoneTransform(rotationDeg: -4.0 + breath * 2.5))
-        pose.set(.rightFlipper, BoneTransform(rotationDeg: 4.0 - breath * 2.5))
+        pose.set(.leftFlipper, BoneTransform(rotationDeg: -26.0 + breath * 2.5))
+        pose.set(.rightFlipper, BoneTransform(rotationDeg: 26.0 - breath * 2.5))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 12.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -12.0))
         return pose
     }
 
     private static func evaluateHungryPlead(t: Double) -> RigPose {
-        let sway = sin(t * (2.0 * .pi / 1.65))
-        let pat = sin(t * (2.0 * .pi / 0.72))
+        let sway = sin(t * (2.0 * .pi / 1.7))
+        let pat = sin(t * (2.0 * .pi / 0.76))
 
         var pose = RigPose(
             eyes: .pleading,
             beak: sway > 0.25 ? .oMouth : .closed,
-            blushIntensity: 0.78,
+            blushIntensity: 0.84,
             shadowScale: 1.01
         )
         pose.set(.torso, BoneTransform(
-            dy: 0.01,
-            rotationDeg: sway * 4.8,
+            dy: 0.008,
+            rotationDeg: sway * 4.2,
             scaleX: 1.02,
-            scaleY: 0.975
+            scaleY: 0.98
         ))
         pose.set(.head, BoneTransform(
-            dy: -0.008,
-            rotationDeg: -sway * 7.5
+            dy: -0.006,
+            rotationDeg: -sway * 8.0
         ))
+        // Patting his round tummy gently!
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: -26.0 + pat * 10.0
+            rotationDeg: -32.0 + pat * 8.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: 26.0 - pat * 10.0
+            rotationDeg: 32.0 - pat * 8.0
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 12.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -12.0))
         return pose
     }
 
     private static func evaluateWriting(t: Double) -> RigPose {
         let breath = sin(t * (2.0 * .pi / 3.4))
-        // Scribble bursts with brief thoughtful pauses
-        let burstWindow = sin(t * (2.0 * .pi / 2.6))
-        let scribbleAmp = burstWindow > -0.25 ? 1.0 : 0.2
-        let scribble = sin(t * (2.0 * .pi / 0.28)) * scribbleAmp
+        // Scribble bursts with cute thoughtful head-tilt pauses (matches concept_04_editor.jpg!)
+        let burstWindow = sin(t * (2.0 * .pi / 2.8))
+        let isThinking = burstWindow < -0.35
+        let scribbleAmp = isThinking ? 0.12 : 1.0
+        let scribble = sin(t * (2.0 * .pi / 0.30)) * scribbleAmp
         let footSwing = sin(t * (2.0 * .pi / 1.9))
 
         var pose = RigPose(
-            eyes: .focused,
+            eyes: isThinking ? .happy : .focused,
             beak: .closed,
-            blushIntensity: 0.90,
+            blushIntensity: 0.96,
             shadowScale: 0.96
         )
         pose.set(.torso, BoneTransform(
-            rotationDeg: -2.2 + breath * 1.2,
+            rotationDeg: -1.8 + breath * 1.2,
             scaleX: 1.0 - breath * 0.010,
-            scaleY: 1.0 + breath * 0.018
+            scaleY: 1.0 + breath * 0.016
         ))
         pose.set(.head, BoneTransform(
-            dy: 0.014,
-            rotationDeg: -4.2 + scribble * 1.8
+            dy: 0.012,
+            rotationDeg: (isThinking ? 5.5 : -4.8) + scribble * 1.8
         ))
+        // Left flipper cradles the spiral notepad, right flipper scribbles with the cedar pencil!
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: -24.0 + breath * 2.5
+            rotationDeg: -34.0 + breath * 2.2
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: 26.0 + scribble * 13.0
+            rotationDeg: 36.0 + scribble * 12.0
         ))
         pose.set(.handSocket, BoneTransform(
-            dx: -0.24 + scribble * 0.012,
-            dy: 0.06 + abs(scribble) * 0.008,
-            rotationDeg: -16.0 + scribble * 7.0
+            dx: -0.14 + scribble * 0.014,
+            dy: 0.04 + abs(scribble) * 0.008,
+            rotationDeg: -12.0 + scribble * 8.0
         ))
         pose.set(.leftFoot, BoneTransform(
-            rotationDeg: 8.0 + footSwing * 6.5
+            rotationDeg: 6.0 + footSwing * 6.0
         ))
         pose.set(.rightFoot, BoneTransform(
-            rotationDeg: -8.0 - footSwing * 6.5
+            rotationDeg: -6.0 - footSwing * 6.0
         ))
         return pose
     }
 
     private static func evaluateShopkeeper(t: Double) -> RigPose {
-        let sway = sin(t * (2.0 * .pi / 1.8))
-        let bounce = abs(sin(t * (2.0 * .pi / 1.8)))
-        let wave = sin(t * (2.0 * .pi / 0.65))
+        let sway = sin(t * (2.0 * .pi / 1.9))
+        let bounce = abs(sin(t * (2.0 * .pi / 1.9)))
+        let wave = sin(t * (2.0 * .pi / 0.68))
 
         var pose = RigPose(
             eyes: .happy,
             beak: .smileOpen,
-            blushIntensity: 1.08,
+            blushIntensity: 1.12,
             shadowScale: 1.0 - bounce * 0.04
         )
         pose.set(.root, BoneTransform(
             dy: -bounce * 0.020,
-            scaleY: 1.0 + bounce * 0.025
+            scaleX: 1.0 - bounce * 0.015,
+            scaleY: 1.0 + bounce * 0.024
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: sway * 3.8
+            rotationDeg: sway * 3.4
         ))
         pose.set(.head, BoneTransform(
-            rotationDeg: -sway * 4.5
+            dy: -bounce * 0.005,
+            rotationDeg: -sway * 5.2
         ))
+        // Both chubby flippers raised high in a cheerful welcoming wave (matches concept_05_shop.jpg!)
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 58.0 + wave * 14.0
+            rotationDeg: 114.0 + wave * 14.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -58.0 + wave * 14.0
+            rotationDeg: -114.0 + wave * 14.0
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 13.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -13.0))
         return pose
     }
 
     private static func evaluateRoyalPose(t: Double) -> RigPose {
-        let breath = sin(t * (2.0 * .pi / 3.4))
-        let wave = sin(t * (2.0 * .pi / 0.85))
+        let breath = sin(t * (2.0 * .pi / 3.5))
+        let wave = sin(t * (2.0 * .pi / 0.88))
         let poise = sin(t * (2.0 * .pi / 4.8))
 
         var pose = RigPose(
             eyes: .happy,
             beak: .smileOpen,
-            blushIntensity: 1.02,
+            blushIntensity: 1.08,
             shadowScale: 0.98
         )
         pose.set(.torso, BoneTransform(
             rotationDeg: poise * 2.4,
-            scaleX: 0.99 - breath * 0.01,
-            scaleY: 1.02 + breath * 0.02
+            scaleX: 1.0 - breath * 0.010,
+            scaleY: 1.015 + breath * 0.018
         ))
         pose.set(.head, BoneTransform(
-            dy: -0.008,
-            rotationDeg: poise * 2.8
+            dy: -0.006,
+            rotationDeg: poise * 4.2
         ))
+        // Matches concept_06_paywall.jpg: left flipper gently relaxed at side, right flipper waving warmly!
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 28.0 + breath * 4.0
+            rotationDeg: 22.0 + breath * 4.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -92.0 + wave * 16.0
+            rotationDeg: -118.0 + wave * 16.0
         ))
         pose.set(.headSocket, BoneTransform(
             dy: -breath * 0.004,
-            rotationDeg: -poise * 1.5
+            rotationDeg: -poise * 1.2
         ))
         pose.set(.scarfTail1, BoneTransform(
-            rotationDeg: -6.0 - poise * 5.0
+            rotationDeg: -4.0 - poise * 4.5
         ))
         pose.set(.scarfTail2, BoneTransform(
-            rotationDeg: -5.0 - wave * 4.0
+            rotationDeg: -3.0 - wave * 3.5
         ))
+        pose.set(.leftFoot, BoneTransform(rotationDeg: 13.0))
+        pose.set(.rightFoot, BoneTransform(rotationDeg: -13.0))
         return pose
     }
 
@@ -1038,38 +1099,38 @@ public enum SkeletonClipEvaluator {
         var pose = RigPose(
             eyes: .open,
             beak: .oMouth,
-            blushIntensity: 1.05,
+            blushIntensity: 1.08,
             shadowScale: 0.55
         )
         pose.set(.root, BoneTransform(
-            scaleX: 0.94,
-            scaleY: 1.07
+            scaleX: 0.95,
+            scaleY: 1.06
         ))
         pose.set(.pelvis, BoneTransform(
-            rotationDeg: sway * 8.5
+            rotationDeg: sway * 7.5
         ))
         pose.set(.torso, BoneTransform(
-            rotationDeg: sway * 5.0
+            rotationDeg: sway * 4.5
         ))
         pose.set(.head, BoneTransform(
-            rotationDeg: -sway * 7.5
+            rotationDeg: -sway * 7.0
         ))
         pose.set(.leftFlipper, BoneTransform(
-            rotationDeg: 78.0 + kick * 18.0
+            rotationDeg: 95.0 + kick * 18.0
         ))
         pose.set(.rightFlipper, BoneTransform(
-            rotationDeg: -78.0 + kick * 18.0
+            rotationDeg: -95.0 + kick * 18.0
         ))
         pose.set(.leftFoot, BoneTransform(
-            dy: 0.02 + kick * 0.028,
-            rotationDeg: 12.0 + kick * 28.0
+            dy: 0.02 + kick * 0.026,
+            rotationDeg: 14.0 + kick * 28.0
         ))
         pose.set(.rightFoot, BoneTransform(
-            dy: 0.02 - kick * 0.028,
-            rotationDeg: -12.0 + kick * 28.0
+            dy: 0.02 - kick * 0.026,
+            rotationDeg: -14.0 + kick * 28.0
         ))
-        pose.set(.scarfTail1, BoneTransform(rotationDeg: -sway * 16.0))
-        pose.set(.scarfTail2, BoneTransform(rotationDeg: -sway * 18.0))
+        pose.set(.scarfTail1, BoneTransform(rotationDeg: -sway * 15.0))
+        pose.set(.scarfTail2, BoneTransform(rotationDeg: -sway * 17.0))
         return pose
     }
 

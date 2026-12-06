@@ -10,6 +10,7 @@ struct FriendsView: View {
     @State private var codeInput = ""
     @State private var visitingFriend: FriendSummary?
     @State private var giftingFriend: FriendSummary?
+    @State private var showPrivacyInfo = false
 
     private var service: FriendsService {
         externalService ?? ownedService
@@ -27,21 +28,19 @@ struct FriendsView: View {
 
                 if !service.isConfigured(commerce: app.commerce) {
                     DeckledPaperCard(
-                        fill: Palette.butterSoft.opacity(0.68),
-                        padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 22, leading: 20, bottom: 22, trailing: 20),
                         seed: 19
                     ) {
-                        HStack(alignment: .top, spacing: 10) {
-                            StickerImageView(asset: .penguinIdle, size: CGSize(width: 30, height: 30))
-                            Text(app.text("social.friends.localDemoNote"))
-                                .font(PeelTypography.body(size: 13, weight: .medium))
-                                .foregroundStyle(Palette.inkSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                        VStack(spacing: 10) {
+                            StickerImageView(asset: .penguinIdle, size: CGSize(width: 68, height: 68))
+                            Text(app.text("social.friends.offlineTitle"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+                                .multilineTextAlignment(.center)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                     }
-
-                    friendsSection
                 } else {
                     addFriendCard
                     if let err = service.errorMessage {
@@ -79,6 +78,9 @@ struct FriendsView: View {
         }
         .sheet(item: $giftingFriend) { friend in
             FriendGiftPackSheet(friend: friend, service: service)
+        }
+        .sheet(isPresented: $showPrivacyInfo) {
+            FriendsPrivacyInfoSheet()
         }
     }
 
@@ -129,22 +131,31 @@ struct FriendsView: View {
     }
 
     private var privacyBanner: some View {
-        DeckledPaperCard(
-            fill: Palette.sageSoft.opacity(0.68),
-            padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
-            seed: 17
-        ) {
-            HStack(alignment: .top, spacing: 10) {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            showPrivacyInfo = true
+        } label: {
+            HStack(spacing: 8) {
                 Image(systemName: "lock.shield.fill")
                     .foregroundStyle(Palette.waxSage)
-                    .font(PeelTypography.body(size: 16, weight: .semibold))
+                    .font(PeelTypography.body(size: 14, weight: .semibold))
                 Text(app.text("social.friends.privacyNote"))
-                    .font(PeelTypography.body(size: 13, weight: .regular))
+                    .font(PeelTypography.body(size: 13, weight: .medium))
                     .foregroundStyle(Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                Spacer(minLength: 4)
+                Image(systemName: "info.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .background(Palette.sageSoft.opacity(0.62), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.waxSage.opacity(0.45), lineWidth: 0.9))
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     private var addFriendCard: some View {
@@ -678,5 +689,53 @@ struct FriendGiftPackSheet: View {
                 .disabled(!enabled)
             }
         }
+    }
+}
+
+private struct FriendsPrivacyInfoSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5052_5643))
+                    .ignoresSafeArea()
+
+                VStack(alignment: .leading, spacing: 16) {
+                    DeckledPaperCard(
+                        fill: Palette.paperCream,
+                        padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18),
+                        seed: 31
+                    ) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "lock.shield.fill")
+                                    .foregroundStyle(Palette.waxSage)
+                                    .font(.system(size: 18, weight: .semibold))
+                                Text(app.text("social.friends.privacyNote"))
+                                    .font(PeelTypography.cardTitle)
+                                    .foregroundStyle(Palette.ink)
+                            }
+                            Text(app.text("social.friends.privacySheetBody"))
+                                .font(PeelTypography.body(size: 14.5, weight: .regular))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(20)
+            }
+            .navigationTitle(app.text("social.friends.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.height(260), .medium])
     }
 }

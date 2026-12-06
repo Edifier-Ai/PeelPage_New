@@ -1,6 +1,15 @@
 import fs from "fs";
 import path from "path";
-import { adminEmail, defaultRewardRules, loadStore, saveStore, usingRemote } from "./store";
+import {
+  adminEmail,
+  defaultAchievements,
+  defaultQuests,
+  defaultRewardRules,
+  inferAchievementMetric,
+  loadStore,
+  saveStore,
+  usingRemote,
+} from "./store";
 import {
   AdminError,
   type AchievementDef,
@@ -261,7 +270,7 @@ export async function deleteShopItem(id: string) {
 // ============================================================
 export async function searchUser(query: string): Promise<{ user: Profile; ledger: LedgerRow[]; audit: AuditRow[] } | null> {
   const q = query.trim();
-  if (!q) return null;
+  if (!q || !/[a-zA-Z0-9]/.test(q)) return null;
   if (!usingRemote()) {
     const store = loadStore();
     const user = store.users.find(
@@ -274,10 +283,18 @@ export async function searchUser(query: string): Promise<{ user: Profile; ledger
       audit: store.audit.filter((row) => row.target_user_id === user.id).slice().reverse(),
     };
   }
-  const encoded = encodeURIComponent(q);
-  let rows = (await supabase(`/rest/v1/user_profiles?display_code=ilike.${encoded}&limit=1`)) as Array<Record<string, unknown>>;
+  const escapedIlike = q.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "");
+  const encodedIlike = encodeURIComponent(escapedIlike);
+  const encodedExact = encodeURIComponent(q);
+  let rows = escapedIlike
+    ? ((await supabase(`/rest/v1/user_profiles?display_code=ilike.${encodedIlike}&limit=1`)) as Array<
+        Record<string, unknown>
+      >)
+    : [];
   if (!rows[0]) {
-    rows = (await supabase(`/rest/v1/user_profiles?revenuecat_app_user_id=eq.${encoded}&limit=1`)) as Array<Record<string, unknown>>;
+    rows = (await supabase(`/rest/v1/user_profiles?revenuecat_app_user_id=eq.${encodedExact}&limit=1`)) as Array<
+      Record<string, unknown>
+    >;
   }
   const row = rows[0];
   if (!row) return null;
@@ -464,7 +481,8 @@ export async function saveRewardRules(rewardRules: RewardRules) {
 // ============================================================
 export async function loadQuests(): Promise<QuestDef[]> {
   if (!usingRemote()) return loadStore().quests;
-  return getRemoteConfig<QuestDef[]>("quest_definitions", []);
+  const remote = await getRemoteConfig<QuestDef[]>("quest_definitions", defaultQuests);
+  return remote.length > 0 ? remote : defaultQuests;
 }
 
 export async function saveQuests(quests: QuestDef[]) {
@@ -485,7 +503,15 @@ export async function saveQuests(quests: QuestDef[]) {
 
 export async function loadAchievements(): Promise<AchievementDef[]> {
   if (!usingRemote()) return loadStore().achievements;
-  return getRemoteConfig<AchievementDef[]>("achievement_definitions", []);
+  const remote = await getRemoteConfig<Array<Omit<AchievementDef, "metric"> & { metric?: string }>>(
+    "achievement_definitions",
+    defaultAchievements
+  );
+  const source = remote.length > 0 ? remote : defaultAchievements;
+  return source.map((a) => ({
+    ...a,
+    metric: inferAchievementMetric(a.id, a.metric),
+  }));
 }
 
 export async function saveAchievements(achievements: AchievementDef[]) {
@@ -632,8 +658,54 @@ export async function deleteTemplate(id: string) {
 export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
   const packs = await listPacks();
   const packTitleMap = new Map(packs.map((p) => [p.id, p.title_i18n.zh || p.title_i18n.en || p.slug]));
-  const packSalesMap = await listPackSales();
 
+  if (usingRemote()) {
+    try {
+      const rpc = (await supabase("/rest/v1/rpc/service_analytics_overview", {
+        method: "POST",
+        body: "{}",
+      })) as {
+        total_users?: number;
+        pro_users?: number;
+        total_fish_circulation?: number;
+        total_pack_purchases?: number;
+        total_events_7d?: number;
+        event_counts?: Array<{ event_name: string; count: number }>;
+        ledger_by_reason?: Array<{ reason_type: string; total_delta: number; tx_count: number }>;
+        pack_sales?: Array<{ pack_id: string; count: number; total_fish: number }>;
+      } | null;
+
+      if (rpc && typeof rpc.total_users === "number") {
+        const packSales = (rpc.pack_sales ?? []).map((s) => ({
+          pack_id: s.pack_id,
+          title: packTitleMap.get(s.pack_id) ?? s.pack_id,
+          count: Number(s.count || 0),
+          total_fish: Number(s.total_fish || 0),
+        }));
+        return {
+          totalUsers: Number(rpc.total_users || 0),
+          proUsers: Number(rpc.pro_users || 0),
+          totalFishCirculation: Number(rpc.total_fish_circulation || 0),
+          totalPackPurchases: Number(rpc.total_pack_purchases || 0),
+          totalEvents7d: Number(rpc.total_events_7d || 0),
+          eventCounts: (rpc.event_counts ?? []).map((e) => ({
+            event_name: e.event_name,
+            count: Number(e.count || 0),
+          })),
+          ledgerByReason: (rpc.ledger_by_reason ?? []).map((r) => ({
+            reason_type: r.reason_type,
+            total_delta: Number(r.total_delta || 0),
+            tx_count: Number(r.tx_count || 0),
+          })),
+          packSales,
+        };
+      }
+    } catch {
+      // Fallback to full pagination below if migration 0010 RPC is not yet applied
+    }
+  }
+
+  const packSalesMap = await listPackSales();
   let users: Array<{ is_pro: boolean; fish_balance: number }> = [];
   let ledger: Array<{ reason_type: string; delta: number }> = [];
   let events: AnalyticsEvent[] = [];
@@ -644,18 +716,32 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
     ledger = store.ledger;
     events = store.analyticsEvents;
   } else {
+    const pageSize = 1000;
     const since7d = new Date(Date.now() - 7 * 86400_000).toISOString();
-    users = (await supabase("/rest/v1/user_profiles?select=is_pro,fish_balance&limit=5000")) as Array<{
-      is_pro: boolean;
-      fish_balance: number;
-    }>;
-    ledger = (await supabase("/rest/v1/fish_ledger?select=reason_type,delta&order=created_at.desc&limit=2000")) as Array<{
-      reason_type: string;
-      delta: number;
-    }>;
-    events = (await supabase(
-      `/rest/v1/analytics_events?created_at=gte.${encodeURIComponent(since7d)}&select=id,user_id,event_name,properties,app_version,platform,created_at&limit=5000`
-    )) as AnalyticsEvent[];
+
+    for (let offset = 0; ; offset += pageSize) {
+      const batch = (await supabase(
+        `/rest/v1/user_profiles?select=is_pro,fish_balance&order=id.asc&limit=${pageSize}&offset=${offset}`
+      )) as Array<{ is_pro: boolean; fish_balance: number }>;
+      users.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+
+    for (let offset = 0; ; offset += pageSize) {
+      const batch = (await supabase(
+        `/rest/v1/fish_ledger?select=reason_type,delta&order=id.asc&limit=${pageSize}&offset=${offset}`
+      )) as Array<{ reason_type: string; delta: number }>;
+      ledger.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+
+    for (let offset = 0; ; offset += pageSize) {
+      const batch = (await supabase(
+        `/rest/v1/analytics_events?created_at=gte.${encodeURIComponent(since7d)}&select=id,user_id,event_name,properties,app_version,platform,created_at&order=id.asc&limit=${pageSize}&offset=${offset}`
+      )) as AnalyticsEvent[];
+      events.push(...batch);
+      if (batch.length < pageSize) break;
+    }
   }
 
   const eventMap = new Map<string, number>();
