@@ -112,6 +112,13 @@ private enum SceneDecorSpriteStore {
 
 // MARK: - RoomSceneView (Full-Bleed Layered Painted Cottage Interior)
 
+struct CottageFloatingFeedback: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    var isGolden: Bool = false
+    var isInteractiveFeedNudge: Bool = false
+}
+
 struct RoomSceneView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -121,6 +128,7 @@ struct RoomSceneView: View {
     var recentMonthMoodIDs: [String] = []
     var overrideAnimState: PenguinAnimState? = nil
     var speechLine: String? = nil
+    var floatingFeedback: CottageFloatingFeedback? = nil
     var visitingFriend: FriendSummary? = nil
     var hasUnreadMail: Bool = false
     var topContentInset: CGFloat = 0
@@ -136,6 +144,7 @@ struct RoomSceneView: View {
     var onOpenCompose: (() -> Void)? = nil
     var onOpenDoor: (() -> Void)? = nil
     var onOpenWorldMap: (() -> Void)? = nil
+    var onOpenFeed: (() -> Void)? = nil
     var onVisitFriend: ((FriendSummary) -> Void)? = nil
 
     @State private var lampPulse = false
@@ -276,11 +285,29 @@ struct RoomSceneView: View {
                 }
 
                 // 11. Living skeletal Pip standing on the rug
-                let maxWander: CGFloat = (visitingFriend != nil && !isPreviewStage)
+                let tierWanderScale: CGFloat = {
+                    switch app.penguin.currentFullnessTier {
+                    case .hungry: return 0
+                    case .peckish: return 0.55
+                    case .cozy: return 1.0
+                    case .energized: return 1.18
+                    }
+                }()
+                let baseWander: CGFloat = (visitingFriend != nil && !isPreviewStage)
                     ? min(34, W * 0.085)
                     : min(isPreviewStage ? 26 : 56, W * 0.14)
+                let maxWander = baseWander * tierWanderScale
                 pipCenterpiece(size: pipSize, wanderRange: maxWander)
                     .position(x: W * 0.50, y: usableTop + sceneH * 0.695)
+
+                // 11b. Floating "+XP" / "+Fullness" pill toast right above Pip
+                if let feedback = floatingFeedback, !isPreviewStage {
+                    cottageFloatingFeedbackPill(feedback)
+                        .id(feedback.id)
+                        .position(x: W * 0.50, y: max(usableTop + 44, usableTop + sceneH * 0.695 - pipSize * 0.58))
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                        .zIndex(5)
+                }
 
                 // 12. Nocturnal cabin ambient light pools & soft edge vignette in Dark Mode
                 if colorScheme == .dark && layout.wallpaper != "decor_wallpaper_aurora" {
@@ -938,6 +965,50 @@ struct RoomSceneView: View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func cottageFloatingFeedbackPill(_ feedback: CottageFloatingFeedback) -> some View {
+        let pillContent = HStack(spacing: 5) {
+            Text(feedback.text)
+                .font(PeelTypography.body(size: 12.5, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if feedback.isInteractiveFeedNudge {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.coral)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            (feedback.isGolden ? Palette.butterSoft : Palette.paperCream).opacity(0.96),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule().strokeBorder(
+                feedback.isGolden ? Palette.fish.opacity(0.75) : Palette.lavender.opacity(0.75),
+                lineWidth: 1.1
+            )
+        )
+        .shadow(color: Palette.shadow.opacity(0.18), radius: 5, y: 2)
+
+        if feedback.isInteractiveFeedNudge, let onOpenFeed {
+            Button {
+                PeelHaptics.soft(quietMode: quietMode)
+                onOpenFeed()
+            } label: {
+                pillContent
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(StickerPressStyle())
+        } else {
+            pillContent
+                .allowsHitTesting(false)
         }
     }
 

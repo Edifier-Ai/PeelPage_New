@@ -122,12 +122,37 @@ public struct PenguinOutfitMetadata: Codable, Equatable, Sendable {
     }
 }
 
+public enum PenguinFullnessTier: String, Codable, CaseIterable, Sendable {
+    case hungry
+    case peckish
+    case cozy
+    case energized
+
+    public var titleKey: String {
+        "penguin.tier." + rawValue
+    }
+}
+
 public struct PenguinLevelProgress: Equatable, Sendable {
     public let level: Int
     public let currentInLevel: Int
     public let neededForNext: Int
     public let fraction: Double
     public let stage: PenguinGrowthStage
+
+    public var remainingXP: Int {
+        max(0, neededForNext - currentInLevel)
+    }
+
+    public var isCloseToLevelUp: Bool {
+        guard level < PenguinLeveling.maxLevel, neededForNext > 0 else { return false }
+        return fraction >= 0.75 || remainingXP <= 10
+    }
+
+    public func willLevelUp(addingXP gain: Int) -> Bool {
+        guard level < PenguinLeveling.maxLevel, neededForNext > 0 else { return false }
+        return (currentInLevel + max(0, gain)) >= neededForNext
+    }
 }
 
 public enum PenguinLeveling {
@@ -183,8 +208,36 @@ public enum PenguinCare {
     /// Gentle floor: the penguin never starves or suffers harsh penalties.
     public static let minimumGentleHunger = 15
     public static let hungryThreshold = 35
+    public static let peckishThreshold = 60
+    public static let energizedThreshold = 85
     public static let maxDailyPetAffection = 3
+    public static let basePetAffectionXP = 5
+    public static let energizedPetAffectionXP = 8
+    public static let energizedJournalBonusFish = 5
+    public static let levelUpGiftBaseFish = 15
     public static let returnGiftDaysThreshold = 3
+
+    public static func fullnessTier(for hunger: Int) -> PenguinFullnessTier {
+        let clamped = min(100, max(0, hunger))
+        if clamped < hungryThreshold {
+            return .hungry
+        } else if clamped < peckishThreshold {
+            return .peckish
+        } else if clamped < energizedThreshold {
+            return .cozy
+        } else {
+            return .energized
+        }
+    }
+
+    public static func effectiveFullnessTier(state: PenguinState, now: Date = Date()) -> PenguinFullnessTier {
+        let hunger = decayedHunger(current: state.hunger, lastUpdated: state.hungerUpdatedAt, now: now)
+        return fullnessTier(for: hunger)
+    }
+
+    public static func petAffectionGain(for hunger: Int) -> Int {
+        fullnessTier(for: hunger) == .energized ? energizedPetAffectionXP : basePetAffectionXP
+    }
 
     public static func decayedHunger(current: Int, lastUpdated: Date, now: Date) -> Int {
         let clamped = min(100, max(0, current))

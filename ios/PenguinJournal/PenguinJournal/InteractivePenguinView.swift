@@ -15,6 +15,7 @@ struct InteractivePenguinView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var baseState: PenguinAnimState = .idle
+    var fullnessTier: PenguinFullnessTier = .cozy
     var outfitSlots: [String: String] = [:]
     var stage: PenguinGrowthStage = .explorer
     var size: CGFloat = 148
@@ -57,6 +58,7 @@ struct InteractivePenguinView: View {
 
     init(
         baseState: PenguinAnimState = .idle,
+        fullnessTier: PenguinFullnessTier = .cozy,
         outfitSlots: [String: String] = [:],
         stage: PenguinGrowthStage = .explorer,
         size: CGFloat = 148,
@@ -73,6 +75,7 @@ struct InteractivePenguinView: View {
         onDrop: (() -> Void)? = nil
     ) {
         self.baseState = baseState
+        self.fullnessTier = fullnessTier
         self.outfitSlots = outfitSlots
         self.stage = stage
         self.size = size
@@ -108,6 +111,7 @@ struct InteractivePenguinView: View {
         let resolvedStage = PenguinLeveling.stage(forLevel: level)
         let mood = PenguinCare.effectiveMood(state: penguinState)
         self.baseState = baseState ?? PenguinAnimState.from(mood: mood)
+        self.fullnessTier = PenguinCare.effectiveFullnessTier(state: penguinState)
         self.outfitSlots = penguinState.outfit
         self.stage = resolvedStage
         self.size = size
@@ -224,6 +228,20 @@ struct InteractivePenguinView: View {
             }
             await runAutonomousCottageStroll()
         }
+        .task(id: "\(motionDisabled)-\(fullnessTier.rawValue)") {
+            guard !motionDisabled else { return }
+            guard fullnessTier == .hungry || fullnessTier == .energized else { return }
+            while !Task.isCancelled {
+                let waitMs = fullnessTier == .energized ? 3100 : 3500
+                try? await Task.sleep(for: .milliseconds(waitMs))
+                guard !Task.isCancelled, !isLifted, !isRubbing else { continue }
+                if fullnessTier == .hungry {
+                    spawnSpecificParticle(.fishThought)
+                } else if fullnessTier == .energized {
+                    spawnSpecificParticle(.sparkle)
+                }
+            }
+        }
         .onDisappear {
             tapResetTask?.cancel()
         }
@@ -295,7 +313,7 @@ struct InteractivePenguinView: View {
                     }
                     if now.timeIntervalSince(lastHeartSpawn) >= 0.34 {
                         lastHeartSpawn = now
-                        spawnParticles(count: 1, includeSparkle: false)
+                        spawnParticles(count: stage == .chick ? 1 : 2, includeSparkle: stage != .chick)
                     }
                 }
             }
@@ -328,6 +346,16 @@ struct InteractivePenguinView: View {
 
     private func handleTapPoke() {
         tapResetTask?.cancel()
+        if fullnessTier == .hungry || baseState == .hungryPlead {
+            interactionState = .hungryPlead
+            squashImpulse = 0.85
+            impulseToken += 1
+            fireSoftHaptic(intensity: 0.48)
+            spawnSpecificParticle(.fishThought)
+            onTap?()
+            scheduleInteractionReset(after: 0.9)
+            return
+        }
         interactionState = .happyBounce
         squashImpulse = -1.9
         impulseToken += 1
@@ -468,6 +496,24 @@ struct InteractivePenguinView: View {
         }
     }
 
+    private func spawnSpecificParticle(_ kind: PenguinParticleKind) {
+        guard !motionDisabled else { return }
+        let particle = PenguinFloatingParticle(
+            kind: kind,
+            offsetX: CGFloat.random(in: -22...22),
+            offsetY: size * 0.14,
+            swayX: (Bool.random() ? 1 : -1) * CGFloat.random(in: 6...12),
+            scale: CGFloat.random(in: 0.90...1.10),
+            tiltDeg: Double.random(in: -10...10)
+        )
+        particles.append(particle)
+        let id = particle.id
+        Task {
+            try? await Task.sleep(for: .milliseconds(1250))
+            particles.removeAll { $0.id == id }
+        }
+    }
+
     private func fireSoftHaptic(intensity: CGFloat) {
         PeelHaptics.soft(intensity: intensity, quietMode: quietMode)
     }
@@ -478,6 +524,7 @@ struct InteractivePenguinView: View {
 private enum PenguinParticleKind {
     case heart
     case sparkle
+    case fishThought
 }
 
 private struct PenguinFloatingParticle: Identifiable {
@@ -539,6 +586,17 @@ private struct PenguinParticleView: View {
                                 .stroke(Palette.stickerWhite, lineWidth: 1.2)
                         )
                         .frame(width: 14, height: 14)
+                }
+            case .fishThought:
+                if let fishImg = UIImage(named: "stk_food_dried_fish") ?? UIImage(named: UIStickerAsset.badgeFishCoin.rawValue) {
+                    Image(uiImage: fishImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: "fish.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.coral)
                 }
             }
         }

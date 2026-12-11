@@ -64,8 +64,10 @@ struct QuickCheckInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var existingEntry: JournalEntry?
-    @State private var selectedMood: String = "stk_mood_happy"
+    var existingEntry: JournalEntry? = nil
+    var pureJarDropOnly: Bool = false
+    var onSaved: ((_ moodStickerIDs: [String], _ grantedFish: Int) -> Void)? = nil
+    @State private var selectedMoods: [String] = []
     @State private var selectedActivities: [String] = []
     @State private var quickNote: String = ""
 
@@ -73,17 +75,26 @@ struct QuickCheckInSheet: View {
         app.penguin.state.quietMode
     }
 
+    private var saveButtonTitle: String {
+        if selectedMoods.count > 1 {
+            return app.format("journal.checkin.saveCount", selectedMoods.count)
+        }
+        return app.text("journal.checkin.save")
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     moodSectionCard
-                    activitySectionCard
-                    noteSectionCard
+                    if !pureJarDropOnly {
+                        activitySectionCard
+                        noteSectionCard
+                    }
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 10)
-                .padding(.bottom, 14)
+                .padding(.top, pureJarDropOnly ? 6 : 10)
+                .padding(.bottom, pureJarDropOnly ? 6 : 14)
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
@@ -93,13 +104,15 @@ struct QuickCheckInSheet: View {
                         .frame(height: 0.8)
 
                     StitchedPillButton(
-                        app.text("journal.checkin.save"),
+                        saveButtonTitle,
                         role: .primary,
                         fullWidth: true,
                         trailingSticker: UIStickerAsset.badgeFishCoin.rawValue
                     ) {
                         saveCheckIn()
                     }
+                    .disabled(selectedMoods.isEmpty)
+                    .opacity(selectedMoods.isEmpty ? 0.5 : 1.0)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                 }
@@ -127,11 +140,11 @@ struct QuickCheckInSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(540), .large])
+        .presentationDetents(pureJarDropOnly ? [.fraction(0.72), .large] : [.height(540), .large])
         .presentationDragIndicator(.visible)
         .onAppear {
             if let existingEntry {
-                selectedMood = existingEntry.moodStickerId
+                selectedMoods = [existingEntry.moodStickerId]
                 selectedActivities = existingEntry.activities
             }
         }
@@ -140,7 +153,7 @@ struct QuickCheckInSheet: View {
     private var moodSectionCard: some View {
         DeckledPaperCard(
             fill: Palette.paperCream,
-            padding: EdgeInsets(top: 22, leading: 16, bottom: 18, trailing: 16),
+            padding: EdgeInsets(top: pureJarDropOnly ? 18 : 22, leading: 16, bottom: pureJarDropOnly ? 14 : 18, trailing: 16),
             seed: 13
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -150,12 +163,9 @@ struct QuickCheckInSheet: View {
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(MoodCatalog.all) { mood in
-                        let isSelected = selectedMood == mood.id
+                        let isSelected = selectedMoods.contains(mood.id)
                         Button {
-                            PeelHaptics.selection(quietMode: quietMode)
-                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
-                                selectedMood = mood.id
-                            }
+                            toggleMood(mood.id)
                         } label: {
                             VStack(spacing: 5) {
                                 StickerArtwork(
@@ -172,7 +182,7 @@ struct QuickCheckInSheet: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 78)
+                            .frame(maxWidth: .infinity, minHeight: pureJarDropOnly ? 72 : 78)
                             .padding(.vertical, 4)
                             .padding(.horizontal, 4)
                             .background(
@@ -187,6 +197,16 @@ struct QuickCheckInSheet: View {
                                             ? StrokeStyle(lineWidth: 1.8)
                                             : StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [4, 3])
                                     )
+                            }
+                            .overlay(alignment: .topTrailing) {
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(Palette.stickerWhite, Palette.lavender)
+                                        .shadow(color: Palette.shadow.opacity(0.18), radius: 2, y: 1)
+                                        .padding(5)
+                                }
                             }
                             .shadow(
                                 color: Palette.shadow.opacity(isSelected ? 0.14 : 0.04),
@@ -300,6 +320,17 @@ struct QuickCheckInSheet: View {
         }
     }
 
+    private func toggleMood(_ id: String) {
+        PeelHaptics.selection(quietMode: quietMode)
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            if let idx = selectedMoods.firstIndex(of: id) {
+                selectedMoods.remove(at: idx)
+            } else {
+                selectedMoods.append(id)
+            }
+        }
+    }
+
     private func toggleActivity(_ id: String) {
         PeelHaptics.soft(intensity: 0.6, quietMode: quietMode)
         PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
@@ -400,59 +431,126 @@ struct QuickCheckInSheet: View {
         entry.bodyRichData = archiveCleanRTF(mutable)
     }
 
+    private static func topDropPlacement(for index: Int) -> (x: Double, y: Double, rotation: Double) {
+        let spread = Double((index % 5) - 2) * 0.08
+        let jitter = Double.random(in: -0.025...0.025)
+        let x = min(max(0.5 + spread + jitter, 0.24), 0.76)
+        let y = min(0.84, 0.74 + Double(index % 3) * 0.04)
+        let rot = Double((index % 5) - 2) * 0.09
+        return (x, y, rot)
+    }
+
     private func saveCheckIn() {
-        let today = DateKeys.day(Date(), timeZone: .current)
-        let isBrandNew = (existingEntry == nil)
-        let entry: JournalEntry
-        if let existingEntry {
-            entry = existingEntry
-        } else {
-            entry = JournalEntry(entryDateKey: today)
-            entry.title = ""
-            context.insert(entry)
-        }
-
-        entry.moodStickerId = selectedMood
-        entry.activities = selectedActivities
-        let trimmedNote = quickNote.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedNote.isEmpty {
-            if isBrandNew {
-                entry.title = ""
-            }
-            appendNotePreservingRichText(trimmedNote, to: entry, isBrandNew: isBrandNew)
-        }
-        entry.isDraft = false
-        entry.updatedAt = Date()
-
+        guard let primaryMood = selectedMoods.first else { return }
+        let now = Date()
+        let today = DateKeys.day(now, timeZone: .current)
         let monthKey = DateKeys.month(fromDayKey: today)
-        let existingJar = (try? context.fetch(FetchDescriptor<StickerJarRecord>()))?
-            .first { $0.entryId == entry.id && $0.monthKey == monthKey }
-        if let existingJar {
-            existingJar.stickerId = selectedMood
-        } else {
-            let jar = StickerJarRecord(monthKey: monthKey, entryId: entry.id, stickerId: selectedMood)
-            context.insert(jar)
-        }
+        let trimmedNote = quickNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shouldAttachJournalEntry = !pureJarDropOnly && (existingEntry != nil || !selectedActivities.isEmpty || !trimmedNote.isEmpty)
 
         var grantedFish = 0
-        if !entry.rewardClaimed {
-            let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
-            let decision = app.commerce.reward(
-                entryID: entry.id.uuidString,
-                dateKey: today,
-                streakDays: JournalStore.streak(entries: allEntries),
-                alreadyClaimed: false
-            )
-            entry.rewardClaimed = true
-            grantedFish = decision.totalFish
+
+        if shouldAttachJournalEntry {
+            let isBrandNew = (existingEntry == nil)
+            let entry: JournalEntry
+            if let existingEntry {
+                entry = existingEntry
+            } else {
+                entry = JournalEntry(entryDateKey: today)
+                entry.title = ""
+                context.insert(entry)
+            }
+
+            entry.moodStickerId = primaryMood
+            entry.activities = selectedActivities
+            if !trimmedNote.isEmpty {
+                if isBrandNew {
+                    entry.title = ""
+                }
+                appendNotePreservingRichText(trimmedNote, to: entry, isBrandNew: isBrandNew)
+            }
+            entry.isDraft = false
+            entry.updatedAt = now
+
+            let existingJar = (try? context.fetch(FetchDescriptor<StickerJarRecord>()))?
+                .first { $0.entryId == entry.id && $0.monthKey == monthKey }
+            if let existingJar {
+                existingJar.stickerId = primaryMood
+            } else {
+                let placement = Self.topDropPlacement(for: 0)
+                let jar = StickerJarRecord(monthKey: monthKey, entryId: entry.id, stickerId: primaryMood)
+                jar.normalizedX = placement.x
+                jar.normalizedY = placement.y
+                jar.rotationRadians = placement.rotation
+                jar.createdAt = now
+                context.insert(jar)
+            }
+
+            for (offset, extraMood) in selectedMoods.dropFirst().enumerated() {
+                let placement = Self.topDropPlacement(for: offset + 1)
+                let extraJar = StickerJarRecord(monthKey: monthKey, entryId: nil, stickerId: extraMood)
+                extraJar.normalizedX = placement.x
+                extraJar.normalizedY = placement.y
+                extraJar.rotationRadians = placement.rotation
+                extraJar.createdAt = now.addingTimeInterval(Double(offset + 1) * 0.01)
+                context.insert(extraJar)
+            }
+
+            if !entry.rewardClaimed {
+                let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                let decision = app.commerce.reward(
+                    entryID: entry.id.uuidString,
+                    dateKey: today,
+                    streakDays: JournalStore.streak(entries: allEntries),
+                    alreadyClaimed: false
+                )
+                entry.rewardClaimed = true
+                let energizedBonus = decision.totalFish > 0
+                    ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: today)
+                    : 0
+                grantedFish = decision.totalFish + energizedBonus
+            }
+        } else {
+            var firstDropID: UUID?
+            for (idx, moodID) in selectedMoods.enumerated() {
+                let placement = Self.topDropPlacement(for: idx)
+                let jar = StickerJarRecord(monthKey: monthKey, entryId: nil, stickerId: moodID)
+                jar.normalizedX = placement.x
+                jar.normalizedY = placement.y
+                jar.rotationRadians = placement.rotation
+                jar.createdAt = now.addingTimeInterval(Double(idx) * 0.01)
+                context.insert(jar)
+                if firstDropID == nil {
+                    firstDropID = jar.id
+                }
+            }
+
+            if let firstDropID {
+                let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                let decision = app.commerce.reward(
+                    entryID: firstDropID.uuidString,
+                    dateKey: today,
+                    streakDays: JournalStore.streak(entries: allEntries),
+                    alreadyClaimed: false
+                )
+                let energizedBonus = decision.totalFish > 0
+                    ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: today)
+                    : 0
+                grantedFish = decision.totalFish + energizedBonus
+            }
         }
 
         do {
             try context.save()
             PeelHaptics.celebrate(quietMode: quietMode)
+            SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
             if grantedFish > 0 {
-                app.showToast(app.format("journal.checkin.saved", grantedFish))
                 Task { await app.commerce.flushRewards() }
+            }
+            if let onSaved {
+                onSaved(selectedMoods, grantedFish)
+            } else if grantedFish > 0 {
+                app.showToast(app.format("journal.checkin.saved", grantedFish))
             } else {
                 app.showToast(app.text("journal.checkin.savedNoFish"))
             }

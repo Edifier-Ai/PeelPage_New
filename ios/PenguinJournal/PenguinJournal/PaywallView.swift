@@ -499,6 +499,10 @@ struct PaywallView: View {
         if raw.contains(" ") {
             return raw.replacingOccurrences(of: " ", with: "\n")
         }
+        if raw.count >= 5 {
+            let mid = raw.index(raw.startIndex, offsetBy: (raw.count + 1) / 2)
+            return "\(raw[..<mid])\n\(raw[mid...])"
+        }
         return raw
     }
 

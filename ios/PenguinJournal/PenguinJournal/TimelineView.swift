@@ -74,8 +74,8 @@ struct OnThisDayCard: View {
                         .font(.system(.headline, design: .rounded))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    if !memory.entry.plainTextPreview.isEmpty {
-                        Text(memory.entry.plainTextPreview)
+                    if !memory.entry.displayPreviewText.isEmpty {
+                        Text(memory.entry.displayPreviewText)
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(Palette.inkSecondary)
                             .lineLimit(2)
@@ -178,10 +178,28 @@ struct JournalTimelineList: View {
                         )
                         .frame(width: 32, height: 32)
 
-                        Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
-                            .font(.system(.headline, design: .rounded))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(entry.createdAt.formatted(.dateTime.hour().minute().locale(Locale(identifier: app.languageCode))))
+                                    .font(.system(.caption2, design: .rounded, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(Palette.inkSecondary)
+
+                                if entry.isDraft {
+                                    Text(app.text("home.draft"))
+                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .foregroundStyle(Palette.ink)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Palette.butterSoft, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(Palette.coral.opacity(0.75), lineWidth: 1))
+                                }
+                            }
+
+                            Text(entry.title.isEmpty ? app.text("editor.untitled") : entry.title)
+                                .font(.system(.headline, design: .rounded))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                        }
 
                         Spacer(minLength: 0)
 
@@ -195,8 +213,8 @@ struct JournalTimelineList: View {
                         }
                     }
 
-                    if !entry.plainTextPreview.isEmpty {
-                        Text(entry.plainTextPreview)
+                    if !entry.displayPreviewText.isEmpty {
+                        Text(entry.displayPreviewText)
                             .font(.system(.subheadline, design: .rounded))
                             .foregroundStyle(Palette.inkSecondary)
                             .lineLimit(2)

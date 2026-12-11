@@ -674,12 +674,30 @@ struct StitchedPillButton<Label: View>: View {
     var role: StitchedPillRole = .primary
     var fullWidth: Bool = false
     var compact: Bool = false
+    var leadingSticker: String? = nil
+    var trailingSticker: String? = nil
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        Button(action: action, label: label)
-            .buttonStyle(StitchedPillButtonStyle(role: role, fullWidth: fullWidth, compact: compact))
+        Button(action: action) {
+            if leadingSticker != nil || trailingSticker != nil {
+                HStack(spacing: 6) {
+                    if let leadingSticker {
+                        StickerArtwork(name: leadingSticker, label: "", tint: Palette.butterSoft)
+                            .frame(width: 20, height: 20)
+                    }
+                    label()
+                    if let trailingSticker {
+                        StickerArtwork(name: trailingSticker, label: "", tint: Palette.butterSoft)
+                            .frame(width: 20, height: 20)
+                    }
+                }
+            } else {
+                label()
+            }
+        }
+        .buttonStyle(StitchedPillButtonStyle(role: role, fullWidth: fullWidth, compact: compact))
     }
 }
 
@@ -689,16 +707,23 @@ extension StitchedPillButton where Label == AnyView {
         role: StitchedPillRole = .primary,
         fullWidth: Bool = false,
         compact: Bool = false,
+        leadingSticker: String? = nil,
         trailingSticker: String? = nil,
         action: @escaping () -> Void
     ) {
         self.role = role
         self.fullWidth = fullWidth
         self.compact = compact
+        self.leadingSticker = nil
+        self.trailingSticker = nil
         self.action = action
         self.label = {
             AnyView(
                 HStack(spacing: 6) {
+                    if let leadingSticker {
+                        StickerArtwork(name: leadingSticker, label: "", tint: Palette.butterSoft)
+                            .frame(width: 20, height: 20)
+                    }
                     Text(title)
                         .minimumScaleFactor(0.72)
                     if let trailingSticker {

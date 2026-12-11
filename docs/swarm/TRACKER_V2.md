@@ -1,6 +1,6 @@
-# PeelPage V2 Redesign Swarm Integration Tracker
+# PeelPage V2 Redesign & Post-V2 Integration Tracker
 
-| Track / Branch | Owner | Status | Commit | Notes |
+| Track / Release | Owner | Status | Commit / Tag | Notes |
 |---|---|---|---|---|
 | V2 Foundation (`main`) | `core-v2` | done | `535f767` | Fonts (`PatrickHand-Regular.ttf`, `Gaegu-Bold.ttf`), `PeelTypography`, `PeelMotion`, `PeelHaptics`, `TactileComponents`, `PeelFlightOverlay`, stationery colorsets, BUG-1 & BUG-2 fixes, Dock glow |
 | `feat/artist-v2` | `artist-v2` | done | `c5e1c16` (`d99ca3f`) | 35 `.imageset`s (modular `rig_penguin_*`, layered cottage/stall scenes, `obj_*`, `stk_ui_*`, `paper_grain_tile`) + 6 `.wav` SFX verified in `.app` |
@@ -8,4 +8,6 @@
 | `feat/cottage-home` | `cottage-home` | done | `f3f5b19` (`b4d878c`) | Screen 1 (Full-bleed layered Pip's Cottage + interactive skeletal Pip + 4 die-cut charms + feeding flight) & Screen 2 (Warm cotton Home + cottage peek + deckled washi Today card + 7-day mood stamps + Polaroid cards) |
 | `feat/calendar-editor` | `calendar-editor` | done | `11a6cf0` (`f0fa617`) | Screen 3 (Calendar + BUG-3 Moods default + washi tabs + glass jar on oak desk) & Screen 4 (Cream dot-grid Editor + pencil pouch + 6 `.wav` SFX + Save stamp ceremony) |
 | `feat/shop-paywall` | `shop-paywall` | done | `ce00e01` (`241a709`) | Screen 5 (Sticker Stall + drag-to-crank Gacha + swipe-to-rip sticker packs) & Screen 6 (Pro Paywall + BUG-4 non-dimmed tickets + WaxSealBadge) + Shelf & Ledger V2 |
-| Visual & Build QA | `qa-visual` | in_progress | — | `calendar-editor` & `shop-paywall` passed (#133); ready for final `cottage-home` & full-suite visual QA |
+| Visual & Build QA | `qa-visual` | done | `011e948` | Full-suite visual QA, Light/Dark contrast fixes, sticky-note export footprint fix (`c0ed53b`), and production hygiene completed |
+| Release `v2.0.0` (Build `2`) | `release` | done | `011e948` (`v2.0.0`) | 7-locale production catalog sync, migrations `0008`–`0010` + `supabase/bootstrap.sql`, XcodeGen `project.yml`, removed `DemoSeeder.swift`, hardened LockScreen/Keychain & Admin HMAC session auth |
+| Release `v2.1.0` (Build `3`) | `release` | done | `v2.1.0` | Root **Market (`市集`)** tab + standalone **`SettingsSheet`** (`ShelfView.swift`) & center `+` compose fan menu (`Write Journal` / `Log Mood`); **Free-Text Canvas Boxes** (`text_box` / `FreeTextPieceView` with 4 backdrop styles, font/size/ink/alignment/bold/italic & export parity); **Multi-Mood Standalone Jar Drops** + contoured SpriteKit/`CoreMotion` shake & tilt physics jar; **4-Tier Penguin Fullness & Energized Buffs** (`+8 XP` pet, `+5 Fish` journal bonus, Bond Level-Up celebration & gift); **`RewardedAdService`** opt-in placements + **Pro Ad-Free Instant Claim**; Obj-C **`AudioTapGuard`** crash-proof dictation; refreshed iOS & Admin app icons |

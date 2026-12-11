@@ -93,6 +93,7 @@ struct QuestSheetView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
+    @Query(sort: \StickerJarRecord.createdAt, order: .reverse) private var jarRecords: [StickerJarRecord]
 
     @State private var tab: QuestSheetTab = .daily
     @State private var claimedQuests: Set<String> = []
@@ -208,7 +209,8 @@ struct QuestSheetView: View {
 
     private var achievementInput: AchievementProgressInput {
         let recorded = recordedEntries
-        let moods = Set(recorded.map(\.moodStickerId))
+        let standaloneMoods = jarRecords.filter { $0.entryId == nil }.map(\.stickerId)
+        let moods = Set(recorded.map(\.moodStickerId) + standaloneMoods)
         let hasMidnight = recorded.contains { entry in
             let hour = Calendar.current.component(.hour, from: entry.createdAt)
             return (0...4).contains(hour)
@@ -340,7 +342,9 @@ struct QuestSheetView: View {
         case .carePenguin:
             return app.penguin.state.fedLog.contains(today) || app.penguin.state.lastPetDay == today
         case .moodCheckIn:
-            return todayEntries.contains { !$0.moodStickerId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let hasEntryMood = todayEntries.contains { !$0.moodStickerId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let hasJarDrop = jarRecords.contains { $0.entryId == nil && $0.dayKey == today }
+            return hasEntryMood || hasJarDrop
         case .extraJournal:
             return todayEntries.count >= max(2, quest.targetCount)
         }

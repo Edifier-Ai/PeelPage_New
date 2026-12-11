@@ -24,8 +24,10 @@ enum DeepLink: Equatable {
             return .tab(.calendar)
         case "penguin", "cottage":
             return .tab(.penguin)
-        case "shelf", "settings":
+        case "shelf", "market":
             return .tab(.shelf)
+        case "settings":
+            return .sheet(name: "settings")
         case "compose", "new":
             return .compose
         case "today", "entry":

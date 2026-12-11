@@ -8,7 +8,7 @@ mode.penguin.body	Keep cottage on the dock	ドックに小屋を残す	독에 �
 tab.journal	Journal	日記	일기	Tagebuch	Journal	Diario	日记
 tab.calendar	Calendar	暦	달력	Kalender	Calendrier	Calendario	日历
 tab.penguin	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
-tab.shelf	Shelf	本棚	책장	Regal	Étagère	Estante	书架
+tab.shelf	Market	マルシェ	장터	Markt	Marché	Mercado	市集
 home.title	Journal	日記	일기	Tagebuch	Journal	Diario	日记
 home.empty.title	Today's page is waiting	今日のページが待っている	오늘의 페이지가 기다려요	Die heutige Seite wartet	La page du jour attend	La página de hoy espera	今天的一页正等你
 home.empty.body	Write one small moment today	今日の小さな瞬間を残そう	오늘의 작은 순간을 적어보세요	Halte einen kleinen Moment fest	Note un petit moment	Guarda un pequeño momento	记下今天的小瞬间

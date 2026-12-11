@@ -6,6 +6,17 @@ struct PenguinFeedResult: Equatable {
     let pose: PenguinPose
     let lineKey: String
     let hungerAfter: Int
+    let hungerGainApplied: Int
+    let affectionGain: Int
+    let wasAlreadyFull: Bool
+    let leveledUpTo: Int?
+}
+
+struct PenguinPetResult: Equatable {
+    let gainedXP: Int
+    let petCountToday: Int
+    let maxDailyCount: Int
+    let isEnergizedBonus: Bool
     let leveledUpTo: Int?
 }
 
@@ -37,8 +48,21 @@ final class PenguinStore {
         PenguinCare.decayedHunger(current: state.hunger, lastUpdated: state.hungerUpdatedAt, now: Date())
     }
 
+    var currentFullnessTier: PenguinFullnessTier {
+        PenguinCare.fullnessTier(for: currentHunger)
+    }
+
     var currentMood: PenguinMood {
         PenguinCare.effectiveMood(state: state, now: Date())
+    }
+
+    func petCountToday(now: Date = Date()) -> Int {
+        let today = DateKeys.day(now, timeZone: .current)
+        return state.lastPetDay == today ? state.petCountToday : 0
+    }
+
+    func remainingPetAffectionCount(now: Date = Date()) -> Int {
+        max(0, PenguinCare.maxDailyPetAffection - petCountToday(now: now))
     }
 
     var needsOnboarding: Bool {
@@ -125,19 +149,35 @@ final class PenguinStore {
 
     @discardableResult
     func pet(now: Date = Date()) -> Bool {
+        petWithFeedback(now: now).gainedXP > 0
+    }
+
+    @discardableResult
+    func petWithFeedback(now: Date = Date()) -> PenguinPetResult {
         let today = DateKeys.day(now, timeZone: .current)
         if state.lastPetDay != today {
             state.lastPetDay = today
             state.petCountToday = 0
         }
         state.petCountToday += 1
-        let gainedXP = state.petCountToday <= PenguinCare.maxDailyPetAffection
-        if gainedXP {
-            state.affectionXP += 5
+        let beforeLevel = levelProgress.level
+        let hunger = PenguinCare.decayedHunger(current: state.hunger, lastUpdated: state.hungerUpdatedAt, now: now)
+        let isEnergized = PenguinCare.fullnessTier(for: hunger) == .energized
+        let withinCap = state.petCountToday <= PenguinCare.maxDailyPetAffection
+        let xpGain = withinCap ? PenguinCare.petAffectionGain(for: hunger) : 0
+        if xpGain > 0 {
+            state.affectionXP += xpGain
         }
         state.mood = PenguinMood.happy.rawValue
         save()
-        return gainedXP
+        let afterLevel = levelProgress.level
+        return PenguinPetResult(
+            gainedXP: xpGain,
+            petCountToday: state.petCountToday,
+            maxDailyCount: PenguinCare.maxDailyPetAffection,
+            isEnergizedBonus: withinCap && isEnergized,
+            leveledUpTo: afterLevel > beforeLevel ? afterLevel : nil
+        )
     }
 
     func feed(item: ShopItem, now: Date = Date()) async -> PenguinFeedResult? {
@@ -153,11 +193,44 @@ final class PenguinStore {
         }
 
         let meta = PenguinFoodMetadata.parse(from: item.metadataJSON)
+        return applyFeedingGain(
+            hungerGain: meta.hungerGain,
+            affectionGain: meta.affectionGain,
+            poseKey: meta.pose,
+            lineKey: meta.lineKey,
+            now: now
+        )
+    }
+
+    func feedDailyBonusTreat(
+        hungerGain: Int = RewardedAdPlacement.freeTreatHungerGain,
+        affectionGain: Int = RewardedAdPlacement.freeTreatAffectionGain,
+        now: Date = Date()
+    ) -> PenguinFeedResult {
+        applyFeedingGain(
+            hungerGain: hungerGain,
+            affectionGain: affectionGain,
+            poseKey: PenguinPose.happy.rawValue,
+            lineKey: "penguin.feed.line.cocoa",
+            now: now
+        )
+    }
+
+    private func applyFeedingGain(
+        hungerGain: Int,
+        affectionGain: Int,
+        poseKey: String,
+        lineKey: String,
+        now: Date
+    ) -> PenguinFeedResult {
         let beforeLevel = levelProgress.level
         let baseHunger = PenguinCare.decayedHunger(current: state.hunger, lastUpdated: state.hungerUpdatedAt, now: now)
-        state.hunger = min(100, baseHunger + meta.hungerGain)
+        let wasAlreadyFull = baseHunger >= 100
+        let newHunger = min(100, baseHunger + max(0, hungerGain))
+        let appliedHunger = max(0, newHunger - baseHunger)
+        state.hunger = newHunger
         state.hungerUpdatedAt = now
-        state.affectionXP += meta.affectionGain
+        state.affectionXP += max(0, affectionGain)
         state.mood = PenguinMood.happy.rawValue
         let today = DateKeys.day(now, timeZone: .current)
         if !state.fedLog.contains(today) {
@@ -167,13 +240,91 @@ final class PenguinStore {
         save()
 
         let afterLevel = levelProgress.level
-        let pose = PenguinPose(rawValue: meta.pose) ?? .eating
+        let pose = PenguinPose(rawValue: poseKey) ?? .eating
+        let resolvedLineKey = wasAlreadyFull ? "penguin.feed.line.full_belly" : lineKey
         return PenguinFeedResult(
             pose: pose,
-            lineKey: meta.lineKey,
+            lineKey: resolvedLineKey,
             hungerAfter: state.hunger,
+            hungerGainApplied: appliedHunger,
+            affectionGain: max(0, affectionGain),
+            wasAlreadyFull: wasAlreadyFull,
             leveledUpTo: afterLevel > beforeLevel ? afterLevel : nil
         )
+    }
+
+    @discardableResult
+    func grantEnergizedJournalBonusIfEligible(dateKey: String) -> Int {
+        guard currentFullnessTier == .energized else { return 0 }
+        let key = "reward:penguin_energized_bonus:\(dateKey)"
+        return grantCustomFishSynchronously(
+            amount: PenguinCare.energizedJournalBonusFish,
+            reasonType: "penguin_energized_bonus",
+            idempotencyKey: key,
+            refID: dateKey
+        )
+    }
+
+    @discardableResult
+    func grantShortfallAdFish(slotIndex: Int, now: Date = Date()) async -> Int {
+        let dayKey = DateKeys.day(now, timeZone: .current)
+        let grant = await commerce.claimReward(
+            reason: "ad_fish_topup",
+            ref: "\(dayKey)_slot_\(slotIndex)",
+            customAmount: RewardedAdPlacement.shortfallFishGrant
+        )
+        return grant?.delta ?? 0
+    }
+
+    @discardableResult
+    func claimLevelUpGift(level: Int, doubled: Bool) async -> Int {
+        let amount = doubled ? PenguinCare.levelUpGiftBaseFish * 2 : PenguinCare.levelUpGiftBaseFish
+        let key = "reward:penguin_level_gift:lv_\(level)"
+        let granted = grantCustomFishSynchronously(
+            amount: amount,
+            reasonType: "penguin_level_gift",
+            idempotencyKey: key,
+            refID: "lv_\(level)"
+        )
+        if granted > 0, commerce.remote != nil {
+            await commerce.flushRewards()
+        }
+        return granted
+    }
+
+    private func grantCustomFishSynchronously(
+        amount: Int,
+        reasonType: String,
+        idempotencyKey: String,
+        refID: String
+    ) -> Int {
+        guard amount > 0 else { return 0 }
+        let userId = commerce.currentUserId
+        let existing = (try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+            $0.idempotencyKey == idempotencyKey
+        }))) ?? []
+        if existing.contains(where: { $0.userId.isEmpty || userId.isEmpty || $0.userId == userId }) {
+            return 0
+        }
+        let next = commerce.profile.fishBalance + amount
+        commerce.profile.fishBalance = next
+        let grant = FishGrant(
+            delta: amount,
+            reasonType: reasonType,
+            idempotencyKey: idempotencyKey,
+            refID: refID
+        )
+        let row = FishLedgerRecord(
+            grant: grant,
+            balanceAfter: next,
+            remoteSynced: commerce.remote == nil,
+            userId: userId
+        )
+        commerce.context.insert(row)
+        try? commerce.context.save()
+        commerce.snapshot += 1
+        onSave?()
+        return amount
     }
 
     func equip(slot: PenguinOutfitSlot, itemID: String?) {

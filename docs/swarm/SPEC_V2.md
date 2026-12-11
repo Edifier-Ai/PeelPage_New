@@ -1,7 +1,13 @@
 # PeelPage V2 Visual, Skeletal Rig & Tactile Redesign — Swarm Specification
 
-Repo: `/Users/summer2077/Desktop/AI_Projects/PeelPage` (`main` @ `5a258fe`)
-Redesign Proposal: `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-4642-88c3-9572239dbbb3/peelpage_design_redesign_spec.md`
+Repo: `/Users/summer2077/Desktop/T5/AI_Projects/PeelPage` (current release **`v2.1.0` / iOS Build `3`**; V2 baseline `main` @ `5a258fe`)
+
+> **`v2.1.0` Production Alignment Notes**:
+> - **Screen 5 (`Market` Root Tab) & `SettingsSheet`**: The 4th Dock tab is now **Market (`市集`)** (`ShopView(isRootTab: true)` with 6 tabs: `Stickers`, `Treats`, `Outfits`, `Decor`, `Items`, `Gacha`), while `ShelfView.swift` serves as the dedicated modal **`SettingsSheet`** (`typealias ShelfView = SettingsSheet`, `peelpage://settings`). The center Dock `+` button opens an animated `Write Journal` / `Log Mood` fan menu.
+> - **Screen 6 (Pro Paywall)**: Wax seal and footer copy now present **`"Ad-free rewards / 免广告直领"`**, pairing with `RewardedAdService.swift` (opt-in video rewards for free users; instant ad-free claim for Pro subscribers).
+> - **Screen 3 (Calendar & Physics Mood Jar)**: Upgraded with multi-mood standalone jar drops (`QuickCheckInSheet(pureJarDropOnly:)`), contoured SpriteKit die-cut physics + `CoreMotion` device tilt & `ShakeCatchingSKView` shake impulses, and recorded-days monthly bonus tracking.
+> - **Screen 4 (Editor & Free-Text Canvas)**: Added movable/rotatable `text_box` elements (`FreeTextPieceView` with `Clear` / `Paper` / `Tape` / `Sticky` styles, font/size/ink/alignment/bold/italic & `ExportRenderer` parity) and Obj-C `AudioTapGuard` crash-safe on-device dictation.
+> - **Screen 1 (Pip's Cottage)**: Expanded with 4-tier fullness (`hungry` / `peckish` / `cozy` / `energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), floating numerical `+XP` chips, and Bond Level-Up celebration + gift cards.
 
 ## 1. User Decisions (Final)
 1. **Visual Direction Approved ("这套好极了")**: Match the 6 approved concept mockups under `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-4642-88c3-9572239dbbb3/design_concepts/`:
@@ -9,8 +15,8 @@ Redesign Proposal: `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-46
    - `concept_02_home.jpg` — Journal Home (warm cotton paper, handwritten greeting, panoramic living cottage peek, deckled sage-washi-taped Today card, 7-day actual penguin mood sticker stamps, Polaroid entry cards)
    - `concept_03_calendar.jpg` — Monthly Sticker Calendar (washi-tape tabs, default Moods lens with tilted diverse penguin mood stickers, coral-circled today, wood desk strip with physical glass Mason Mood Jar + paperclipped Mood Report card)
    - `concept_04_editor.jpg` — Textured Cream Editor (dot-grid warm cotton paper `#FAF5EA`, stitched Save pill, taped Polaroid & curled star sticker, live writing penguin perched directly on top of a stitched canvas pencil pouch with 100% die-cut sticker tools & wooden undo/redo)
-   - `concept_05_shop.jpg` — Antarctic Sticker Stall (fairy-lit snowy wooden stall with shopkeeper penguin, wooden hanging tag tabs, vintage drag-to-crank Gacha machine, crinkle-edge kraft sticker packets on wood shelves)
-   - `concept_06_paywall.jpg` — PeelPage Pro Invitation (crowned aurora-cottage penguin, sage wax-seal "Zero ads, ever", 6-icon sticker perk grid, cotton-ticket pricing options)
+   - `concept_05_shop.jpg` — Antarctic Market / Sticker Stall (fairy-lit snowy wooden stall with shopkeeper penguin, wooden hanging tag tabs across `Stickers / Treats / Outfits / Decor / Items / Gacha`, vintage drag-to-crank Gacha machine, crinkle-edge kraft sticker packets on wood shelves; promoted to 4th root Dock tab **Market** in `v2.1.0`)
+   - `concept_06_paywall.jpg` — PeelPage Pro Invitation (crowned aurora-cottage penguin, sage wax-seal `"Ad-free rewards"`, 6-icon sticker perk grid, cotton-ticket pricing options)
 2. **Every Penguin Presence MUST Be Alive & Animated**: Everywhere Pip appears (Cottage, Home peek banner, Editor pencil-pouch rim, Sticker Stall counter, Paywall aurora arch, Onboarding, Return Letter), Pip MUST render using the live **2D Cutout Skeletal Rig** (`PenguinRigView` / `InteractivePenguinView`), never a static frozen PNG!
 3. **Typography = Warm Handwritten Display Font ("手写体")**: Bundle SIL-OFL Google Font `PatrickHand-Regular.ttf` (and optionally `Gaegu-Bold.ttf` for playful notes/accents) under `ios/PenguinJournal/PenguinJournal/Resources/Fonts/`, register at launch via `CTFontManagerRegisterFontsForURL`, and expose `PeelTypography` (`displayTitle`, `sectionTitle`, `cardTitle`, `handwrittenNote`, `body`, `caption`, `fishDigits`) with warm rounded fallback for CJK/non-Latin scripts.
 4. **Skeletal Animation ("引入骨骼动画，一步到位")**:
@@ -106,7 +112,7 @@ Redesign Proposal: `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-46
   - `DeckledPaperShape(amplitude:segmentLength:seed:)` & `DeckledPaperCard(fill:padding:grainOpacity:seed:content:)` — organic hand-torn cotton paper card with grain and warm soft shadow.
   - `WashiTapeStyle` (`.sageGrid`, `.lavender`, `.butter`, `.coral`, `.wood`), `TornTapeShape`, `WashiTapeStrip(style:width:height:rotationDegrees:opacity:label:)`.
   - `WashiSegmentBar(selection:items:style:quietMode:)` with `WashiSegmentItem(value:title:tapeStyle:)` and `WashiSegmentStyle` (`.washiTape`, `.woodTag`, `.paperPill`) replacing `Picker(.segmented)`.
-  - `StitchedPillRole` (`.primary`, `.sage`, `.warm`, `.cream`, `.danger`), `StitchedPillButtonStyle(role:fullWidth:compact:)`, and `StitchedPillButton(_:role:fullWidth:compact:trailingSticker:action:)` / generic label overload.
+  - `StitchedPillRole` (`.primary`, `.sage`, `.warm`, `.cream`, `.danger`), `StitchedPillButtonStyle(role:fullWidth:compact:)`, and `StitchedPillButton(_:role:fullWidth:compact:leadingSticker:trailingSticker:action:)` / generic label overload.
   - `WaxSealShape` & `WaxSealBadge(title:tint:useCustomTintOnly:size:rotationDegrees:)` — uses `obj_wax_seal` artwork when present (unless `useCustomTintOnly: true`), falling back to sculpted scalloped vector seal.
 
 - **Global Flight Overlay & Dock Glow (`PeelFlightOverlay.swift`, `AppModel.swift`, `RootView.swift`)**:

@@ -3,6 +3,25 @@ import Security
 import SwiftData
 import SwiftUI
 
+struct AppToast: Equatable {
+    let id: UUID
+    let message: String
+    let stickerAsset: String?
+    let actionLabel: String?
+
+    init(
+        id: UUID = UUID(),
+        message: String,
+        stickerAsset: String? = nil,
+        actionLabel: String? = nil
+    ) {
+        self.id = id
+        self.message = message
+        self.stickerAsset = stickerAsset
+        self.actionLabel = actionLabel
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -17,10 +36,11 @@ final class AppModel {
     var editorOpen = false
     var isLocked = false
     var shield = false
-    var toast: String?
+    var toast: AppToast?
     var showPaywall = false
     var showLedger = false
     var showShop = false
+    var showSettings = false
     var deepLinkItemID: String?
     var deepLinkSheet: String?
     var shopStickerRequest: String?
@@ -33,6 +53,7 @@ final class AppModel {
         return .classic
     }
     private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var toastAction: (@MainActor () -> Void)?
 
     init() {
         let journalOpen = Self.makeContainer(sync: false, journal: true)
@@ -68,12 +89,8 @@ final class AppModel {
         L10n.text(key, language: languageCode)
     }
 
-    func format(_ key: String, _ value: Int) -> String {
-        String(format: text(key), locale: Locale(identifier: languageCode), value)
-    }
-
-    func format(_ key: String, _ value: String) -> String {
-        String(format: text(key), locale: Locale(identifier: languageCode), value)
+    func format(_ key: String, _ args: CVarArg...) -> String {
+        String(format: text(key), locale: Locale(identifier: languageCode), arguments: args)
     }
 
     func setLanguage(_ code: String) {
@@ -115,36 +132,77 @@ final class AppModel {
         penguin.save()
     }
 
-    func showToast(_ message: String) {
-        toast = message
+    func showToast(
+        _ message: String,
+        stickerAsset: String? = nil,
+        actionLabel: String? = nil,
+        duration: Double? = nil,
+        action: (@MainActor () -> Void)? = nil
+    ) {
+        toast = AppToast(message: message, stickerAsset: stickerAsset, actionLabel: actionLabel)
+        toastAction = action
         toastTask?.cancel()
+        let staySeconds = duration ?? (action != nil ? 3.8 : 2.2)
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: .seconds(staySeconds))
             guard !Task.isCancelled else { return }
             toast = nil
+            toastAction = nil
         }
+    }
+
+    func triggerToastAction() {
+        let handler = toastAction
+        dismissToast()
+        handler?()
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
+        toastAction = nil
     }
 
     func refreshWidgetSnapshot() {
         let now = Date()
         let todayKey = DateKeys.day(now, timeZone: .current)
         let allEntries = (try? journalContainer.mainContext.fetch(FetchDescriptor<JournalEntry>())) ?? []
+        let allJarRecords = (try? journalContainer.mainContext.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
+        let standaloneDrops = allJarRecords.filter { $0.entryId == nil }
         let recorded = allEntries.filter(\.isRecorded)
         let wroteToday = recorded.contains { $0.entryDateKey == todayKey }
+            || standaloneDrops.contains { $0.dayKey == todayKey }
         let streakDays = JournalStore.streak(entries: recorded)
 
         let weekMoods: [WidgetDayMood] = (0..<7).reversed().compactMap { offset in
             guard let dayKey = DateKeys.addingDays(todayKey, -offset) else { return nil }
             let dayDate = Self.parseDayKey(dayKey) ?? now.addingTimeInterval(Double(-offset) * 86_400)
             let label = Self.shortWeekdayLabel(for: dayDate, language: languageCode)
-            let latest = recorded
+            let latestEntry = recorded
                 .filter { $0.entryDateKey == dayKey }
                 .max { $0.updatedAt < $1.updatedAt }
-            if let latest {
+            let latestDrop = standaloneDrops
+                .filter { $0.dayKey == dayKey }
+                .max { $0.createdAt < $1.createdAt }
+
+            let resolvedStickerID: String? = {
+                switch (latestEntry, latestDrop) {
+                case let (entry?, drop?):
+                    return drop.createdAt > entry.updatedAt ? drop.stickerId : entry.moodStickerId
+                case let (entry?, nil):
+                    return entry.moodStickerId
+                case let (nil, drop?):
+                    return drop.stickerId
+                case (nil, nil):
+                    return nil
+                }
+            }()
+
+            if let resolvedStickerID {
                 return WidgetDayMood(
                     dayKey: dayKey,
                     weekdayLabel: label,
-                    moodEmoji: WidgetSnapshotStore.moodToken(for: latest.moodStickerId),
+                    moodEmoji: WidgetSnapshotStore.moodToken(for: resolvedStickerID),
                     hasEntry: true
                 )
             }
@@ -162,7 +220,7 @@ final class AppModel {
             memoryLine = text("widget.memoryLocked")
         } else if let recent = recorded.max(by: { $0.updatedAt < $1.updatedAt }) {
             let trimmedTitle = recent.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedBody = recent.plainTextPreview
+            let trimmedBody = recent.displayPreviewText
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let candidate = !trimmedTitle.isEmpty ? trimmedTitle : trimmedBody

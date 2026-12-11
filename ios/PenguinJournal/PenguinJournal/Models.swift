@@ -152,6 +152,25 @@ final class JournalEntry {
     @Relationship(deleteRule: .cascade, inverse: \JournalMediaAttachment.entry)
     var attachments: [JournalMediaAttachment]? = []
 
+    var canvasTextSummary: String {
+        let doc = CanvasDocument.decodeLongStrip(canvasLayoutJSON)
+        let parts = doc.items
+            .filter { $0.type == "text_box" || $0.type == "sticky_note" }
+            .sorted { a, b in
+                if abs(a.y - b.y) > 0.04 { return a.y < b.y }
+                return a.x < b.x
+            }
+            .compactMap { $0.caption?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.joined(separator: " · ")
+    }
+
+    var displayPreviewText: String {
+        let linear = plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !linear.isEmpty { return linear }
+        return String(canvasTextSummary.prefix(180))
+    }
+
     var hasContent: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -159,7 +178,8 @@ final class JournalEntry {
             || !activities.isEmpty
             || !tags.isEmpty
             || !(attachments ?? []).isEmpty
-            || !CanvasItem.decodeJSON(canvasLayoutJSON).items.isEmpty
+            || !CanvasDocument.decodeLongStrip(canvasLayoutJSON).items.isEmpty
+            || rewardClaimed
     }
 
     var isRecorded: Bool { !isDeletedSoft && !isDraft && hasContent }
@@ -199,6 +219,10 @@ final class StickerJarRecord {
         self.monthKey = monthKey
         self.entryId = entryId
         self.stickerId = stickerId
+    }
+
+    var dayKey: String {
+        DateKeys.day(createdAt, timeZone: .current)
     }
 }
 

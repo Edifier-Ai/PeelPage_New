@@ -1,6 +1,464 @@
 import PenguinCore
 import SwiftUI
 
+// MARK: - Fullness Tier Visual Helpers & Compact Cottage Dual-Progress Card
+
+struct MiniStationeryProgressBar: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let fraction: Double
+    let tint: Color
+    var useEnergizedGradient: Bool = false
+    var height: CGFloat = 6.5
+
+    var body: some View {
+        let clamped = min(1.0, max(0.0, fraction))
+        let isPlump = height >= 8.0
+        let inset: CGFloat = isPlump ? 1.15 : 0.0
+
+        GeometryReader { geo in
+            let w = geo.size.width
+            let innerMaxW = max(0, w - inset * 2)
+            let innerH = max(3, height - inset * 2)
+            let minPillW = isPlump ? min(innerMaxW, innerH * 1.55) : min(innerMaxW, innerH)
+            let fillW = clamped <= 0 ? 0 : max(minPillW, innerMaxW * clamped)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Palette.ink.opacity(colorScheme == .dark ? (isPlump ? 0.26 : 0.18) : (isPlump ? 0.095 : 0.11)))
+                    .overlay {
+                        if isPlump {
+                            Capsule()
+                                .strokeBorder(
+                                    Palette.woodDark.opacity(colorScheme == .dark ? 0.34 : 0.25),
+                                    lineWidth: 0.85
+                                )
+                        }
+                    }
+
+                if fillW > 0 {
+                    Capsule()
+                        .fill(barFillGradient)
+                        .frame(width: min(innerMaxW, fillW), height: innerH)
+                        .overlay(alignment: .top) {
+                            if isPlump {
+                                Capsule()
+                                    .fill(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.38))
+                                    .frame(height: max(1.8, innerH * 0.28))
+                                    .padding(.horizontal, 2.5)
+                                    .padding(.top, 0.9)
+                            }
+                        }
+                        .padding(.leading, inset)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: clamped)
+    }
+
+    private var barFillGradient: LinearGradient {
+        if useEnergizedGradient {
+            return LinearGradient(
+                colors: [
+                    Palette.waxSage,
+                    Color(red: 0.89, green: 0.67, blue: 0.26)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
+        return LinearGradient(
+            colors: [tint.opacity(0.88), tint],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+}
+
+enum PenguinFullnessTierStyle {
+    static func barTint(for tier: PenguinFullnessTier) -> Color {
+        switch tier {
+        case .hungry: return Palette.coral
+        case .peckish: return Palette.fish
+        case .cozy: return Palette.waxSage
+        case .energized: return Palette.waxSage
+        }
+    }
+
+    static func dotTint(for tier: PenguinFullnessTier) -> Color {
+        switch tier {
+        case .hungry: return Palette.coral
+        case .peckish: return Palette.fish
+        case .cozy: return Palette.waxSage
+        case .energized: return Palette.fish
+        }
+    }
+
+    static func badgeFill(for tier: PenguinFullnessTier) -> Color {
+        switch tier {
+        case .hungry: return Palette.coral.opacity(0.22)
+        case .peckish: return Palette.butterSoft.opacity(0.95)
+        case .cozy: return Palette.sageSoft.opacity(0.95)
+        case .energized: return Palette.butterSoft
+        }
+    }
+
+    static func badgeStroke(for tier: PenguinFullnessTier) -> Color {
+        switch tier {
+        case .hungry: return Palette.coral.opacity(0.72)
+        case .peckish: return Palette.fish.opacity(0.62)
+        case .cozy: return Palette.waxSage.opacity(0.58)
+        case .energized: return Color(red: 0.84, green: 0.62, blue: 0.22).opacity(0.82)
+        }
+    }
+}
+
+struct PenguinTierPillBadge: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    let tier: PenguinFullnessTier
+    var compact: Bool = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if tier == .energized {
+                Text("✨")
+                    .font(.system(size: compact ? 10.5 : 11.5))
+            } else {
+                Circle()
+                    .fill(PenguinFullnessTierStyle.dotTint(for: tier))
+                    .frame(width: compact ? 5.5 : 6.5, height: compact ? 5.5 : 6.5)
+            }
+            Text(app.text(tier.titleKey))
+                .font(PeelTypography.body(size: compact ? 11 : 12, weight: .bold))
+                .foregroundStyle(badgeForeground)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 3 : 4.5)
+        .background {
+            if tier == .energized && colorScheme == .light {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.957, blue: 0.816),
+                                Color(red: 0.969, green: 0.890, blue: 0.659)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            } else {
+                Capsule()
+                    .fill(PenguinFullnessTierStyle.badgeFill(for: tier))
+            }
+        }
+        .overlay(
+            Capsule()
+                .strokeBorder(PenguinFullnessTierStyle.badgeStroke(for: tier), lineWidth: 1.0)
+        )
+    }
+
+    private var badgeForeground: Color {
+        if tier == .energized && colorScheme == .light {
+            return Color(red: 0.34, green: 0.22, blue: 0.07)
+        }
+        return Palette.ink
+    }
+}
+
+private struct CottageLevelWaxSeal: View {
+    let levelText: String
+    let tier: PenguinFullnessTier
+    var size: CGFloat = 38
+
+    var body: some View {
+        let seal = WaxSealShape(lobes: 12, waviness: 0.052)
+        let palette = waxColors
+
+        ZStack {
+            seal
+                .fill(
+                    LinearGradient(
+                        colors: [palette.top, palette.bottom],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay {
+                    seal
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color.white.opacity(0.26),
+                                    Color.clear
+                                ],
+                                center: .init(x: 0.30, y: 0.26),
+                                startRadius: 1,
+                                endRadius: size * 0.48
+                            )
+                        )
+                }
+                .overlay {
+                    seal
+                        .stroke(Color.black.opacity(0.18), lineWidth: 0.9)
+                }
+
+            Circle()
+                .strokeBorder(Color.white.opacity(0.42), lineWidth: 1.1)
+                .frame(width: size * 0.73, height: size * 0.73)
+
+            Text(levelText)
+                .font(PeelTypography.body(size: size * 0.31, weight: .bold))
+                .foregroundStyle(Color(red: 0.992, green: 0.980, blue: 0.953))
+                .lineLimit(1)
+                .minimumScaleFactor(0.62)
+                .shadow(color: Color.black.opacity(0.28), radius: 1, x: 0, y: 0.8)
+                .padding(.horizontal, 4)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: Palette.shadow.opacity(0.22), radius: 3, x: 0, y: 1.5)
+        .accessibilityHidden(true)
+    }
+
+    private var waxColors: (top: Color, bottom: Color) {
+        if tier == .hungry {
+            return (
+                Color(red: 0.86, green: 0.47, blue: 0.41),
+                Color(red: 0.67, green: 0.31, blue: 0.26)
+            )
+        }
+        return (
+            Color(red: 0.56, green: 0.70, blue: 0.52),
+            Color(red: 0.37, green: 0.51, blue: 0.35)
+        )
+    }
+}
+
+struct CottageCompanionStatusCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    var isCompactWidth: Bool = false
+    var onOpenProfile: () -> Void
+
+    @State private var hungryPulse = false
+
+    private var progress: PenguinLevelProgress { app.penguin.levelProgress }
+    private var hunger: Int { app.penguin.currentHunger }
+    private var tier: PenguinFullnessTier { app.penguin.currentFullnessTier }
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
+    var body: some View {
+        Button {
+            PeelHaptics.selection(quietMode: quietMode)
+            onOpenProfile()
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                // Header row: Embossed Wax Seal Level Badge + Stage Title + Tier Pill + Tactile Chevron Circle
+                HStack(spacing: isCompactWidth ? 7.5 : 9) {
+                    CottageLevelWaxSeal(
+                        levelText: app.format("penguin.level", progress.level),
+                        tier: tier,
+                        size: isCompactWidth ? 36 : 38
+                    )
+
+                    Text(app.text(progress.stage.titleKey))
+                        .font(PeelTypography.body(size: isCompactWidth ? 15.5 : 16.5, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    PenguinTierPillBadge(tier: tier, compact: false)
+                        .opacity(tier == .hungry && hungryPulse ? 0.74 : 1.0)
+
+                    Spacer(minLength: 4)
+
+                    ZStack {
+                        Circle()
+                            .fill(Palette.ink.opacity(colorScheme == .dark ? 0.14 : 0.06))
+                        Circle()
+                            .strokeBorder(Palette.woodDark.opacity(colorScheme == .dark ? 0.36 : 0.28), lineWidth: 0.9)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .offset(x: 0.5)
+                    }
+                    .frame(width: 26, height: 26)
+                }
+
+                // Dual 10pt glossy stationery gauges aligned on shared columns
+                Grid(alignment: .center, horizontalSpacing: isCompactWidth ? 8 : 10, verticalSpacing: 7.5) {
+                    GridRow {
+                        metricLabel(
+                            iconName: UIStickerAsset.badgeFishCoin.rawValue,
+                            title: app.text("penguin.hunger.label")
+                        )
+
+                        MiniStationeryProgressBar(
+                            fraction: Double(hunger) / 100.0,
+                            tint: PenguinFullnessTierStyle.barTint(for: tier),
+                            useEnergizedGradient: tier == .energized,
+                            height: 10
+                        )
+
+                        Text("\(hunger)/100")
+                            .font(PeelTypography.fishDigits(size: 12.5, weight: .bold))
+                            .foregroundStyle(tier == .hungry ? Palette.coral : Palette.ink.opacity(0.84))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .gridColumnAlignment(.trailing)
+                    }
+
+                    GridRow {
+                        metricLabel(
+                            iconName: "stk_deco_coral_heart",
+                            title: app.text("penguin.affection.label")
+                        )
+
+                        MiniStationeryProgressBar(
+                            fraction: progress.fraction,
+                            tint: Palette.lavender,
+                            height: 10
+                        )
+
+                        bondTrailingLabel
+                            .lineLimit(1)
+                            .fixedSize()
+                            .gridColumnAlignment(.trailing)
+                    }
+                }
+            }
+            .padding(.horizontal, isCompactWidth ? 13 : 15)
+            .padding(.vertical, 11.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(cardSurfaceFill)
+                    PaperGrainOverlay(opacity: 0.048, seed: 29)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .inset(by: 1)
+                        .strokeBorder(
+                            Color.white.opacity(colorScheme == .dark ? 0.07 : 0.72),
+                            lineWidth: 0.9
+                        )
+                    RoundedRectangle(cornerRadius: 15.5, style: .continuous)
+                        .inset(by: 4.5)
+                        .strokeBorder(
+                            innerStitchColor,
+                            style: StrokeStyle(lineWidth: 1.15, lineCap: .round, dash: [4.5, 3.2])
+                        )
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(outerBorderColor, lineWidth: 1.5)
+            )
+            .overlay(alignment: .topLeading) {
+                WashiTapeStrip(
+                    style: tier == .hungry ? .coral : .sageGrid,
+                    width: 58,
+                    height: 13.5,
+                    rotationDegrees: -2.2,
+                    opacity: colorScheme == .dark ? 0.72 : 0.80
+                )
+                .offset(x: 20, y: -5.5)
+                .allowsHitTesting(false)
+            }
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 10, x: 0, y: 4)
+            .shadow(color: Palette.shadow.opacity(colorScheme == .dark ? 0.24 : 0.16), radius: 2.5, x: 0, y: 1.5)
+            .padding(.top, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("cottage.a11y.statusPill"))
+        .onAppear {
+            updateHungryPulse()
+        }
+        .onChange(of: tier) { _, _ in
+            updateHungryPulse()
+        }
+    }
+
+    private func metricLabel(iconName: String, title: String) -> some View {
+        HStack(spacing: 5) {
+            if let img = UIImage(named: iconName) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 17, height: 17)
+            }
+            Text(title)
+                .font(PeelTypography.body(size: isCompactWidth ? 12.5 : 13, weight: .bold))
+                .foregroundStyle(Palette.ink.opacity(0.88))
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .gridColumnAlignment(.leading)
+    }
+
+    private var cardSurfaceFill: Color {
+        if colorScheme == .dark {
+            return Color(red: 0.165, green: 0.153, blue: 0.140).opacity(0.96)
+        }
+        return Color(red: 0.992, green: 0.978, blue: 0.946).opacity(0.98)
+    }
+
+    private var innerStitchColor: Color {
+        if colorScheme == .dark {
+            return Palette.woodDark.opacity(0.36)
+        }
+        return Color(red: 0.56, green: 0.43, blue: 0.30).opacity(0.44)
+    }
+
+    private var outerBorderColor: Color {
+        switch tier {
+        case .hungry:
+            return Palette.coral.opacity(0.80)
+        case .energized:
+            return colorScheme == .dark
+                ? Palette.fish.opacity(0.62)
+                : Color(red: 0.58, green: 0.40, blue: 0.18).opacity(0.56)
+        case .peckish, .cozy:
+            return colorScheme == .dark
+                ? Palette.woodDark.opacity(0.48)
+                : Color(red: 0.46, green: 0.32, blue: 0.20).opacity(0.48)
+        }
+    }
+
+    @ViewBuilder
+    private var bondTrailingLabel: some View {
+        if progress.level >= PenguinLeveling.maxLevel {
+            Text(app.text("penguin.level.max"))
+                .font(PeelTypography.body(size: 12, weight: .bold))
+                .foregroundStyle(Palette.inkSecondary)
+        } else if progress.isCloseToLevelUp {
+            Text(app.format("penguin.bond.nearNextShort", progress.remainingXP, progress.level + 1))
+                .font(PeelTypography.body(size: 12, weight: .bold))
+                .foregroundStyle(Palette.lavender)
+        } else {
+            Text("\(progress.currentInLevel)/\(progress.neededForNext)")
+                .font(PeelTypography.fishDigits(size: 12.5, weight: .bold))
+                .foregroundStyle(Palette.ink.opacity(0.84))
+        }
+    }
+
+    private func updateHungryPulse() {
+        guard tier == .hungry, !reduceMotion, !quietMode else {
+            hungryPulse = false
+            return
+        }
+        withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
+            hungryPulse = true
+        }
+    }
+}
+
 // MARK: - PenguinStatusCard (V2 Stationery Companion Detail Card)
 
 struct PenguinStatusCard: View {
@@ -167,12 +625,7 @@ struct PenguinCottageProfileSheet: View {
                                         Text("\(app.format("penguin.level", progress.level)) · \(app.text(progress.stage.titleKey))")
                                             .font(PeelTypography.body(size: 13, weight: .semibold))
                                             .foregroundStyle(Palette.inkSecondary)
-                                        Text(app.text(mood.titleKey))
-                                            .font(PeelTypography.body(size: 12, weight: .semibold))
-                                            .foregroundStyle(Palette.ink)
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 3)
-                                            .background(Palette.lavenderSoft, in: Capsule())
+                                        PenguinTierPillBadge(tier: app.penguin.currentFullnessTier, compact: true)
                                     }
                                 }
                                 Spacer(minLength: 0)
@@ -187,8 +640,12 @@ struct PenguinCottageProfileSheet: View {
                                         .font(PeelTypography.fishDigits(size: 13, weight: .medium))
                                         .foregroundStyle(Palette.inkSecondary)
                                 }
-                                ProgressView(value: Double(hunger), total: 100)
-                                    .tint(hunger < PenguinCare.hungryThreshold ? Palette.coral : Palette.waxSage)
+                                MiniStationeryProgressBar(
+                                    fraction: Double(hunger) / 100.0,
+                                    tint: PenguinFullnessTierStyle.barTint(for: app.penguin.currentFullnessTier),
+                                    useEnergizedGradient: app.penguin.currentFullnessTier == .energized,
+                                    height: 7.5
+                                )
 
                                 HStack {
                                     Text(app.text("penguin.affection.label"))
@@ -198,14 +655,38 @@ struct PenguinCottageProfileSheet: View {
                                         Text(app.text("penguin.level.max"))
                                             .font(PeelTypography.body(size: 13, weight: .semibold))
                                             .foregroundStyle(Palette.inkSecondary)
+                                    } else if progress.isCloseToLevelUp {
+                                        Text(app.format("penguin.bond.nearNextShort", progress.remainingXP, progress.level + 1))
+                                            .font(PeelTypography.body(size: 12.5, weight: .bold))
+                                            .foregroundStyle(Palette.lavender)
                                     } else {
                                         Text("\(progress.currentInLevel)/\(progress.neededForNext) XP")
                                             .font(PeelTypography.fishDigits(size: 13, weight: .medium))
                                             .foregroundStyle(Palette.inkSecondary)
                                     }
                                 }
-                                ProgressView(value: progress.fraction, total: 1.0)
-                                    .tint(Palette.lavender)
+                                MiniStationeryProgressBar(
+                                    fraction: progress.fraction,
+                                    tint: Palette.lavender,
+                                    height: 7.5
+                                )
+
+                                HStack(spacing: 6) {
+                                    Text(app.penguin.currentFullnessTier == .energized
+                                         ? "✨ " + app.text("penguin.tier.energizedBuffShort")
+                                         : app.text("penguin.tier.feedToEnergizeShort"))
+                                        .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(Palette.inkSecondary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 6)
+                                    if progress.level < PenguinLeveling.maxLevel {
+                                        Text(app.format("penguin.bond.nextGiftShort", progress.level + 1, PenguinCare.levelUpGiftBaseFish))
+                                            .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(Palette.waxSage)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .padding(.top, 2)
                             }
                         }
                     }
@@ -215,18 +696,11 @@ struct PenguinCottageProfileSheet: View {
                             .allowsHitTesting(false)
                     }
 
-                    // Quiet mode switch
+                    // Quiet mode switch (single-line crisp primary title)
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.text("cottage.profile.quietMode"))
-                                .font(PeelTypography.cardTitle)
-                                .foregroundStyle(Palette.ink)
-                            Text(app.text("cottage.profile.quietHint"))
-                                .font(PeelTypography.caption)
-                                .foregroundStyle(Palette.inkSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                        }
+                        Text(app.text("cottage.profile.quietMode"))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
                         Spacer()
                         Toggle("", isOn: Binding(
                             get: { app.penguin.state.quietMode },
@@ -247,7 +721,7 @@ struct PenguinCottageProfileSheet: View {
 
                     // Quick shortcuts
                     HStack(spacing: 10) {
-                        StitchedPillButton(app.text("shop.title"), role: .warm, fullWidth: true, compact: true) {
+                        StitchedPillButton(app.text("shopv2.stallTitle"), role: .warm, fullWidth: true, compact: true) {
                             dismiss()
                             onOpenShop()
                         }
@@ -1315,5 +1789,660 @@ struct PenguinReturnLetterSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - CottageInlineFeedDrawer (In-Place Half-Screen Snack Shelf Below Live Cottage Pip)
+
+struct FishShortfallContext: Identifiable, Equatable {
+    let id = UUID()
+    let itemTitle: String
+    let shortfall: Int
+}
+
+struct LevelUpGiftContext: Identifiable, Equatable {
+    let level: Int
+    var id: Int { level }
+}
+
+struct CottageInlineFeedDrawer: View {
+    @Environment(AppModel.self) private var app
+
+    var isFeeding: Bool
+    var onClose: () -> Void
+    var onFeedShopItem: (ShopItem, FlightAnchorID) -> Void
+    var onClaimFreeTreat: (FlightAnchorID) -> Void
+    var onShortfall: (FishShortfallContext) -> Void
+
+    private var foods: [ShopItem] {
+        app.commerce.items
+            .filter { $0.kind == .food && $0.isAvailable }
+            .sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    private var progress: PenguinLevelProgress { app.penguin.levelProgress }
+    private var tier: PenguinFullnessTier { app.penguin.currentFullnessTier }
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
+    var body: some View {
+        let _ = app.commerce.snapshot
+        let _ = RewardedAdService.shared.snapshot
+
+        VStack(alignment: .leading, spacing: 10) {
+            // Drawer header bar
+            HStack(spacing: 8) {
+                Text(app.format("cottage.feed.drawerTitle", app.penguin.displayName))
+                    .font(PeelTypography.cardTitle)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+
+                Text(tier == .energized
+                     ? "✨ " + app.text("penguin.tier.energizedActiveShort")
+                     : app.text("penguin.tier.feedToEnergizeShort"))
+                    .font(PeelTypography.body(size: 11, weight: .semibold))
+                    .foregroundStyle(tier == .energized ? Palette.ink : Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        (tier == .energized ? Palette.butterSoft : Palette.paperCream).opacity(0.92),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            tier == .energized ? Palette.fish.opacity(0.65) : Palette.stitchLine.opacity(0.55),
+                            lineWidth: 0.9
+                        )
+                    )
+
+                Spacer(minLength: 4)
+
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(width: 30, height: 30)
+                        .background(Palette.paperCream, in: Circle())
+                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.7), lineWidth: 1))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(StickerPressStyle())
+                .accessibilityLabel(app.text("common.close"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+
+            // Horizontal tactile snack cards shelf
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    dailyFreeTreatCard
+                    ForEach(foods) { item in
+                        snackCard(item)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .background {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 26,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 26,
+                style: .continuous
+            )
+            .fill(Palette.canvas)
+            .overlay(
+                PaperGrainOverlay(opacity: 0.045, seed: 63)
+                    .clipShape(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 26,
+                            bottomLeadingRadius: 0,
+                            bottomTrailingRadius: 0,
+                            topTrailingRadius: 26,
+                            style: .continuous
+                        )
+                    )
+            )
+            .overlay(alignment: .top) {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 26,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0,
+                    topTrailingRadius: 26,
+                    style: .continuous
+                )
+                .strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 1)
+            }
+            .shadow(color: Palette.shadow.opacity(0.18), radius: 12, y: -4)
+        }
+        .overlay(alignment: .top) {
+            WashiTapeStrip(style: .butter, width: 68, height: 15, rotationDegrees: -1.5)
+                .offset(y: -7)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var dailyFreeTreatCard: some View {
+        let remaining = RewardedAdService.shared.remainingToday(for: .dailyFreeTreat) ?? 0
+        let isClaiming = RewardedAdService.shared.activePlacement == .dailyFreeTreat
+        let canClaim = remaining > 0 && !isFeeding && !RewardedAdService.shared.isPresenting
+        let willLevel = remaining > 0 && progress.willLevelUp(addingXP: RewardedAdPlacement.freeTreatAffectionGain)
+        let anchorID = FlightAnchorID.custom("cottage.feed.freeTreat")
+
+        return VStack(spacing: 6) {
+            // Top micro badge
+            HStack {
+                if willLevel {
+                    levelUpTag(targetLevel: progress.level + 1)
+                } else {
+                    Text(app.commerce.isPro
+                         ? app.format("ad.proDailyQuota", remaining, RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 2)
+                         : app.format("ad.freeDailyQuota", remaining, RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 2))
+                        .font(PeelTypography.body(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Palette.butterSoft, in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
+
+            StickerArtwork(name: "stk_food_cocoa", label: app.text("penguin.feed.dailyTreatTitle"), tint: Palette.butterSoft)
+                .frame(width: 46, height: 46)
+                .flightAnchor(anchorID)
+
+            Text(app.text("penguin.feed.dailyTreatTitle"))
+                .font(PeelTypography.body(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            Text("+\(RewardedAdPlacement.freeTreatHungerGain) \(app.text("penguin.hunger.short")) · +\(RewardedAdPlacement.freeTreatAffectionGain) XP")
+                .font(PeelTypography.body(size: 10.5, weight: .semibold))
+                .foregroundStyle(Palette.inkSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+
+            Button {
+                guard canClaim else { return }
+                PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
+                onClaimFreeTreat(anchorID)
+            } label: {
+                HStack(spacing: 4) {
+                    if isClaiming {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else if remaining > 0 {
+                        Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                    }
+                    Text(remaining <= 0
+                         ? app.text("penguin.feed.dailyDone")
+                         : (isClaiming
+                            ? app.text("ad.watchingShort")
+                            : (app.commerce.isPro ? app.text("ad.proFreeFeedShort") : app.text("ad.watchFreeFeedShort"))))
+                        .font(PeelTypography.body(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                }
+                .foregroundStyle(remaining > 0 ? Palette.stickerWhite : Palette.inkSecondary)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(
+                    remaining > 0 ? Palette.waxSage : Palette.ink.opacity(0.08),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(StickerPressStyle())
+            .disabled(!canClaim)
+        }
+        .padding(10)
+        .frame(width: 132)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Palette.paperCream)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Palette.butterSoft.opacity(0.32))
+            }
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Palette.fish.opacity(0.65), lineWidth: 1.1)
+        )
+        .shadow(color: Palette.shadow.opacity(0.10), radius: 5, y: 2)
+    }
+
+    private func snackCard(_ item: ShopItem) -> some View {
+        let owned = app.commerce.quantity(of: item.id)
+        let quote = app.commerce.quote(for: item, quantity: 1)
+        let meta = PenguinFoodMetadata.parse(from: item.metadataJSON)
+        let willLevel = progress.willLevelUp(addingXP: meta.affectionGain)
+        let anchorID = FlightAnchorID.custom("cottage.feed.\(item.id)")
+        let lacksFish = owned <= 0 && (app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish)
+
+        return VStack(spacing: 6) {
+            HStack {
+                if willLevel {
+                    levelUpTag(targetLevel: progress.level + 1)
+                } else if owned > 0 {
+                    Text("×\(owned)")
+                        .font(PeelTypography.fishDigits(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.waxSage)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Palette.sageSoft, in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
+
+            StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.butterSoft)
+                .frame(width: 46, height: 46)
+                .flightAnchor(anchorID)
+
+            Text(item.title(language: app.languageCode))
+                .font(PeelTypography.body(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            Text("+\(meta.hungerGain) \(app.text("penguin.hunger.short")) · +\(meta.affectionGain) XP")
+                .font(PeelTypography.body(size: 10.5, weight: .semibold))
+                .foregroundStyle(Palette.inkSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+
+            Button {
+                guard !isFeeding else { return }
+                if owned <= 0 {
+                    if quote.block == .proRequired {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        app.showPaywall = true
+                        return
+                    }
+                    if lacksFish {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        let diff = max(1, quote.totalPrice - app.commerce.balance)
+                        onShortfall(FishShortfallContext(
+                            itemTitle: item.title(language: app.languageCode),
+                            shortfall: diff
+                        ))
+                        return
+                    }
+                }
+                onFeedShopItem(item, anchorID)
+            } label: {
+                Group {
+                    if owned > 0 {
+                        Text(app.text("penguin.feed.open"))
+                            .font(PeelTypography.body(size: 12, weight: .bold))
+                    } else {
+                        HStack(spacing: 4) {
+                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 14, height: 14))
+                            Text("\(quote.totalPrice)")
+                                .font(PeelTypography.fishDigits(size: 13, weight: .bold))
+                        }
+                    }
+                }
+                .foregroundStyle(lacksFish ? Palette.coral : (owned > 0 ? Palette.stickerWhite : Palette.ink))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(
+                    owned > 0
+                        ? Palette.coral
+                        : (lacksFish ? Palette.coral.opacity(0.14) : Palette.butterSoft.opacity(0.88)),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        owned > 0 ? Color.clear : (lacksFish ? Palette.coral.opacity(0.55) : Palette.stitchLine.opacity(0.6)),
+                        lineWidth: 0.9
+                    )
+                )
+            }
+            .buttonStyle(StickerPressStyle())
+            .disabled(isFeeding)
+        }
+        .padding(10)
+        .frame(width: 126)
+        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    willLevel ? Palette.lavender.opacity(0.85) : Palette.stitchLine.opacity(0.6),
+                    lineWidth: willLevel ? 1.3 : 1.0
+                )
+        )
+        .shadow(color: Palette.shadow.opacity(0.08), radius: 5, y: 2)
+    }
+
+    private func levelUpTag(targetLevel: Int) -> some View {
+        Text(app.format("penguin.feed.directLevelUpTag", targetLevel))
+            .font(PeelTypography.body(size: 10, weight: .bold))
+            .foregroundStyle(Palette.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 2)
+            .background(Palette.lavenderSoft, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.8))
+    }
+}
+
+// MARK: - FishShortfallReplenishSheet (Gentle 3-Path Top-Up When Fish Balance Is Low)
+
+struct FishShortfallReplenishSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    let context: FishShortfallContext
+    var onWriteJournal: () -> Void
+
+    private var quietMode: Bool { app.penguin.state.quietMode }
+
+    var body: some View {
+        let _ = app.commerce.snapshot
+        let _ = RewardedAdService.shared.snapshot
+        let remaining = RewardedAdService.shared.remainingToday(for: .fishShortfallTopUp) ?? 0
+        let limit = RewardedAdPlacement.fishShortfallTopUp.dailyLimit ?? 3
+        let isWatching = RewardedAdService.shared.activePlacement == .fishShortfallTopUp
+
+        NavigationStack {
+            VStack(spacing: 16) {
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18),
+                    seed: 41
+                ) {
+                    VStack(spacing: 14) {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .fill(Palette.butterSoft)
+                                    .frame(width: 52, height: 52)
+                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 38, height: 38), tiltDegrees: -6)
+                            }
+
+                            Text(app.format("fish.shortfall.title", context.shortfall))
+                                .font(PeelTypography.sectionTitle)
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+
+                            Spacer(minLength: 0)
+                        }
+
+                        // Option 1: Rewarded Video / Pro Instant +20 Fish
+                        StitchedPillButton(
+                            role: remaining > 0 ? .primary : .cream,
+                            fullWidth: true
+                        ) {
+                            guard remaining > 0, !RewardedAdService.shared.isPresenting else { return }
+                            Task {
+                                let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp) + 1
+                                let outcome = await RewardedAdService.shared.requestReward(
+                                    for: .fishShortfallTopUp,
+                                    isPro: app.commerce.isPro
+                                )
+                                if case .rewarded = outcome {
+                                    let granted = await app.penguin.grantShortfallAdFish(slotIndex: slotIdx)
+                                    if granted > 0 {
+                                        SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                                        PeelHaptics.celebrate(quietMode: quietMode)
+                                        app.showToast(app.format("fish.shortfall.claimedToast", granted))
+                                        if context.shortfall <= granted {
+                                            dismiss()
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isWatching {
+                                    ProgressView()
+                                        .tint(Palette.stickerWhite)
+                                } else if remaining > 0 {
+                                    Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
+                                        .font(.subheadline.weight(.bold))
+                                }
+                                Text(remaining <= 0
+                                     ? app.format("fish.shortfall.adExhausted", limit, limit)
+                                     : (isWatching
+                                        ? app.text("ad.watchingShort")
+                                        : (app.commerce.isPro
+                                           ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
+                                           : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit))))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
+                            }
+                        }
+                        .disabled(remaining <= 0 || RewardedAdService.shared.isPresenting)
+
+                        // Option 2: Write Today's Journal (+30 Fish)
+                        StitchedPillButton(
+                            app.format("fish.shortfall.writeJournal", app.commerce.rules.dailyFirstJournalFish),
+                            role: .warm,
+                            fullWidth: true,
+                            compact: true,
+                            trailingSticker: UIStickerAsset.navJournal.rawValue
+                        ) {
+                            dismiss()
+                            onWriteJournal()
+                        }
+
+                        // Option 3: Unlock Pro (1.5x journal fish + snack discounts + ad-free claims)
+                        if !app.commerce.isPro {
+                            StitchedPillButton(
+                                app.text("fish.shortfall.openPro"),
+                                role: .sage,
+                                fullWidth: true,
+                                compact: true,
+                                trailingSticker: UIStickerAsset.badgeProCrown.rawValue
+                            ) {
+                                dismiss()
+                                app.showPaywall = true
+                            }
+                        }
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    WashiTapeStrip(style: .coral, width: 68, height: 18, rotationDegrees: 22)
+                        .offset(x: 8, y: -6)
+                        .allowsHitTesting(false)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.05))
+                    .ignoresSafeArea()
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.height(app.commerce.isPro ? 335 : 395)])
+    }
+}
+
+// MARK: - PenguinLevelUpGiftSheet (Bond Level-Up Celebration + 2x Rewarded Ad / Pro Hook)
+
+struct PenguinLevelUpGiftSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    let context: LevelUpGiftContext
+    @State private var hasClaimed = false
+
+    private var quietMode: Bool { app.penguin.state.quietMode }
+    private var stageForLevel: PenguinGrowthStage { PenguinLeveling.stage(forLevel: context.level) }
+
+    private var unlockedOutfitTitle: String? {
+        app.commerce.items.first { item in
+            guard item.kind == .outfit,
+                  let meta = PenguinOutfitMetadata.parse(from: item.metadataJSON) else { return false }
+            return meta.unlockLevel == context.level
+        }?.title(language: app.languageCode)
+    }
+
+    private var milestoneBadgeText: String {
+        if let outfitTitle = unlockedOutfitTitle {
+            return app.format("penguin.levelUp.unlockedOutfit", outfitTitle)
+        }
+        if context.level == 6 || context.level == 13 {
+            return "✨ " + app.text(stageForLevel.titleKey)
+        }
+        return app.format("penguin.levelUp.giftBadge", PenguinCare.levelUpGiftBaseFish)
+    }
+
+    var body: some View {
+        let _ = RewardedAdService.shared.snapshot
+        let baseFish = PenguinCare.levelUpGiftBaseFish
+        let doubleFish = baseFish * 2
+        let isWatching = RewardedAdService.shared.activePlacement == .levelUpDoubleGift
+
+        NavigationStack {
+            VStack(spacing: 16) {
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18),
+                    seed: 73
+                ) {
+                    VStack(spacing: 12) {
+                        PenguinRigView(
+                            state: .happyBounce,
+                            outfitSlots: app.penguin.state.outfit,
+                            stage: stageForLevel,
+                            size: 102,
+                            isInteractive: false,
+                            animated: true,
+                            showGroundShadow: true
+                        )
+
+                        Text(app.format("penguin.levelUp", context.level))
+                            .font(PeelTypography.pageTitle)
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+
+                        Text(milestoneBadgeText)
+                            .font(PeelTypography.body(size: 12.5, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Palette.lavenderSoft, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
+
+                        StitchedPillButton(
+                            role: .primary,
+                            fullWidth: true
+                        ) {
+                            guard !hasClaimed, !RewardedAdService.shared.isPresenting else { return }
+                            Task {
+                                let outcome = await RewardedAdService.shared.requestReward(
+                                    for: .levelUpDoubleGift,
+                                    isPro: app.commerce.isPro
+                                )
+                                if case .rewarded = outcome {
+                                    hasClaimed = true
+                                    let granted = await app.penguin.claimLevelUpGift(level: context.level, doubled: true)
+                                    SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                                    PeelHaptics.celebrate(quietMode: quietMode)
+                                    if granted > 0 {
+                                        app.showToast(app.format("fish.shortfall.claimedToast", granted))
+                                    }
+                                    dismiss()
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isWatching {
+                                    ProgressView()
+                                        .tint(Palette.stickerWhite)
+                                } else {
+                                    Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
+                                        .font(.subheadline.weight(.bold))
+                                }
+                                Text(isWatching
+                                     ? app.text("ad.watchingShort")
+                                     : (app.commerce.isPro
+                                        ? app.format("penguin.levelUp.proDouble", doubleFish)
+                                        : app.format("penguin.levelUp.watchDouble", doubleFish)))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
+                            }
+                        }
+                        .disabled(hasClaimed || RewardedAdService.shared.isPresenting)
+
+                        StitchedPillButton(
+                            app.format("penguin.levelUp.claimBase", baseFish),
+                            role: .cream,
+                            fullWidth: true,
+                            compact: true
+                        ) {
+                            guard !hasClaimed else { return }
+                            hasClaimed = true
+                            Task {
+                                let granted = await app.penguin.claimLevelUpGift(level: context.level, doubled: false)
+                                SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                                PeelHaptics.soft(quietMode: quietMode)
+                                if granted > 0 {
+                                    app.showToast(app.format("fish.shortfall.claimedToast", granted))
+                                }
+                                dismiss()
+                            }
+                        }
+                        .disabled(hasClaimed || RewardedAdService.shared.isPresenting)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .overlay(alignment: .topLeading) {
+                    WashiTapeStrip(style: .lavender, width: 72, height: 18, rotationDegrees: -16)
+                        .offset(x: 10, y: -6)
+                        .allowsHitTesting(false)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
+            .background {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.05))
+                    .ignoresSafeArea()
+            }
+            .onDisappear {
+                if !hasClaimed {
+                    hasClaimed = true
+                    let lv = context.level
+                    let penguin = app.penguin
+                    Task {
+                        _ = await penguin.claimLevelUpGift(level: lv, doubled: false)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.height(415)])
+        .presentationDragIndicator(.visible)
     }
 }

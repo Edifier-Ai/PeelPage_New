@@ -20,6 +20,7 @@ enum CanvasSummaryCache {
     private struct WordCountKey: Hashable {
         let id: UUID
         let updatedAt: Date
+        let layoutHash: Int
     }
 
     private static var collageTable: [CollageKey: CollageSummary] = [:]
@@ -58,7 +59,7 @@ enum CanvasSummaryCache {
     }
 
     static func wordCount(for entry: JournalEntry) -> Int {
-        let key = WordCountKey(id: entry.id, updatedAt: entry.updatedAt)
+        let key = WordCountKey(id: entry.id, updatedAt: entry.updatedAt, layoutHash: entry.canvasLayoutJSON.hashValue)
         if let cached = wordCountTable[key] {
             return cached
         }
@@ -81,7 +82,7 @@ enum CanvasSummaryCache {
             }
             return entry.plainTextPreview
         }()
-        let combined = entry.title + "\n" + bodyText
+        let combined = [entry.title, bodyText, entry.canvasTextSummary].joined(separator: "\n")
         let count = countCJKAndWords(in: combined)
         if wordCountTable.count > 2048 {
             wordCountTable.removeAll(keepingCapacity: true)

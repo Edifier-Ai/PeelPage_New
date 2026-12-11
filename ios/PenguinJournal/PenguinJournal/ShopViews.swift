@@ -33,6 +33,7 @@ struct ShopView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var isRootTab: Bool = false
     var trySticker: ((String) -> Void)? = nil
 
     @State private var tab: ShopTab = .stickers
@@ -43,8 +44,18 @@ struct ShopView: View {
     @State private var showQuests = false
     @State private var showLedger = false
     @State private var shopkeeperBounceToken = 0
+    @State private var claimedProMonths: Set<String> = ProgressLocalStore.claimedProMonths()
 
     private var quietMode: Bool { app.penguin.state.quietMode }
+
+    private var canClaimProMonthlyGift: Bool {
+        let monthKey = DateKeys.month(fromDayKey: DateKeys.day(Date(), timeZone: .current))
+        return ProPerks.canClaimMonthlyGift(
+            isPro: app.commerce.isPro,
+            monthKey: monthKey,
+            claimedMonths: claimedProMonths
+        )
+    }
 
     private var orderedPacks: [StickerPack] {
         let _ = app.commerce.snapshot
@@ -72,7 +83,7 @@ struct ShopView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Palette.canvas
                 .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x5348_4F50))
                 .ignoresSafeArea()
@@ -83,12 +94,32 @@ struct ShopView: View {
                     hangingTabsRail
                     contentBody
                         .padding(.top, tab == .gacha ? 8 : 14)
-                        .padding(.bottom, 32)
+                        .padding(.bottom, isRootTab ? 40 : 32)
                 }
+            }
+            .safeAreaPadding(.bottom, isRootTab ? 12 : 0)
+
+            if isRootTab {
+                LinearGradient(
+                    colors: [
+                        Palette.canvas,
+                        Palette.canvas.opacity(0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 6)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) {
+                    Palette.canvas
+                        .ignoresSafeArea(edges: .top)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(isRootTab ? .hidden : .visible)
         .sheet(isPresented: $showLedger) {
             FishLedgerView()
         }
@@ -125,7 +156,11 @@ struct ShopView: View {
             QuestSheetView()
         }
         .onAppear {
+            claimedProMonths = ProgressLocalStore.claimedProMonths()
             handleDeepLinkIfNeeded()
+        }
+        .onChange(of: app.commerce.snapshot) { _, _ in
+            claimedProMonths = ProgressLocalStore.claimedProMonths()
         }
         .onChange(of: app.deepLinkSheet) { _, _ in
             handleDeepLinkIfNeeded()
@@ -138,72 +173,76 @@ struct ShopView: View {
         let stallHeight: CGFloat = 198
 
         return VStack(spacing: 4) {
-            // Unified single top action bar (always shows working Close button, zero double NavigationStack chrome)
-            HStack(alignment: .center, spacing: 8) {
-                Button {
-                    PeelHaptics.soft(quietMode: quietMode)
-                    app.showShop = false
-                    dismiss()
-                } label: {
+            // Unified single top action bar
+            HStack(alignment: .center, spacing: 6) {
+                if isRootTab {
                     HStack(spacing: 5) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(app.text("common.close"))
-                            .font(PeelTypography.body(size: 14, weight: .semibold))
-                            .lineLimit(1)
+                        proHeaderButton
+                        questsHeaderButton
                     }
-                    .foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background(Palette.paperCream.opacity(0.96), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                    .shadow(color: Palette.shadow.opacity(0.10), radius: 3, x: 0, y: 1.5)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                } else {
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        app.showShop = false
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(app.text("common.close"))
+                                .font(PeelTypography.body(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(Palette.paperCream.opacity(0.96), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                        .shadow(color: Palette.shadow.opacity(0.10), radius: 3, x: 0, y: 1.5)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(StickerPressStyle())
+                    .accessibilityLabel(app.text("common.close"))
                 }
-                .buttonStyle(StickerPressStyle())
-                .accessibilityLabel(app.text("common.close"))
 
                 Spacer(minLength: 6)
 
+                HStack(spacing: 5) {
+                    if !isRootTab {
+                        questsHeaderButton
+                        if app.commerce.isPro {
+                            StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
+                        }
+                    }
+
+                    FishChip(amount: app.commerce.balance) {
+                        if isRootTab {
+                            app.showLedger = true
+                        } else {
+                            showLedger = true
+                        }
+                    }
+                    .fixedSize()
+
+                    if isRootTab {
+                        settingsHeaderButton
+                    }
+                }
+            }
+            .overlay {
                 if tab == .gacha {
                     Text(app.text("shopv2.stallTitle"))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 118)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 6)
-                }
-
-                HStack(spacing: 5) {
-                    Button {
-                        PeelHaptics.soft(quietMode: quietMode)
-                        showQuests = true
-                    } label: {
-                        StickerImageView(asset: .badgeStreak, size: CGSize(width: 24, height: 24))
-                            .frame(width: 36, height: 36)
-                            .background(Palette.paperCream.opacity(0.95), in: Circle())
-                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(StickerPressStyle())
-                    .accessibilityLabel(app.text("progress.quests.title"))
-
-                    if app.commerce.isPro {
-                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
-                    }
-
-                    FishChip(amount: app.commerce.balance) {
-                        showLedger = true
-                    }
-                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 10)
+            .padding(.top, isRootTab ? (UIDevice.current.userInterfaceIdiom == .pad ? 24 : 10) : 10)
             .padding(.bottom, tab == .gacha ? 8 : 0)
 
             if tab != .gacha {
@@ -266,6 +305,98 @@ struct ShopView: View {
                 .padding(.horizontal, 10)
             }
         }
+    }
+
+    private var proHeaderButton: some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            if app.commerce.isPro && canClaimProMonthlyGift {
+                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                    tab = .items
+                }
+            } else {
+                app.showPaywall = true
+            }
+        } label: {
+            Group {
+                if app.commerce.isPro {
+                    ZStack(alignment: .topTrailing) {
+                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
+                            .frame(width: 36, height: 36)
+                            .background(Palette.paperCream.opacity(0.95), in: Circle())
+                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+
+                        if canClaimProMonthlyGift {
+                            Circle()
+                                .fill(Palette.coral)
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().strokeBorder(Palette.paperCream, lineWidth: 1.5))
+                                .offset(x: 1, y: -1)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 4) {
+                        StickerImageView(asset: .badgeProCrown, size: CGSize(width: 18, height: 18))
+                        Text("Pro")
+                            .font(PeelTypography.body(size: 13.5, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 10)
+                    .frame(height: 36)
+                    .background {
+                        ZStack {
+                            Capsule().fill(Palette.paperCream.opacity(0.96))
+                            Capsule().fill(Palette.lavenderSoft.opacity(0.42))
+                        }
+                    }
+                    .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 1))
+                    .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("shelf.pro"))
+    }
+
+    private var questsHeaderButton: some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            showQuests = true
+        } label: {
+            StickerImageView(asset: .badgeStreak, size: CGSize(width: 22, height: 22))
+                .frame(width: 36, height: 36)
+                .background(Palette.paperCream.opacity(0.95), in: Circle())
+                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("progress.quests.title"))
+    }
+
+    private var settingsHeaderButton: some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            app.showSettings = true
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 15.5, weight: .semibold))
+                .foregroundStyle(Palette.ink.opacity(0.86))
+                .frame(width: 36, height: 36)
+                .background(Palette.paperCream.opacity(0.95), in: Circle())
+                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("settings.title"))
     }
 
     // MARK: - Hanging Wooden Tag Category Tabs
@@ -614,6 +745,9 @@ struct ShopView: View {
             if sheetCmd == "quests" {
                 app.deepLinkSheet = nil
                 showQuests = true
+            } else if sheetCmd == "settings" {
+                app.deepLinkSheet = nil
+                app.showSettings = true
             } else if sheetCmd.hasPrefix("shoptab:") {
                 let raw = String(sheetCmd.dropFirst("shoptab:".count))
                 app.deepLinkSheet = nil

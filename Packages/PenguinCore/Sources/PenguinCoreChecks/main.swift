@@ -140,6 +140,21 @@ func checkDatesAndCanvas() {
     expect(decoded.lockedItemIDs == ["item_1"], "locked ids")
     expect(decoded.clearingLocks(for: ["stk_penguin_scarf_01"]).items[0].isPreviewLocked == false, "clear lock")
     expect(CanvasItem.decodeJSON("not json").items.isEmpty, "bad json")
+
+    let textBox = CanvasItem(
+        id: "txt_1", type: "text_box", frameStyleId: "paper_card", caption: "Hello scrapbook",
+        x: 0.72, y: 0.35, widthRatio: 0.44, rotationDeg: -3, zIndex: 4,
+        fontID: "avenir", fontSize: 64, textColorToken: "lavender", textAlignment: "center",
+        isBold: true, isItalic: false
+    )
+    let decodedText = CanvasItem.decodeJSON(CanvasItem.encodeJSON(CanvasDocument(items: [textBox])))
+    expect(decodedText.items.count == 1 && decodedText.items[0].type == "text_box", "text box round trip")
+    expect(decodedText.items[0].caption == "Hello scrapbook" && decodedText.items[0].fontSize == 48, "text box caption & clamped size")
+    expect(decodedText.items[0].textColorToken == "lavender" && decodedText.items[0].textAlignment == "center", "text box color & alignment")
+    expect(decodedText.items[0].isBold == true && decodedText.items[0].isItalic == false, "text box traits")
+    let legacyCanvasJSON = #"{"version":1,"canvasReferenceWidth":390,"items":[{"id":"s1","type":"sticky_note","caption":"old","x":0.5,"y":0.5,"widthRatio":0.35,"rotationDeg":0,"zIndex":1}]}"#
+    let decodedLegacyCanvas = CanvasItem.decodeJSON(legacyCanvasJSON)
+    expect(decodedLegacyCanvas.items.count == 1 && decodedLegacyCanvas.items[0].fontID == nil && decodedLegacyCanvas.items[0].fontSize == nil, "legacy canvas json decodes cleanly")
 }
 
 func checkPolicies() {
@@ -307,6 +322,15 @@ func checkPenguinCareAndLeveling() {
     expect(food.hungerGain == 35 && food.affectionGain == 20 && food.pose == "cheer", "food metadata parse")
     let outfit = PenguinOutfitMetadata.parse(from: "{\"slot\":\"head\",\"unlock_level\":3}")
     expect(outfit?.slot == .head && outfit?.unlockLevel == 3, "outfit metadata parse")
+
+    expect(PenguinCare.fullnessTier(for: 20) == .hungry, "tier hungry")
+    expect(PenguinCare.fullnessTier(for: 45) == .peckish, "tier peckish")
+    expect(PenguinCare.fullnessTier(for: 72) == .cozy, "tier cozy")
+    expect(PenguinCare.fullnessTier(for: 90) == .energized, "tier energized")
+    expect(PenguinCare.petAffectionGain(for: 70) == 5 && PenguinCare.petAffectionGain(for: 88) == 8, "energized pet bonus")
+
+    let nearLv2 = PenguinLeveling.progress(forXP: 18)
+    expect(nearLv2.remainingXP == 7 && nearLv2.isCloseToLevelUp && nearLv2.willLevelUp(addingXP: 10), "near level up helpers")
 }
 
 struct SplitMix64: RandomNumberGenerator {

@@ -1,4 +1,5 @@
 import PenguinCore
+import SwiftData
 import SwiftUI
 
 private struct PixelMonthSelection: Identifiable, Equatable {
@@ -16,6 +17,7 @@ struct ReportView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let entries: [JournalEntry]
+    @Query(sort: \StickerJarRecord.createdAt) private var jarRecords: [StickerJarRecord]
     @State var selectedMonth: Date
     @State private var tab = 0
     @State private var selectedPixelEntry: JournalEntry?
@@ -47,6 +49,14 @@ struct ReportView: View {
 
     private var monthEntries: [JournalEntry] {
         recorded.filter { $0.entryDateKey.hasPrefix(monthKey) }
+    }
+
+    private var standaloneMonthJarRecords: [StickerJarRecord] {
+        jarRecords.filter { $0.monthKey == monthKey && $0.entryId == nil }
+    }
+
+    private var monthMoodIDs: [String] {
+        monthEntries.map(\.moodStickerId) + standaloneMonthJarRecords.map(\.stickerId)
     }
 
     private var reportTabs: [WashiSegmentItem<Int>] {
@@ -106,7 +116,7 @@ struct ReportView: View {
                 onNext: { shiftMonth(1) }
             )
 
-            if monthEntries.isEmpty {
+            if monthEntries.isEmpty && standaloneMonthJarRecords.isEmpty {
                 DeckledPaperCard(
                     fill: Palette.paperCream,
                     padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
@@ -238,10 +248,10 @@ struct ReportView: View {
     }
 
     private var moodBreakdownCard: some View {
-        let counts = Dictionary(grouping: monthEntries, by: \.moodStickerId)
+        let counts = Dictionary(grouping: monthMoodIDs, by: { $0 })
             .mapValues(\.count)
             .sorted { $0.value > $1.value }
-        let total = max(1, monthEntries.count)
+        let total = max(1, monthMoodIDs.count)
 
         return DeckledPaperCard(
             fill: Palette.paperCream,
@@ -649,8 +659,8 @@ struct ReportView: View {
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    if !entry.plainTextPreview.isEmpty {
-                        Text(entry.plainTextPreview)
+                    if !entry.displayPreviewText.isEmpty {
+                        Text(entry.displayPreviewText)
                             .font(PeelTypography.body(size: 13))
                             .foregroundStyle(Palette.inkSecondary)
                             .lineLimit(2)

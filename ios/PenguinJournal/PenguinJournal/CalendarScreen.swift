@@ -26,6 +26,7 @@ struct CalendarScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \JournalEntry.entryDateKey) private var entries: [JournalEntry]
+    @Query(sort: \StickerJarRecord.createdAt) private var jarRecords: [StickerJarRecord]
     var open: (UUID) -> Void
 
     @State private var month = Date()
@@ -260,7 +261,8 @@ struct CalendarScreen: View {
             .accessibilityHidden(true)
         } else {
             let dayEntries = records(on: slot.dateKey)
-            let hasEntry = !dayEntries.isEmpty
+            let dayDrops = standaloneJarDrops(on: slot.dateKey)
+            let hasEntry = !dayEntries.isEmpty || !dayDrops.isEmpty
             let isBouncing = bouncingDayKey == slot.dateKey
             let tilt = deterministicTilt(for: slot.dayNumber)
 
@@ -283,6 +285,20 @@ struct CalendarScreen: View {
                                     PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode),
                                     value: isBouncing
                                 )
+                        } else if let drop = dayDrops.first, lens != .photos {
+                            StickerArtwork(
+                                name: drop.stickerId,
+                                label: "",
+                                tint: Color(MoodCatalog.colorName(for: drop.stickerId))
+                            )
+                            .frame(width: 40, height: 40)
+                            .rotationEffect(.degrees(tilt))
+                            .shadow(color: Palette.shadow.opacity(0.12), radius: 2, x: 0, y: 1.5)
+                            .scaleEffect(isBouncing ? 1.16 : 1.0)
+                            .animation(
+                                PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode),
+                                value: isBouncing
+                            )
                         } else {
                             Spacer(minLength: 0)
                         }
@@ -409,7 +425,7 @@ struct CalendarScreen: View {
     private var woodenDeskShowcase: some View {
         let isFutureMonth = monthKey > DateKeys.month(fromDayKey: todayKey)
         return VStack(spacing: 4) {
-            if monthEntries.isEmpty {
+            if monthEntries.isEmpty && standaloneMonthJarRecords.isEmpty {
                 HStack(spacing: 8) {
                     Text(app.text(isFutureMonth ? "calendar.futureDayNotice" : "journal.cal.emptyTitle"))
                         .font(PeelTypography.body(size: 12.5, weight: .medium))
@@ -485,7 +501,7 @@ struct CalendarScreen: View {
     }
 
     private var moodJarDeskButton: some View {
-        let previewMoods = Array(monthEntries.prefix(8))
+        let previewStickerIDs = Array(monthJarStickerIDs.suffix(8))
         return Button {
             PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
             SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
@@ -501,7 +517,7 @@ struct CalendarScreen: View {
                         .offset(y: 4)
 
                     // Miniature mood stickers physically piled inside the glass jar belly
-                    jarStickerPile(entries: previewMoods)
+                    jarStickerPile(stickerIDs: previewStickerIDs)
                         .offset(y: -11)
 
                     // Illustrated translucent glass Mason jar overlaid on top
@@ -533,7 +549,7 @@ struct CalendarScreen: View {
         .accessibilityHint(app.text("cal.jar.openHint"))
     }
 
-    private func jarStickerPile(entries: [JournalEntry]) -> some View {
+    private func jarStickerPile(stickerIDs: [String]) -> some View {
         let placements: [(x: CGFloat, y: CGFloat, tilt: Double, size: CGFloat)] = [
             (-19, 24, -14, 32),
             (18, 25, 13, 32),
@@ -545,12 +561,12 @@ struct CalendarScreen: View {
             (13, -18, 12, 28)
         ]
         return ZStack {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            ForEach(Array(stickerIDs.enumerated()), id: \.offset) { index, stickerID in
                 let slot = placements[index % placements.count]
                 StickerArtwork(
-                    name: entry.moodStickerId,
+                    name: stickerID,
                     label: "",
-                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                    tint: Color(MoodCatalog.colorName(for: stickerID))
                 )
                 .frame(width: slot.size, height: slot.size)
                 .rotationEffect(.degrees(slot.tilt))
@@ -600,7 +616,16 @@ struct CalendarScreen: View {
     }
 
     private var moodReportDeskButton: some View {
-        let count = monthEntries.count
+        let count: Int = {
+            var days = Set(monthEntries.map(\.entryDateKey))
+            for drop in standaloneMonthJarRecords {
+                let day = drop.dayKey
+                if day.hasPrefix(monthKey) {
+                    days.insert(day)
+                }
+            }
+            return days.count
+        }()
         let caption: String = {
             guard count > 0 else { return app.text("journal.report.title") }
             if count == 1 {
@@ -674,6 +699,7 @@ struct CalendarScreen: View {
 
     private func dayEntriesSheet(for key: String) -> some View {
         let dayRecords = records(on: key)
+        let dayDrops = standaloneJarDrops(on: key)
         let isFutureDay = key > todayKey
         return NavigationStack {
             ZStack {
@@ -683,6 +709,39 @@ struct CalendarScreen: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if !dayDrops.isEmpty {
+                            Text(app.text("cal.daySheet.moodDrops"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.inkSecondary)
+
+                            FlowLayout(spacing: 8) {
+                                ForEach(dayDrops) { drop in
+                                    HStack(spacing: 6) {
+                                        StickerArtwork(
+                                            name: drop.stickerId,
+                                            label: "",
+                                            tint: Color(MoodCatalog.colorName(for: drop.stickerId))
+                                        )
+                                        .frame(width: 28, height: 28)
+
+                                        Text(app.text(MoodCatalog.labelKey(for: drop.stickerId)))
+                                            .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(Palette.ink)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.leading, 9)
+                                    .padding(.trailing, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Palette.paperCream, in: Capsule())
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1)
+                                    )
+                                }
+                            }
+                            .padding(.bottom, dayRecords.isEmpty ? 0 : 4)
+                        }
+
                         if !dayRecords.isEmpty {
                             Text(app.text("cal.daySheet.entries"))
                                 .font(PeelTypography.cardTitle)
@@ -708,8 +767,8 @@ struct CalendarScreen: View {
                                                 .font(PeelTypography.cardTitle)
                                                 .foregroundStyle(Palette.ink)
                                                 .lineLimit(1)
-                                            if !entry.plainTextPreview.isEmpty {
-                                                Text(entry.plainTextPreview)
+                                            if !entry.displayPreviewText.isEmpty {
+                                                Text(entry.displayPreviewText)
                                                     .font(PeelTypography.body(size: 14))
                                                     .foregroundStyle(Palette.inkSecondary)
                                                     .lineLimit(2)
@@ -730,7 +789,7 @@ struct CalendarScreen: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                        } else if !isFutureDay {
+                        } else if dayDrops.isEmpty && !isFutureDay {
                             Text(app.text("cal.daySheet.empty"))
                                 .font(PeelTypography.body)
                                 .foregroundStyle(Palette.inkSecondary)
@@ -802,6 +861,20 @@ struct CalendarScreen: View {
 
     private var monthEntries: [JournalEntry] {
         entries.filter { $0.isRecorded && $0.entryDateKey.hasPrefix(monthKey) }
+    }
+
+    private var standaloneMonthJarRecords: [StickerJarRecord] {
+        jarRecords.filter { $0.monthKey == monthKey && $0.entryId == nil }
+    }
+
+    private var monthJarStickerIDs: [String] {
+        monthEntries.map(\.moodStickerId) + standaloneMonthJarRecords.map(\.stickerId)
+    }
+
+    private func standaloneJarDrops(on key: String) -> [StickerJarRecord] {
+        jarRecords
+            .filter { $0.entryId == nil && $0.dayKey == key }
+            .sorted { $0.createdAt > $1.createdAt }
     }
 
     private var daySlots: [CalendarDaySlot] {
@@ -964,6 +1037,7 @@ struct StickerJarView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let monthKey: String
@@ -972,11 +1046,11 @@ struct StickerJarView: View {
     let entries: [JournalEntry]
     var onOpenEntry: ((UUID) -> Void)? = nil
 
-    @Query private var records: [StickerJarRecord]
-    @State private var motion = CMMotionManager()
-    @State private var tappedEntry: JournalEntry?
+    @Query(sort: \StickerJarRecord.createdAt) private var records: [StickerJarRecord]
+    @State private var tappedRecordID: UUID?
     @State private var showMonthCard = false
     @State private var showShareJar = false
+    @State private var showDropMoodSheet = false
     @State private var claiming = false
 
     private static let claimedMonthsKey = "peel.jar.claimedMonths"
@@ -984,6 +1058,10 @@ struct StickerJarView: View {
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
+    }
+
+    private var isCurrentMonth: Bool {
+        monthKey == DateKeys.month(fromDayKey: DateKeys.day(Date(), timeZone: .current))
     }
 
     private var isMonthClaimed: Bool {
@@ -1001,6 +1079,33 @@ struct StickerJarView: View {
 
     private var monthRecords: [StickerJarRecord] {
         records.filter { $0.monthKey == monthKey }
+    }
+
+    private var activeMonthRecords: [StickerJarRecord] {
+        let validEntryIDs = Set(entries.map(\.id))
+        var seenEntryIDs = Set<UUID>()
+        var result: [StickerJarRecord] = []
+        for record in monthRecords {
+            if let entryID = record.entryId {
+                guard validEntryIDs.contains(entryID), !seenEntryIDs.contains(entryID) else { continue }
+                seenEntryIDs.insert(entryID)
+                result.append(record)
+            } else {
+                result.append(record)
+            }
+        }
+        return result
+    }
+
+    private var recordedMonthDayCount: Int {
+        var days = Set(entries.map(\.entryDateKey))
+        for record in activeMonthRecords where record.entryId == nil {
+            let day = record.dayKey
+            if day.hasPrefix(monthKey) {
+                days.insert(day)
+            }
+        }
+        return days.count
     }
 
     var body: some View {
@@ -1029,6 +1134,13 @@ struct StickerJarView: View {
                                 .foregroundStyle(Palette.inkSecondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 32)
+
+                            if isCurrentMonth {
+                                StitchedPillButton(app.text("journal.jar.dropMood"), role: .primary) {
+                                    showDropMoodSheet = true
+                                }
+                                .padding(.top, 4)
+                            }
                         }
                         Spacer()
                     } else {
@@ -1039,53 +1151,49 @@ struct StickerJarView: View {
 
                         // Illustrated Mason glass jar framing the live SpriteKit physics simulation
                         GeometryReader { jarProxy in
-                            let jarHeight = max(240, jarProxy.size.height - 8)
-                            let jarWidth = min(jarProxy.size.width - 24, jarHeight * (333.0 / 512.0))
+                            let jarAspect: CGFloat = 333.0 / 512.0
+                            let availH = max(200, jarProxy.size.height - 8)
+                            let availW = max(140, jarProxy.size.width - 24)
+                            let jarWidth = min(availW, availH * jarAspect)
+                            let jarHeight = jarWidth / jarAspect
+                            let isSimulationActive = !app.editorOpen && !showMonthCard && !showShareJar && !showDropMoodSheet
 
                             ZStack {
-                                // Soft tinted glass body backing aligned strictly to clear inner glass cavity (28.5%...89.0%)
-                                VStack(spacing: 0) {
-                                    Spacer().frame(height: jarHeight * 0.285)
-                                    RoundedRectangle(cornerRadius: jarWidth * 0.10, style: .continuous)
-                                        .fill(Palette.glacierSoft.opacity(0.22))
-                                        .frame(width: jarWidth * 0.78, height: jarHeight * 0.605)
-                                    Spacer().frame(height: jarHeight * 0.110)
-                                }
-                                .frame(width: jarWidth, height: jarHeight)
-                                .allowsHitTesting(false)
+                                // Soft tinted glass body backing aligned strictly to curved inner glass cavity
+                                JarCavityShape()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.035) : Palette.glacierSoft.opacity(0.22))
+                                    .frame(width: jarWidth, height: jarHeight)
+                                    .allowsHitTesting(false)
 
-                                // Transparent SpriteKit physics jar positioned via real layout (no post-offset clip truncation)
-                                VStack(spacing: 0) {
-                                    Spacer().frame(height: jarHeight * 0.285)
-                                    JarRepresentable(
-                                        items: jarItems,
-                                        motion: motion,
-                                        isEditorOpen: app.editorOpen,
-                                        allowDeviceTilt: !app.editorOpen && !reduceMotion && !quietMode,
-                                        onTapEntry: { id in
-                                            if let match = entries.first(where: { $0.id == id }) {
-                                                PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
-                                                SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
-                                                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
-                                                    tappedEntry = match
-                                                }
+                                // Full-jar SpriteKit physics simulation bounded by curved Mason jar glass walls
+                                JarRepresentable(
+                                    items: jarItems,
+                                    isSimulationActive: isSimulationActive,
+                                    reduceMotion: reduceMotion,
+                                    quietMode: quietMode,
+                                    onTapEntry: { id in
+                                        if activeMonthRecords.contains(where: { $0.id == id }) {
+                                            PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
+                                            SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
+                                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                                                tappedRecordID = id
                                             }
-                                        },
-                                        onSettle: { settled in
-                                            save(settled)
                                         }
-                                    )
-                                    .frame(width: jarWidth * 0.78, height: jarHeight * 0.605)
-                                    .clipShape(RoundedRectangle(cornerRadius: jarWidth * 0.10, style: .continuous))
-                                    Spacer().frame(height: jarHeight * 0.110)
-                                }
+                                    },
+                                    onSettle: { settled in
+                                        save(settled)
+                                    }
+                                )
                                 .frame(width: jarWidth, height: jarHeight)
+                                .clipShape(JarCavityShape())
 
                                 // Illustrated clear glass Mason jar & twine overlaid on top
                                 if let jarImage = UIImage(named: "obj_mood_jar") {
                                     Image(uiImage: jarImage)
                                         .resizable()
                                         .scaledToFit()
+                                        .brightness(colorScheme == .dark ? -0.10 : 0)
+                                        .colorMultiply(colorScheme == .dark ? Color(red: 0.88, green: 0.84, blue: 0.80) : .white)
                                         .frame(width: jarWidth, height: jarHeight)
                                         .allowsHitTesting(false)
                                 }
@@ -1093,10 +1201,17 @@ struct StickerJarView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
 
-                        if let preview = tappedEntry {
-                            snippetPreviewCard(preview)
-                                .padding(.horizontal, 16)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        if let selectedRecord = tappedRecordID.flatMap({ id in activeMonthRecords.first(where: { $0.id == id }) }) {
+                            Group {
+                                if let entryID = selectedRecord.entryId,
+                                   let match = entries.first(where: { $0.id == entryID }) {
+                                    snippetPreviewCard(match)
+                                } else {
+                                    standaloneDropPreviewCard(selectedRecord)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
 
                         jarRewardBanner
@@ -1104,20 +1219,38 @@ struct StickerJarView: View {
 
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 10) {
-                                StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, compact: true) {
-                                    showMonthCard = true
-                                }
-                                StitchedPillButton(app.text("calendar.jar.share"), role: .sage, compact: true) {
-                                    showShareJar = true
+                                if isCurrentMonth {
+                                    StitchedPillButton(app.text("journal.jar.dropMood"), role: .primary, compact: true) {
+                                        showDropMoodSheet = true
+                                    }
+                                    StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, compact: true) {
+                                        showMonthCard = true
+                                    }
+                                } else {
+                                    StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, compact: true) {
+                                        showMonthCard = true
+                                    }
+                                    StitchedPillButton(app.text("calendar.jar.share"), role: .sage, compact: true) {
+                                        showShareJar = true
+                                    }
                                 }
                             }
 
                             VStack(spacing: 8) {
-                                StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, fullWidth: true, compact: true) {
-                                    showMonthCard = true
-                                }
-                                StitchedPillButton(app.text("calendar.jar.share"), role: .sage, fullWidth: true, compact: true) {
-                                    showShareJar = true
+                                if isCurrentMonth {
+                                    StitchedPillButton(app.text("journal.jar.dropMood"), role: .primary, fullWidth: true, compact: true) {
+                                        showDropMoodSheet = true
+                                    }
+                                    StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, fullWidth: true, compact: true) {
+                                        showMonthCard = true
+                                    }
+                                } else {
+                                    StitchedPillButton(app.text("journal.jar.monthCard"), role: .cream, fullWidth: true, compact: true) {
+                                        showMonthCard = true
+                                    }
+                                    StitchedPillButton(app.text("calendar.jar.share"), role: .sage, fullWidth: true, compact: true) {
+                                        showShareJar = true
+                                    }
                                 }
                             }
                         }
@@ -1149,9 +1282,20 @@ struct StickerJarView: View {
             .sheet(isPresented: $showShareJar) {
                 ShareCardSheet(
                     initialKind: .moodJar,
-                    jarRecords: monthRecords,
+                    jarRecords: activeMonthRecords,
                     monthTitle: resolvedMonthTitle
                 )
+            }
+            .sheet(isPresented: $showDropMoodSheet) {
+                QuickCheckInSheet(pureJarDropOnly: true) { _, grantedFish in
+                    app.reconcileCloudSync()
+                    app.refreshWidgetSnapshot()
+                    if grantedFish > 0 {
+                        app.showToast(app.format("journal.checkin.savedJar", grantedFish))
+                    } else {
+                        app.showToast(app.text("journal.checkin.savedJarNoFish"))
+                    }
+                }
             }
         }
         .onAppear {
@@ -1163,12 +1307,11 @@ struct StickerJarView: View {
         .onChange(of: records.count) { _, _ in
             sanitizeAndSyncJarRecords()
         }
-        .onDisappear { motion.stopDeviceMotionUpdates() }
     }
 
     @ViewBuilder
     private var jarRewardBanner: some View {
-        if entries.count >= Self.rewardThreshold || isMonthClaimed {
+        if recordedMonthDayCount >= Self.rewardThreshold || isMonthClaimed {
             StitchedPillButton(
                 app.text(isMonthClaimed ? "journal.jar.claimed" : "journal.jar.claimReward"),
                 role: isMonthClaimed ? .sage : .primary,
@@ -1181,14 +1324,14 @@ struct StickerJarView: View {
             .disabled(isMonthClaimed || claiming)
             .opacity(isMonthClaimed ? 0.78 : 1)
         } else {
-            let ratio = min(1.0, CGFloat(entries.count) / CGFloat(Self.rewardThreshold))
+            let ratio = min(1.0, CGFloat(recordedMonthDayCount) / CGFloat(Self.rewardThreshold))
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 18, height: 18))
                     Text(String(
                         format: app.text("calendar.jar.rewardProgress"),
                         locale: Locale(identifier: app.languageCode),
-                        entries.count,
+                        recordedMonthDayCount,
                         Self.rewardThreshold
                     ))
                     .font(PeelTypography.body(size: 12.5, weight: .semibold))
@@ -1249,7 +1392,7 @@ struct StickerJarView: View {
                     Spacer()
                     Button {
                         PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
-                            tappedEntry = nil
+                            tappedRecordID = nil
                         }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -1260,8 +1403,8 @@ struct StickerJarView: View {
                     .accessibilityLabel(app.text("common.close"))
                 }
 
-                if !entry.plainTextPreview.isEmpty {
-                    Text(entry.plainTextPreview)
+                if !entry.displayPreviewText.isEmpty {
+                    Text(entry.displayPreviewText)
                         .font(PeelTypography.body(size: 14.5))
                         .foregroundStyle(Palette.inkSecondary)
                         .lineLimit(3)
@@ -1279,11 +1422,81 @@ struct StickerJarView: View {
         }
     }
 
+    private func standaloneDropPreviewCard(_ record: StickerJarRecord) -> some View {
+        let timeString = record.createdAt.formatted(
+            Date.FormatStyle(date: .omitted, time: .shortened)
+                .locale(Locale(identifier: app.languageCode))
+        )
+        return DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 10),
+            grainOpacity: 0.04,
+            seed: 47
+        ) {
+            HStack(spacing: 10) {
+                StickerArtwork(
+                    name: record.stickerId,
+                    label: "",
+                    tint: Color(MoodCatalog.colorName(for: record.stickerId))
+                )
+                .frame(width: 42, height: 42)
+                .rotationEffect(.degrees(-4))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(record.dayKey) · \(timeString)")
+                        .font(PeelTypography.caption.monospacedDigit())
+                        .foregroundStyle(Palette.inkSecondary)
+                    Text(app.text(MoodCatalog.labelKey(for: record.stickerId)))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    removeStandaloneDrop(record)
+                } label: {
+                    Text(app.text("journal.jar.removeDrop"))
+                        .font(PeelTypography.body(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.coral)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                        tappedRecordID = nil
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Palette.inkTertiary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.text("common.close"))
+            }
+        }
+    }
+
+    private func removeStandaloneDrop(_ record: StickerJarRecord) {
+        guard record.entryId == nil else { return }
+        PeelHaptics.soft(intensity: 0.6, quietMode: quietMode)
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            tappedRecordID = nil
+        }
+        context.delete(record)
+        try? context.save()
+    }
+
     private var monthlyJarCardSheet: some View {
-        let topMood = Dictionary(grouping: entries, by: \.moodStickerId)
+        let collectedMoodIDs = activeMonthRecords.map(\.stickerId)
+        let topMood = Dictionary(grouping: collectedMoodIDs, by: { $0 })
             .max { $0.value.count < $1.value.count }?.key ?? "stk_mood_happy"
-        let uniqueMoods = Array(Set(entries.map(\.moodStickerId)))
-        let canClaim = entries.count >= Self.rewardThreshold && !isMonthClaimed
+        var seenUnique = Set<String>()
+        let uniqueMoods = collectedMoodIDs.filter { seenUnique.insert($0).inserted }
+        let canClaim = recordedMonthDayCount >= Self.rewardThreshold && !isMonthClaimed
 
         return NavigationStack {
             ZStack {
@@ -1310,7 +1523,7 @@ struct StickerJarView: View {
                             )
                             .frame(width: 78, height: 78)
 
-                            Text(String(format: app.text("journal.jar.count"), locale: Locale(identifier: app.languageCode), entries.count))
+                            Text(String(format: app.text("journal.jar.count"), locale: Locale(identifier: app.languageCode), activeMonthRecords.count))
                                 .font(PeelTypography.sectionTitle)
                                 .foregroundStyle(Palette.ink)
 
@@ -1346,7 +1559,7 @@ struct StickerJarView: View {
                         Text(String(
                             format: app.text("calendar.jar.rewardProgress"),
                             locale: Locale(identifier: app.languageCode),
-                            entries.count,
+                            recordedMonthDayCount,
                             Self.rewardThreshold
                         ))
                         .font(PeelTypography.body(size: 13.5, weight: .semibold))
@@ -1378,7 +1591,7 @@ struct StickerJarView: View {
     }
 
     private func claimMonthlyReward() async {
-        guard entries.count >= Self.rewardThreshold, !isMonthClaimed, !claiming else { return }
+        guard recordedMonthDayCount >= Self.rewardThreshold, !isMonthClaimed, !claiming else { return }
         claiming = true
         defer { claiming = false }
         if let grant = await app.commerce.claimReward(reason: "mood_jar", ref: monthKey) {
@@ -1395,32 +1608,32 @@ struct StickerJarView: View {
 
     private static func defaultInteriorPlacement(for index: Int) -> (x: Double, y: Double, rotation: Double) {
         let col = index % 4
-        let row = (index / 4) % 5
-        let x = 0.27 + Double(col) * 0.15 + Double((row % 2) == 0 ? 0.0 : 0.03)
-        let y = 0.22 + Double(row) * 0.12
-        let rot = Double((index % 5) - 2) * 0.09
-        return (min(max(x, 0.20), 0.80), min(max(y, 0.18), 0.82), rot)
+        let row = (index / 4) % 6
+        let x = 0.21 + Double(col) * 0.19 + Double((row % 2) == 0 ? 0.0 : 0.04)
+        let y = 0.10 + Double(row) * 0.13
+        let rot = Double((index % 5) - 2) * 0.11
+        return (min(max(x, 0.12), 0.88), min(max(y, 0.08), 0.88), rot)
     }
 
     private static func isValidNormalizedPosition(x: Double, y: Double) -> Bool {
-        x.isFinite && y.isFinite && (0.18...0.82).contains(x) && (0.14...0.86).contains(y)
+        x.isFinite && y.isFinite && (0.03...0.97).contains(x) && (0.03...0.97).contains(y)
     }
 
     private func sanitizeAndSyncJarRecords() {
         var didMutate = false
         let currentRecords = monthRecords
 
-        // 1. Repair any previously glitched out-of-bounds StickerJarRecord coordinates
+        // 1. Repair any out-of-bounds StickerJarRecord coordinates
         for (idx, record) in currentRecords.enumerated() {
             if !Self.isValidNormalizedPosition(x: record.normalizedX, y: record.normalizedY) {
                 let fallback = Self.defaultInteriorPlacement(for: idx)
-                let clampedX = record.normalizedX.isFinite ? min(max(record.normalizedX, 0.22), 0.78) : fallback.x
-                let repairedX = (record.normalizedX < 0.05 || record.normalizedX > 0.95) ? fallback.x : clampedX
-                let repairedY = (record.normalizedY >= 0.14 && record.normalizedY <= 0.86)
+                let clampedX = record.normalizedX.isFinite ? min(max(record.normalizedX, 0.10), 0.90) : fallback.x
+                let repairedX = (record.normalizedX < 0.01 || record.normalizedX > 0.99) ? fallback.x : clampedX
+                let repairedY = (record.normalizedY >= 0.03 && record.normalizedY <= 0.97)
                     ? record.normalizedY
                     : fallback.y
-                record.normalizedX = min(max(repairedX, 0.18), 0.82)
-                record.normalizedY = min(max(repairedY, 0.14), 0.86)
+                record.normalizedX = min(max(repairedX, 0.04), 0.96)
+                record.normalizedY = min(max(repairedY, 0.04), 0.96)
                 if !record.rotationRadians.isFinite {
                     record.rotationRadians = fallback.rotation
                 }
@@ -1452,57 +1665,253 @@ struct StickerJarView: View {
     }
 
     private var jarItems: [JarPiece] {
-        entries.enumerated().map { index, entry in
-            let existing = records.first { $0.entryId == entry.id && $0.monthKey == monthKey }
+        activeMonthRecords.enumerated().map { index, record in
             let validCoord: (Double, Double)? = {
-                guard let ex = existing,
-                      Self.isValidNormalizedPosition(x: ex.normalizedX, y: ex.normalizedY) else {
+                guard Self.isValidNormalizedPosition(x: record.normalizedX, y: record.normalizedY) else {
                     return nil
                 }
-                return (ex.normalizedX, ex.normalizedY)
+                return (record.normalizedX, record.normalizedY)
             }()
             let fallback = Self.defaultInteriorPlacement(for: index)
             return JarPiece(
-                id: entry.id.uuidString,
-                stickerID: entry.moodStickerId,
+                id: record.id.uuidString,
+                stickerID: record.stickerId,
                 x: validCoord?.0 ?? fallback.x,
                 y: validCoord?.1 ?? fallback.y,
-                rotation: existing?.rotationRadians
+                rotation: record.rotationRadians
             )
         }
     }
 
     private func save(_ pieces: [JarPiece]) {
         guard !pieces.isEmpty else { return }
+        var didChange = false
         for (idx, piece) in pieces.enumerated() {
             guard let uuid = UUID(uuidString: piece.id) else { continue }
             let fallback = Self.defaultInteriorPlacement(for: idx)
             let safeX: Double = {
                 guard let x = piece.x, x.isFinite else { return fallback.x }
-                return min(max(x, 0.18), 0.82)
+                return min(max(x, 0.03), 0.97)
             }()
             let safeY: Double = {
                 guard let y = piece.y, y.isFinite else { return fallback.y }
-                return min(max(y, 0.14), 0.86)
+                return min(max(y, 0.03), 0.97)
             }()
             let safeRot: Double = {
                 guard let r = piece.rotation, r.isFinite else { return 0 }
                 return r
             }()
-            if let record = records.first(where: { $0.entryId == uuid && $0.monthKey == monthKey }) {
-                record.stickerId = piece.stickerID
-                record.normalizedX = safeX
-                record.normalizedY = safeY
-                record.rotationRadians = safeRot
-            } else {
-                let record = StickerJarRecord(monthKey: monthKey, entryId: uuid, stickerId: piece.stickerID)
-                record.normalizedX = safeX
-                record.normalizedY = safeY
-                record.rotationRadians = safeRot
-                context.insert(record)
+            if let record = records.first(where: { ($0.id == uuid || $0.entryId == uuid) && $0.monthKey == monthKey }) {
+                let moved = abs(record.normalizedX - safeX) > 0.008
+                    || abs(record.normalizedY - safeY) > 0.008
+                    || abs(record.rotationRadians - safeRot) > 0.03
+                    || record.stickerId != piece.stickerID
+                if moved {
+                    record.stickerId = piece.stickerID
+                    record.normalizedX = safeX
+                    record.normalizedY = safeY
+                    record.rotationRadians = safeRot
+                    didChange = true
+                }
             }
         }
-        try? context.save()
+        if didChange {
+            try? context.save()
+        }
+    }
+}
+
+// MARK: - Mason Jar Curved Glass Cavity Geometry
+
+private enum JarCavityGeometry {
+    static let minU: CGFloat = 0.098
+    static let maxU: CGFloat = 0.886
+    static let centerU: CGFloat = 0.492
+    /// Top-down normalized vertical bounds of the clear glass physics cavity inside `obj_mood_jar.png` (333x512).
+    static let topV: CGFloat = 0.282
+    static let bottomV: CGFloat = 0.920
+
+    /// Visual clip contour aligned to the middle of the outer glass rim stroke so sticker white borders never get clipped.
+    static let visualClipUVTop: [(u: CGFloat, v: CGFloat)] = [
+        (0.150, 0.270),
+        (0.320, 0.266),
+        (0.492, 0.266),
+        (0.664, 0.266),
+        (0.834, 0.270),
+        (0.874, 0.290),
+        (0.900, 0.326),
+        (0.914, 0.372),
+        (0.918, 0.420),
+        (0.918, 0.808),
+        (0.912, 0.840),
+        (0.896, 0.872),
+        (0.870, 0.900),
+        (0.826, 0.922),
+        (0.754, 0.935),
+        (0.630, 0.940),
+        (0.492, 0.942),
+        (0.354, 0.940),
+        (0.230, 0.935),
+        (0.158, 0.922),
+        (0.114, 0.900),
+        (0.088, 0.872),
+        (0.072, 0.840),
+        (0.066, 0.808),
+        (0.066, 0.420),
+        (0.070, 0.372),
+        (0.084, 0.326),
+        (0.110, 0.290)
+    ]
+
+    /// Physics inner glass wall contour inset cleanly inside the inner glass rim.
+    static let physicsWallUVTop: [(u: CGFloat, v: CGFloat)] = [
+        // Underside of lid & twine collar
+        (0.176, 0.285),
+        (0.325, 0.282),
+        (0.492, 0.282),
+        (0.659, 0.282),
+        (0.808, 0.285),
+        // Right curved glass shoulder
+        (0.844, 0.302),
+        (0.869, 0.335),
+        (0.882, 0.378),
+        (0.886, 0.424),
+        // Right vertical glass belly
+        (0.886, 0.800),
+        // Bottom-right curved glass base corner
+        (0.880, 0.831),
+        (0.865, 0.860),
+        (0.840, 0.886),
+        (0.798, 0.905),
+        (0.732, 0.916),
+        // Gently curved clear glass floor
+        (0.620, 0.919),
+        (0.492, 0.920),
+        (0.364, 0.919),
+        // Bottom-left curved glass base corner
+        (0.252, 0.916),
+        (0.186, 0.905),
+        (0.144, 0.886),
+        (0.119, 0.860),
+        (0.104, 0.831),
+        (0.098, 0.800),
+        // Left vertical glass belly
+        (0.098, 0.424),
+        // Left curved glass shoulder
+        (0.102, 0.378),
+        (0.115, 0.335),
+        (0.140, 0.302)
+    ]
+
+    /// Symmetric width profile `(vTop, leftU, rightU)` sorted from top neck to bottom floor.
+    private static let horizontalProfile: [(v: CGFloat, leftU: CGFloat, rightU: CGFloat)] = [
+        (0.282, 0.176, 0.808),
+        (0.302, 0.140, 0.844),
+        (0.335, 0.115, 0.869),
+        (0.378, 0.102, 0.882),
+        (0.424, 0.098, 0.886),
+        (0.800, 0.098, 0.886),
+        (0.831, 0.104, 0.880),
+        (0.860, 0.119, 0.865),
+        (0.886, 0.144, 0.840),
+        (0.905, 0.186, 0.798),
+        (0.916, 0.252, 0.732),
+        (0.920, 0.364, 0.620)
+    ]
+
+    static func swiftUIPath(in rect: CGRect) -> Path {
+        var path = Path()
+        guard let first = visualClipUVTop.first else { return path }
+        path.move(to: CGPoint(x: rect.minX + first.u * rect.width, y: rect.minY + first.v * rect.height))
+        for pt in visualClipUVTop.dropFirst() {
+            path.addLine(to: CGPoint(x: rect.minX + pt.u * rect.width, y: rect.minY + pt.v * rect.height))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    static func spriteKitPath(in size: CGSize) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = physicsWallUVTop.first else { return path }
+        path.move(to: CGPoint(x: first.u * size.width, y: (1.0 - first.v) * size.height))
+        for pt in physicsWallUVTop.dropFirst() {
+            path.addLine(to: CGPoint(x: pt.u * size.width, y: (1.0 - pt.v) * size.height))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    static func cavityBoundsInScene(_ size: CGSize) -> CGRect {
+        let x = minU * size.width
+        let w = (maxU - minU) * size.width
+        let minY = (1.0 - bottomV) * size.height
+        let maxY = (1.0 - topV) * size.height
+        return CGRect(x: x, y: minY, width: max(1, w), height: max(1, maxY - minY))
+    }
+
+    static func horizontalSpanU(atVTop rawV: CGFloat) -> (leftU: CGFloat, rightU: CGFloat) {
+        let v = min(max(rawV, topV), bottomV)
+        guard let first = horizontalProfile.first, let last = horizontalProfile.last else {
+            return (minU, maxU)
+        }
+        if v <= first.v { return (first.leftU, first.rightU) }
+        if v >= last.v { return (last.leftU, last.rightU) }
+        for idx in 0..<(horizontalProfile.count - 1) {
+            let a = horizontalProfile[idx]
+            let b = horizontalProfile[idx + 1]
+            if v >= a.v && v <= b.v {
+                let t = (b.v - a.v) > 0.0001 ? (v - a.v) / (b.v - a.v) : 0
+                return (
+                    a.leftU + (b.leftU - a.leftU) * t,
+                    a.rightU + (b.rightU - a.rightU) * t
+                )
+            }
+        }
+        return (minU, maxU)
+    }
+
+    static func clampScenePoint(_ point: CGPoint, in size: CGSize, margin: CGFloat) -> CGPoint {
+        guard size.width > 10, size.height > 10 else { return point }
+        let minSceneY = (1.0 - bottomV) * size.height + margin
+        let maxSceneY = max(minSceneY, (1.0 - topV) * size.height - margin)
+        let clampedY = min(max(point.y, minSceneY), maxSceneY)
+
+        let vTop = 1.0 - (clampedY / size.height)
+        let span = horizontalSpanU(atVTop: vTop)
+        let minSceneX = span.leftU * size.width + margin
+        let maxSceneX = span.rightU * size.width - margin
+        let clampedX: CGFloat
+        if minSceneX <= maxSceneX {
+            clampedX = min(max(point.x, minSceneX), maxSceneX)
+        } else {
+            clampedX = centerU * size.width
+        }
+        return CGPoint(x: clampedX, y: clampedY)
+    }
+
+    static func scenePoint(fromNormalizedX nx: Double, normalizedY ny: Double, in size: CGSize, margin: CGFloat) -> CGPoint {
+        let box = cavityBoundsInScene(size)
+        let raw = CGPoint(
+            x: box.minX + CGFloat(nx) * box.width,
+            y: box.minY + CGFloat(ny) * box.height
+        )
+        return clampScenePoint(raw, in: size, margin: margin)
+    }
+
+    static func normalizedCoordinates(fromScenePoint point: CGPoint, in size: CGSize) -> (x: Double, y: Double) {
+        let box = cavityBoundsInScene(size)
+        let nx = Double((point.x - box.minX) / max(1, box.width))
+        let ny = Double((point.y - box.minY) / max(1, box.height))
+        return (
+            min(max(nx, 0.03), 0.97),
+            min(max(ny, 0.03), 0.97)
+        )
+    }
+}
+
+private struct JarCavityShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        JarCavityGeometry.swiftUIPath(in: rect)
     }
 }
 
@@ -1514,106 +1923,400 @@ struct JarPiece: Identifiable, Equatable {
     var rotation: Double?
 }
 
+// MARK: - SpriteKit Host View & 60Hz CoreMotion Bridge
+
+final class ShakeCatchingSKView: SKView {
+    weak var jarScene: JarScene?
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            for delay in [0.05, 0.45] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.window != nil else { return }
+                    let current = UIResponder.currentFirstResponder
+                    if current == nil || !(current is UITextInput) {
+                        _ = self.becomeFirstResponder()
+                    }
+                }
+            }
+        }
+    }
+
+    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        super.motionEnded(motion, with: event)
+        if motion == .motionShake {
+            jarScene?.applySimulatedShakeBurst()
+        }
+    }
+}
+
+private extension UIResponder {
+    private static weak var _currentFirstResponder: UIResponder?
+
+    static var currentFirstResponder: UIResponder? {
+        _currentFirstResponder = nil
+        UIApplication.shared.sendAction(#selector(findFirstResponder(_:)), to: nil, from: nil, for: nil)
+        return _currentFirstResponder
+    }
+
+    @objc private func findFirstResponder(_ sender: Any?) {
+        UIResponder._currentFirstResponder = self
+    }
+}
+
 struct JarRepresentable: UIViewRepresentable {
     var items: [JarPiece]
-    var motion: CMMotionManager
-    var isEditorOpen: Bool
-    var allowDeviceTilt: Bool
+    var isSimulationActive: Bool
+    var reduceMotion: Bool
+    var quietMode: Bool
     var onTapEntry: (UUID) -> Void
     var onSettle: ([JarPiece]) -> Void
 
-    func makeUIView(context: Context) -> SKView {
-        let view = SKView()
+    func makeUIView(context: Context) -> ShakeCatchingSKView {
+        let view = ShakeCatchingSKView()
         view.allowsTransparency = true
         view.backgroundColor = .clear
+        view.preferredFramesPerSecond = 120
+        view.ignoresSiblingOrder = true
+
         let scene = JarScene(size: .zero)
         scene.scaleMode = .resizeFill
         scene.backgroundColor = .clear
         scene.physicsWorld.speed = 0
+        scene.reduceMotion = reduceMotion
+        scene.quietMode = quietMode
         scene.onTapEntry = onTapEntry
         scene.onAutoSettle = onSettle
         scene.syncItems(items)
+
         view.presentScene(scene)
-        context.coordinator.scene = scene
+        view.jarScene = scene
+
+        context.coordinator.attach(view: view, scene: scene)
         context.coordinator.onSettle = onSettle
+        context.coordinator.setSimulationActive(isSimulationActive)
         return view
     }
 
-    func updateUIView(_ uiView: SKView, context: Context) {
+    func updateUIView(_ uiView: ShakeCatchingSKView, context: Context) {
         guard let scene = uiView.scene as? JarScene else { return }
-        if isEditorOpen {
-            scene.isPaused = true
-            uiView.isPaused = true
-        } else if !scene.isAutoSettledPaused {
-            scene.isPaused = false
-            uiView.isPaused = false
-        }
+        uiView.jarScene = scene
+        scene.reduceMotion = reduceMotion
+        scene.quietMode = quietMode
         scene.onTapEntry = onTapEntry
         scene.onAutoSettle = onSettle
         scene.syncItems(items)
 
-        if !allowDeviceTilt {
-            motion.stopDeviceMotionUpdates()
-            scene.physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
-        } else if motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive {
-            motion.deviceMotionUpdateInterval = 1.0 / 30
-            motion.startDeviceMotionUpdates(to: .main) { [weak coordinator = context.coordinator] data, _ in
-                guard let gravity = data?.gravity else { return }
-                let target = CGVector(dx: gravity.x * 9.8, dy: gravity.y * 9.8)
-                let prev = coordinator?.lastGravity ?? CGVector(dx: 0, dy: -6.5)
-                let delta = hypot(target.dx - prev.dx, target.dy - prev.dy)
-                if delta > 0.35 {
-                    coordinator?.lastGravity = target
-                    scene.physicsWorld.gravity = target
-                    scene.wakeFromRest(jolt: delta > 1.8)
-                } else if !scene.isAutoSettledPaused {
-                    scene.physicsWorld.gravity = target
-                }
-            }
-        }
-        context.coordinator.scene = scene
+        context.coordinator.attach(view: uiView, scene: scene)
         context.coordinator.onSettle = onSettle
+        context.coordinator.setSimulationActive(isSimulationActive)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    static func dismantleUIView(_ uiView: SKView, coordinator: Coordinator) {
+    static func dismantleUIView(_ uiView: ShakeCatchingSKView, coordinator: Coordinator) {
+        coordinator.teardown()
         guard let settled = coordinator.scene?.settled(), !settled.isEmpty else { return }
         coordinator.onSettle?(settled)
     }
 
+    @MainActor
     final class Coordinator {
+        weak var view: ShakeCatchingSKView?
         var scene: JarScene?
         var onSettle: (([JarPiece]) -> Void)?
-        var lastGravity = CGVector(dx: 0, dy: -6.5)
+
+        private let motionManager = CMMotionManager()
+        private var wantsActive = false
+        private var appIsForeground = true
+        private var lifecycleObservers: [NSObjectProtocol] = []
+
+        init() {
+            let center = NotificationCenter.default
+            lifecycleObservers.append(
+                center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.appIsForeground = false
+                        self?.refreshExecutionState()
+                    }
+                }
+            )
+            lifecycleObservers.append(
+                center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.appIsForeground = true
+                        self?.refreshExecutionState()
+                    }
+                }
+            )
+        }
+
+        func attach(view: ShakeCatchingSKView, scene: JarScene) {
+            self.view = view
+            self.scene = scene
+        }
+
+        func setSimulationActive(_ active: Bool) {
+            wantsActive = active
+            refreshExecutionState()
+        }
+
+        private func refreshExecutionState() {
+            let shouldRun = wantsActive && appIsForeground
+            guard let scene else { return }
+
+            if !shouldRun {
+                stopMotionStream()
+                scene.isPaused = true
+                view?.isPaused = true
+                return
+            }
+
+            scene.isPaused = false
+            view?.isPaused = false
+            scene.resumePhysicsIfReady()
+            startMotionStreamIfAvailable()
+        }
+
+        private func startMotionStreamIfAvailable() {
+            guard motionManager.isDeviceMotionAvailable else { return }
+            guard !motionManager.isDeviceMotionActive else { return }
+
+            motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
+            motionManager.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+                guard let self, let data, let scene = self.scene else { return }
+                let orientation = self.view?.window?.windowScene?.interfaceOrientation ?? .portrait
+                let screenG = Self.mapToScreen(x: data.gravity.x, y: data.gravity.y, orientation: orientation)
+                let screenU = Self.mapToScreen(x: data.userAcceleration.x, y: data.userAcceleration.y, orientation: orientation)
+
+                scene.ingestDeviceMotion(
+                    gravityX: screenG.x,
+                    gravityY: screenG.y,
+                    gravityZ: CGFloat(data.gravity.z),
+                    userAccelX: screenU.x,
+                    userAccelY: screenU.y,
+                    userAccelZ: CGFloat(data.userAcceleration.z),
+                    rotationRateZ: CGFloat(data.rotationRate.z)
+                )
+            }
+        }
+
+        private func stopMotionStream() {
+            if motionManager.isDeviceMotionActive {
+                motionManager.stopDeviceMotionUpdates()
+            }
+        }
+
+        func teardown() {
+            stopMotionStream()
+            for token in lifecycleObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            lifecycleObservers.removeAll()
+        }
+
+        private static func mapToScreen(x hx: Double, y hy: Double, orientation: UIInterfaceOrientation) -> CGPoint {
+            switch orientation {
+            case .portraitUpsideDown:
+                return CGPoint(x: -hx, y: -hy)
+            case .landscapeLeft:
+                return CGPoint(x: hy, y: -hx)
+            case .landscapeRight:
+                return CGPoint(x: -hy, y: hx)
+            case .portrait, .unknown:
+                return CGPoint(x: hx, y: hy)
+            @unknown default:
+                return CGPoint(x: hx, y: hy)
+            }
+        }
     }
 }
 
-final class JarScene: SKScene {
-    var onTapEntry: ((UUID) -> Void)?
-    var onAutoSettle: (([JarPiece]) -> Void)?
-    private(set) var isAutoSettledPaused = false
+// MARK: - Die-Cut Sticker Alpha Silhouette Convex Hull Cache
 
-    private var pendingItems: [JarPiece] = []
-    private var spawnedSignature: String = ""
-    private var settledDuration: TimeInterval = 0
-    private var lastFrameTimestamp: TimeInterval = 0
-
-    private var currentSpriteSide: CGFloat {
-        min(58, max(40, size.width * 0.225))
+private enum StickerHullCache {
+    struct Entry {
+        let aspect: CGFloat
+        /// Strictly convex counter-clockwise vertices in normalized `[-0.5...0.5, -0.5...0.5]` sprite space (`<= 8` verts).
+        let normalizedVertices: [CGPoint]
     }
 
-    private var stickerRadius: CGFloat {
-        currentSpriteSide * 0.465
+    private static var cache: [String: Entry] = [:]
+    private static let lock = NSLock()
+
+    static func entry(for stickerID: String, image: UIImage?) -> Entry {
+        lock.lock()
+        if let hit = cache[stickerID] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let computed = computeEntry(from: image)
+        lock.lock()
+        cache[stickerID] = computed
+        lock.unlock()
+        return computed
+    }
+
+    private static func computeEntry(from image: UIImage?) -> Entry {
+        guard let cgImage = image?.cgImage, cgImage.width > 4, cgImage.height > 4 else {
+            return Entry(aspect: 1.0, normalizedVertices: [])
+        }
+        let rawAspect = CGFloat(cgImage.width) / CGFloat(cgImage.height)
+        let clampedAspect = min(max(rawAspect, 0.62), 1.60)
+
+        let grid = 32
+        var pixels = [UInt8](repeating: 0, count: grid * grid * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: grid,
+            height: grid,
+            bitsPerComponent: 8,
+            bytesPerRow: grid * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return Entry(aspect: clampedAspect, normalizedVertices: [])
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: grid, height: grid))
+
+        var points: [CGPoint] = []
+        points.reserveCapacity(256)
+        let insetScale: CGFloat = 0.98
+
+        for row in 0..<grid {
+            for col in 0..<grid {
+                let alpha = pixels[(row * grid + col) * 4 + 3]
+                if alpha > 52 {
+                    let nx = ((CGFloat(col) + 0.5) / CGFloat(grid) - 0.5) * insetScale
+                    let ny = (0.5 - (CGFloat(row) + 0.5) / CGFloat(grid)) * insetScale
+                    points.append(CGPoint(x: nx, y: ny))
+                }
+            }
+        }
+
+        guard points.count >= 6 else {
+            return Entry(aspect: clampedAspect, normalizedVertices: [])
+        }
+
+        points.sort { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
+
+        func cross(_ o: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+        }
+
+        var lower: [CGPoint] = []
+        for p in points {
+            while lower.count >= 2 && cross(lower[lower.count - 2], lower[lower.count - 1], p) <= 0 {
+                lower.removeLast()
+            }
+            lower.append(p)
+        }
+
+        var upper: [CGPoint] = []
+        for p in points.reversed() {
+            while upper.count >= 2 && cross(upper[upper.count - 2], upper[upper.count - 1], p) <= 0 {
+                upper.removeLast()
+            }
+            upper.append(p)
+        }
+
+        lower.removeLast()
+        upper.removeLast()
+        var hull = lower + upper
+
+        // Simplify strictly convex CCW polygon down to <= 8 vertices (Box2D optimal limit) via Visvalingam-Whyatt
+        while hull.count > 8 {
+            var smallestIndex = 0
+            var smallestArea = CGFloat.greatestFiniteMagnitude
+            let count = hull.count
+            for i in 0..<count {
+                let prev = hull[(i - 1 + count) % count]
+                let curr = hull[i]
+                let next = hull[(i + 1) % count]
+                let area = abs(cross(prev, curr, next))
+                if area < smallestArea {
+                    smallestArea = area
+                    smallestIndex = i
+                }
+            }
+            hull.remove(at: smallestIndex)
+        }
+
+        return Entry(aspect: clampedAspect, normalizedVertices: hull.count >= 4 ? hull : [])
+    }
+}
+
+// MARK: - JarScene (Multi-Directional Gravity, Inertial Shake, Swirl & Tactile Collisions)
+
+final class JarScene: SKScene, SKPhysicsContactDelegate {
+    private enum PhysicsCategory {
+        static let wall: UInt32 = 1 << 0
+        static let sticker: UInt32 = 1 << 1
+    }
+
+    private static let shadowNodeName = "__peel_sticker_shadow"
+    private static let baseGravityMagnitude: CGFloat = 17.5
+    private static let maxLinearSpeed: CGFloat = 1850
+    private static let maxAngularSpeed: CGFloat = 18.0
+
+    var onTapEntry: ((UUID) -> Void)?
+    var onAutoSettle: (([JarPiece]) -> Void)?
+    var reduceMotion: Bool = false
+    var quietMode: Bool = false
+
+    private var pendingItems: [JarPiece] = []
+    private var stickerNodesByID: [String: SKSpriteNode] = [:]
+    private var stickerIDByNodeID: [String: String] = [:]
+    private var orderedIDs: [String] = []
+    private var hasPerformedInitialSpawn = false
+
+    private var settledDuration: TimeInterval = 0
+    private var hasSavedCurrentRest = false
+    private var lastFrameTimestamp: TimeInterval = 0
+    private var sceneStartTime: TimeInterval = 0
+    private var lastHapticTime: TimeInterval = 0
+
+    // Live 3D motion state in screen coordinates
+    private var gravityUnit = CGVector(dx: 0, dy: -1)
+    private var gravityZ: CGFloat = 0
+    private var smoothedShake = CGVector.zero
+    private var latestUserAccelZ: CGFloat = 0
+    private var currentRotationRateZ: CGFloat = 0
+    private var previousRotationRateZ: CGFloat = 0
+    private var smoothedAngularAccelZ: CGFloat = 0
+
+    // Direct touch drag / flick / tap interaction
+    private weak var activeTouch: UITouch?
+    private weak var grabbedNode: SKSpriteNode?
+    private var touchStartPoint: CGPoint = .zero
+    private var touchLastPoint: CGPoint = .zero
+    private var touchLastTimestamp: TimeInterval = 0
+    private var touchVelocity: CGVector = .zero
+    private var touchDidDrag = false
+
+    private var nominalStickerSide: CGFloat {
+        min(56, max(38, size.width * 0.180))
+    }
+
+    private var safetyMargin: CGFloat {
+        nominalStickerSide * 0.43
     }
 
     private var hasValidJarBounds: Bool {
-        size.width > 80 && size.height > 80
+        size.width > 90 && size.height > 120
     }
 
     override func didMove(to view: SKView) {
         super.didMove(to: view)
-        physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
+        physicsWorld.contactDelegate = self
+        physicsWorld.gravity = CGVector(dx: 0, dy: -Self.baseGravityMagnitude)
+        sceneStartTime = CACurrentMediaTime()
         if !hasValidJarBounds {
             physicsWorld.speed = 0
         }
@@ -1626,203 +2329,666 @@ final class JarScene: SKScene {
             return
         }
 
-        // 1. Rebuild floor & side walls FIRST before any physics step can run
         rebuildWalls()
 
-        // 2. Spawn deferred stickers now that real bounds (> 80x80) are observed, or clamp existing ones
-        if spawnedSignature.isEmpty, !pendingItems.isEmpty {
-            spawnAndEnablePhysics(pendingItems)
-        } else if !children.isEmpty {
-            clampExistingNodesInsideJar()
-            wakeFromRest(jolt: false)
+        if !hasPerformedInitialSpawn, !pendingItems.isEmpty {
+            reconcileNodes(with: pendingItems, forceFullRebuild: true)
+        } else if !stickerNodesByID.isEmpty {
+            let sizeDelta = hypot(size.width - oldSize.width, size.height - oldSize.height)
+            if sizeDelta > 18 {
+                refreshNodeSizesForCurrentBounds()
+            }
+            clampAllNodesInsideCavity()
+            wakeAllBodies()
+        }
+        resumePhysicsIfReady()
+    }
+
+    func resumePhysicsIfReady() {
+        guard hasValidJarBounds else { return }
+        if physicsBody == nil {
+            rebuildWalls()
+        }
+        physicsWorld.speed = 1.0
+    }
+
+    // MARK: - 60Hz CoreMotion Ingestion
+
+    func ingestDeviceMotion(
+        gravityX: CGFloat,
+        gravityY: CGFloat,
+        gravityZ gz: CGFloat,
+        userAccelX: CGFloat,
+        userAccelY: CGFloat,
+        userAccelZ uz: CGFloat,
+        rotationRateZ rotZ: CGFloat
+    ) {
+        guard hasValidJarBounds else { return }
+
+        let prevGX = gravityUnit.dx
+        let prevGY = gravityUnit.dy
+        gravityUnit = CGVector(dx: gravityX, dy: gravityY)
+        gravityZ = min(max(gz, -1.0), 1.0)
+
+        // Deadzone tiny MEMS accelerometer white noise (< 0.022 G) while keeping immediate response to real motion
+        let rawMag = hypot(userAccelX, userAccelY)
+        let targetShake: CGVector
+        if rawMag > 0.022 {
+            let cleanScale = (rawMag - 0.022) / rawMag
+            let cleanX = userAccelX * cleanScale
+            let cleanY = userAccelY * cleanScale
+            let gain: CGFloat = reduceMotion ? 26.0 : 54.0
+            let highGBoost: CGFloat = 1.0 + min(0.90, max(0, rawMag - 0.40) * 0.75)
+            targetShake = CGVector(dx: cleanX * gain * highGBoost, dy: cleanY * gain * highGBoost)
+        } else {
+            targetShake = .zero
+        }
+
+        // Fast low-latency blend so crisp wrist snaps transmit instantly without single-sample spikes
+        smoothedShake = CGVector(
+            dx: smoothedShake.dx * 0.30 + targetShake.dx * 0.70,
+            dy: smoothedShake.dy * 0.30 + targetShake.dy * 0.70
+        )
+        latestUserAccelZ = abs(uz) > 0.04 ? uz : 0
+        currentRotationRateZ = abs(rotZ) > 0.05 ? rotZ : 0
+
+        physicsWorld.gravity = CGVector(
+            dx: gravityUnit.dx * Self.baseGravityMagnitude + smoothedShake.dx,
+            dy: gravityUnit.dy * Self.baseGravityMagnitude + smoothedShake.dy
+        )
+
+        let tiltShift = hypot(gravityUnit.dx - prevGX, gravityUnit.dy - prevGY)
+        if tiltShift > 0.010 || rawMag > 0.032 || abs(uz) > 0.25 || abs(rotZ) > 0.22 {
+            wakeAllBodies()
         }
     }
+
+    /// Used by hardware/Simulator `.motionShake` when CoreMotion sensors are unavailable or via shake gesture.
+    func applySimulatedShakeBurst() {
+        guard hasValidJarBounds else { return }
+        resumePhysicsIfReady()
+        wakeAllBodies()
+
+        let pulses: [(delay: TimeInterval, vec: CGVector, spin: CGFloat)] = [
+            (0.00, CGVector(dx: -860, dy: 1420), 10.5),
+            (0.10, CGVector(dx: 940, dy: 1360), -11.5),
+            (0.20, CGVector(dx: -580, dy: 980), 8.5)
+        ]
+
+        for (stepIdx, pulse) in pulses.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + pulse.delay) { [weak self] in
+                guard let self, self.hasValidJarBounds else { return }
+                self.wakeAllBodies()
+                for (nodeIdx, id) in self.orderedIDs.enumerated() {
+                    guard let node = self.stickerNodesByID[id], let body = node.physicsBody else { continue }
+                    let phase = CGFloat((nodeIdx + stepIdx) % 3 - 1) * 145
+                    let jitterY = CGFloat((nodeIdx * 37) % 160) - 60
+                    body.velocity = CGVector(
+                        dx: min(max(body.velocity.dx * 0.45 + pulse.vec.dx + phase, -Self.maxLinearSpeed), Self.maxLinearSpeed),
+                        dy: min(max(body.velocity.dy * 0.45 + pulse.vec.dy + jitterY, -Self.maxLinearSpeed), Self.maxLinearSpeed)
+                    )
+                    let spinSign: CGFloat = (nodeIdx.isMultiple(of: 2) ? 1.0 : -0.85)
+                    body.angularVelocity = min(max(body.angularVelocity + pulse.spin * spinSign, -Self.maxAngularSpeed), Self.maxAngularSpeed)
+                }
+                PeelHaptics.soft(intensity: stepIdx == 0 ? 0.80 : 0.55, quietMode: self.quietMode)
+            }
+        }
+    }
+
+    // MARK: - Per-Frame Physics Solver (Swirl, 3D Glass Friction, Shadow Parallax & Settle Detection)
 
     override func update(_ currentTime: TimeInterval) {
         super.update(currentTime)
         guard hasValidJarBounds, physicsWorld.speed > 0 else { return }
-        let dt = lastFrameTimestamp > 0 ? min(0.1, max(0, currentTime - lastFrameTimestamp)) : 0
+
+        let dt = lastFrameTimestamp > 0 ? min(1.0 / 20.0, max(0, currentTime - lastFrameTimestamp)) : (1.0 / 60.0)
         lastFrameTimestamp = currentTime
 
-        let bodies = children.compactMap(\.physicsBody)
-        guard !bodies.isEmpty else { return }
-        let allQuiet = bodies.allSatisfy { body in
-            hypot(body.velocity.dx, body.velocity.dy) < 8.5 && abs(body.angularVelocity) < 0.35
+        // Maintain live composite gravity + decaying shake impulse between sensor samples
+        smoothedShake.dx *= 0.88
+        smoothedShake.dy *= 0.88
+        latestUserAccelZ *= 0.82
+        physicsWorld.gravity = CGVector(
+            dx: gravityUnit.dx * Self.baseGravityMagnitude + smoothedShake.dx,
+            dy: gravityUnit.dy * Self.baseGravityMagnitude + smoothedShake.dy
+        )
+
+        // Angular acceleration around Z axis for realistic jar swirling (Euler + centrifugal forces)
+        let rawAlphaZ = dt > 0.0001 ? (currentRotationRateZ - previousRotationRateZ) / CGFloat(dt) : 0
+        previousRotationRateZ = currentRotationRateZ
+        let clampedAlphaZ = min(max(rawAlphaZ, -55), 55)
+        smoothedAngularAccelZ = smoothedAngularAccelZ * 0.55 + clampedAlphaZ * 0.45
+
+        // 3D normal-force sliding damping when phone lies flat (|gz| -> 1) vs free air fall when upright (|gz| -> 0)
+        let flatFactor = gravityZ * gravityZ
+        let targetLinearDamping: CGFloat = 0.13 + flatFactor * 1.55
+        let targetAngularDamping: CGFloat = 0.16 + flatFactor * 1.15
+
+        // Gravity-aligned subtle contact shadow offset in scene coordinates
+        let inPlaneMag = hypot(gravityUnit.dx, gravityUnit.dy)
+        let shadowSceneX = inPlaneMag > 0.12 ? gravityUnit.dx * 3.2 : 0.7
+        let shadowSceneY = inPlaneMag > 0.12 ? gravityUnit.dy * 3.2 : -1.5
+
+        let cavityCenter = CGPoint(x: JarCavityGeometry.centerU * size.width, y: size.height * 0.42)
+        let shakeSpeedMag = hypot(smoothedShake.dx, smoothedShake.dy)
+        let zRattleMag = abs(latestUserAccelZ)
+        let omegaZ = currentRotationRateZ
+        let alphaZ = smoothedAngularAccelZ
+
+        // Drive finger-dragged sticker smoothly via physics velocity so it collides naturally with neighbors
+        if touchDidDrag, let grabbed = grabbedNode, let body = grabbed.physicsBody {
+            let clampedTarget = JarCavityGeometry.clampScenePoint(touchLastPoint, in: size, margin: safetyMargin * 0.88)
+            let dx = clampedTarget.x - grabbed.position.x
+            let dy = clampedTarget.y - grabbed.position.y
+            body.isResting = false
+            body.velocity = CGVector(
+                dx: min(max(dx * 20.0, -1550), 1550),
+                dy: min(max(dy * 20.0, -1550), 1550)
+            )
         }
-        if allQuiet {
+
+        var allQuiet = !orderedIDs.isEmpty
+        let fDt = CGFloat(dt)
+
+        for (index, id) in orderedIDs.enumerated() {
+            guard let node = stickerNodesByID[id], let body = node.physicsBody else { continue }
+
+            body.linearDamping = targetLinearDamping
+            body.angularDamping = targetAngularDamping
+
+            // 1. Rotational swirl forces (Euler tangential + outward centrifugal) when twisting phone
+            if abs(omegaZ) > 0.18 || abs(alphaZ) > 1.2 {
+                let rx = node.position.x - cavityCenter.x
+                let ry = node.position.y - cavityCenter.y
+                let swirlScale: CGFloat = reduceMotion ? 0.45 : 0.85
+                let axEuler = alphaZ * ry * swirlScale
+                let ayEuler = -alphaZ * rx * swirlScale
+                let centScale: CGFloat = reduceMotion ? 0.35 : 0.65
+                let axCent = omegaZ * omegaZ * rx * centScale
+                let ayCent = omegaZ * omegaZ * ry * centScale
+
+                body.velocity.dx += (axEuler + axCent) * fDt
+                body.velocity.dy += (ayEuler + ayCent) * fDt
+                body.angularVelocity -= alphaZ * 0.16 * fDt
+            }
+
+            // 2. Per-piece organic scatter & spin during vigorous shakes (including Z-axis perpendicular shakes)
+            if (shakeSpeedMag > 16.0 || zRattleMag > 0.35), node !== grabbedNode {
+                let seedAngle = CGFloat(index) * 2.39996 + CGFloat(currentTime * 19.0)
+                let scatterStrength = (shakeSpeedMag * 3.2 + zRattleMag * 320.0) * (reduceMotion ? 0.4 : 1.0)
+                body.velocity.dx += cos(seedAngle) * scatterStrength * fDt
+                body.velocity.dy += sin(seedAngle * 1.13) * scatterStrength * fDt
+                body.angularVelocity += sin(seedAngle * 0.77) * (scatterStrength * 0.014) * fDt
+            }
+
+            // 3. Clamp extreme velocities & rescue only if a body ever escaped outer cavity bounds
+            let speed = hypot(body.velocity.dx, body.velocity.dy)
+            if speed > Self.maxLinearSpeed {
+                let scale = Self.maxLinearSpeed / speed
+                body.velocity.dx *= scale
+                body.velocity.dy *= scale
+            }
+            if abs(body.angularVelocity) > Self.maxAngularSpeed {
+                body.angularVelocity = body.angularVelocity > 0 ? Self.maxAngularSpeed : -Self.maxAngularSpeed
+            }
+
+            let outerBounds = JarCavityGeometry.cavityBoundsInScene(size).insetBy(dx: 6, dy: 6)
+            if !outerBounds.contains(node.position) {
+                node.position = JarCavityGeometry.clampScenePoint(node.position, in: size, margin: safetyMargin * 0.72)
+            }
+
+            // 4. Update child contact shadow in rotated local sprite space
+            if let shadow = node.childNode(withName: Self.shadowNodeName) {
+                let cosR = cos(node.zRotation)
+                let sinR = sin(node.zRotation)
+                shadow.position = CGPoint(
+                    x: shadowSceneX * cosR + shadowSceneY * sinR,
+                    y: -shadowSceneX * sinR + shadowSceneY * cosR
+                )
+            }
+
+            if hypot(body.velocity.dx, body.velocity.dy) >= 6.0 || abs(body.angularVelocity) >= 0.25 {
+                allQuiet = false
+            }
+        }
+
+        // Persist settled coordinates once per rest cycle without freezing SKView so live micro-tilts remain instant
+        if allQuiet && !touchDidDrag && shakeSpeedMag < 2.0 {
             settledDuration += dt
-            if settledDuration >= 0.80 {
-                settledDuration = 0
-                isAutoSettledPaused = true
+            if settledDuration >= 0.75 && !hasSavedCurrentRest {
+                hasSavedCurrentRest = true
                 onAutoSettle?(settled())
-                isPaused = true
-                view?.isPaused = true
             }
         } else {
             settledDuration = 0
-        }
-    }
-
-    func wakeFromRest(jolt: Bool) {
-        settledDuration = 0
-        lastFrameTimestamp = 0
-        isAutoSettledPaused = false
-        isPaused = false
-        view?.isPaused = false
-        if hasValidJarBounds {
-            physicsWorld.speed = 1
-        }
-        if jolt {
-            for node in children {
-                node.physicsBody?.applyImpulse(CGVector(
-                    dx: CGFloat.random(in: -3.5...3.5),
-                    dy: CGFloat.random(in: 1.5...5.5)
-                ))
+            if !allQuiet {
+                hasSavedCurrentRest = false
             }
         }
     }
+
+    private func wakeAllBodies() {
+        settledDuration = 0
+        hasSavedCurrentRest = false
+        for node in stickerNodesByID.values {
+            node.physicsBody?.isResting = false
+        }
+    }
+
+    // MARK: - Tactile Collision Haptics
+
+    nonisolated func didBegin(_ contact: SKPhysicsContact) {
+        let impulse = contact.collisionImpulse
+        guard impulse > 0.01 else { return }
+        let massA = contact.bodyA.mass
+        let massB = contact.bodyB.mass
+        let hitWall = (contact.bodyA.categoryBitMask == PhysicsCategory.wall)
+            || (contact.bodyB.categoryBitMask == PhysicsCategory.wall)
+
+        let refMass: CGFloat
+        if massA > 0 && massB > 0 {
+            refMass = min(massA, massB)
+        } else {
+            refMass = max(0.02, max(massA, massB))
+        }
+        let deltaV = impulse / max(0.015, refMass)
+
+        MainActor.assumeIsolated {
+            self.emitCollisionHaptic(deltaV: deltaV, hitWall: hitWall)
+        }
+    }
+
+    private func emitCollisionHaptic(deltaV: CGFloat, hitWall: Bool) {
+        guard !quietMode else { return }
+        let now = CACurrentMediaTime()
+        // Suppress haptics during initial layout settle right when sheet opens
+        guard now - sceneStartTime > 0.38 else { return }
+
+        let threshold: CGFloat = hitWall ? 1.65 : 2.10
+        guard deltaV >= threshold else { return }
+
+        let minInterval: TimeInterval = deltaV > 4.5 ? 0.055 : 0.085
+        guard now - lastHapticTime >= minInterval else { return }
+        lastHapticTime = now
+
+        if hitWall && deltaV > 4.8 {
+            PeelHaptics.ratchetTick(quietMode: quietMode)
+        } else {
+            let normalized = min(0.92, max(0.22, (deltaV - threshold) / 5.2 + 0.22))
+            PeelHaptics.soft(intensity: normalized, quietMode: quietMode)
+        }
+    }
+
+    // MARK: - Direct Finger Tap, Stir & Flick
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        wakeFromRest(jolt: false)
         guard let touch = touches.first else { return }
-        let location = touch.location(in: self)
-        for node in nodes(at: location) {
-            if let name = node.name,
-               let idString = name.split(separator: "|", maxSplits: 1).first,
-               let uuid = UUID(uuidString: String(idString)) {
-                node.physicsBody?.applyImpulse(CGVector(dx: CGFloat.random(in: -2.0...2.0), dy: 4.0))
-                onTapEntry?(uuid)
-                return
-            }
-        }
-        wakeFromRest(jolt: true)
+        resumePhysicsIfReady()
+        wakeAllBodies()
+
+        let loc = touch.location(in: self)
+        activeTouch = touch
+        touchStartPoint = loc
+        touchLastPoint = loc
+        touchLastTimestamp = touch.timestamp
+        touchVelocity = .zero
+        touchDidDrag = false
+        grabbedNode = topStickerNode(at: loc)
     }
 
-    private var wallInteriorRect: CGRect {
-        let insetX = max(8, size.width * 0.045)
-        let bottomInset = max(14, size.height * 0.06)
-        let topInset: CGFloat = 10
-        return CGRect(
-            x: insetX,
-            y: bottomInset,
-            width: max(56, size.width - insetX * 2),
-            height: max(56, size.height - bottomInset - topInset)
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let loc = touch.location(in: self)
+        let dt = max(1.0 / 240.0, touch.timestamp - touchLastTimestamp)
+
+        let instVX = (loc.x - touchLastPoint.x) / CGFloat(dt)
+        let instVY = (loc.y - touchLastPoint.y) / CGFloat(dt)
+        touchVelocity = CGVector(
+            dx: touchVelocity.dx * 0.35 + instVX * 0.65,
+            dy: touchVelocity.dy * 0.35 + instVY * 0.65
         )
+        touchLastPoint = loc
+        touchLastTimestamp = touch.timestamp
+
+        if !touchDidDrag && hypot(loc.x - touchStartPoint.x, loc.y - touchStartPoint.y) > 9.0 {
+            touchDidDrag = true
+            PeelHaptics.selection(quietMode: quietMode)
+        }
+
+        guard touchDidDrag else { return }
+        wakeAllBodies()
+
+        // If dragging across open space without holding a single sticker, stir stickers brushed by the finger
+        if grabbedNode == nil {
+            let brushRadius = nominalStickerSide * 0.78
+            for node in stickerNodesByID.values {
+                let dist = hypot(node.position.x - loc.x, node.position.y - loc.y)
+                if dist < brushRadius, let body = node.physicsBody {
+                    body.isResting = false
+                    let falloff = max(0.25, 1.0 - dist / brushRadius)
+                    body.velocity = CGVector(
+                        dx: min(max(body.velocity.dx * 0.55 + touchVelocity.dx * 0.48 * falloff, -1450), 1450),
+                        dy: min(max(body.velocity.dy * 0.55 + touchVelocity.dy * 0.48 * falloff, -1450), 1450)
+                    )
+                }
+            }
+        }
     }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let endLoc = touch.location(in: self)
+
+        if !touchDidDrag {
+            if let tapped = grabbedNode ?? topStickerNode(at: endLoc),
+               let idStr = tapped.userData?["recordID"] as? String,
+               let uuid = UUID(uuidString: idStr) {
+                if let body = tapped.physicsBody {
+                    body.isResting = false
+                    let upX = -gravityUnit.dx * 260 + CGFloat.random(in: -95...95)
+                    let upY = -gravityUnit.dy * 260 + 120
+                    body.velocity.dx += upX
+                    body.velocity.dy += upY
+                    body.angularVelocity += CGFloat.random(in: -4.2...4.2)
+                }
+                onTapEntry?(uuid)
+            } else {
+                applyGlassTapRipple(at: endLoc)
+            }
+        } else if let grabbed = grabbedNode, let body = grabbed.physicsBody {
+            body.isResting = false
+            body.velocity = CGVector(
+                dx: min(max(touchVelocity.dx * 0.85, -1650), 1650),
+                dy: min(max(touchVelocity.dy * 0.85, -1650), 1650)
+            )
+            body.angularVelocity += min(max(-touchVelocity.dx * 0.008, -12), 12)
+        }
+
+        clearTouchTracking()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearTouchTracking()
+    }
+
+    private func clearTouchTracking() {
+        activeTouch = nil
+        grabbedNode = nil
+        touchDidDrag = false
+        touchVelocity = .zero
+    }
+
+    private func topStickerNode(at location: CGPoint) -> SKSpriteNode? {
+        for node in nodes(at: location) {
+            if let sprite = node as? SKSpriteNode, sprite.userData?["recordID"] != nil {
+                return sprite
+            }
+            if let parentSprite = node.parent as? SKSpriteNode, parentSprite.userData?["recordID"] != nil {
+                return parentSprite
+            }
+        }
+        return nil
+    }
+
+    private func applyGlassTapRipple(at tapPoint: CGPoint) {
+        wakeAllBodies()
+        PeelHaptics.soft(intensity: 0.45, quietMode: quietMode)
+        let againstGX = -gravityUnit.dx
+        let againstGY = -gravityUnit.dy
+        for node in stickerNodesByID.values {
+            guard let body = node.physicsBody else { continue }
+            let dx = node.position.x - tapPoint.x
+            let dy = node.position.y - tapPoint.y
+            let dist = max(32, hypot(dx, dy))
+            let strength = min(420, 18000 / dist)
+            body.isResting = false
+            body.velocity.dx += (dx / dist) * strength * 0.55 + againstGX * strength * 0.75 + CGFloat.random(in: -70...70)
+            body.velocity.dy += (dy / dist) * strength * 0.55 + againstGY * strength * 0.90
+            body.angularVelocity += CGFloat.random(in: -5.5...5.5)
+        }
+    }
+
+    // MARK: - Curved Glass Wall & Incremental Sticker Spawning
 
     private func rebuildWalls() {
         guard hasValidJarBounds else { return }
-        let wallBody = SKPhysicsBody(edgeLoopFrom: wallInteriorRect)
-        wallBody.friction = 0.45
-        wallBody.restitution = 0.25
+        let wallBody = SKPhysicsBody(edgeLoopFrom: JarCavityGeometry.spriteKitPath(in: size))
+        wallBody.categoryBitMask = PhysicsCategory.wall
+        wallBody.collisionBitMask = PhysicsCategory.sticker
+        wallBody.contactTestBitMask = PhysicsCategory.sticker
+        wallBody.friction = 0.30
+        wallBody.restitution = 0.28
         physicsBody = wallBody
     }
 
-    private func clampExistingNodesInsideJar() {
-        let rect = wallInteriorRect
-        let minX = rect.minX + stickerRadius + 2
-        let maxX = max(minX, rect.maxX - stickerRadius - 2)
-        let minY = rect.minY + stickerRadius + 2
-        let maxY = max(minY, rect.maxY - stickerRadius - 2)
-
-        for node in children {
-            node.position = CGPoint(
-                x: min(max(node.position.x, minX), maxX),
-                y: min(max(node.position.y, minY), maxY)
-            )
+    private func clampAllNodesInsideCavity() {
+        let margin = safetyMargin * 0.85
+        for node in stickerNodesByID.values {
+            node.position = JarCavityGeometry.clampScenePoint(node.position, in: size, margin: margin)
         }
     }
 
     func syncItems(_ items: [JarPiece]) {
         pendingItems = items
-        let sig = items.map { "\($0.id):\($0.stickerID)" }.joined(separator: ",")
         guard hasValidJarBounds else {
             physicsWorld.speed = 0
             return
         }
-        if sig != spawnedSignature || children.count != items.count {
-            spawnAndEnablePhysics(items)
+        reconcileNodes(with: items, forceFullRebuild: !hasPerformedInitialSpawn)
+    }
+
+    private func reconcileNodes(with items: [JarPiece], forceFullRebuild: Bool) {
+        if forceFullRebuild {
+            physicsWorld.speed = 0
+            removeAllChildren()
+            stickerNodesByID.removeAll()
+            stickerIDByNodeID.removeAll()
+            orderedIDs.removeAll()
+            rebuildWalls()
+
+            for (index, item) in items.enumerated() {
+                let node = buildStickerNode(for: item, index: index, isLiveTopDrop: false)
+                stickerNodesByID[item.id] = node
+                stickerIDByNodeID[item.id] = item.stickerID
+                orderedIDs.append(item.id)
+                addChild(node)
+            }
+
+            hasPerformedInitialSpawn = true
+            sceneStartTime = CACurrentMediaTime()
+            resumePhysicsIfReady()
+            wakeAllBodies()
+            return
+        }
+
+        let incomingIDs = Set(items.map(\.id))
+        var didMutateNodes = false
+
+        // 1. Remove deleted stickers cleanly and let neighbors settle into the space
+        for existingID in Array(stickerNodesByID.keys) where !incomingIDs.contains(existingID) {
+            stickerNodesByID[existingID]?.removeFromParent()
+            stickerNodesByID.removeValue(forKey: existingID)
+            stickerIDByNodeID.removeValue(forKey: existingID)
+            didMutateNodes = true
+        }
+
+        // 2. Update modified sticker artwork or drop newly added stickers from the jar neck
+        var nextOrderedIDs: [String] = []
+        nextOrderedIDs.reserveCapacity(items.count)
+
+        for (index, item) in items.enumerated() {
+            nextOrderedIDs.append(item.id)
+            if let existingNode = stickerNodesByID[item.id] {
+                existingNode.zPosition = CGFloat(index) * 2.0 + 2.0
+                if stickerIDByNodeID[item.id] != item.stickerID {
+                    configureSpriteAppearanceAndBody(node: existingNode, id: item.id, stickerID: item.stickerID)
+                    stickerIDByNodeID[item.id] = item.stickerID
+                    didMutateNodes = true
+                }
+            } else {
+                let droppedNode = buildStickerNode(for: item, index: index, isLiveTopDrop: true)
+                stickerNodesByID[item.id] = droppedNode
+                stickerIDByNodeID[item.id] = item.stickerID
+                addChild(droppedNode)
+                didMutateNodes = true
+            }
+        }
+
+        orderedIDs = nextOrderedIDs
+        if didMutateNodes {
+            resumePhysicsIfReady()
+            wakeAllBodies()
         }
     }
 
-    private func spawnAndEnablePhysics(_ items: [JarPiece]) {
-        physicsWorld.speed = 0
-        removeAllChildren()
-        rebuildWalls()
-        physicsWorld.gravity = CGVector(dx: 0, dy: -6.5)
+    private func refreshNodeSizesForCurrentBounds() {
+        for (index, id) in orderedIDs.enumerated() {
+            guard let node = stickerNodesByID[id], let stickerID = stickerIDByNodeID[id] else { continue }
+            let savedVelocity = node.physicsBody?.velocity ?? .zero
+            let savedAngVel = node.physicsBody?.angularVelocity ?? 0
+            configureSpriteAppearanceAndBody(node: node, id: id, stickerID: stickerID)
+            node.zPosition = CGFloat(index) * 2.0 + 2.0
+            node.physicsBody?.velocity = savedVelocity
+            node.physicsBody?.angularVelocity = savedAngVel
+        }
+    }
 
-        let spriteSide = currentSpriteSide
-        let radius = stickerRadius
-        let rect = wallInteriorRect
-        let minX = rect.minX + radius + 2
-        let maxX = max(minX, rect.maxX - radius - 2)
-        let minY = rect.minY + radius + 2
-        let maxY = max(minY, rect.maxY - radius - 2)
+    private func buildStickerNode(for item: JarPiece, index: Int, isLiveTopDrop: Bool) -> SKSpriteNode {
+        let node = SKSpriteNode()
+        node.zPosition = CGFloat(index) * 2.0 + 2.0
+        configureSpriteAppearanceAndBody(node: node, id: item.id, stickerID: item.stickerID)
 
-        for (index, item) in items.enumerated() {
-            let node: SKSpriteNode
-            if let uiImage = UIImage(named: item.stickerID) {
-                node = SKSpriteNode(texture: SKTexture(image: uiImage))
-                node.size = CGSize(width: spriteSide, height: spriteSide)
-            } else {
-                node = SKSpriteNode(imageNamed: item.stickerID)
-                if node.texture == nil {
-                    node.color = UIColor(named: "accentPolarBlue") ?? .systemTeal
-                    node.size = CGSize(width: spriteSide * 0.9, height: spriteSide * 0.9)
-                } else {
-                    node.size = CGSize(width: spriteSide, height: spriteSide)
-                }
-            }
-
-            node.name = item.id + "|" + item.stickerID
-
-            if let x = item.x, let y = item.y,
-               x.isFinite, y.isFinite,
-               (0.18...0.82).contains(x), (0.14...0.86).contains(y) {
-                let targetX = CGFloat(x) * size.width
-                let targetY = CGFloat(y) * size.height
-                node.position = CGPoint(
-                    x: min(max(targetX, minX), maxX),
-                    y: min(max(targetY, minY), maxY)
-                )
-                node.zRotation = CGFloat(item.rotation ?? 0)
-            } else {
-                let spread = CGFloat((index % 5) - 2) * 18
-                let rawX = size.width * 0.5 + spread
-                let rawY = size.height - CGFloat(46 + (index % 7) * 16)
-                node.position = CGPoint(
-                    x: min(max(rawX, minX), maxX),
-                    y: min(max(rawY, minY), maxY)
-                )
-            }
-
-            let body = SKPhysicsBody(circleOfRadius: radius)
-            body.restitution = 0.30
-            body.friction = 0.44
-            body.linearDamping = 0.18
-            body.allowsRotation = true
-            node.physicsBody = body
-            addChild(node)
+        let margin = max(node.size.width, node.size.height) * 0.44
+        if isLiveTopDrop {
+            let nx = item.x ?? (0.35 + Double(index % 3) * 0.15)
+            let ny = max(0.82, item.y ?? 0.86)
+            node.position = JarCavityGeometry.scenePoint(
+                fromNormalizedX: nx,
+                normalizedY: ny,
+                in: size,
+                margin: margin
+            )
+            node.zRotation = CGFloat(item.rotation ?? Double.random(in: -0.22...0.22))
+            node.physicsBody?.velocity = CGVector(
+                dx: CGFloat.random(in: -45...45),
+                dy: -110
+            )
+            node.physicsBody?.angularVelocity = CGFloat.random(in: -2.2...2.2)
+        } else if let x = item.x, let y = item.y, x.isFinite, y.isFinite {
+            node.position = JarCavityGeometry.scenePoint(
+                fromNormalizedX: x,
+                normalizedY: y,
+                in: size,
+                margin: margin
+            )
+            node.zRotation = CGFloat(item.rotation ?? 0)
+        } else {
+            let col = index % 4
+            let row = (index / 4) % 6
+            let nx = 0.22 + Double(col) * 0.18
+            let ny = 0.10 + Double(row) * 0.13
+            node.position = JarCavityGeometry.scenePoint(
+                fromNormalizedX: nx,
+                normalizedY: ny,
+                in: size,
+                margin: margin
+            )
+            node.zRotation = CGFloat((index % 5) - 2) * 0.10
         }
 
-        spawnedSignature = items.map { "\($0.id):\($0.stickerID)" }.joined(separator: ",")
-        wakeFromRest(jolt: false)
+        return node
+    }
+
+    private func configureSpriteAppearanceAndBody(node: SKSpriteNode, id: String, stickerID: String) {
+        let baseSide = nominalStickerSide
+        let uiImage = UIImage(named: stickerID)
+        let hullEntry = StickerHullCache.entry(for: stickerID, image: uiImage)
+        let sqrtAspect = sqrt(hullEntry.aspect)
+        let targetSize = CGSize(
+            width: baseSide * sqrtAspect,
+            height: baseSide / sqrtAspect
+        )
+
+        if let uiImage {
+            let tex = SKTexture(image: uiImage)
+            node.texture = tex
+            node.color = .clear
+            node.size = targetSize
+        } else {
+            let fallbackTex = SKTexture(imageNamed: stickerID)
+            node.texture = fallbackTex
+            node.color = UIColor(named: "accentPolarBlue") ?? .systemTeal
+            node.size = targetSize
+        }
+
+        node.name = id + "|" + stickerID
+        let data = NSMutableDictionary()
+        data["recordID"] = id
+        data["stickerID"] = stickerID
+        node.userData = data
+
+        // Subtle gravity-aligned die-cut contact shadow child sprite
+        node.childNode(withName: Self.shadowNodeName)?.removeFromParent()
+        if let tex = node.texture {
+            let shadow = SKSpriteNode(texture: tex)
+            shadow.name = Self.shadowNodeName
+            shadow.size = targetSize
+            shadow.color = UIColor(red: 0.18, green: 0.13, blue: 0.10, alpha: 1.0)
+            shadow.colorBlendFactor = 1.0
+            shadow.alpha = 0.15
+            shadow.zPosition = -0.5
+            shadow.position = CGPoint(x: 0.7, y: -2.6)
+            node.addChild(shadow)
+        }
+
+        // Exact convex hull polygon body matching the sticker's die-cut border
+        let body: SKPhysicsBody
+        if hullEntry.normalizedVertices.count >= 4 {
+            let hullPath = CGMutablePath()
+            let first = hullEntry.normalizedVertices[0]
+            hullPath.move(to: CGPoint(x: first.x * targetSize.width, y: first.y * targetSize.height))
+            for v in hullEntry.normalizedVertices.dropFirst() {
+                hullPath.addLine(to: CGPoint(x: v.x * targetSize.width, y: v.y * targetSize.height))
+            }
+            hullPath.closeSubpath()
+            body = SKPhysicsBody(polygonFrom: hullPath)
+        } else {
+            body = SKPhysicsBody(circleOfRadius: min(targetSize.width, targetSize.height) * 0.45)
+        }
+
+        // Deterministic micro-variation per sticker so tokens tumble organically instead of moving in lockstep
+        var hashAcc: UInt64 = 1469598103934665603
+        for byte in id.utf8 {
+            hashAcc ^= UInt64(byte)
+            hashAcc &*= 1099511628211
+        }
+        let unitJitter = CGFloat(hashAcc % 1000) / 1000.0 // 0...1
+
+        body.usesPreciseCollisionDetection = true
+        body.allowsRotation = true
+        body.density = 0.94 + unitJitter * 0.14
+        body.restitution = 0.25 + unitJitter * 0.09
+        body.friction = 0.34 + unitJitter * 0.09
+        body.linearDamping = 0.13
+        body.angularDamping = 0.16
+        body.categoryBitMask = PhysicsCategory.sticker
+        body.collisionBitMask = PhysicsCategory.wall | PhysicsCategory.sticker
+        body.contactTestBitMask = PhysicsCategory.wall | PhysicsCategory.sticker
+        node.physicsBody = body
     }
 
     func settled() -> [JarPiece] {
         guard hasValidJarBounds else { return [] }
-        return children.compactMap { node in
-            guard let name = node.name else { return nil }
-            let parts = name.split(separator: "|", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            let rawX = Double(node.position.x / size.width)
-            let rawY = Double(node.position.y / size.height)
-            guard rawX.isFinite, rawY.isFinite else { return nil }
+        return orderedIDs.compactMap { id in
+            guard let node = stickerNodesByID[id],
+                  let stickerID = stickerIDByNodeID[id] else { return nil }
+            let norm = JarCavityGeometry.normalizedCoordinates(fromScenePoint: node.position, in: size)
+            guard norm.x.isFinite, norm.y.isFinite else { return nil }
             return JarPiece(
-                id: parts[0],
-                stickerID: parts[1],
-                x: min(max(rawX, 0.18), 0.82),
-                y: min(max(rawY, 0.14), 0.86),
+                id: id,
+                stickerID: stickerID,
+                x: norm.x,
+                y: norm.y,
                 rotation: Double(node.zRotation)
             )
         }

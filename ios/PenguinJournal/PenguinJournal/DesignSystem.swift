@@ -66,6 +66,7 @@ enum UIStickerAsset: String, CaseIterable, Identifiable {
         case .navComposePlus: return "写一篇"
         case .navPenguinRoom: return "企鹅屋"
         case .navMoreShelf: return "书架"
+        case .shopStorefront: return "市集"
         case .badgeFishCoin: return "小鱼干"
         case .badgeProCrown: return "PRO"
         case .toolSticker: return "贴纸"
@@ -151,6 +152,7 @@ struct StickerArtwork: View {
                     )
                 }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
         }
         .task(id: remoteSource) {
             downloaded = nil

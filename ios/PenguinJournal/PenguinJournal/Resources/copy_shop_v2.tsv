@@ -1,9 +1,9 @@
 key	en	ja	ko	de	fr	es	zh
-shopv2.stallTitle	Sticker Stall	シール屋台	스티커 가판대	Stickerstand	Étal à stickers	Puesto de pegatinas	贴纸小摊
+shopv2.stallTitle	Market	マルシェ	장터	Markt	Marché	Mercado	市集
 shopv2.tab.stickers	Stickers	シール	스티커	Sticker	Stickers	Pegatinas	贴纸
 shopv2.tab.food	Treats	おやつ	간식	Leckerli	Friandises	Premios	零食
 shopv2.tab.outfits	Outfits	きせかえ	의상	Outfits	Tenues	Ropa	装扮
-shopv2.tab.decor	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
+shopv2.tab.decor	Decor	家具	가구	Möbel	Déco	Muebles	家具
 shopv2.tab.items	Items	アイテム	아이템	Items	Objets	Objetos	道具
 shopv2.tab.gacha	Gacha	ガチャ	가챠	Gacha	Gacha	Gacha	扭蛋
 shopv2.gachaBanner.title	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋
@@ -31,7 +31,7 @@ paywallv2.lifetimeSubtitle	Pay once, yours forever	一度きり、ずっと使�
 paywallv2.ctaTrial	Start 7-Day Free Trial	7日間の無料体験を始める	7일 무료 체험 시작	7-Tage-Test starten	Démarrer l'essai 7 jours	Empezar prueba de 7 días	开启 7 天免费试用
 paywallv2.ctaMonthly	Continue Monthly	月額プランで始める	월간 플랜 시작하기	Monatlich starten	Continuer (mensuel)	Seguir mensual	开启月度会员
 paywallv2.ctaLifetime	Unlock Lifetime Pro	買い切り Pro を解放	평생 Pro 잠금 해제	Lebenslang freischalten	Débloquer Pro à vie	Desbloquear Pro vitalicio	解锁永久 Pro
-paywallv2.footerNote	Cancel anytime · No ads, ever	いつでも解約OK・広告は一切なし	언제든 해지 가능 · 광고 없음	Jederzeit kündbar · Keine Werbung	Annulable à tout moment · Zéro pub	Cancela cuando quieras · Sin anuncios	随时可取消 · 永无广告
+paywallv2.footerNote	Cancel anytime · Ad-free rewards	いつでも解約OK・広告なしで特典受取	언제든 해지 가능 · 광고 없이 보상	Jederzeit kündbar · Prämien ohne Werbung	Annulable à tout moment · Bonus sans pub	Cancela cuando quieras · Premios sin anuncios	随时可取消 · 免广告直领奖励
 paywallv2.perk.sync	iCloud Sync	iCloud 同期	iCloud 동기화	iCloud-Sync	Synchro iCloud	iCloud Sync	iCloud 同步
 paywallv2.perk.shop	Shop Discounts	お店メンバー割	상점 할인	Shop-Rabatte	Prix membres	Descuentos	商店会员折扣
 paywallv2.perk.cottage	Aurora Cottage	オーロラ小屋	오로라 오두막	Aurora-Hütte	Cabane Aurore	Cabaña Aurora	极光小屋
@@ -56,3 +56,8 @@ ledgerv2.reason.gacha_draw	Gacha mystery pull	ガチャ抽選	가챠 뽑기	Gach
 ledgerv2.reason.seasonal_event	Seasonal festival reward	季節イベント報酬	시즌 축제 보상	Festival-Belohnung	Récompense du festival	Recompensa del festival	极光节活动奖励
 ledgerv2.reason.gift_sticker_pack	Gifted sticker pack	フレンドへギフト	친구에게 스티커 선물	Stickerpaket verschenkt	Pack offert à un ami	Paquete regalado	赠送好友贴纸包
 gachav2.unlockedInventory	Unlocked in Cottage & Journal!	小屋と手帳に解放されたよ！	오두막과 일기장에 잠금 해제!	In Hütte & Heft bereit!	Débloqué cabane & journal !	¡Listo en cabaña y diario!	已解锁至小屋与手账！
+tab.shelf	Market	マルシェ	장터	Markt	Marché	Mercado	市集
+settings.title	Settings	設定	설정	Einstellungen	Réglages	Ajustes	设置
+settings.section.account	Account & Cloud	アカウントと同期	계정 및 클라우드	Konto & Cloud	Compte & Cloud	Cuenta y nube	账号与云同步
+settings.section.preferences	Preferences & Reminders	設定とリマインダー	환경설정 및 알림	Präferenzen & Erinnerungen	Préférences & Rappels	Preferencias y avisos	偏好与提醒
+settings.section.privacy	Privacy & Data	プライバシーとデータ	개인정보 및 데이터	Datenschutz & Daten	Confidentialité & Données	Privacidad y datos	隐私与数据

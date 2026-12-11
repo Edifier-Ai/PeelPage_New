@@ -29,8 +29,10 @@ struct PenguinRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
+    @Query(sort: \StickerJarRecord.createdAt, order: .reverse) private var jarRecords: [StickerJarRecord]
 
-    @State private var showShop = false
+    var showMarket: (() -> Void)? = nil
+
     @State private var showDecor = false
     @State private var showWorldMap = false
     @State private var showEvent = false
@@ -41,15 +43,20 @@ struct PenguinRoomView: View {
     @State private var showProfileSheet = false
     @State private var showMoodJar = false
     @State private var openEntry: OpenEntry?
-    @State private var shopStickerKey: String?
     @State private var visitingFriendSheet: FriendSummary?
 
-    // Living Pip speech & eating flight reaction state
+    // Living Pip speech, floating numerical feedback & eating flight reaction state
     @State private var customSpeechLine: String?
     @State private var speechResetTask: Task<Void, Never>?
     @State private var eatingAnimState: PenguinAnimState?
     @State private var eatingResetTask: Task<Void, Never>?
-    @State private var pendingCottageFeedArrival: (assetKey: String, lineKey: String)?
+    @State private var floatingFeedback: CottageFloatingFeedback?
+    @State private var feedbackResetTask: Task<Void, Never>?
+    @State private var isInlineFeeding = false
+    @State private var lastRubPetRewardAt: Date = .distantPast
+    @State private var shortfallContext: FishShortfallContext?
+    @State private var levelUpGiftContext: LevelUpGiftContext?
+    @State private var hasPlayedEnergizedGreeting = false
 
     // Friends, Mailbox & Active Seasonal Event state
     @State private var friendsService = FriendsService()
@@ -57,20 +64,21 @@ struct PenguinRoomView: View {
     @State private var hasActiveFestival = false
 
     private var isAnyModalPresented: Bool {
-        showShop
-            || showDecor
+        showDecor
             || showWorldMap
             || showEvent
             || showDoorHub
-            || showFeed
             || showWardrobe
             || showProfileSheet
             || showMoodJar
+            || shortfallContext != nil
+            || levelUpGiftContext != nil
             || visitingFriendSheet != nil
             || openEntry != nil
             || app.editorOpen
             || app.showPaywall
             || app.showShop
+            || app.showSettings
             || app.showLedger
     }
 
@@ -87,7 +95,18 @@ struct PenguinRoomView: View {
     }
 
     private var latestMoodStickerID: String? {
-        entries.first(where: { $0.isRecorded })?.moodStickerId
+        let latestEntry = entries.first(where: { $0.isRecorded })
+        let latestDrop = jarRecords.first(where: { $0.entryId == nil })
+        switch (latestEntry, latestDrop) {
+        case let (entry?, drop?):
+            return drop.createdAt > entry.updatedAt ? drop.stickerId : entry.moodStickerId
+        case let (entry?, nil):
+            return entry.moodStickerId
+        case let (nil, drop?):
+            return drop.stickerId
+        case (nil, nil):
+            return nil
+        }
     }
 
     private var currentMonthKey: String {
@@ -99,7 +118,10 @@ struct PenguinRoomView: View {
     }
 
     private var recentMonthMoodIDs: [String] {
-        currentMonthEntries.map(\.moodStickerId)
+        let standaloneDrops = jarRecords
+            .filter { $0.entryId == nil && $0.monthKey == currentMonthKey }
+            .map(\.stickerId)
+        return standaloneDrops + currentMonthEntries.map(\.moodStickerId)
     }
 
     private var atmosphere: WorldAtmosphere {
@@ -110,8 +132,19 @@ struct PenguinRoomView: View {
         app.penguin.levelProgress
     }
 
+    private var fullnessTier: PenguinFullnessTier {
+        app.penguin.currentFullnessTier
+    }
+
     private var isHungry: Bool {
-        app.penguin.currentHunger < PenguinCare.hungryThreshold
+        fullnessTier == .hungry
+    }
+
+    private var feedCharmBadgeColor: Color? {
+        if fullnessTier == .hungry { return Palette.coral }
+        if progress.isCloseToLevelUp { return Palette.lavender }
+        if fullnessTier == .peckish { return Palette.fish }
+        return nil
     }
 
     private var hasReadyPostcard: Bool {
@@ -130,20 +163,37 @@ struct PenguinRoomView: View {
         if let adventure = app.penguin.state.adventure, !adventure.claimed {
             return app.text("cottage.speech.adventure")
         }
-        if isHungry {
+        switch fullnessTier {
+        case .hungry:
             return app.text("cottage.speech.hungry")
-        }
-        switch atmosphere.weather {
-        case .aurora:
-            return app.text("cottage.speech.aurora")
-        case .snow:
-            return app.text("cottage.speech.snow")
-        default:
-            switch atmosphere.phase {
-            case .night: return app.text("cottage.speech.aurora")
-            case .evening: return app.text("cottage.speech.evening")
-            case .dawn: return app.text("cottage.speech.dawn")
-            case .morning, .afternoon: return app.text("cottage.speech.morning")
+        case .peckish:
+            return app.text("cottage.speech.peckish")
+        case .energized:
+            if progress.isCloseToLevelUp {
+                return app.text("cottage.speech.nearLevelUp")
+            }
+            return app.text("cottage.speech.energized")
+        case .cozy:
+            if progress.isCloseToLevelUp {
+                return app.text("cottage.speech.nearLevelUp")
+            }
+            if progress.stage == .explorer {
+                return app.text("cottage.speech.stageExplorer")
+            } else if progress.stage == .junior && atmosphere.phase == .afternoon {
+                return app.text("cottage.speech.stageJunior")
+            }
+            switch atmosphere.weather {
+            case .aurora:
+                return app.text("cottage.speech.aurora")
+            case .snow:
+                return app.text("cottage.speech.snow")
+            default:
+                switch atmosphere.phase {
+                case .night: return app.text("cottage.speech.aurora")
+                case .evening: return app.text("cottage.speech.evening")
+                case .dawn: return app.text("cottage.speech.dawn")
+                case .morning, .afternoon: return app.text("cottage.speech.morning")
+                }
             }
         }
     }
@@ -158,8 +208,8 @@ struct PenguinRoomView: View {
             let isCompactWidth = geo.size.width < 390
             let headerTopPadding: CGFloat = isPad ? max(38, 48 - safeTop) : 6
             let totalH = geo.size.height + safeTop
-            let trayBlockH: CGFloat = 136
-            let sceneH = max(340, totalH - trayBlockH + 24)
+            let trayBlockH: CGFloat = showFeed ? 244 : 136
+            let sceneH = max(320, totalH - trayBlockH + 24)
 
             ZStack(alignment: .bottom) {
                 // Full-bleed layered painted cottage interior extending behind status bar
@@ -168,9 +218,10 @@ struct PenguinRoomView: View {
                     recentMonthMoodIDs: recentMonthMoodIDs,
                     overrideAnimState: eatingAnimState,
                     speechLine: activeSpeechLine,
+                    floatingFeedback: floatingFeedback,
                     visitingFriend: visitingFriend,
                     hasUnreadMail: hasUnreadMail,
-                    topContentInset: safeTop + headerTopPadding + 62,
+                    topContentInset: safeTop + headerTopPadding + 122,
                     isOccluded: isAnyModalPresented,
                     onPet: handlePipPet,
                     onPetTick: handlePipPetTick,
@@ -180,28 +231,56 @@ struct PenguinRoomView: View {
                     onOpenCompose: openTodayCompose,
                     onOpenDoor: { showDoorHub = true },
                     onOpenWorldMap: { showWorldMap = true },
+                    onOpenFeed: { toggleInlineFeedDrawer(true) },
                     onVisitFriend: { visitingFriendSheet = $0 }
                 )
                 .frame(width: geo.size.width, height: sceneH)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(edges: .top)
 
-                // Top translucent cottage header overlaid delicately on the upper wood planks
+                // Top translucent cottage header + always-visible dual-progress companion card
                 topHeaderBar(isCompactWidth: isCompactWidth)
                     .padding(.top, headerTopPadding)
                     .padding(.horizontal, isCompactWidth ? 14 : 20)
                     .frame(maxHeight: .infinity, alignment: .top)
 
-                // Bottom rounded cream stationery apron holding the 4 die-cut sticker charms
-                bottomCharmApron
+                // Bottom inline feed drawer OR rounded cream stationery charm apron
+                if showFeed {
+                    CottageInlineFeedDrawer(
+                        isFeeding: isInlineFeeding,
+                        onClose: { toggleInlineFeedDrawer(false) },
+                        onFeedShopItem: { item, anchor in
+                            feedShopItemInline(item, sourceAnchor: anchor)
+                        },
+                        onClaimFreeTreat: { anchor in
+                            claimDailyFreeTreatInline(sourceAnchor: anchor)
+                        },
+                        onShortfall: { ctx in
+                            shortfallContext = ctx
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(12)
+                } else {
+                    bottomCharmApron
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(
+                PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode),
+                value: showFeed
+            )
+        }
+        .onAppear {
+            consumeCottageDeepLinkSheet()
+            playEnergizedGreetingIfNeeded()
         }
         .task(id: app.languageCode) {
+            consumeCottageDeepLinkSheet()
             autoEquipNewGachaKeepsakeIfNeeded()
             await refreshMailUnreadBadge()
             await refreshActiveFestivalState()
             await friendsService.refresh(commerce: app.commerce, language: app.languageCode)
-            consumeCottageDeepLinkSheet()
         }
         .onChange(of: app.commerce.snapshot) { _, _ in
             autoEquipNewGachaKeepsakeIfNeeded()
@@ -212,13 +291,14 @@ struct PenguinRoomView: View {
         .onDisappear {
             speechResetTask?.cancel()
             eatingResetTask?.cancel()
+            feedbackResetTask?.cancel()
         }
         .sheet(isPresented: $showProfileSheet) {
             PenguinCottageProfileSheet(
                 hasActiveFestival: hasActiveFestival,
-                onOpenFeed: { showFeed = true },
+                onOpenFeed: { toggleInlineFeedDrawer(true) },
                 onOpenWardrobe: { showWardrobe = true },
-                onOpenShop: { showShop = true },
+                onOpenShop: { showMarket?() },
                 onOpenEvent: { showEvent = true }
             )
         }
@@ -245,15 +325,14 @@ struct PenguinRoomView: View {
                 openEntry = OpenEntry(id: entryID)
             }
         }
-        .sheet(isPresented: $showFeed, onDismiss: {
-            if let pending = pendingCottageFeedArrival {
-                pendingCottageFeedArrival = nil
-                triggerCottageFeedingFlight(assetKey: pending.assetKey, lineKey: pending.lineKey)
+        .sheet(item: $shortfallContext) { ctx in
+            FishShortfallReplenishSheet(context: ctx) {
+                toggleInlineFeedDrawer(false)
+                openTodayCompose()
             }
-        }) {
-            PenguinFeedSheet { item, result in
-                pendingCottageFeedArrival = (item.assetKey, result.lineKey)
-            }
+        }
+        .sheet(item: $levelUpGiftContext) { ctx in
+            PenguinLevelUpGiftSheet(context: ctx)
         }
         .sheet(isPresented: $showWardrobe) {
             PenguinWardrobeSheet()
@@ -264,24 +343,13 @@ struct PenguinRoomView: View {
         .fullScreenCover(item: $openEntry, onDismiss: { app.reconcileCloudSync() }) { route in
             EditorScreen(entryID: route.id, initialStickerKey: route.stickerKey)
         }
-        .sheet(isPresented: $showShop, onDismiss: {
-            if let key = shopStickerKey {
-                shopStickerKey = nil
-                app.shopStickerRequest = key
-            }
-        }) {
-            ShopView(trySticker: { key in
-                shopStickerKey = key
-                showShop = false
-            })
-        }
     }
 
     private func consumeCottageDeepLinkSheet() {
         guard let target = app.deepLinkSheet else { return }
         switch target {
         case "feed":
-            app.deepLinkSheet = nil; showFeed = true
+            app.deepLinkSheet = nil; toggleInlineFeedDrawer(true)
         case "wardrobe":
             app.deepLinkSheet = nil; showWardrobe = true
         case "decor":
@@ -295,7 +363,10 @@ struct PenguinRoomView: View {
         case "friends":
             app.deepLinkSheet = nil; doorHubInitialTab = .friends; showDoorHub = true
         case "profile":
-            app.deepLinkSheet = nil; showProfileSheet = true
+            app.deepLinkSheet = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                showProfileSheet = true
+            }
         default:
             break
         }
@@ -306,8 +377,8 @@ struct PenguinRoomView: View {
     private func topHeaderBar(isCompactWidth: Bool) -> some View {
         let useLightTitle = isAuroraWallActive || colorScheme == .dark
 
-        return HStack(alignment: .top, spacing: isCompactWidth ? 6 : 10) {
-            VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: isCompactWidth ? 6 : 10) {
                 Text(app.format("cottage.title", app.penguin.displayName))
                     .font(PeelTypography.displayTitle)
                     .foregroundStyle(useLightTitle ? Color(red: 0.98, green: 0.95, blue: 0.90) : Palette.ink)
@@ -321,57 +392,28 @@ struct PenguinRoomView: View {
                     )
                     .accessibilityAddTraits(.isHeader)
 
-                Button {
-                    PeelHaptics.selection(quietMode: quietMode)
-                    showProfileSheet = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("\(app.format("penguin.level", progress.level)) · \(app.text(progress.stage.titleKey))")
-                            .font(PeelTypography.body(size: 13.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.62)
-                            .allowsTightening(true)
-                    }
-                    .padding(.horizontal, isCompactWidth ? 10 : 12)
-                    .padding(.vertical, 6)
-                    .background(Palette.paperCream.opacity(0.92), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 0.9))
-                    .shadow(color: Palette.shadow.opacity(0.10), radius: 3, y: 1)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(StickerPressStyle())
-                .accessibilityLabel(app.text("cottage.a11y.statusPill"))
-            }
-            .layoutPriority(1)
+                Spacer(minLength: 6)
 
-            Spacer(minLength: 4)
-
-            VStack(alignment: .trailing, spacing: 0) {
                 FishChip(amount: app.commerce.balance) { app.showLedger = true }
                     .fixedSize()
+            }
 
-                // Subtle compact quick badges for Sticker Stall & live Seasonal Festival
-                HStack(spacing: isCompactWidth ? 5 : 6) {
-                    if hasActiveFestival {
-                        compactWallBadge(
-                            assetName: "stk_decor_slot_lantern",
-                            label: app.text("world.cottage.event"),
-                            compact: isCompactWidth
-                        ) {
-                            showEvent = true
-                        }
-                    }
+            CottageCompanionStatusCard(isCompactWidth: isCompactWidth) {
+                showProfileSheet = true
+            }
+
+            if hasActiveFestival {
+                HStack {
+                    Spacer(minLength: 4)
                     compactWallBadge(
-                        assetName: UIStickerAsset.shopStorefront.rawValue,
-                        label: app.text("cottage.stallBadge"),
+                        assetName: "stk_decor_slot_lantern",
+                        label: app.text("world.cottage.event"),
                         compact: isCompactWidth
                     ) {
-                        showShop = true
+                        showEvent = true
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
@@ -408,10 +450,10 @@ struct PenguinRoomView: View {
                 charmButton(
                     assetName: "stk_ui_feed_bowl",
                     title: app.text("cottage.charm.feed"),
-                    badgeColor: isHungry ? Palette.coral : nil,
+                    badgeColor: feedCharmBadgeColor,
                     flightAnchorID: .custom("cottage.feedCharm")
                 ) {
-                    showFeed = true
+                    toggleInlineFeedDrawer(true)
                 }
 
                 charmButton(
@@ -523,14 +565,76 @@ struct PenguinRoomView: View {
 
     // MARK: - Interactions & Feeding Flight Animation
 
+    private func toggleInlineFeedDrawer(_ open: Bool) {
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+            showFeed = open
+        }
+    }
+
+    private func playEnergizedGreetingIfNeeded() {
+        guard !hasPlayedEnergizedGreeting,
+              !quietMode,
+              !reduceMotion,
+              (fullnessTier == .energized || progress.stage != .chick) else { return }
+        hasPlayedEnergizedGreeting = true
+        eatingResetTask?.cancel()
+        eatingAnimState = .waving
+        eatingResetTask = Task {
+            try? await Task.sleep(for: .milliseconds(1300))
+            guard !Task.isCancelled else { return }
+            PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
+                eatingAnimState = nil
+            }
+        }
+    }
+
     private func handlePipPet() {
-        _ = app.penguin.pet()
-        showTemporarySpeech(app.text("cottage.speech.petted"), duration: 2.6)
+        applyPetAndShowFeedback()
     }
 
     private func handlePipPetTick() {
-        _ = app.penguin.pet()
-        showTemporarySpeech(app.text("cottage.speech.petted"), duration: 2.4)
+        let now = Date()
+        guard now.timeIntervalSince(lastRubPetRewardAt) >= 1.25 else { return }
+        lastRubPetRewardAt = now
+        applyPetAndShowFeedback()
+    }
+
+    private func applyPetAndShowFeedback() {
+        let result = app.penguin.petWithFeedback()
+        if result.gainedXP > 0 {
+            let countClamped = min(result.petCountToday, result.maxDailyCount)
+            let pillText = result.isEnergizedBonus
+                ? app.format("penguin.pet.gainEnergized", result.gainedXP, countClamped, result.maxDailyCount)
+                : app.format("penguin.pet.gainNormal", result.gainedXP, countClamped, result.maxDailyCount)
+            showFloatingFeedback(
+                CottageFloatingFeedback(text: pillText, isGolden: result.isEnergizedBonus),
+                duration: 1.9
+            )
+            switch fullnessTier {
+            case .hungry:
+                showTemporarySpeech(app.text("cottage.speech.hungry"), duration: 2.8)
+            case .peckish:
+                showTemporarySpeech(app.text("cottage.speech.peckishPetted"), duration: 2.8)
+            case .cozy, .energized:
+                showTemporarySpeech(app.text("cottage.speech.petted"), duration: 2.6)
+            }
+            if let level = result.leveledUpTo {
+                scheduleLevelUpGift(level: level, delayMs: 550)
+            }
+        } else {
+            showFloatingFeedback(
+                CottageFloatingFeedback(
+                    text: app.format("penguin.pet.capFeedNudge", result.maxDailyCount, result.maxDailyCount),
+                    isGolden: false,
+                    isInteractiveFeedNudge: !showFeed
+                ),
+                duration: 2.8
+            )
+            showTemporarySpeech(
+                app.text(fullnessTier == .hungry ? "cottage.speech.hungry" : "cottage.speech.petCapReached"),
+                duration: 2.8
+            )
+        }
     }
 
     private func handlePipDrop() {
@@ -539,6 +643,20 @@ struct PenguinRoomView: View {
 
     private func handleLampTap() {
         showTemporarySpeech(app.text("cottage.speech.lampToggle"), duration: 2.6)
+    }
+
+    private func showFloatingFeedback(_ feedback: CottageFloatingFeedback, duration: Double) {
+        feedbackResetTask?.cancel()
+        PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+            floatingFeedback = feedback
+        }
+        feedbackResetTask = Task {
+            try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
+            guard !Task.isCancelled else { return }
+            PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                floatingFeedback = nil
+            }
+        }
     }
 
     private func showTemporarySpeech(_ text: String, duration: Double) {
@@ -555,27 +673,90 @@ struct PenguinRoomView: View {
         }
     }
 
-    private func triggerCottageFeedingFlight(assetKey: String, lineKey: String) {
+    private func feedShopItemInline(_ item: ShopItem, sourceAnchor: FlightAnchorID) {
+        guard !isInlineFeeding else { return }
+        isInlineFeeding = true
+        Task {
+            if let result = await app.penguin.feed(item: item) {
+                launchInlineFeedingFlight(
+                    assetKey: item.assetKey,
+                    sourceAnchor: sourceAnchor,
+                    result: result
+                )
+            } else {
+                let quote = app.commerce.quote(for: item, quantity: 1)
+                if quote.block == .insufficientFish || app.commerce.balance < quote.totalPrice {
+                    let diff = max(1, quote.totalPrice - app.commerce.balance)
+                    shortfallContext = FishShortfallContext(
+                        itemTitle: item.title(language: app.languageCode),
+                        shortfall: diff
+                    )
+                }
+            }
+            isInlineFeeding = false
+        }
+    }
+
+    private func claimDailyFreeTreatInline(sourceAnchor: FlightAnchorID) {
+        guard !isInlineFeeding, !RewardedAdService.shared.isPresenting else { return }
+        Task {
+            let outcome = await RewardedAdService.shared.requestReward(
+                for: .dailyFreeTreat,
+                isPro: app.commerce.isPro
+            )
+            guard case .rewarded = outcome else { return }
+            let result = app.penguin.feedDailyBonusTreat()
+            launchInlineFeedingFlight(
+                assetKey: "stk_food_cocoa",
+                sourceAnchor: sourceAnchor,
+                result: result
+            )
+        }
+    }
+
+    private func launchInlineFeedingFlight(
+        assetKey: String,
+        sourceAnchor: FlightAnchorID,
+        result: PenguinFeedResult
+    ) {
         let flightAsset = UIImage(named: assetKey) != nil
             ? assetKey
             : UIStickerAsset.badgeFishCoin.rawValue
 
         let arriveHandler: () -> Void = {
+            let pillText: String
+            if result.wasAlreadyFull {
+                pillText = app.format("penguin.feed.fullBellyGain", result.affectionGain)
+            } else {
+                pillText = "+\(result.hungerGainApplied) \(app.text("penguin.hunger.short")) · +\(result.affectionGain) XP"
+            }
             PeelMotion.run(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quietMode) {
                 eatingAnimState = .eating
             }
-            showTemporarySpeech(app.text(lineKey), duration: 3.2)
-            SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+            showFloatingFeedback(
+                CottageFloatingFeedback(
+                    text: pillText,
+                    isGolden: app.penguin.currentFullnessTier == .energized
+                ),
+                duration: 2.1
+            )
+            showTemporarySpeech(app.text(result.lineKey), duration: 3.2)
+            SoundPlayer.shared.playSFX(.snackCrunch, quietMode: quietMode)
             PeelHaptics.celebrate(quietMode: quietMode)
+
+            if let level = result.leveledUpTo {
+                scheduleLevelUpGift(level: level, delayMs: 850)
+            }
 
             eatingResetTask?.cancel()
             eatingResetTask = Task {
-                try? await Task.sleep(for: .milliseconds(2200))
+                try? await Task.sleep(for: .milliseconds(1900))
                 guard !Task.isCancelled else { return }
                 PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
                     eatingAnimState = .happyBounce
                 }
-                try? await Task.sleep(for: .milliseconds(800))
+                SoundPlayer.shared.playSFX(.penguinChirp, quietMode: quietMode)
+                try? await Task.sleep(for: .milliseconds(850))
                 guard !Task.isCancelled else { return }
                 PeelMotion.run(PeelMotion.gentle, reduceMotion: reduceMotion, quietMode: quietMode) {
                     eatingAnimState = nil
@@ -585,11 +766,19 @@ struct PenguinRoomView: View {
 
         app.flights.launchSticker(
             asset: flightAsset,
-            from: .custom("cottage.feedCharm"),
+            from: sourceAnchor,
             to: .penguinMouth,
-            size: 42,
+            size: 40,
             onArrive: arriveHandler
         )
+    }
+
+    private func scheduleLevelUpGift(level: Int, delayMs: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+            levelUpGiftContext = LevelUpGiftContext(level: level)
+        }
     }
 
     private func openTodayCompose() {

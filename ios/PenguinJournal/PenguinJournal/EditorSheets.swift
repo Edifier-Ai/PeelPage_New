@@ -276,7 +276,14 @@ struct EditorTypeSheet: View {
     @Environment(AppModel.self) private var app
     let entry: JournalEntry?
     @Binding var showPaywall: Bool
+    var initialFontID: String? = nil
+    var initialFontSize: Double? = nil
+    var showLineSpacing: Bool = true
     let onApplyTypography: (JournalTypeface, Double, Double) -> Void
+
+    @State private var activeFontID: String = "rounded"
+    @State private var activeFontSize: Double = 16
+    @State private var activeLineSpacing: Double = 8
 
     private var quietMode: Bool { app.penguin.state.quietMode }
 
@@ -295,12 +302,15 @@ struct EditorTypeSheet: View {
                     VStack(spacing: 8) {
                         ForEach(JournalTypeface.allCases) { face in
                             let locked = FontPolicy.isLocked(fontID: face.rawValue, isPro: app.commerce.isPro)
-                            let selected = (entry?.fontID ?? "rounded") == face.rawValue
+                            let selected = activeFontID == face.rawValue
                             Button {
                                 PeelHaptics.selection(quietMode: quietMode)
                                 guard !locked else { showPaywall = true; return }
-                                entry?.fontID = face.rawValue
-                                onApplyTypography(face, entry?.fontSize ?? 16, entry?.lineSpacing ?? 8)
+                                activeFontID = face.rawValue
+                                if showLineSpacing {
+                                    entry?.fontID = face.rawValue
+                                }
+                                onApplyTypography(face, activeFontSize, activeLineSpacing)
                             } label: {
                                 HStack {
                                     Text(app.text(face.nameKey))
@@ -344,35 +354,41 @@ struct EditorTypeSheet: View {
                             .foregroundStyle(Palette.ink)
                         Slider(
                             value: Binding(
-                                get: { entry?.fontSize ?? 16 },
+                                get: { activeFontSize },
                                 set: {
-                                    entry?.fontSize = $0
-                                    let face = JournalTypeface(rawValue: entry?.fontID ?? "rounded") ?? .rounded
-                                    onApplyTypography(face, $0, entry?.lineSpacing ?? 8)
+                                    activeFontSize = $0
+                                    if showLineSpacing {
+                                        entry?.fontSize = $0
+                                    }
+                                    let face = JournalTypeface(rawValue: activeFontID) ?? .rounded
+                                    onApplyTypography(face, $0, activeLineSpacing)
                                 }
                             ),
-                            in: 14...24,
+                            in: showLineSpacing ? 14...24 : 12...32,
                             step: 1
                         )
                         .tint(Palette.lavender)
 
-                        Text(app.text("editor.spacing"))
-                            .font(PeelTypography.cardTitle)
-                            .foregroundStyle(Palette.ink)
-                            .padding(.top, 4)
-                        Slider(
-                            value: Binding(
-                                get: { entry?.lineSpacing ?? 8 },
-                                set: {
-                                    entry?.lineSpacing = $0
-                                    let face = JournalTypeface(rawValue: entry?.fontID ?? "rounded") ?? .rounded
-                                    onApplyTypography(face, entry?.fontSize ?? 16, $0)
-                                }
-                            ),
-                            in: 4...16,
-                            step: 1
-                        )
-                        .tint(Palette.lavender)
+                        if showLineSpacing {
+                            Text(app.text("editor.spacing"))
+                                .font(PeelTypography.cardTitle)
+                                .foregroundStyle(Palette.ink)
+                                .padding(.top, 4)
+                            Slider(
+                                value: Binding(
+                                    get: { activeLineSpacing },
+                                    set: {
+                                        activeLineSpacing = $0
+                                        entry?.lineSpacing = $0
+                                        let face = JournalTypeface(rawValue: activeFontID) ?? .rounded
+                                        onApplyTypography(face, activeFontSize, $0)
+                                    }
+                                ),
+                                in: 4...16,
+                                step: 1
+                            )
+                            .tint(Palette.lavender)
+                        }
                     }
                     .padding(14)
                     .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -383,6 +399,11 @@ struct EditorTypeSheet: View {
                 }
                 .padding(20)
             }
+        }
+        .onAppear {
+            activeFontID = initialFontID ?? entry?.fontID ?? "rounded"
+            activeFontSize = initialFontSize ?? entry?.fontSize ?? 16
+            activeLineSpacing = entry?.lineSpacing ?? 8
         }
         .presentationDetents([.medium, .large])
     }
@@ -758,6 +779,10 @@ struct EditorLayersSheet: View {
                                         } else if let stickerId = item.stickerId {
                                             StickerArtwork(name: stickerId, label: "", tint: Palette.sageSoft)
                                                 .frame(width: 34, height: 34)
+                                        } else if item.type == "text_box" {
+                                            Image(systemName: "character.textbox")
+                                                .foregroundStyle(Palette.lavender)
+                                                .frame(width: 34, height: 34)
                                         } else {
                                             Image(systemName: item.type == "polaroid_photo" ? "photo" : "note.text")
                                                 .foregroundStyle(Palette.inkSecondary)
@@ -811,6 +836,9 @@ struct EditorLayersSheet: View {
         switch item.type {
         case "polaroid_photo":
             return app.text("editor.photo")
+        case "text_box":
+            let trimmed = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? app.text("editor.textBox.layer") : trimmed
         case "sticky_note":
             let trimmed = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? app.text("editor.note") : trimmed

@@ -50,6 +50,12 @@ public struct CanvasItem: Codable, Equatable, Identifiable, Sendable {
     public var rotationDeg: Double
     public var zIndex: Int
     public var isPreviewLocked: Bool?
+    public var fontID: String?
+    public var fontSize: Double?
+    public var textColorToken: String?
+    public var textAlignment: String?
+    public var isBold: Bool?
+    public var isItalic: Bool?
 
     public init(
         id: String,
@@ -64,7 +70,13 @@ public struct CanvasItem: Codable, Equatable, Identifiable, Sendable {
         widthRatio: Double,
         rotationDeg: Double = 0,
         zIndex: Int = 0,
-        isPreviewLocked: Bool? = nil
+        isPreviewLocked: Bool? = nil,
+        fontID: String? = nil,
+        fontSize: Double? = nil,
+        textColorToken: String? = nil,
+        textAlignment: String? = nil,
+        isBold: Bool? = nil,
+        isItalic: Bool? = nil
     ) {
         self.id = id
         self.type = type
@@ -79,6 +91,12 @@ public struct CanvasItem: Codable, Equatable, Identifiable, Sendable {
         self.rotationDeg = rotationDeg
         self.zIndex = zIndex
         self.isPreviewLocked = isPreviewLocked
+        self.fontID = fontID
+        self.fontSize = fontSize.map { min(48, max(10, $0)) }
+        self.textColorToken = textColorToken
+        self.textAlignment = textAlignment
+        self.isBold = isBold
+        self.isItalic = isItalic
     }
 
     public static func decodeJSON(_ raw: String) -> CanvasDocument {
@@ -110,6 +128,9 @@ extension CanvasDocument {
             next.x = min(1, max(0, item.x))
             next.y = min(1, max(0, item.y))
             next.widthRatio = min(1, max(0.08, item.widthRatio))
+            if let size = item.fontSize {
+                next.fontSize = min(48, max(10, size))
+            }
             return next
         }
         return copy

@@ -130,6 +130,18 @@ final class SoundPlayer {
         }
     }
 
+    func pauseForDictation() {
+        stopAmbient()
+        for player in activeSFXPlayers {
+            player.stop()
+        }
+        activeSFXPlayers.removeAll()
+        if engine.isRunning {
+            engine.stop()
+        }
+        isAudioSessionConfigured = false
+    }
+
     func playSFX(_ sfx: EditorSFX, quietMode: Bool? = nil) {
         let effectiveQuiet = quietMode ?? PeelHaptics.isQuietMode
         guard !effectiveQuiet, sfxEnabled else { return }
@@ -200,7 +212,7 @@ final class SoundPlayer {
         do {
             // .ambient respects the hardware silent switch and mixes gently with user music.
             let session = AVAudioSession.sharedInstance()
-            if !isAudioSessionConfigured {
+            if !isAudioSessionConfigured || session.category != .ambient {
                 try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
                 isAudioSessionConfigured = true
             }

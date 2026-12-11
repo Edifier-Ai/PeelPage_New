@@ -50,3 +50,42 @@ penguin.return.title	A note from %@	%@ からの手紙	%@에게서 온 편지	Ei
 penguin.return.body	I missed you over the last %d days! I kept the cottage warm and saved a little welcome-back gift for you.	%d日ぶりだね！小屋をあたためて待っていたよ。おかえりのプレゼントをどうぞ。	%d일 만에 만났네요! 오두막을 따뜻하게 데우고 선물을 준비했어요.	Ich habe dich %d Tage vermisst! Hier ist ein kleines Willkommensgeschenk.	Tu m'as manqué pendant %d jours ! Voici un petit cadeau de retour.	¡Te extrañé estos %d días! Te guardé un pequeño regalo de bienvenida.	好久不见的 %d 天！我一直把小屋烘得暖暖的，还给你留了一点见面礼。
 penguin.return.claim	Accept welcome-back gift (+30 fish)	おかえりギフトを受け取る (+30)	선물 받기 (+30 생선)	Geschenk annehmen (+30 Fische)	Accepter le cadeau (+30 poissons)	Aceptar regalo (+30 peces)	收下欢迎礼（+30 小鱼干）
 penguin.return.claimed	Welcome back! +%d fish	おかえりなさい！+%d 小魚	다시 만나 반가워요! +%d 생선	Willkommen zurück! +%d Fische	Bon retour ! +%d poissons	¡Bienvenido! +%d peces	欢迎回来！+%d 小鱼干
+penguin.tier.hungry	Hungry	おなかぺこぺこ	배고파요	Hungrig	Affamé	Hambriento	肚子饿了
+penguin.tier.peckish	Peckish	おやつ気分	입이 심심해요	Appetit	Petit creux	Con antojo	有点馋
+penguin.tier.cozy	Cozy	ごきげん	포근해요	Gemütlich	Douillet	A gusto	惬意
+penguin.tier.energized	Energized	元気いっぱい	활력 만땅	Voller Energie	Plein d'énergie	Radiante	元气满满
+penguin.hunger.short	Full	満腹	포만	Satt	Faim	Lleno	饱腹
+penguin.bond.nearNextShort	%d XP to Lv.%d	あと%dXPでLv.%d	Lv.%2$d까지 %1$dXP	Noch %d XP bis Lv.%d	%d XP → Niv.%d	%d XP a Nv.%d	差%dXP升Lv.%d
+penguin.bond.nearNextTiny	%d XP left	あと%dXP	%dXP 남음	Noch %d XP	-%d XP	Faltan %d XP	差%dXP升级
+penguin.bond.nextGiftShort	Lv.%d +%d fish	Lv.%dで+%d小魚	Lv.%d +%d생선	Lv.%d +%d Fische	Niv.%d +%d poissons	Nv.%d +%d peces	Lv.%d赠+%d鱼干
+penguin.tier.energizedBuffShort	Pet +8 XP · Page +5 fish	なでる+8XP・日記+5小魚	쓰다듬기+8XP · 일기+5생선	Streicheln +8 XP · Seite +5	Caresse +8 XP · Page +5	Caricia +8 XP · Página +5	抚摸+8XP · 手账+5鱼干
+penguin.tier.energizedActiveShort	Bonus active	元気ボーナス中	활력 보너스 중	Bonus aktiv	Bonus actif	Bono activo	元气加成中
+penguin.tier.feedToEnergizeShort	85+ unlocks bonus	85以上で元気ボーナス	85+ 활력 보너스	85+ aktiviert Bonus	85+ active le bonus	85+ activa bono	喂至85+享元气加成
+penguin.feed.line.full_belly	Tummy's round and full, yet there's always room for your treat ♡	おなかぽんぽんだけど、あなたのおやつは別腹だよ ♡	배가 볼록하지만 네가 주는 간식은 언제나 환영이야 ♡	Kugelrund satt, aber für deinen Snack ist immer Platz ♡	Tout rassasié, mais j'ai toujours une place pour ta douceur ♡	Barriguita llena, ¡pero siempre cabe tu premio! ♡	肚肚圆滚滚啦，不过你给的点心永远吃得下 ♡
+penguin.feed.fullBellyGain	Full belly · +%d XP ♡	満腹 · +%d XP ♡	배부름 · +%d XP ♡	Satt · +%d XP ♡	Rassasié · +%d XP ♡	Lleno · +%d XP ♡	饱腹已满 · +%d XP ♡
+penguin.feed.dailyTreatTitle	Hearty Treat	ごほうびおやつ	사랑의 간식	Herz-Snack	Douceur du jour	Merienda	爱心加餐
+penguin.feed.dailyDone	Done today	本日受取済	오늘 완료	Heute erledigt	Pris aujourd'hui	Listo hoy	明日再来
+penguin.feed.directLevelUpTag	Lv.%d Up ✨	Lv.%d UP ✨	Lv.%d 달성 ✨	Lv.%d Up ✨	Niv.%d ✨	Nv.%d ✨	直升 Lv.%d ✨
+penguin.pet.gainNormal	+%d Bond XP (%d/%d)	+%d なかよしXP (%d/%d)	+%d 친밀XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d 亲密 XP (%d/%d)
+penguin.pet.gainEnergized	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ 元気加算 (%d/%d)	+%d XP ✨ 활력 (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bono (%d/%d)	+%d XP ✨ 元气加成 (%d/%d)
+penguin.pet.capFeedNudge	Pets full (%d/%d) · Feed for +XP	なで上限(%d/%d)・おやつで+XP	쓰다듬기 완료(%d/%d) · 간식으로 +XP	Limit (%d/%d) · Snack gibt +XP	Caresses max (%d/%d) · Goûter +XP	Caricias máx (%d/%d) · Alimenta +XP	今日抚摸已满(%d/%d) · 喂零食+XP
+penguin.levelUp.unlockedOutfit	Unlocked: %@	解放：%@	해금: %@	Freigeschaltet: %@	Débloqué : %@	Desbloqueado: %@	已解锁装扮：%@
+penguin.levelUp.giftBadge	Bond gift +%d fish	なかよし礼 +%d 小魚	레벨업 선물 +%d 생선	Geschenk +%d Fische	Cadeau +%d poissons	Regalo +%d peces	亲密升级谢礼 +%d 小鱼干
+penguin.levelUp.proDouble	Pro Instant 2x (+%d)	Pro 広告なしで2倍 (+%d)	Pro 광고 없이 2배 (+%d)	Pro Sofort 2x (+%d)	Pro 2x sans pub (+%d)	Pro 2x sin anuncio (+%d)	Pro 免广告双倍领 (+%d)
+penguin.levelUp.watchDouble	Watch video for 2x (+%d)	動画で2倍受け取る (+%d)	영상 보고 2배 받기 (+%d)	Video für 2x (+%d)	Vidéo pour 2x (+%d)	Ver video por 2x (+%d)	看短片双倍收下 (+%d)
+penguin.levelUp.claimBase	Claim gift (+%d)	ギフトを受け取る (+%d)	선물 받기 (+%d)	Abholen (+%d)	Recevoir (+%d)	Recibir (+%d)	收下谢礼 (+%d)
+ad.proDailyQuota	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d
+ad.freeDailyQuota	Free %d/%d	無料 %d/%d	무료 %d/%d	Gratis %d/%d	Gratuit %d/%d	Gratis %d/%d	免费 %d/%d
+ad.watchingShort	Loading…	準備中…	로딩 중…	Lädt…	Chargement…	Cargando…	加载中…
+ad.proFreeFeedShort	Free Feed	広告なし	무광고 급여	Gratis	Sans pub	Sin anuncio	免广告喂
+ad.watchFreeFeedShort	Watch & Feed	動画であげる	영상 보고 주기	Video	Vidéo	Ver video	看短片喂
+fish.shortfall.title	Need %d more fish	あと %d 小魚たりないよ	생선이 %d마리 부족해요	Noch %d Fische nötig	Il manque %d poissons	Faltan %d peces	还差 %d 小鱼干
+fish.shortfall.claimedToast	+%d fish	+%d 小魚	+%d 생선	+%d Fische	+%d poissons	+%d peces	+%d 小鱼干
+fish.shortfall.adExhausted	Daily bonus claimed (%d/%d)	本日の無料補給は完了 (%d/%d)	오늘 무료 보급 완료 (%d/%d)	Tagesbonus genutzt (%d/%d)	Bonus du jour épuisé (%d/%d)	Bono diario agotado (%d/%d)	今日免费补给已领完 (%d/%d)
+fish.shortfall.proClaim	Pro Instant +%d fish (%d/%d)	Pro 広告なしで+%d小魚 (%d/%d)	Pro 광고 없이 +%d생선 (%d/%d)	Pro Sofort +%d Fische (%d/%d)	Pro +%d poissons sans pub (%d/%d)	Pro +%d peces sin anuncio (%d/%d)	Pro 免广告领 +%d 小鱼干 (%d/%d)
+fish.shortfall.watchAd	Watch video for +%d fish (%d/%d)	動画を見て +%d 小魚 (%d/%d)	영상 보고 +%d 생선 (%d/%d)	Video für +%d Fische (%d/%d)	Vidéo pour +%d poissons (%d/%d)	Ver video por +%d peces (%d/%d)	看短片领 +%d 小鱼干 (%d/%d)
+fish.shortfall.writeJournal	Write today's page (+%d fish)	今日の手帳を書いて +%d 小魚	오늘 일기 쓰고 +%d 생선	Heutige Seite schreiben (+%d)	Écrire aujourd'hui (+%d poissons)	Escribir hoy (+%d peces)	写今日手账赚 +%d 小鱼干
+fish.shortfall.openPro	Unlock Pro · 1.5x fish & discounts	Pro解放 · 小魚1.5倍＆おやつ割引	Pro 해금 · 생선 1.5배 & 간식 할인	Pro · 1,5x Fische & Rabatte	Pro · Poissons 1,5x & remises	Pro · Peces 1.5x y descuentos	开通 Pro · 1.5x 鱼干与零食折扣
+ledgerv2.reason.penguin_energized	Energized companion bonus	元気いっぱい相棒ボーナス	활력 만땅 동반 보너스	Energie-Begleiterbonus	Bonus compagnon énergisé	Bono compañero radiante	企鹅元气伴写回礼
+ledgerv2.reason.penguin_level_gift	Bond level-up gift	なかよしレベルアップ礼	친밀도 레벨업 선물	Level-Up-Geschenk	Cadeau de niveau	Regalo por subir nivel	亲密度升级谢礼
+ledgerv2.reason.ad_fish_topup	Cottage fish top-up	小屋のおやつ補給	오두막 생선 보급	Hütten-Fischbonus	Ravitaillement cabane	Recarga de peces	小屋爱心补给

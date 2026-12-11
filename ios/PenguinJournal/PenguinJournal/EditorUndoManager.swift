@@ -16,6 +16,9 @@ extension CanvasDocument {
             next.x = min(1, max(0, item.x))
             next.y = min(Self.maxLongStripNormalizedY, max(0, item.y))
             next.widthRatio = min(1, max(0.08, item.widthRatio))
+            if let size = item.fontSize {
+                next.fontSize = min(48, max(10, size))
+            }
             return next
         }
         return copy
@@ -54,7 +57,13 @@ extension CanvasItem {
         widthRatio: Double,
         rotationDeg: Double = 0,
         zIndex: Int = 0,
-        isPreviewLocked: Bool? = nil
+        isPreviewLocked: Bool? = nil,
+        fontID: String? = nil,
+        fontSize: Double? = nil,
+        textColorToken: String? = nil,
+        textAlignment: String? = nil,
+        isBold: Bool? = nil,
+        isItalic: Bool? = nil
     ) -> CanvasItem {
         var item = CanvasItem(
             id: id,
@@ -69,7 +78,13 @@ extension CanvasItem {
             widthRatio: widthRatio,
             rotationDeg: rotationDeg,
             zIndex: zIndex,
-            isPreviewLocked: isPreviewLocked
+            isPreviewLocked: isPreviewLocked,
+            fontID: fontID,
+            fontSize: fontSize,
+            textColorToken: textColorToken,
+            textAlignment: textAlignment,
+            isBold: isBold,
+            isItalic: isItalic
         )
         item.y = min(CanvasDocument.maxLongStripNormalizedY, max(0, y))
         return item

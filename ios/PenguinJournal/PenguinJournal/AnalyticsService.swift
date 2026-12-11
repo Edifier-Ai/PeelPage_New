@@ -51,7 +51,7 @@ final class AnalyticsService {
         let sanitized = properties.filter { key, _ in
             !Self.forbiddenKeys.contains(key.lowercased())
         }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
         let event = AnalyticsEvent(
             eventName: String(trimmed.prefix(80)),
             properties: sanitized,

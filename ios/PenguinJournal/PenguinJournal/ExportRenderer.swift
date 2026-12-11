@@ -158,8 +158,17 @@ struct JournalPageRenderView: View {
             }
             return width * 1.18
         }
-        if item.type == "sticky_note" {
-            return stickyNoteHeight(width: width)
+        if FreeTextMetrics.isTextItem(item) {
+            let scale = pageWidth / 390.0
+            let defaultFace = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+            return FreeTextMetrics.measureHeight(
+                for: item,
+                width: width,
+                defaultFace: defaultFace,
+                defaultSize: entry.fontSize,
+                placeholder: "",
+                scale: scale
+            )
         }
         if item.type == "washi_tape" || (item.stickerId?.hasPrefix("tape_") == true) {
             return max(16, width * 0.28)
@@ -263,8 +272,8 @@ struct JournalPageRenderView: View {
                let data = attachment.originalData ?? attachment.thumbnailData,
                let uiImage = UIImage(data: data) {
                 polaroidElement(item: item, image: uiImage, aspectRatio: attachment.aspectRatio, width: itemWidth)
-            } else if item.type == "sticky_note" {
-                stickyNoteElement(item: item, width: itemWidth)
+            } else if FreeTextMetrics.isTextItem(item) {
+                freeTextElement(item: item, width: itemWidth)
             } else if let customImg = resolveCustomStickerImage(for: item) {
                 Image(uiImage: customImg)
                     .resizable()
@@ -335,47 +344,89 @@ struct JournalPageRenderView: View {
         .shadow(color: Palette.shadow.opacity(0.20), radius: 5, x: 1.5, y: 3)
     }
 
-    /// Matches the editor's square sticky-note footprint (`max(width * 0.88, 96pt)` at the 390pt reference width).
-    private func stickyNoteHeight(width: CGFloat) -> CGFloat {
-        max(width * 0.88, 96 * (pageWidth / 390.0))
-    }
+    @ViewBuilder
+    private func freeTextElement(item: CanvasItem, width: CGFloat) -> some View {
+        let scale = pageWidth / 390.0
+        let defaultFace = JournalTypeface(rawValue: entry.fontID) ?? .rounded
+        let style = FreeTextBackdropStyle.resolved(for: item)
+        let ink = FreeTextInkToken.resolved(for: item)
+        let alignment = FreeTextAlignment.resolved(for: item)
+        let insets = style.contentInsets(scale: scale)
+        let uiFont = FreeTextMetrics.resolvedFont(
+            for: item,
+            defaultFace: defaultFace,
+            defaultSize: entry.fontSize,
+            scale: scale
+        )
+        let height = FreeTextMetrics.measureHeight(
+            for: item,
+            width: width,
+            defaultFace: defaultFace,
+            defaultSize: entry.fontSize,
+            placeholder: "",
+            scale: scale
+        )
+        let contentText = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-    private func stickyNoteElement(item: CanvasItem, width: CGFloat) -> some View {
-        let stickyText = (item.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let noteHeight = stickyNoteHeight(width: width)
-        let inset = max(7, 10 * (pageWidth / 390.0))
-        let fontSize = max(10, 15 * (pageWidth / 390.0))
-        return Text(stickyText)
-            .font(
-                UIFont(name: PeelTypography.patrickHandName, size: fontSize) != nil
-                    ? .custom(PeelTypography.patrickHandName, fixedSize: fontSize)
-                    : .system(size: fontSize, weight: .medium, design: .rounded)
-            )
-            .foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading)
-            .minimumScaleFactor(0.6)
+        let textBody = Text(contentText)
+            .font(Font(uiFont))
+            .lineSpacing(FreeTextMetrics.lineSpacing(scale: scale))
+            .foregroundStyle(ink.swiftUIColor)
+            .multilineTextAlignment(alignment.swiftUIAlignment)
+            .fixedSize(horizontal: false, vertical: true)
             .blur(radius: blurText ? 5.5 : 0)
-            .padding(inset)
-            .frame(width: width, height: noteHeight, alignment: .topLeading)
-            .clipped()
-            .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Palette.butterSoft)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Palette.stitchLine.opacity(0.58), lineWidth: 0.85)
-        )
-        .overlay(alignment: .top) {
-            WashiTapeStrip(
-                style: .lavender,
-                width: min(44, width * 0.36),
-                height: 12,
-                rotationDegrees: 1.8
-            )
-            .offset(y: -6)
+            .padding(.top, insets.top)
+            .padding(.bottom, insets.bottom)
+            .padding(.leading, insets.left)
+            .padding(.trailing, insets.right)
+            .frame(minWidth: width, maxWidth: width, minHeight: height, alignment: alignment.frameAlignment)
+
+        switch style {
+        case .plain:
+            textBody
+        case .paperCard:
+            textBody
+                .background(
+                    RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                        .fill(Palette.paperCream.opacity(0.96))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                        .strokeBorder(Palette.stitchLine.opacity(0.62), lineWidth: 0.9)
+                )
+                .shadow(color: Palette.shadow.opacity(0.16), radius: 4, x: 1, y: 2.5)
+        case .tapeLabel:
+            textBody
+                .background(
+                    RoundedRectangle(cornerRadius: 6 * scale, style: .continuous)
+                        .fill(Palette.sageSoft.opacity(0.86))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6 * scale, style: .continuous)
+                        .strokeBorder(Palette.waxSage.opacity(0.35), lineWidth: 0.8)
+                )
+                .shadow(color: Palette.shadow.opacity(0.10), radius: 2.5, x: 0.5, y: 1.5)
+        case .stickyButter:
+            textBody
+                .background(
+                    RoundedRectangle(cornerRadius: 8 * scale, style: .continuous)
+                        .fill(Palette.butterSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8 * scale, style: .continuous)
+                        .strokeBorder(Palette.stitchLine.opacity(0.58), lineWidth: 0.85)
+                )
+                .overlay(alignment: .top) {
+                    WashiTapeStrip(
+                        style: .lavender,
+                        width: min(44 * scale, width * 0.36),
+                        height: 12 * scale,
+                        rotationDegrees: 1.8
+                    )
+                    .offset(y: -6 * scale)
+                }
+                .shadow(color: Palette.shadow.opacity(0.18), radius: 4.5, x: 1, y: 3)
         }
-        .shadow(color: Palette.shadow.opacity(0.18), radius: 4.5, x: 1, y: 3)
     }
 
     @ViewBuilder

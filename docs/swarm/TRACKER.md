@@ -2,7 +2,7 @@
 
 | Item ID | Owner | Status | Commit | Notes |
 |---|---|---|---|---|
-| Foundation | `core` | done | `b25f90c` | `Items.swift`, `L10n.swift`, `Catalog.swift`, `CommerceService.swift`, `JournalStore.swift`, `DeepLink.swift`, `DemoSeeder.swift`, `0002_core_items.sql`, `SPEC.md`, `BUILD.md` |
+| Foundation | `core` | done | `b25f90c` | `Items.swift`, `L10n.swift`, `Catalog.swift`, `CommerceService.swift`, `JournalStore.swift`, `DeepLink.swift`, `DemoSeeder.swift` (removed in `v2.0.0` `011e948`), `0002_core_items.sql`, `SPEC.md`, `BUILD.md` |
 | A1 | `journal` | done | `9fea3b4` | Quick 10s mood check-in (`QuickCheckInSheet.swift`, `JournalHomeView.swift`) |
 | A2 | `editor` | done | `6c4ed6c` | Scenario templates (`TemplateModels.swift`, `TemplateService.swift`, `TemplatePickerSheet.swift`) |
 | A3 | `journal` | done | `9fea3b4` | Multi-dimensional search & filters (`#tags`, mood, photo, sticker) |
@@ -48,3 +48,16 @@
 | G3 | `progress` | done | `bb8aa18` | Server-computed streak in `claim_journal_reward` (`0003_progress.sql`) |
 | G4 | `core` | done | `b25f90c` | `PenguinState` + `PenguinStore` + `UserDefaults` migration + `save_penguin_state` RPC |
 | G5 | `editor` | done | `6c4ed6c` | Split `EditorScreen.swift` into modular subviews & managers |
+
+---
+
+## Post-P1 Production & Feature Evolution (`v2.0.0` – `v2.1.0`)
+
+| Milestone | Status | Version / Tag | Summary of Actual Implementation |
+|---|---|---|---|
+| V2 Tactile Redesign & Skeletal Rig | done | `v2.0.0` (`011e948`) | Handwritten fonts (`PatrickHand`, `Gaegu`), cotton-paper & washi UI components, 19-bone 2D cutout skeletal engine + 2-bone spring scarf physics, 6 tactile `.wav` SFX, full redesign of Cottage/Home/Calendar/Editor/Shop/Paywall |
+| Production Catalog & Security Hardening | done | `v2.0.0` (`011e948`) | Consolidated `supabase/bootstrap.sql` & migrations `0008`–`0010` (7-locale catalog, 1:1 quests/achievements, analytics RPCs), removed `DemoSeeder.swift`, added XcodeGen `project.yml`, hardened Keychain/LockScreen & Admin HMAC session auth |
+| Market Root Tab, Compose Menu & Settings Sheet | done | `v2.1.0` | 4th Dock tab upgraded from `Shelf` to **Market (`市集`)** (`ShopView(isRootTab: true)`); Settings extracted into modal **`SettingsSheet`** (`peelpage://settings`, `peelpage://market`); Dock `+` opens `Write Journal` / `Log Mood` fan menu; rich `AppToast` with action buttons; refreshed `AppIcon.png` & `admin/app/icon.png` |
+| Free-Text Canvas Elements & Dictation Guard | done | `v2.1.0` | `CanvasItem` extended with `fontID`, `fontSize` (`10–48`), `textColorToken`, `textAlignment`, `isBold`, `isItalic`; movable/rotatable `text_box` (`FreeTextPieceView`) with 4 backdrop styles (`Clear`/`Paper`/`Tape`/`Sticky`), full Undo/Redo, word-count/preview indexing & image/PDF `ExportRenderer` parity; Obj-C `AudioTapGuard.h/.m` exception guard preventing `AVAudioEngine` hardware tap crashes |
+| Multi-Mood Standalone Check-In & Physics Jar | done | `v2.1.0` | `QuickCheckInSheet` supports multi-mood selection (`1+`) and standalone Mood Jar drops (`StickerJarRecord.entryId == nil`) integrated with quests, widgets, reports, and cottage weather; upgraded contoured SpriteKit die-cut physics + `CoreMotion` tilt & `ShakeCatchingSKView` shake impulses |
+| 4-Tier Penguin Care & Opt-In Rewarded Placements | done | `v2.1.0` | `PenguinFullnessTier` (`hungry`/`peckish`/`cozy`/`energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), Bond Level-Up celebration & `+15/+30 Fish` gift; `RewardedAdService` opt-in placements (Daily Hearty Treat `2/day`, Fish Shortfall `+20` Top-Up `3/day`, Level-Up `2x` Gift) with **Pro Ad-Free Instant Claim** (`免广告直领奖励`) |

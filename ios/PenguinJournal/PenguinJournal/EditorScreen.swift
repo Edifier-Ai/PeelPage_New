@@ -7,6 +7,7 @@ import UIKit
 struct EditorScreen: View {
     let entryID: UUID
     var initialStickerKey: String? = nil
+    var initialPromptText: String? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -58,6 +59,10 @@ struct EditorScreen: View {
     @State private var activePeelDrag: ActiveStickerPeelDrag?
     @State private var peelGestureLockedAsScroll = false
     @State private var tapJitterCounter = 0
+    @State private var isPlacingText = false
+    @State private var selectedPieceID: String?
+    @State private var editingTextBoxID: String?
+    @State private var showTextBoxFontSheet = false
 
     // Non-inverting stationery tokens for elements sitting directly on static bright `obj_pencil_pouch`
     private static let pouchDarkInk = Color(red: 0.17, green: 0.14, blue: 0.12)
@@ -68,13 +73,29 @@ struct EditorScreen: View {
         app.penguin.state.quietMode
     }
 
+    private var activeTextBoxItem: CanvasItem? {
+        let targetID = editingTextBoxID ?? selectedPieceID
+        guard let targetID,
+              let item = canvas.items.first(where: { $0.id == targetID }),
+              FreeTextMetrics.isTextItem(item) else {
+            return nil
+        }
+        return item
+    }
+
     private var isFormatBarVisible: Bool {
-        isKeyboardVisible || isBodyFocused
+        isKeyboardVisible || isBodyFocused || editingTextBoxID != nil
     }
 
     private var bottomCanvasOverlayInset: CGFloat {
         if isFormatBarVisible {
             return 56
+        }
+        if isPlacingText {
+            return 156
+        }
+        if activeTextBoxItem != nil {
+            return 214
         }
         return showQuickStickerTray ? 252 : 156
     }
@@ -83,6 +104,12 @@ struct EditorScreen: View {
         if isFormatBarVisible {
             return 56
         }
+        if isPlacingText {
+            return 204
+        }
+        if activeTextBoxItem != nil {
+            return 258
+        }
         return showQuickStickerTray ? 296 : 204
     }
 
@@ -90,7 +117,8 @@ struct EditorScreen: View {
         SelectionAccessibilityLabels(
             delete: app.text("editor.selection.delete"),
             bringToFront: app.text("editor.selection.bringFront"),
-            resizeRotate: app.text("editor.selection.resizeRotate")
+            resizeRotate: app.text("editor.selection.resizeRotate"),
+            edit: app.text("editor.textBox.edit")
         )
     }
 
@@ -110,6 +138,10 @@ struct EditorScreen: View {
                                 dictationBanner
                             }
 
+                            if isPlacingText {
+                                textPlacementBanner
+                            }
+
                             TextField(app.text("editor.titleField"), text: Binding(
                                 get: { entry.title },
                                 set: { entry.title = $0; scheduleSave() }
@@ -127,6 +159,8 @@ struct EditorScreen: View {
                                 entry: entry,
                                 images: attachmentImages.merging(stickerImages) { photo, _ in photo },
                                 placeholder: app.text("editor.placeholder"),
+                                freeTextPlaceholder: app.text("editor.textBox.placeholder"),
+                                isPlacingText: isPlacingText,
                                 bottomOverlayInset: composerBottomInset,
                                 reduceMotion: reduceMotion,
                                 quietMode: quietMode,
@@ -136,9 +170,16 @@ struct EditorScreen: View {
                         }
 
                         if isFormatBarVisible {
-                            compactKeyboardToolbar
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .zIndex(3)
+                            if let editingID = editingTextBoxID,
+                               let editingItem = canvas.items.first(where: { $0.id == editingID && FreeTextMetrics.isTextItem($0) }) {
+                                freeTextKeyboardToolbar(for: editingItem)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    .zIndex(3)
+                            } else {
+                                compactKeyboardToolbar
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    .zIndex(3)
+                            }
                         } else {
                             // Living writing penguin perched directly on the Quick Peel Tray / stitched canvas pencil pouch rim
                             VStack(spacing: 0) {
@@ -148,20 +189,28 @@ struct EditorScreen: View {
                                     Spacer(minLength: 0)
                                     PenguinCompanionView(
                                         activity: companionActivity,
-                                        size: showQuickStickerTray ? 78 : 98,
-                                        showBubbleByDefault: !showQuickStickerTray
+                                        size: (showQuickStickerTray && !isPlacingText && activeTextBoxItem == nil) ? 78 : 92,
+                                        showBubbleByDefault: !showQuickStickerTray && !isPlacingText && activeTextBoxItem == nil
                                     )
                                     .padding(.trailing, 14)
-                                    .offset(y: showQuickStickerTray ? 12 : 26)
+                                    .offset(y: (showQuickStickerTray || activeTextBoxItem != nil) && !isPlacingText ? 12 : 24)
                                     .zIndex(2)
                                 }
 
-                                if showQuickStickerTray {
-                                    quickPeelStickerTray
-                                        .padding(.horizontal, 10)
-                                        .padding(.bottom, 4)
-                                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                                        .zIndex(1.5)
+                                if !isPlacingText {
+                                    if let selectedText = activeTextBoxItem {
+                                        selectedTextBoxStyleBar(for: selectedText)
+                                            .padding(.horizontal, 10)
+                                            .padding(.bottom, 6)
+                                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                                            .zIndex(1.5)
+                                    } else if showQuickStickerTray {
+                                        quickPeelStickerTray
+                                            .padding(.horizontal, 10)
+                                            .padding(.bottom, 4)
+                                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                                            .zIndex(1.5)
+                                    }
                                 }
 
                                 pencilPouchToolbar
@@ -248,6 +297,7 @@ struct EditorScreen: View {
                 showLayers = false
                 showStickers = false
                 showType = false
+                showTextBoxFontSheet = false
                 showPaper = false
                 showPrompts = false
                 showMood = false
@@ -257,6 +307,7 @@ struct EditorScreen: View {
                 showSounds = false
                 showShareCard = false
                 showExportSheet = false
+                setPlacingText(false)
                 dismissKeyboard()
                 dictation.stop()
             }
@@ -274,7 +325,7 @@ struct EditorScreen: View {
         .task(id: stickerSources) { await loadStickerImages() }
         .sheet(isPresented: Binding(
             get: {
-                showEditorPaywall && !showType && !showPaper && !showPrompts
+                showEditorPaywall && !showType && !showTextBoxFontSheet && !showPaper && !showPrompts
                     && !showCheckout && !showStickers && !showTemplates
             },
             set: { showEditorPaywall = $0 }
@@ -340,6 +391,23 @@ struct EditorScreen: View {
                 scheduleSave()
             }
             .sheet(isPresented: $showEditorPaywall) { PaywallView() }
+        }
+        .sheet(isPresented: $showTextBoxFontSheet) {
+            if let textItem = activeTextBoxItem {
+                EditorTypeSheet(
+                    entry: entry,
+                    showPaywall: $showEditorPaywall,
+                    initialFontID: textItem.fontID ?? entry?.fontID ?? "rounded",
+                    initialFontSize: textItem.fontSize ?? entry?.fontSize ?? 16,
+                    showLineSpacing: false
+                ) { face, size, _ in
+                    mutateTextBox(id: textItem.id) { item in
+                        item.fontID = face.rawValue
+                        item.fontSize = size
+                    }
+                }
+                .sheet(isPresented: $showEditorPaywall) { PaywallView() }
+            }
         }
         .sheet(isPresented: $showPaper) {
             EditorPaperSheet(entry: entry, showPaywall: $showEditorPaywall) {
@@ -506,61 +574,67 @@ struct EditorScreen: View {
     }
 
     private var compactKeyboardToolbar: some View {
-        HStack(spacing: 2) {
-            compactBarButton(systemImage: "textformat.size", label: app.text("editor.font")) {
-                dismissKeyboard()
-                showType = true
-            }
-
-            compactBarButton(systemImage: "bold", label: boldLabel, isActive: isBoldActive) {
-                bridge.toggleBold()
-            }
-
-            compactBarButton(systemImage: "italic", label: italicLabel, isActive: isItalicActive) {
-                bridge.toggleItalic()
-            }
-
-            compactBarButton(systemImage: "checklist", label: app.text("editor.checklist")) {
-                bridge.toggleChecklist()
-                scheduleSave()
-            }
-
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 34, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(importingPhoto)
-            .accessibilityLabel(app.text("editor.photo"))
-
-            compactBarButton(systemImage: "face.smiling", label: app.text("editor.stickers")) {
-                dismissKeyboard()
-                showStickers = true
-            }
-
-            Button {
-                toggleDictation()
-            } label: {
-                Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic.fill")
-                    .font(.system(size: dictation.isListening ? 18 : 15.5, weight: .semibold))
-                    .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
-                    .frame(width: 34, height: 44)
-                    .background {
-                        if dictation.isListening {
-                            Circle()
-                                .fill(Palette.coral.opacity(0.18))
-                                .frame(width: 32, height: 32)
-                        }
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    compactBarButton(systemImage: "textformat.size", label: app.text("editor.font")) {
+                        dismissKeyboard()
+                        showType = true
                     }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(app.text("editor.dictation"))
 
-            Spacer(minLength: 4)
+                    compactBarButton(systemImage: "bold", label: boldLabel, isActive: isBoldActive) {
+                        bridge.toggleBold()
+                    }
+
+                    compactBarButton(systemImage: "italic", label: italicLabel, isActive: isItalicActive) {
+                        bridge.toggleItalic()
+                    }
+
+                    compactBarButton(systemImage: "checklist", label: app.text("editor.checklist")) {
+                        bridge.toggleChecklist()
+                        scheduleSave()
+                    }
+
+                    compactBarButton(systemImage: "character.textbox", label: app.text("editor.textBox.add")) {
+                        startPlacingText()
+                    }
+
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(importingPhoto)
+                    .accessibilityLabel(app.text("editor.photo"))
+
+                    compactBarButton(systemImage: "face.smiling", label: app.text("editor.stickers")) {
+                        dismissKeyboard()
+                        showStickers = true
+                    }
+
+                    Button {
+                        toggleDictation()
+                    } label: {
+                        Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic.fill")
+                            .font(.system(size: dictation.isListening ? 18 : 15.5, weight: .semibold))
+                            .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
+                            .frame(width: 34, height: 44)
+                            .background {
+                                if dictation.isListening {
+                                    Circle()
+                                        .fill(Palette.coral.opacity(0.18))
+                                        .frame(width: 32, height: 32)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(app.text("editor.dictation"))
+                }
+            }
 
             if undoStack.canUndo {
                 compactBarButton(systemImage: "arrow.uturn.backward", label: app.text("editor.undo")) {
@@ -608,6 +682,254 @@ struct EditorScreen: View {
         .shadow(color: Palette.shadow.opacity(0.10), radius: 4, x: 0, y: -2)
     }
 
+    // MARK: - Free Text Box Keyboard & Selection Style Bars
+
+    private func freeTextKeyboardToolbar(for item: CanvasItem) -> some View {
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                freeTextStyleControls(for: item, includeEditButton: false)
+                    .padding(.vertical, 2)
+            }
+
+            Button {
+                toggleDictation()
+            } label: {
+                Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic.fill")
+                    .font(.system(size: dictation.isListening ? 18 : 15.5, weight: .semibold))
+                    .foregroundStyle(dictation.isListening ? Palette.coral : Palette.ink)
+                    .frame(width: 34, height: 44)
+                    .background {
+                        if dictation.isListening {
+                            Circle()
+                                .fill(Palette.coral.opacity(0.18))
+                                .frame(width: 32, height: 32)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.text("editor.dictation"))
+
+            Button {
+                PeelHaptics.soft(intensity: 0.45, quietMode: quietMode)
+                dismissKeyboard()
+            } label: {
+                Text(app.text("common.done"))
+                    .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 32)
+                    .background(Palette.lavenderSoft.opacity(0.85), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Palette.lavender.opacity(0.6), lineWidth: 1)
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.text("common.done"))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 46)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                Palette.paperCream.opacity(0.97)
+                PaperGrainOverlay(opacity: 0.04, seed: 47)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Palette.stitchLine.opacity(0.55))
+                .frame(height: 0.8)
+        }
+        .shadow(color: Palette.shadow.opacity(0.10), radius: 4, x: 0, y: -2)
+    }
+
+    private func selectedTextBoxStyleBar(for item: CanvasItem) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            freeTextStyleControls(for: item, includeEditButton: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+        }
+        .frame(height: 50)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Palette.paperCream.opacity(0.97))
+                PaperGrainOverlay(opacity: 0.045, seed: 61)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Palette.stitchLine.opacity(0.68), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+        )
+        .shadow(color: Palette.shadow.opacity(0.14), radius: 7, x: 0, y: -2)
+    }
+
+    @ViewBuilder
+    private func freeTextStyleControls(for item: CanvasItem, includeEditButton: Bool) -> some View {
+        let backdrop = FreeTextBackdropStyle.resolved(for: item)
+        let ink = FreeTextInkToken.resolved(for: item)
+        let alignment = FreeTextAlignment.resolved(for: item)
+        let currentSize = item.fontSize ?? entry?.fontSize ?? 16
+
+        HStack(spacing: 6) {
+            if includeEditButton {
+                Button {
+                    PeelHaptics.selection(quietMode: quietMode)
+                    bridge.beginEditingTextBox(id: item.id)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12.5, weight: .bold))
+                        Text(app.text("editor.textBox.edit"))
+                            .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(Palette.lavenderSoft.opacity(0.85), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Backdrop style switcher chips
+            HStack(spacing: 3) {
+                ForEach(FreeTextBackdropStyle.allCases) { style in
+                    let isSelected = backdrop == style
+                    Button {
+                        PeelHaptics.selection(quietMode: quietMode)
+                        mutateTextBox(id: item.id) { target in
+                            target.frameStyleId = style.rawValue
+                        }
+                    } label: {
+                        Text(app.text(style.titleKey))
+                            .font(PeelTypography.body(size: 11.5, weight: isSelected ? .bold : .medium))
+                            .foregroundStyle(isSelected ? Palette.lavender : Palette.inkSecondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .frame(height: 28)
+                            .background(
+                                isSelected ? Palette.lavenderSoft.opacity(0.8) : Palette.canvas.opacity(0.55),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isSelected ? Palette.lavender.opacity(0.65) : Palette.stitchLine.opacity(0.4),
+                                    lineWidth: 0.9
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().frame(height: 20)
+
+            // Ink color swatches
+            HStack(spacing: 5) {
+                ForEach(FreeTextInkToken.allCases) { token in
+                    let isSelected = ink == token
+                    Button {
+                        PeelHaptics.selection(quietMode: quietMode)
+                        mutateTextBox(id: item.id) { target in
+                            target.textColorToken = token.rawValue
+                        }
+                    } label: {
+                        Circle()
+                            .fill(token.swiftUIColor)
+                            .frame(width: 20, height: 20)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Palette.paperCream, lineWidth: isSelected ? 2 : 0.8)
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(isSelected ? Palette.lavender : Palette.stitchLine.opacity(0.5), lineWidth: isSelected ? 2 : 0.8)
+                                    .padding(-2)
+                            )
+                            .frame(width: 28, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().frame(height: 20)
+
+            // Font size steppers + font picker
+            compactBarButton(systemImage: "textformat.size.smaller", label: app.text("editor.size")) {
+                mutateTextBox(id: item.id) { target in
+                    target.fontSize = max(12, currentSize - 2)
+                }
+            }
+
+            compactBarButton(systemImage: "textformat.size.larger", label: app.text("editor.size")) {
+                mutateTextBox(id: item.id) { target in
+                    target.fontSize = min(32, currentSize + 2)
+                }
+            }
+
+            compactBarButton(systemImage: "textformat", label: app.text("editor.font")) {
+                if editingTextBoxID != nil {
+                    bridge.endEditingTextBox(removeIfEmpty: false, clearSelection: false)
+                }
+                showTextBoxFontSheet = true
+            }
+
+            compactBarButton(systemImage: "bold", label: boldLabel, isActive: item.isBold == true) {
+                mutateTextBox(id: item.id) { target in
+                    target.isBold = !(target.isBold ?? false)
+                }
+            }
+
+            compactBarButton(systemImage: "italic", label: italicLabel, isActive: item.isItalic == true) {
+                mutateTextBox(id: item.id) { target in
+                    target.isItalic = !(target.isItalic ?? false)
+                }
+            }
+
+            compactBarButton(systemImage: alignment.iconName, label: alignment.rawValue) {
+                mutateTextBox(id: item.id) { target in
+                    target.textAlignment = alignment.next.rawValue
+                }
+            }
+        }
+    }
+
+    private var textPlacementBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "character.textbox")
+                .foregroundStyle(Palette.lavender)
+            Text(app.text("editor.textBox.placeHint"))
+                .font(PeelTypography.body(size: 13.5, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            Button(app.text("common.cancel")) {
+                PeelHaptics.soft(quietMode: quietMode)
+                setPlacingText(false)
+            }
+            .font(PeelTypography.body(size: 13.5, weight: .semibold))
+            .foregroundStyle(Palette.lavender)
+            .frame(minHeight: 36)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Palette.lavenderSoft.opacity(0.65))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Palette.lavender.opacity(0.4))
+                .frame(height: 1)
+        }
+    }
+
     private func compactBarButton(
         systemImage: String,
         label: String,
@@ -637,10 +959,67 @@ struct EditorScreen: View {
     }
 
     private func dismissKeyboard() {
+        bridge.endEditingTextBox()
         isBodyFocused = false
         isKeyboardVisible = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         bridge.view?.endEditing(true)
+    }
+
+    private func setPlacingText(_ active: Bool) {
+        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+            isPlacingText = active
+        }
+        bridge.setPlacingTextMode(active)
+    }
+
+    private func startPlacingText() {
+        PeelHaptics.selection(quietMode: quietMode)
+        if isPlacingText {
+            setPlacingText(false)
+            return
+        }
+        dismissKeyboard()
+        bridge.selectPiece(id: nil)
+        setPlacingText(true)
+    }
+
+    private func placeFreeTextBox(at normalizedPoint: CGPoint) {
+        setPlacingText(false)
+        undoStack.record(previous: canvas)
+        let tapX = Double(normalizedPoint.x)
+        let tapY = Double(normalizedPoint.y)
+        let edgeRoom = min(tapX, 1.0 - tapX)
+        let widthRatio = min(0.52, max(0.32, edgeRoom * 1.9))
+        let halfW = widthRatio * 0.5
+        let clampedX = min(1.0 - halfW - 0.03, max(halfW + 0.03, tapX))
+        let clampedY = min(CanvasDocument.maxLongStripNormalizedY, max(0.06, tapY))
+        let piece = CanvasItem.longStrip(
+            id: UUID().uuidString,
+            type: "text_box",
+            frameStyleId: FreeTextBackdropStyle.plain.rawValue,
+            caption: "",
+            x: clampedX,
+            y: clampedY,
+            widthRatio: widthRatio,
+            rotationDeg: 0,
+            zIndex: (canvas.items.map(\.zIndex).max() ?? 0) + 1,
+            fontID: entry?.fontID ?? "rounded",
+            fontSize: entry?.fontSize ?? 16,
+            textColorToken: FreeTextInkToken.ink.rawValue,
+            textAlignment: FreeTextAlignment.leading.rawValue
+        )
+        canvas.items.append(piece)
+        updateCanvas()
+        PeelHaptics.soft(quietMode: quietMode)
+        soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
+        bridge.beginEditingTextBox(id: piece.id)
+    }
+
+    private func mutateTextBox(id: String, _ mutate: (inout CanvasItem) -> Void) {
+        bridge.updateTextBox(id: id, recordUndo: true, mutate: mutate)
+        canvas = bridge.currentCanvas()
+        scheduleSave()
     }
 
     private func toggleDictation() {
@@ -710,16 +1089,28 @@ struct EditorScreen: View {
                 // Upper pouch row: 6 die-cut colored-pencil sticker tools peeking out of the pocket seam
                 HStack(spacing: 4) {
                     pouchToolSticker(.toolFont, tilt: -7, labelKey: "editor.font") {
-                        showType = true
+                        if activeTextBoxItem != nil {
+                            showTextBoxFontSheet = true
+                        } else {
+                            showType = true
+                        }
                     }
 
-                    pouchToolSticker(.toolSticker, tilt: showQuickStickerTray ? 0 : 5, selected: showQuickStickerTray, labelKey: "editor.stickers") {
+                    pouchToolSticker(.toolSticker, tilt: showQuickStickerTray ? 0 : 5, selected: showQuickStickerTray && !isPlacingText && activeTextBoxItem == nil, labelKey: "editor.stickers") {
                         dismissKeyboard()
+                        if isPlacingText {
+                            setPlacingText(false)
+                            showQuickStickerTray = true
+                        } else if activeTextBoxItem != nil {
+                            bridge.selectPiece(id: nil)
+                            showQuickStickerTray = true
+                        } else {
+                            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                                showQuickStickerTray.toggle()
+                            }
+                        }
                         PeelHaptics.selection(quietMode: quietMode)
                         soundPlayer.playSFX(.stickerPeel, quietMode: quietMode)
-                        PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
-                            showQuickStickerTray.toggle()
-                        }
                     }
 
                     PhotosPicker(selection: $photoItem, matching: .images) {
@@ -777,9 +1168,11 @@ struct EditorScreen: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 26)
 
-                // Lower stitched pouch pocket: warm light paper More drawer pill on left + wooden Undo/Redo on right
+                // Lower stitched pouch pocket: warm light paper More drawer + Add Free Text pill on left, wooden Undo/Redo on right
                 HStack(spacing: 8) {
                     pouchMoreMenu
+
+                    pouchAddTextPill
 
                     Spacer(minLength: 8)
 
@@ -1125,6 +1518,43 @@ struct EditorScreen: View {
         return raw
     }
 
+    private var pouchAddTextPill: some View {
+        let pillFill = isPlacingText
+            ? Palette.lavender
+            : (colorScheme == .dark ? Color(red: 0.84, green: 0.78, blue: 0.70) : Self.pouchLightPaper)
+        let inkColor: Color = isPlacingText ? Palette.stickerWhite : Self.pouchDarkInk
+        return Button {
+            startPlacingText()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "character.textbox")
+                    .font(.system(size: 13.5, weight: .bold))
+                Text(app.text("editor.textBox.add"))
+                    .font(PeelTypography.body(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(inkColor)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(pillFill, in: Capsule())
+            .overlay(
+                Capsule()
+                    .inset(by: 2.5)
+                    .strokeBorder(
+                        isPlacingText ? Palette.stickerWhite.opacity(0.65) : Self.pouchStitchTan.opacity(0.88),
+                        style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5])
+                    )
+            )
+            .overlay(Capsule().strokeBorder(Self.pouchDarkInk.opacity(0.24), lineWidth: 0.85))
+            .shadow(color: Color.black.opacity(0.14), radius: 2.5, x: 0, y: 1.5)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle(selected: isPlacingText))
+        .accessibilityLabel(app.text("editor.textBox.add"))
+    }
+
     private var pouchMoreMenu: some View {
         Menu {
             Button(app.text("editor.more.shareCard"), systemImage: "sparkles.rectangle.stack") {
@@ -1144,6 +1574,7 @@ struct EditorScreen: View {
                 bridge.toggleChecklist()
                 scheduleSave()
             }
+            Button(app.text("editor.textBox.add"), systemImage: "character.textbox") { startPlacingText() }
             Button(app.text("editor.addNote"), systemImage: "note.text") { showNote = true }
             Button(app.text("editor.layers"), systemImage: "square.3.layers.3d") { showLayers = true }
             Button(moreMenuSoundTitle, systemImage: soundPlayer.activeAmbient == nil ? "speaker.wave.2" : "speaker.wave.2.fill") {
@@ -1244,9 +1675,28 @@ struct EditorScreen: View {
             isBoldActive = bold
             isItalicActive = italic
         }
+        bridge.onSelectionChanged = { selectedID in
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                selectedPieceID = selectedID
+            }
+        }
+        bridge.onFreeTextEditingChanged = { editingID in
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
+                editingTextBoxID = editingID
+            }
+        }
+        bridge.onPlaceTextAtPoint = { point in
+            placeFreeTextBox(at: point)
+        }
         bridge.onChange = {
             canvas = bridge.currentCanvas()
             scheduleSave()
+        }
+        if let promptText = initialPromptText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !promptText.isEmpty,
+           !entry.hasContent,
+           entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            entry.title = promptText
         }
         if let key = initialStickerKey {
             addSticker(StickerItem(itemKey: key, isMoodEligible: false, sortOrder: 0, imageURL: nil),
@@ -1265,6 +1715,7 @@ struct EditorScreen: View {
     }
 
     private func performUndo() {
+        bridge.endEditingTextBox(removeIfEmpty: false)
         guard let restored = undoStack.undo(current: canvas) else { return }
         canvas = restored
         bridge.replace(canvas: canvas)
@@ -1272,6 +1723,7 @@ struct EditorScreen: View {
     }
 
     private func performRedo() {
+        bridge.endEditingTextBox(removeIfEmpty: false)
         guard let restored = undoStack.redo(current: canvas) else { return }
         canvas = restored
         bridge.replace(canvas: canvas)
@@ -1567,6 +2019,8 @@ struct EditorScreen: View {
     @discardableResult
     private func persistNow() -> Bool {
         guard !closing, let entry, bridge.view != nil else { return false }
+        bridge.syncActiveFreeTextIfNeeded()
+        canvas = bridge.currentCanvas()
         let encodedCanvas = CanvasDocument.encodeLongStrip(canvas)
         let preview = String(bridge.plain().prefix(180))
         if context.hasChanges || entry.canvasLayoutJSON != encodedCanvas || entry.plainTextPreview != preview || bridge.isDirty {
@@ -1610,7 +2064,18 @@ struct EditorScreen: View {
             bridge.replace(canvas: canvas)
         }
         guard persistNow() else { return }
-        if entry.isDraft && !entry.hasContent {
+        let seededPrompt = initialPromptText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let isUnmodifiedSeededDraft = !seededPrompt.isEmpty
+            && entry.isDraft
+            && entry.title.trimmingCharacters(in: .whitespacesAndNewlines) == seededPrompt
+            && entry.plainTextPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && entry.moodStickerId == "stk_mood_calm"
+            && entry.activities.isEmpty
+            && entry.tags.isEmpty
+            && (entry.attachments ?? []).isEmpty
+            && CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON).items.isEmpty
+            && !entry.rewardClaimed
+        if entry.isDraft && (!entry.hasContent || (!reward && isUnmodifiedSeededDraft)) {
             context.delete(entry)
             guard saveContext() else { return }
             finishDismiss()
@@ -1633,7 +2098,10 @@ struct EditorScreen: View {
                 )
                 entry.rewardClaimed = true
                 if !saveContext() { entry.rewardClaimed = false }
-                fishEarned = decision.totalFish
+                let energizedBonus = decision.totalFish > 0
+                    ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: entry.entryDateKey)
+                    : 0
+                fishEarned = decision.totalFish + energizedBonus
             }
             penguinNoteService.clear()
             ceremonyIsPending = false
@@ -1645,7 +2113,9 @@ struct EditorScreen: View {
                     ceremonyIsPending = app.commerce.hasPendingUnsyncedJournalReward()
                 }
             }
-            let bodyText = bridge.plain()
+            let linearBody = bridge.plain().trimmingCharacters(in: .whitespacesAndNewlines)
+            let canvasText = entry.canvasTextSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+            let bodyText = [linearBody, canvasText].filter { !$0.isEmpty }.joined(separator: "\n")
             let moodId = entry.moodStickerId
             Task {
                 await penguinNoteService.generateNoteIfEnabled(

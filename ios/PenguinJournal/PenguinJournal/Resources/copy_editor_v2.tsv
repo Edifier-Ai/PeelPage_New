@@ -24,3 +24,13 @@ editor.gachaStickers.title	Gacha Keepsakes	ガチャコレクション	가챠 �
 editor.layer.sticker	Sticker	シール	스티커	Sticker	Sticker	Sticker	贴纸
 editor.format.bold	Bold	太字	굵게	Fett	Gras	Negrita	加粗
 editor.format.italic	Italic	斜体	기울임꼴	Kursiv	Italique	Cursiva	斜体
+editor.dictation.noMic	No microphone available	マイクが利用できません	마이크를 사용할 수 없습니다	Kein Mikrofon verfügbar	Aucun micro disponible	Sin micrófono disponible	未检测到可用麦克风
+editor.textBox.add	Add Text	テキスト	텍스트	Text	Texte	Texto	加文字
+editor.textBox.placeHint	Tap anywhere to place text	紙面をタップして文字を配置	원하는 곳을 눌러 텍스트 추가	Zum Platzieren tippen	Touche pour placer le texte	Toca para colocar texto	点按纸面任意位置插入文字
+editor.textBox.placeholder	Write here…	ここに書く…	여기에 입력…	Hier schreiben…	Écris ici…	Escribe aquí…	输入文字…
+editor.textBox.edit	Edit	編集	편집	Bearbeiten	Modifier	Editar	编辑
+editor.textBox.layer	Text box	テキスト	텍스트 상자	Textfeld	Zone de texte	Cuadro de texto	自由文字
+editor.textBox.style.plain	Clear	透明	투명	Klar	Simple	Simple	透明
+editor.textBox.style.card	Paper	紙カード	종이	Karte	Carte	Tarjeta	纸卡
+editor.textBox.style.tape	Tape	テープ	테이프	Band	Ruban	Cinta	胶带
+editor.textBox.style.sticky	Sticky	付箋	메모	Notiz	Post-it	Nota	便签
