@@ -89,7 +89,8 @@ export function resolveClientKeyFromHeaders(
     return "direct";
   }
 
-  const parsedHops = Number.parseInt((env.ADMIN_TRUSTED_PROXY_HOPS || "1").trim(), 10);
+  const rawHops = (env.ADMIN_TRUSTED_PROXY_HOPS || "1").trim();
+  const parsedHops = /^\d+$/.test(rawHops) ? Number.parseInt(rawHops, 10) : Number.NaN;
   const trustedHops = Number.isInteger(parsedHops) && parsedHops >= 1 ? parsedHops : 1;
   const xff = reqHeaders.get("x-forwarded-for") || "";
   const hops = xff
@@ -122,12 +123,15 @@ export function claimActionIdempotencyKey(scope: string, nonce: string, nowMs: n
   return true;
 }
 
+export function releaseActionIdempotencyKey(scope: string, nonce: string): void {
+  const trimmed = nonce.trim();
+  if (!trimmed) return;
+  actionNonceCache.delete(`${scope}:${trimmed}`);
+}
+
 export function resolveSessionSecret(env: Record<string, string | undefined> = process.env): string {
   const sessionSecret = (env.ADMIN_SESSION_SECRET || "").trim();
   const adminPassword = (env.ADMIN_PASSWORD || "").trim();
-  const hasSupabase = Boolean(
-    (env.SUPABASE_URL || "").trim() || (env.SUPABASE_SERVICE_ROLE_KEY || "").trim()
-  );
   const isProd = env.NODE_ENV === "production";
 
   if (sessionSecret) {
@@ -144,10 +148,10 @@ export function resolveSessionSecret(env: Record<string, string | undefined> = p
     return sessionSecret;
   }
 
-  if (isProd && (Boolean(adminPassword) || hasSupabase)) {
+  if (isProd) {
     warnSecretOnce(
       "missing_prod_secret",
-      "[peelpage-admin] SECURITY ERROR: ADMIN_SESSION_SECRET is required in production whenever ADMIN_PASSWORD or Supabase is configured. Refusing to sign sessions with ADMIN_PASSWORD."
+      "[peelpage-admin] SECURITY ERROR: ADMIN_SESSION_SECRET is required in production. Refusing to fall back to the development session secret."
     );
     return "";
   }

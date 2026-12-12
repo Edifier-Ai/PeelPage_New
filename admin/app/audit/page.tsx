@@ -30,7 +30,7 @@ export default async function AuditPage({
   await requireAdminSession();
   const params = await searchParams;
   const rawAction = (params.action || "").trim();
-  const activeAction = rawAction in AUDIT_ACTION_LABELS ? rawAction : "";
+  const activeAction = Object.hasOwn(AUDIT_ACTION_LABELS, rawAction) ? rawAction : "";
   const logs = await listAuditLogs({ limit: 150, actionType: activeAction || undefined });
   const actionKeys = Object.keys(AUDIT_ACTION_LABELS);
 

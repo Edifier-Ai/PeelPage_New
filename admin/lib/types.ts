@@ -376,7 +376,7 @@ export const REASON_LABELS: Record<string, string> = {
 
 export function reasonLabel(reason: string): string {
   if (!reason) return "其他变动";
-  return REASON_LABELS[reason] ?? "自定义规则";
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : "自定义规则";
 }
 
 const SYSTEM_LEDGER_NOTES: Record<string, string> = {
@@ -396,7 +396,7 @@ const SYSTEM_LEDGER_NOTES: Record<string, string> = {
 export function formatLedgerNote(note: string | null | undefined): string {
   const trimmed = (note || "").trim();
   if (!trimmed) return "";
-  if (trimmed in SYSTEM_LEDGER_NOTES) {
+  if (Object.hasOwn(SYSTEM_LEDGER_NOTES, trimmed)) {
     return SYSTEM_LEDGER_NOTES[trimmed] ?? "";
   }
   if (trimmed.startsWith("gift:")) {
@@ -429,7 +429,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 };
 
 export function auditActionLabel(action: string): string {
-  return AUDIT_ACTION_LABELS[action] ?? "后台操作";
+  return Object.hasOwn(AUDIT_ACTION_LABELS, action) ? AUDIT_ACTION_LABELS[action] : "后台操作";
 }
 
 const numberFormatter = new Intl.NumberFormat("zh-Hans");
@@ -443,4 +443,12 @@ export function countFilledLocales(i18n: Record<string, string> | undefined): nu
   return LOCALES.filter((locale) => Boolean(i18n[locale]?.trim())).length;
 }
 
-export class AdminError extends Error {}
+export class AdminError extends Error {
+  public readonly retryableIdempotency: boolean;
+
+  constructor(message: string, options?: { retryableIdempotency?: boolean }) {
+    super(message);
+    this.name = "AdminError";
+    this.retryableIdempotency = Boolean(options?.retryableIdempotency);
+  }
+}

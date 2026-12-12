@@ -63,6 +63,13 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
 
     const apiRes = await request.get("/api/uploads?name=missing.png", { maxRedirects: 0 });
     expect(apiRes.status()).toBe(401);
+
+    // Exact icon & login boundaries must not bypass middleware auth
+    for (const guardedPath of ["/icon.png/extra", "/faviconXico", "/login-fake"]) {
+      const res = await request.get(guardedPath, { maxRedirects: 0 });
+      expect(res.status(), `status for unauthenticated ${guardedPath}`).toBe(307);
+      expect(res.headers()["location"]).toContain("/login");
+    }
   });
 
   test("login rejects bad credentials, accepts valid credentials, and renders all 10 admin pages with zero console/hydration errors", async ({
@@ -247,6 +254,21 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
     const badMagicJson = (await badMagicRes.json()) as { error?: string };
     expect(badMagicJson.error).toContain("PNG");
 
+    const polyglotRes = await page.request.post("/api/uploads", {
+      multipart: {
+        id: firstPackId,
+        file: {
+          name: "polyglot.png",
+          mimeType: "image/png",
+          buffer: Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            Buffer.from("<script>alert(1)</script>CORRUPT"),
+          ]),
+        },
+      },
+    });
+    expect(polyglotRes.status()).toBe(400);
+
     const missingPackRes = await page.request.post("/api/uploads", {
       multipart: {
         id: "nonexistent-pack-e2e",
@@ -285,7 +307,13 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
     expect(fetchedCover.status()).toBe(200);
     expect(fetchedCover.headers()["content-type"]).toBe("image/png");
 
-    // 6. /audit viewer displays recorded mutations and supports filtering
+    // Traversal prefix on GET /api/uploads must return 404
+    const traversalGet = await page.request.get(
+      `/api/uploads?name=${encodeURIComponent(`../../${goodUploadJson.filename!}`)}`
+    );
+    expect(traversalGet.status()).toBe(404);
+
+    // 6. /audit viewer displays recorded mutations, supports filtering, and safely handles prototype keys
     await page.goto("/audit", { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { level: 1, name: "审计日志" })).toBeVisible();
     await expect(page.locator("main")).toContainText("update_pack");
@@ -298,7 +326,60 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
     await page.goto("/audit?action=upload_pack_cover", { waitUntil: "networkidle" });
     await expect(page.locator("main")).toContainText(goodUploadJson.filename!);
 
-    monitor.assertClean("CRUD flows + upload validation + /audit viewer");
+    const protoAuditRes = await page.goto("/audit?action=toString", { waitUntil: "networkidle" });
+    expect(protoAuditRes?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1, name: "审计日志" })).toBeVisible();
+    await expect(page.locator("main")).toContainText("update_pack");
+    await expect(page.locator("main")).toContainText("upload_pack_cover");
+
+    // 7. Seed a non-lifetime user and verify all 3 /users IdempotencyKeyField inputs hydrate cleanly
+    if (E2E_DATA_DIR) {
+      const storePath = path.join(E2E_DATA_DIR, "store.json");
+      const rawStore = JSON.parse(fs.readFileSync(storePath, "utf8")) as {
+        users?: Array<Record<string, unknown>>;
+      };
+      rawStore.users = rawStore.users ?? [];
+      if (!rawStore.users.some((u) => u.display_code === "PG-E2E01")) {
+        rawStore.users.push({
+          id: "00000000-0000-0000-0000-00000000e2e1",
+          display_code: "PG-E2E01",
+          revenuecat_app_user_id: "rc_e2e_user_1",
+          fish_balance: 500,
+          is_pro: false,
+          pro_source: "none",
+          pro_expires_at: null,
+          owned_pack_ids: [],
+        });
+        const tmpPath = `${storePath}.seed.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify(rawStore, null, 2), "utf8");
+        fs.renameSync(tmpPath, storePath);
+      }
+
+      const userPageRes = await page.goto("/users?q=PG-E2E01", { waitUntil: "networkidle" });
+      expect(userPageRes?.status()).toBe(200);
+      await expect(page.getByRole("heading", { level: 2, name: "PG-E2E01" })).toBeVisible();
+
+      const keyInputs = page.locator('input[name="idempotency_key"]');
+      await expect(keyInputs).toHaveCount(3);
+      const keyValues: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        await expect(keyInputs.nth(i)).toHaveValue(/^[0-9a-f-]{8,}$/i);
+        keyValues.push(await keyInputs.nth(i).inputValue());
+      }
+      expect(new Set(keyValues).size).toBe(3);
+
+      // Submit a fish adjustment and confirm balance updates cleanly with zero hydration warnings
+      const adjustForm = page.locator("form", { hasText: "调整小鱼干" }).first();
+      await adjustForm.locator('input[name="delta"]').fill("25");
+      await adjustForm.locator('input[name="reason"]').fill("端到端补发测试");
+      await Promise.all([
+        page.waitForURL(/\/users\?q=PG-E2E01&saved=1/),
+        adjustForm.locator('button[type="submit"]').click(),
+      ]);
+      await expect(page.locator("main")).toContainText("525");
+    }
+
+    monitor.assertClean("CRUD flows + upload validation + /audit viewer + /users hydration");
   });
 
   test("login rate limiting cannot be bypassed by rotating spoofed X-Forwarded-For headers", async ({

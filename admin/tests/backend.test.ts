@@ -6,13 +6,16 @@ import {
   listAuditLogs,
   listPackSales,
   loadAnalyticsOverview,
+  parseOptionalFiniteNumber,
   readUpload,
   recordAuditLog,
   sanitizeSupabaseError,
   saveUpload,
+  toFiniteNumber,
   updatePack,
   upsertAnnouncement,
   upsertEvent,
+  validateOptionalHttpUrl,
 } from "@/lib/backend";
 import { getUploadsDir, loadStore, saveStore } from "@/lib/store";
 import { AdminError, type Announcement, type Pack, type SeasonalEvent } from "@/lib/types";
@@ -304,6 +307,186 @@ describe("backend local & Supabase mode hardening", () => {
       });
       expect(requestedUrls.some((u) => u.includes("/rest/v1/user_inventory"))).toBe(false);
     });
+
+    it("parses all-string and partial-string Postgres bigint/numeric RPC payloads accurately", async () => {
+      expect(parseOptionalFiniteNumber(42)).toBe(42);
+      expect(parseOptionalFiniteNumber(" 42 ")).toBe(42);
+      expect(parseOptionalFiniteNumber("0")).toBe(0);
+      expect(parseOptionalFiniteNumber("-900")).toBe(-900);
+      expect(parseOptionalFiniteNumber("")).toBeNull();
+      expect(parseOptionalFiniteNumber("   ")).toBeNull();
+      expect(parseOptionalFiniteNumber(null)).toBeNull();
+      expect(parseOptionalFiniteNumber(undefined)).toBeNull();
+      expect(parseOptionalFiniteNumber(true)).toBeNull();
+      expect(parseOptionalFiniteNumber(false)).toBeNull();
+      expect(parseOptionalFiniteNumber(Number.NaN)).toBeNull();
+      expect(parseOptionalFiniteNumber(Number.POSITIVE_INFINITY)).toBeNull();
+      expect(parseOptionalFiniteNumber("Infinity")).toBeNull();
+      expect(toFiniteNumber("NaN", 0)).toBe(0);
+
+      // 1. All-string bigint RPC payload
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes("/rest/v1/sticker_packs")) return jsonResponse([]);
+          if (url.includes("/rest/v1/shop_items")) return jsonResponse([]);
+          if (url.includes("/rest/v1/rpc/service_analytics_overview")) {
+            return jsonResponse({
+              total_users: "42",
+              pro_users: "9",
+              total_fish_circulation: "12345",
+              total_pack_purchases: "7",
+              total_item_purchases: "12",
+              total_item_fish_spent: "900",
+              total_gacha_pulls: "9",
+              total_gacha_prizes_issued: "14",
+              total_events_7d: "88",
+              event_counts: [{ event_name: "journal_save", count: "77" }],
+              ledger_by_reason: [
+                { reason_type: "gacha_pull", total_delta: "-270", tx_count: "9" },
+                { reason_type: "gacha_refund", total_delta: "45", tx_count: "3" },
+              ],
+              pack_sales: [{ pack_id: "pack-str", count: "7", total_fish: "700" }],
+              item_sales: [
+                {
+                  item_id: "food_salmon",
+                  count: "12",
+                  total_fish: "900",
+                  owned_users: "10",
+                  total_quantity: "25",
+                },
+              ],
+            });
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        })
+      );
+
+      const allStrings = await loadAnalyticsOverview();
+      expect(allStrings.totalUsers).toBe(42);
+      expect(allStrings.proUsers).toBe(9);
+      expect(allStrings.totalFishCirculation).toBe(12345);
+      expect(allStrings.totalPackPurchases).toBe(7);
+      expect(allStrings.totalItemPurchases).toBe(12);
+      expect(allStrings.totalItemFishSpent).toBe(900);
+      expect(allStrings.totalEvents7d).toBe(88);
+      expect(allStrings.eventCounts).toEqual([{ event_name: "journal_save", count: 77 }]);
+      expect(allStrings.gachaStats).toEqual({
+        pullCount: 9,
+        grossFishSpent: 270,
+        refundCount: 3,
+        refundFish: 45,
+        netFishSpent: 225,
+        totalPrizesIssued: 14,
+      });
+
+      const packSales = await listPackSales();
+      expect(packSales["pack-str"]).toEqual({
+        pack_id: "pack-str",
+        purchase_count: 7,
+        total_fish: 700,
+      });
+
+      // 2. Partial-string bigint RPC payload honors authoritative top-level string fields
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes("/rest/v1/sticker_packs")) return jsonResponse([]);
+          if (url.includes("/rest/v1/shop_items")) return jsonResponse([]);
+          if (url.includes("/rest/v1/rpc/service_analytics_overview")) {
+            return jsonResponse({
+              total_users: 42,
+              pro_users: 5,
+              total_fish_circulation: 1000,
+              total_pack_purchases: 0,
+              total_item_purchases: "12",
+              total_item_fish_spent: "900",
+              total_gacha_pulls: "9",
+              total_gacha_prizes_issued: "14",
+              total_events_7d: 0,
+              event_counts: null,
+              ledger_by_reason: null,
+              pack_sales: null,
+              item_sales: [
+                { item_id: "food_salmon", count: "12", total_fish: "450" },
+                { item_id: "food_berry", count: "3", total_fish: "50" },
+              ],
+            });
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        })
+      );
+
+      const partialStrings = await loadAnalyticsOverview();
+      expect(partialStrings.totalItemPurchases).toBe(12);
+      expect(partialStrings.totalItemFishSpent).toBe(900);
+      expect(partialStrings.gachaStats.pullCount).toBe(9);
+      expect(partialStrings.gachaStats.totalPrizesIssued).toBe(14);
+    });
+
+    it("handles null item_id and classifies deleted gacha_* prizes consistently without throwing", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes("/rest/v1/sticker_packs")) return jsonResponse([]);
+          if (url.includes("/rest/v1/shop_items")) return jsonResponse([]);
+          if (url.includes("/rest/v1/rpc/service_analytics_overview")) {
+            return jsonResponse({
+              total_users: 5,
+              pro_users: 1,
+              total_fish_circulation: 200,
+              total_pack_purchases: 0,
+              total_events_7d: 0,
+              event_counts: [],
+              ledger_by_reason: [],
+              pack_sales: [],
+              item_sales: [
+                { item_id: null, count: 1, total_fish: 10, owned_users: 1, total_quantity: 1 },
+                {
+                  item_id: "gacha_legacy_plushie",
+                  count: 0,
+                  total_fish: 0,
+                  owned_users: 2,
+                  total_quantity: 3,
+                },
+                {
+                  item_id: "gacha_antarctic_box",
+                  count: 4,
+                  total_fish: 120,
+                  owned_users: 0,
+                  total_quantity: 0,
+                },
+              ],
+            });
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        })
+      );
+
+      const overview = await loadAnalyticsOverview();
+      const nullRow = overview.itemSales.find((row) => row.item_id === "unknown");
+      expect(nullRow).toBeDefined();
+      expect(nullRow?.is_gacha_prize).toBe(false);
+
+      const legacyPrize = overview.itemSales.find((row) => row.item_id === "gacha_legacy_plushie");
+      expect(legacyPrize).toMatchObject({
+        item_id: "gacha_legacy_plushie",
+        kind: "decor",
+        is_gacha_prize: true,
+        total_quantity: 3,
+      });
+
+      const gachaBox = overview.itemSales.find((row) => row.item_id === "gacha_antarctic_box");
+      expect(gachaBox).toMatchObject({
+        item_id: "gacha_antarctic_box",
+        kind: "gacha",
+        is_gacha_prize: false,
+      });
+      expect(overview.gachaStats.totalPrizesIssued).toBe(3);
+    });
   });
 
   describe("analytics in local store.json mode", () => {
@@ -369,6 +552,23 @@ describe("backend local & Supabase mode hardening", () => {
       expect(overview.totalItemFishSpent).toBe(40);
       expect(overview.gachaStats.pullCount).toBe(1);
       expect(overview.gachaStats.totalPrizesIssued).toBe(1);
+
+      // Deleted/unmapped gacha_* prize is still counted in local mode too
+      const storeWithLegacy = loadStore();
+      storeWithLegacy.userItems = {
+        u1: [{ item_id: "gacha_legacy_plushie", quantity: 2 }],
+      };
+      saveStore(storeWithLegacy);
+      const legacyOverview = await loadAnalyticsOverview();
+      expect(legacyOverview.gachaStats.totalPrizesIssued).toBe(2);
+      expect(
+        legacyOverview.itemSales.find((row) => row.item_id === "gacha_legacy_plushie")
+      ).toMatchObject({
+        item_id: "gacha_legacy_plushie",
+        kind: "decor",
+        is_gacha_prize: true,
+        total_quantity: 2,
+      });
     });
   });
 
@@ -406,6 +606,21 @@ describe("backend local & Supabase mode hardening", () => {
       await updatePack({ ...targetPack, status: "published", author_url: "" });
       const cleared = loadStore().packs.find((p) => p.id === targetPack.id);
       expect(cleared?.author_url).toBe("");
+
+      // ASCII control characters & internal whitespace must be rejected
+      expect(() =>
+        validateOptionalHttpUrl("https://example.com/\r\nSet-Cookie: evil=1", "URL")
+      ).toThrow(AdminError);
+      expect(() => validateOptionalHttpUrl("ht\ttps://example.com/path", "URL")).toThrow(
+        AdminError
+      );
+      expect(() => validateOptionalHttpUrl("https://example.com/a\nb", "URL")).toThrow(AdminError);
+      expect(() => validateOptionalHttpUrl("https://example.com/a\u0000b", "URL")).toThrow(
+        AdminError
+      );
+      await expect(
+        updatePack({ ...targetPack, author_url: "https://example.com/\r\nSet-Cookie: evil=1" })
+      ).rejects.toThrow(AdminError);
     });
   });
 
@@ -541,6 +756,75 @@ describe("backend local & Supabase mode hardening", () => {
       );
       expect(calledUrls.some((u) => u.includes("/storage/v1/object"))).toBe(false);
     });
+
+    it("rejects polyglot PNG and corrupt JPEG payloads via sharp decode in both local and remote modes", async () => {
+      const store = loadStore();
+      const existingPackId = store.packs[0]!.id;
+      const polyglotPng = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from("<script>alert(1)</script>CORRUPT"),
+      ]);
+      const corruptJpeg = Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff]),
+        Buffer.from("NOT_A_JPEG_PAYLOAD"),
+      ]);
+
+      // Local mode: reject both with zero files written
+      await expect(saveUpload(existingPackId, polyglotPng, "polyglot.png")).rejects.toThrow(
+        AdminError
+      );
+      await expect(saveUpload(existingPackId, corruptJpeg, "corrupt.jpg")).rejects.toThrow(
+        AdminError
+      );
+      expect(fs.existsSync(getUploadsDir())).toBe(false);
+
+      // Remote Supabase mode: reject both with zero Storage calls made
+      process.env.SUPABASE_URL = "https://mock.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-key";
+      const calledUrls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          calledUrls.push(url);
+          if (url.includes("/rest/v1/sticker_packs")) {
+            return jsonResponse([{ id: existingPackId }]);
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        })
+      );
+
+      await expect(saveUpload(existingPackId, polyglotPng, "polyglot.png")).rejects.toThrow(
+        AdminError
+      );
+      await expect(saveUpload(existingPackId, corruptJpeg, "corrupt.jpg")).rejects.toThrow(
+        AdminError
+      );
+      expect(calledUrls.some((u) => u.includes("/storage/v1/object"))).toBe(false);
+    });
+
+    it("sanitizes pack ID prefixes in filenames and hardens readUpload against traversal and subdirectories", async () => {
+      const store = loadStore();
+      const target = store.packs[0]!;
+      target.id = "../pwned";
+      saveStore(store);
+
+      const uploaded = await saveUpload("../pwned", VALID_PNG_BYTES, "cover.png");
+      expect(uploaded.filename.startsWith("pwned-")).toBe(true);
+      expect(uploaded.filename).not.toContain("/");
+      expect(uploaded.filename).not.toContain("..");
+      expect(readUpload(uploaded.filename)).not.toBeNull();
+
+      // Traversal prefix must return null even when target filename exists
+      expect(readUpload(`../../${uploaded.filename}`)).toBeNull();
+      expect(readUpload(`..\\${uploaded.filename}`)).toBeNull();
+      expect(readUpload(`${uploaded.filename}\u0000.png`)).toBeNull();
+
+      // Subdirectory inside uploads/ must return null instead of throwing EISDIR
+      const subDir = path.join(getUploadsDir(), "subdir");
+      fs.mkdirSync(subDir, { recursive: true });
+      expect(readUpload("subdir")).toBeNull();
+    });
   });
 
   describe("PostgREST & Storage error sanitization", () => {
@@ -576,6 +860,13 @@ describe("backend local & Supabase mode hardening", () => {
         expect(msg.length).toBeGreaterThan(4);
         expect(msg).not.toContain("internal_table_secret");
         expect(msg).not.toContain("pg.js");
+      }
+
+      // Prototype property names must never resolve to Functions or Object.prototype
+      for (const protoCode of ["__proto__", "constructor", "toString"]) {
+        const msg = sanitizeSupabaseError(400, JSON.stringify({ code: protoCode }), "postgrest");
+        expect(typeof msg).toBe("string");
+        expect(msg).toBe("请求参数有误，请检查填写内容");
       }
     });
 

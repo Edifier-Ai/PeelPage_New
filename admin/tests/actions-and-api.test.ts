@@ -65,14 +65,14 @@ import {
   saveTemplateAction,
   uploadCover,
 } from "@/app/actions";
-import { POST as uploadApiPost } from "@/app/api/uploads/route";
+import { GET as uploadApiGet, POST as uploadApiPost } from "@/app/api/uploads/route";
 import {
   ADMIN_COOKIE_NAME,
   clearLoginFailures,
   createAdminSessionToken,
 } from "@/lib/auth";
-import { listAuditLogs } from "@/lib/backend";
-import { loadStore, saveStore } from "@/lib/store";
+import { listAuditLogs, MAX_UPLOAD_BYTES } from "@/lib/backend";
+import { getUploadsDir, loadStore, saveStore } from "@/lib/store";
 
 const ORIGINAL_ENV = { ...process.env };
 const VALID_PNG_BYTES = Buffer.from(
@@ -529,5 +529,286 @@ describe("Server Actions & /api/uploads audit logging, idempotency, filter prese
       )
     );
     expect(rateLimitedLoc).toBe("/login?error=rate");
+  });
+
+  it("rejects fabricated non-existent announcement IDs without creating records and allows editing existing announcements", async () => {
+    const fabricatedId = crypto.randomUUID();
+    const fabricatedLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: fabricatedId,
+          kind: "announcement",
+          gift_fish: "50",
+          title_en: "Only English",
+          body_en: "Only English body",
+        })
+      )
+    );
+    expect(decodeURIComponent(fabricatedLoc)).toContain("未找到该公告");
+    expect(loadStore().announcements).toHaveLength(0);
+
+    // Real creation with valid idempotency_key succeeds
+    const createLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: "",
+          idempotency_key: crypto.randomUUID(),
+          kind: "announcement",
+          gift_fish: "25",
+          is_active: "on",
+          title_en: "Real Announcement",
+          title_zh: "真实公告",
+          body_en: "Hello",
+          body_zh: "你好",
+        })
+      )
+    );
+    expect(createLoc).toBe("/announcements?saved=1");
+    const created = loadStore().announcements[0]!;
+
+    // Editing the real existing announcement without idempotency_key succeeds
+    const editLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: created.id,
+          kind: "announcement",
+          gift_fish: "30",
+          is_active: "on",
+          title_en: "Updated Announcement",
+          title_zh: "已更新公告",
+          body_en: "Updated body",
+          body_zh: "已更新正文",
+        })
+      )
+    );
+    expect(editLoc).toBe("/announcements?saved=1");
+    expect(loadStore().announcements).toHaveLength(1);
+    expect(loadStore().announcements[0]?.gift_fish).toBe(30);
+  });
+
+  it("does not burn idempotency keys on pre-write validation failures while still blocking genuine replays", async () => {
+    const store = loadStore();
+    store.users.push({
+      id: "00000000-0000-0000-0000-000000000101",
+      display_code: "PG-RETRY1",
+      revenuecat_app_user_id: "rc_retry1",
+      fish_balance: 100,
+      is_pro: false,
+      pro_source: "none",
+      pro_expires_at: null,
+      owned_pack_ids: [],
+    });
+    saveStore(store);
+
+    // 1. adjustFishAction with delta="0" fails validation without burning fishKey1
+    const fishKey1 = crypto.randomUUID();
+    const zeroDeltaLoc = await runAction(() =>
+      adjustFishAction(
+        makeFormData({
+          userId: "00000000-0000-0000-0000-000000000101",
+          code: "PG-RETRY1",
+          idempotency_key: fishKey1,
+          delta: "0",
+          reason: "客服调账测试",
+        })
+      )
+    );
+    expect(decodeURIComponent(zeroDeltaLoc)).toContain("变动不能为 0");
+    expect(loadStore().users[0]?.fish_balance).toBe(100);
+
+    // Retry with delta="50" and the SAME fishKey1 succeeds
+    const fixedDeltaLoc = await runAction(() =>
+      adjustFishAction(
+        makeFormData({
+          userId: "00000000-0000-0000-0000-000000000101",
+          code: "PG-RETRY1",
+          idempotency_key: fishKey1,
+          delta: "50",
+          reason: "客服调账测试",
+        })
+      )
+    );
+    expect(fixedDeltaLoc).toContain("saved=1");
+    expect(loadStore().users[0]?.fish_balance).toBe(150);
+
+    // Replaying fishKey1 after a successful mutation IS still rejected
+    const replayFishLoc = await runAction(() =>
+      adjustFishAction(
+        makeFormData({
+          userId: "00000000-0000-0000-0000-000000000101",
+          code: "PG-RETRY1",
+          idempotency_key: fishKey1,
+          delta: "50",
+          reason: "客服调账测试",
+        })
+      )
+    );
+    expect(decodeURIComponent(replayFishLoc)).toContain("请勿重复提交同一笔操作");
+    expect(loadStore().users[0]?.fish_balance).toBe(150);
+
+    // 2. adjustFishAction negative-balance pre-write failure does not burn fishKey2
+    const fishKey2 = crypto.randomUUID();
+    const negBalLoc = await runAction(() =>
+      adjustFishAction(
+        makeFormData({
+          userId: "00000000-0000-0000-0000-000000000101",
+          code: "PG-RETRY1",
+          idempotency_key: fishKey2,
+          delta: "-9999",
+          reason: "客服调账测试",
+        })
+      )
+    );
+    expect(decodeURIComponent(negBalLoc)).toContain("不能为负数");
+    expect(loadStore().users[0]?.fish_balance).toBe(150);
+
+    const fixedNegLoc = await runAction(() =>
+      adjustFishAction(
+        makeFormData({
+          userId: "00000000-0000-0000-0000-000000000101",
+          code: "PG-RETRY1",
+          idempotency_key: fishKey2,
+          delta: "-20",
+          reason: "客服调账测试",
+        })
+      )
+    );
+    expect(fixedNegLoc).toContain("saved=1");
+    expect(loadStore().users[0]?.fish_balance).toBe(130);
+
+    // 3. saveAnnouncementAction with nonexistent gift_item_id does not burn annKey
+    const annKey = crypto.randomUUID();
+    const badItemLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: "",
+          idempotency_key: annKey,
+          kind: "announcement",
+          gift_fish: "10",
+          gift_item_id: "nonexistent_item_xyz",
+          title_en: "Retry Ann",
+          title_zh: "重试公告",
+          body_en: "Body",
+          body_zh: "正文",
+        })
+      )
+    );
+    expect(decodeURIComponent(badItemLoc)).toContain("不存在");
+    expect(loadStore().announcements).toHaveLength(0);
+
+    // Retry with gift_item_id="" and the SAME annKey succeeds
+    const fixedAnnLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: "",
+          idempotency_key: annKey,
+          kind: "announcement",
+          gift_fish: "10",
+          gift_item_id: "",
+          title_en: "Retry Ann",
+          title_zh: "重试公告",
+          body_en: "Body",
+          body_zh: "正文",
+        })
+      )
+    );
+    expect(fixedAnnLoc).toBe("/announcements?saved=1");
+    expect(loadStore().announcements).toHaveLength(1);
+
+    // Replaying annKey after creation IS still rejected
+    const replayAnnLoc = await runAction(() =>
+      saveAnnouncementAction(
+        makeFormData({
+          id: "",
+          idempotency_key: annKey,
+          kind: "announcement",
+          gift_fish: "10",
+          gift_item_id: "",
+          title_en: "Retry Ann",
+          title_zh: "重试公告",
+          body_en: "Body",
+          body_zh: "正文",
+        })
+      )
+    );
+    expect(decodeURIComponent(replayAnnLoc)).toContain("请勿重复提交同一笔操作");
+    expect(loadStore().announcements).toHaveLength(1);
+  });
+
+  it("rejects oversized uploads before buffering, rejects polyglot PNGs, and returns 404 on traversal/subdir GET", async () => {
+    const store = loadStore();
+    const packId = store.packs[0]!.id;
+
+    // 1. Oversized file rejected BEFORE arrayBuffer() is called in uploadCover
+    const oversizedFile = new File([new Uint8Array(MAX_UPLOAD_BYTES + 1)], "huge.png", {
+      type: "image/png",
+    });
+    const arrayBufferSpy = vi.spyOn(oversizedFile, "arrayBuffer");
+    const coverErrLoc = await runAction(() =>
+      uploadCover(makeFormData({ id: packId, file: oversizedFile }))
+    );
+    expect(decodeURIComponent(coverErrLoc)).toContain("5MB");
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+
+    // 2. Oversized file rejected with 400 in POST /api/uploads
+    const apiHugeForm = makeFormData({
+      id: packId,
+      file: new File([new Uint8Array(MAX_UPLOAD_BYTES + 1)], "huge.png", { type: "image/png" }),
+    });
+    const apiHugeRes = await uploadApiPost(
+      new Request("http://127.0.0.1/api/uploads", {
+        method: "POST",
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${sessionToken}` },
+        body: apiHugeForm,
+      })
+    );
+    expect(apiHugeRes.status).toBe(400);
+
+    // 3. Polyglot PNG rejected with 400 and zero files written
+    const polyglotPng = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from("<script>alert(1)</script>CORRUPT"),
+    ]);
+    const polyRes = await uploadApiPost(
+      new Request("http://127.0.0.1/api/uploads", {
+        method: "POST",
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${sessionToken}` },
+        body: makeFormData({
+          id: packId,
+          file: new File([polyglotPng], "polyglot.png", { type: "image/png" }),
+        }),
+      })
+    );
+    expect(polyRes.status).toBe(400);
+    expect(fs.existsSync(getUploadsDir())).toBe(false);
+
+    // 4. Valid upload succeeds, then traversal & subdir GETs return 404 (never 200 or 500)
+    const okRes = await uploadApiPost(
+      new Request("http://127.0.0.1/api/uploads", {
+        method: "POST",
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${sessionToken}` },
+        body: makeFormData({
+          id: packId,
+          file: new File([VALID_PNG_BYTES], "valid.png", { type: "image/png" }),
+        }),
+      })
+    );
+    expect(okRes.status).toBe(200);
+    const { filename } = (await okRes.json()) as { filename: string };
+
+    const traversalRes = await uploadApiGet(
+      new Request(`http://127.0.0.1/api/uploads?name=${encodeURIComponent(`../../${filename}`)}`, {
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${sessionToken}` },
+      })
+    );
+    expect(traversalRes.status).toBe(404);
+
+    fs.mkdirSync(path.join(getUploadsDir(), "subdir"), { recursive: true });
+    const subdirRes = await uploadApiGet(
+      new Request("http://127.0.0.1/api/uploads?name=subdir", {
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${sessionToken}` },
+      })
+    );
+    expect(subdirRes.status).toBe(404);
   });
 });

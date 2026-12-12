@@ -5,12 +5,20 @@ import {
   AdminError,
   type AchievementDef,
   type AchievementMetric,
+  type AnalyticsEvent,
+  type Announcement,
+  type AuditRow,
+  type CuratedTemplate,
   type EconomyRules,
+  type LedgerRow,
   type Pack,
+  type Profile,
   type QuestDef,
   type RewardRules,
+  type SeasonalEvent,
   type ShopItem,
   type Store,
+  type UserOwnedItem,
 } from "./types";
 
 export function getDataDir(): string {
@@ -500,6 +508,70 @@ function seedPacks(): Pack[] {
   }));
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function sanitizeEconomyRules(raw: unknown, fallback: EconomyRules): EconomyRules {
+  if (!isPlainObject(raw)) return { ...fallback };
+  return {
+    welcome_bonus_fish: isFiniteNumber(raw.welcome_bonus_fish)
+      ? raw.welcome_bonus_fish
+      : fallback.welcome_bonus_fish,
+    daily_first_journal_fish: isFiniteNumber(raw.daily_first_journal_fish)
+      ? raw.daily_first_journal_fish
+      : fallback.daily_first_journal_fish,
+    extra_journal_fish: isFiniteNumber(raw.extra_journal_fish)
+      ? raw.extra_journal_fish
+      : fallback.extra_journal_fish,
+    daily_journal_fish_cap: isFiniteNumber(raw.daily_journal_fish_cap)
+      ? raw.daily_journal_fish_cap
+      : fallback.daily_journal_fish_cap,
+    streak_7_bonus_fish: isFiniteNumber(raw.streak_7_bonus_fish)
+      ? raw.streak_7_bonus_fish
+      : fallback.streak_7_bonus_fish,
+    pro_fish_multiplier: isFiniteNumber(raw.pro_fish_multiplier)
+      ? raw.pro_fish_multiplier
+      : fallback.pro_fish_multiplier,
+  };
+}
+
+function sanitizeRewardRules(raw: unknown, fallback: RewardRules): RewardRules {
+  const merged: RewardRules = {};
+  for (const [key, rule] of Object.entries(fallback)) {
+    merged[key] = { ...rule };
+  }
+  if (!isPlainObject(raw)) return merged;
+  for (const [key, entry] of Object.entries(raw)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    if (!isPlainObject(entry)) continue;
+    if (!isFiniteNumber(entry.amount) || !isFiniteNumber(entry.daily_cap)) continue;
+    merged[key] = {
+      amount: entry.amount,
+      daily_cap: entry.daily_cap,
+    };
+  }
+  return merged;
+}
+
+function sanitizeUserItems(raw: unknown): Record<string, UserOwnedItem[]> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, UserOwnedItem[]> = {};
+  for (const [userId, rows] of Object.entries(raw)) {
+    if (userId === "__proto__" || userId === "constructor" || userId === "prototype") continue;
+    if (!Array.isArray(rows)) continue;
+    result[userId] = rows.filter(
+      (row): row is UserOwnedItem =>
+        isPlainObject(row) && typeof row.item_id === "string" && isFiniteNumber(row.quantity)
+    );
+  }
+  return result;
+}
+
 function emptyStore(): Store {
   return {
     packs: seedPacks(),
@@ -508,8 +580,8 @@ function emptyStore(): Store {
     userItems: {},
     ledger: [],
     audit: [],
-    rules: defaultRules,
-    rewardRules: defaultRewardRules,
+    rules: { ...defaultRules },
+    rewardRules: sanitizeRewardRules(undefined, defaultRewardRules),
     quests: defaultQuests,
     achievements: defaultAchievements,
     events: [],
@@ -523,43 +595,90 @@ export function loadStore(): Store {
   const base = emptyStore();
   const file = getStoreFilePath();
   const parsed = readJsonFileSafe<Partial<Store>>(file, "store.json");
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     return base;
   }
-  const rawAchievements = Array.isArray(parsed.achievements) ? parsed.achievements : base.achievements;
+
+  const rawPacks = Array.isArray(parsed.packs)
+    ? parsed.packs.filter(
+        (p): p is Pack => isPlainObject(p) && typeof p.id === "string" && p.id.length > 0
+      )
+    : base.packs;
+
+  const rawAchievements = Array.isArray(parsed.achievements)
+    ? parsed.achievements.filter(
+        (a): a is AchievementDef =>
+          isPlainObject(a) && typeof a.id === "string" && a.id.length > 0
+      )
+    : base.achievements;
+
   return {
-    packs: (Array.isArray(parsed.packs) ? parsed.packs : base.packs).map((p) => ({
+    packs: rawPacks.map((p) => ({
       ...p,
-      author_name: p.author_name ?? "",
-      author_url: p.author_url ?? "",
-    })),
-    shopItems: Array.isArray(parsed.shopItems) ? parsed.shopItems : base.shopItems,
-    users: Array.isArray(parsed.users) ? parsed.users : [],
-    userItems:
-      parsed.userItems && typeof parsed.userItems === "object" && !Array.isArray(parsed.userItems)
-        ? parsed.userItems
+      title_i18n: isPlainObject(p.title_i18n) ? (p.title_i18n as Record<string, string>) : {},
+      description_i18n: isPlainObject(p.description_i18n)
+        ? (p.description_i18n as Record<string, string>)
         : {},
-    ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
-    audit: Array.isArray(parsed.audit)
-      ? parsed.audit.map((row) => ({
-          ...row,
-          target_user_id: row.target_user_id ?? null,
-        }))
+      cover_image_url: typeof p.cover_image_url === "string" ? p.cover_image_url : "",
+      author_name: typeof p.author_name === "string" ? p.author_name : "",
+      author_url: typeof p.author_url === "string" ? p.author_url : "",
+      items: Array.isArray(p.items)
+        ? (p.items.filter(isPlainObject) as Pack["items"])
+        : [],
+    })),
+    shopItems: Array.isArray(parsed.shopItems)
+      ? parsed.shopItems.filter(
+          (item): item is ShopItem =>
+            isPlainObject(item) && typeof item.id === "string" && item.id.length > 0
+        )
+      : base.shopItems,
+    users: Array.isArray(parsed.users)
+      ? parsed.users
+          .filter(
+            (u): u is Profile => isPlainObject(u) && typeof u.id === "string" && u.id.length > 0
+          )
+          .map((u) => ({
+            ...u,
+            owned_pack_ids: Array.isArray(u.owned_pack_ids)
+              ? u.owned_pack_ids.filter((id): id is string => typeof id === "string")
+              : [],
+          }))
       : [],
-    rules: parsed.rules && typeof parsed.rules === "object" ? parsed.rules : base.rules,
-    rewardRules: {
-      ...base.rewardRules,
-      ...(parsed.rewardRules && typeof parsed.rewardRules === "object" ? parsed.rewardRules : {}),
-    },
-    quests: Array.isArray(parsed.quests) ? parsed.quests : base.quests,
+    userItems: sanitizeUserItems(parsed.userItems),
+    ledger: Array.isArray(parsed.ledger)
+      ? parsed.ledger.filter((row): row is LedgerRow => isPlainObject(row))
+      : [],
+    audit: Array.isArray(parsed.audit)
+      ? parsed.audit
+          .filter((row): row is AuditRow => isPlainObject(row))
+          .map((row) => ({
+            ...row,
+            target_user_id: typeof row.target_user_id === "string" ? row.target_user_id : null,
+          }))
+      : [],
+    rules: sanitizeEconomyRules(parsed.rules, base.rules),
+    rewardRules: sanitizeRewardRules(parsed.rewardRules, base.rewardRules),
+    quests: Array.isArray(parsed.quests)
+      ? parsed.quests.filter(
+          (q): q is QuestDef => isPlainObject(q) && typeof q.id === "string" && q.id.length > 0
+        )
+      : base.quests,
     achievements: rawAchievements.map((a) => ({
       ...a,
-      metric: inferAchievementMetric(a.id, a.metric),
+      metric: inferAchievementMetric(a.id, typeof a.metric === "string" ? a.metric : undefined),
     })),
-    events: Array.isArray(parsed.events) ? parsed.events : [],
-    announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-    templates: Array.isArray(parsed.templates) ? parsed.templates : [],
-    analyticsEvents: Array.isArray(parsed.analyticsEvents) ? parsed.analyticsEvents : [],
+    events: Array.isArray(parsed.events)
+      ? parsed.events.filter((ev): ev is SeasonalEvent => isPlainObject(ev))
+      : [],
+    announcements: Array.isArray(parsed.announcements)
+      ? parsed.announcements.filter((ann): ann is Announcement => isPlainObject(ann))
+      : [],
+    templates: Array.isArray(parsed.templates)
+      ? parsed.templates.filter((tpl): tpl is CuratedTemplate => isPlainObject(tpl))
+      : [],
+    analyticsEvents: Array.isArray(parsed.analyticsEvents)
+      ? parsed.analyticsEvents.filter((ev): ev is AnalyticsEvent => isPlainObject(ev))
+      : [],
   };
 }
 

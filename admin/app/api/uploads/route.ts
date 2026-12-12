@@ -1,5 +1,11 @@
 import { verifyAdminRequest } from "@/lib/auth";
-import { detectImageFormat, readUpload, recordAuditLog, saveUpload } from "@/lib/backend";
+import {
+  detectImageFormat,
+  MAX_UPLOAD_BYTES,
+  readUpload,
+  recordAuditLog,
+  saveUpload,
+} from "@/lib/backend";
 import { AdminError } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -41,6 +47,9 @@ export async function POST(request: Request) {
     }
     if (!(file instanceof File) || file.size === 0) {
       return Response.json({ error: "Missing upload file" }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return Response.json({ error: "封面文件大小不能超过 5MB" }, { status: 400 });
     }
     const bytes = Buffer.from(await file.arrayBuffer());
     const uploaded = await saveUpload(packId, bytes, file.name || "sticker.png");

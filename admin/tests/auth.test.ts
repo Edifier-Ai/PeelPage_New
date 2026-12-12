@@ -7,12 +7,19 @@ import {
   isLoginRateLimited,
   isValidIdempotencyKey,
   recordLoginFailure,
+  releaseActionIdempotencyKey,
   resetSessionSecretWarnings,
   resolveClientKeyFromHeaders,
   resolveSessionSecret,
   verifyAdminSessionToken,
 } from "@/lib/auth";
-import { buildItemsPath, normalizeShopItemKindFilter } from "@/lib/types";
+import {
+  auditActionLabel,
+  buildItemsPath,
+  formatLedgerNote,
+  normalizeShopItemKindFilter,
+  reasonLabel,
+} from "@/lib/types";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -69,6 +76,20 @@ describe("auth security hardening", () => {
 
       expect(resolveClientKeyFromHeaders(new Headers(), { ADMIN_TRUST_PROXY: "true" })).toBe("direct");
     });
+
+    it("falls back to 1 trusted hop when ADMIN_TRUSTED_PROXY_HOPS is malformed (e.g. 2abc)", () => {
+      const headers = new Headers({
+        "x-forwarded-for": "198.51.100.1, 203.0.113.55",
+      });
+      for (const badHops of ["2abc", "0", "-3", "1.5", "   "]) {
+        expect(
+          resolveClientKeyFromHeaders(headers, {
+            ADMIN_TRUST_PROXY: "true",
+            ADMIN_TRUSTED_PROXY_HOPS: badHops,
+          })
+        ).toBe("203.0.113.55");
+      }
+    });
   });
 
   describe("login rate limiting", () => {
@@ -116,6 +137,18 @@ describe("auth security hardening", () => {
       expect(claimActionIdempotencyKey("adjust_fish", nonce, now + 1000)).toBe(false);
       expect(claimActionIdempotencyKey("grant_pack", nonce, now + 1000)).toBe(true);
       expect(claimActionIdempotencyKey("adjust_fish", nonce, now + 10 * 60 * 1000 + 1)).toBe(true);
+    });
+
+    it("releases a claimed idempotency key cleanly only for the target scope", () => {
+      const now = 1_700_000_000_000;
+      const nonce = crypto.randomUUID();
+      expect(claimActionIdempotencyKey("adjust_fish", nonce, now)).toBe(true);
+      expect(claimActionIdempotencyKey("grant_pack", nonce, now)).toBe(true);
+      expect(claimActionIdempotencyKey("adjust_fish", nonce, now + 500)).toBe(false);
+
+      releaseActionIdempotencyKey("adjust_fish", nonce);
+      expect(claimActionIdempotencyKey("adjust_fish", nonce, now + 500)).toBe(true);
+      expect(claimActionIdempotencyKey("grant_pack", nonce, now + 500)).toBe(false);
     });
   });
 
@@ -174,15 +207,40 @@ describe("auth security hardening", () => {
       );
     });
 
-    it("warns loudly and uses fallback in local demo mode when neither secret, password, nor Supabase is set", () => {
+    it("fails closed in production when ADMIN_SESSION_SECRET is unset even if ADMIN_PASSWORD and Supabase are unset", async () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const secret = resolveSessionSecret({ NODE_ENV: "production" });
-      expect(secret).toBe("peelpage-dev-admin-session-secret");
+
+      // Mint a valid token using the dev fallback secret in development mode
+      vi.stubEnv("NODE_ENV", "development");
+      delete process.env.ADMIN_SESSION_SECRET;
+      delete process.env.ADMIN_PASSWORD;
+      delete process.env.SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const forgedDevToken = await createAdminSessionToken("attacker@evil.example");
+      expect(await verifyAdminSessionToken(forgedDevToken)).not.toBeNull();
+
+      // In production without ADMIN_SESSION_SECRET, resolveSessionSecret MUST return ""
+      // and forged dev-secret cookies MUST be rejected
+      resetSessionSecretWarnings();
+      warnSpy.mockClear();
+      vi.stubEnv("NODE_ENV", "production");
+      expect(resolveSessionSecret({ NODE_ENV: "production" })).toBe("");
+      expect(
+        resolveSessionSecret({ NODE_ENV: "production", ADMIN_ALLOW_LOCAL_STORE: "1" })
+      ).toBe("");
       expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(await verifyAdminSessionToken(forgedDevToken)).toBeNull();
+      await expect(createAdminSessionToken("admin@peelpage.app")).rejects.toThrow(
+        /ADMIN_SESSION_SECRET/
+      );
     });
 
-    it("warns loudly and never reuses ADMIN_PASSWORD in non-production environments", () => {
+    it("warns loudly and uses dev fallback only in non-production environments", () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const secretDevEmpty = resolveSessionSecret({ NODE_ENV: "development" });
+      expect(secretDevEmpty).toBe("peelpage-dev-admin-session-secret");
+
+      resetSessionSecretWarnings();
       const secretUnset = resolveSessionSecret({
         NODE_ENV: "development",
         ADMIN_PASSWORD: "dev-password-123",
@@ -198,7 +256,7 @@ describe("auth security hardening", () => {
       });
       expect(secretSame).toBe("peelpage-dev-admin-session-secret");
       expect(secretSame).not.toBe("dev-password-123");
-      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy).toHaveBeenCalledTimes(3);
     });
 
     it("guards session cookie Secure flag in production unless explicit local store opt-in is active", () => {
@@ -230,6 +288,25 @@ describe("auth security hardening", () => {
       expect(buildItemsPath("food", { error: "bad" })).toBe("/items?kind=food&error=bad");
       expect(buildItemsPath("invalid&x=1", { saved: "1" })).toBe("/items?saved=1");
       expect(buildItemsPath(undefined)).toBe("/items");
+    });
+  });
+
+  describe("prototype-safe label & note lookups", () => {
+    it("never resolves Object.prototype properties for __proto__, constructor, or toString", () => {
+      for (const protoKey of ["__proto__", "constructor", "toString", "valueOf"]) {
+        expect(auditActionLabel(protoKey)).toBe("后台操作");
+        expect(typeof auditActionLabel(protoKey)).toBe("string");
+
+        expect(reasonLabel(protoKey)).toBe("自定义规则");
+        expect(typeof reasonLabel(protoKey)).toBe("string");
+
+        expect(formatLedgerNote(protoKey)).toBe(protoKey);
+        expect(typeof formatLedgerNote(protoKey)).toBe("string");
+      }
+
+      expect(auditActionLabel("update_pack")).toBe("更新贴纸包");
+      expect(reasonLabel("admin_adjust")).toBe("客服调账");
+      expect(formatLedgerNote("duplicate")).toBe("重复返还");
     });
   });
 });

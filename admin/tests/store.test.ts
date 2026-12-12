@@ -105,4 +105,85 @@ describe("local store hardening", () => {
     process.env.ADMIN_ALLOW_LOCAL_STORE = "1";
     expect(usingRemote()).toBe(false);
   });
+
+  it("recovers cleanly from valid JSON containing malformed inner fields", () => {
+    const storeFile = getStoreFilePath();
+    fs.mkdirSync(path.dirname(storeFile), { recursive: true });
+
+    const cases: Array<{ name: string; payload: string; assert: () => void }> = [
+      {
+        name: "packs with null entry",
+        payload: JSON.stringify({ packs: [null, 42, { id: "" }] }),
+        assert: () => {
+          const s = loadStore();
+          expect(s.packs).toEqual([]);
+        },
+      },
+      {
+        name: "audit with null entry",
+        payload: JSON.stringify({ audit: [null, "bad"] }),
+        assert: () => {
+          const s = loadStore();
+          expect(s.audit).toEqual([]);
+        },
+      },
+      {
+        name: "achievements with empty object",
+        payload: JSON.stringify({ achievements: [{}] }),
+        assert: () => {
+          const s = loadStore();
+          expect(s.achievements).toEqual([]);
+        },
+      },
+      {
+        name: "rules as array",
+        payload: JSON.stringify({ rules: [] }),
+        assert: () => {
+          const s = loadStore();
+          expect(Array.isArray(s.rules)).toBe(false);
+          expect(s.rules.welcome_bonus_fish).toBe(50);
+          expect(s.rules.pro_fish_multiplier).toBe(1.5);
+        },
+      },
+      {
+        name: "partial rules object merges defaults",
+        payload: JSON.stringify({ rules: { welcome_bonus_fish: 99, extra_journal_fish: "bad" } }),
+        assert: () => {
+          const s = loadStore();
+          expect(s.rules.welcome_bonus_fish).toBe(99);
+          expect(s.rules.extra_journal_fish).toBe(10);
+          expect(s.rules.pro_fish_multiplier).toBe(1.5);
+          expect(s.rules.daily_journal_fish_cap).toBe(60);
+        },
+      },
+      {
+        name: "rewardRules as array and malformed entries",
+        payload: JSON.stringify({ rewardRules: ["bad"] }),
+        assert: () => {
+          const s = loadStore();
+          expect(Object.hasOwn(s.rewardRules, "0")).toBe(false);
+          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 45 });
+        },
+      },
+      {
+        name: "rewardRules with invalid entry and valid custom entry",
+        payload: JSON.stringify({
+          rewardRules: {
+            quest: { amount: "bad", daily_cap: 10 },
+            custom_bonus: { amount: 25, daily_cap: 75 },
+          },
+        }),
+        assert: () => {
+          const s = loadStore();
+          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 45 });
+          expect(s.rewardRules.custom_bonus).toEqual({ amount: 25, daily_cap: 75 });
+        },
+      },
+    ];
+
+    for (const tc of cases) {
+      fs.writeFileSync(storeFile, tc.payload, "utf8");
+      expect(() => tc.assert(), tc.name).not.toThrow();
+    }
+  });
 });

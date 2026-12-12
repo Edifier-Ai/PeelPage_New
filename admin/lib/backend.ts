@@ -40,7 +40,7 @@ import {
   type UserOwnedItem,
 } from "./types";
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type DetectedImageFormat = {
@@ -80,12 +80,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function requireReason(reason: string) {
-  if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的原因");
+  if (reason.trim().length < 2) {
+    throw new AdminError("请填写至少两个字的原因", { retryableIdempotency: true });
+  }
 }
 
 function integer(value: number, label: string) {
   if (!Number.isFinite(value) || !Number.isInteger(value)) {
-    throw new AdminError(`${label}必须是整数`);
+    throw new AdminError(`${label}必须是整数`, { retryableIdempotency: true });
   }
   return value;
 }
@@ -99,13 +101,13 @@ function validateTimeWindow(
   const startMs = startIso ? new Date(startIso).getTime() : null;
   const endMs = endIso ? new Date(endIso).getTime() : null;
   if (startMs !== null && Number.isNaN(startMs)) {
-    throw new AdminError(`${startLabel}格式不合法`);
+    throw new AdminError(`${startLabel}格式不合法`, { retryableIdempotency: true });
   }
   if (endMs !== null && Number.isNaN(endMs)) {
-    throw new AdminError(`${endLabel}格式不合法`);
+    throw new AdminError(`${endLabel}格式不合法`, { retryableIdempotency: true });
   }
   if (startMs !== null && endMs !== null && endMs <= startMs) {
-    throw new AdminError(`${endLabel}必须晚于${startLabel}`);
+    throw new AdminError(`${endLabel}必须晚于${startLabel}`, { retryableIdempotency: true });
   }
 }
 
@@ -137,9 +139,20 @@ function isTransientStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
+function hasControlOrWhitespaceChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return /\s/.test(value);
+}
+
 export function validateOptionalHttpUrl(rawUrl: string | null | undefined, label: string): string {
   const trimmed = (rawUrl || "").trim();
   if (!trimmed) return "";
+  if (hasControlOrWhitespaceChar(trimmed)) {
+    throw new AdminError(`${label}不能包含控制字符或空白字符`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
@@ -169,7 +182,11 @@ export function sanitizeSupabaseError(
   if (rawBody) {
     try {
       const parsed = JSON.parse(rawBody) as { code?: unknown };
-      if (parsed && typeof parsed.code === "string" && parsed.code in POSTGRES_ERROR_MESSAGES) {
+      if (
+        parsed &&
+        typeof parsed.code === "string" &&
+        Object.hasOwn(POSTGRES_ERROR_MESSAGES, parsed.code)
+      ) {
         return POSTGRES_ERROR_MESSAGES[parsed.code];
       }
     } catch {
@@ -265,27 +282,51 @@ async function supabase(
   throw new AdminError(timedOut ? "连接 Supabase 超时，请稍后重试" : "连接 Supabase 失败，请稍后重试");
 }
 
+type RpcNumeric = number | string;
+
 type AnalyticsOverviewRpcResponse = {
-  total_users?: number;
-  pro_users?: number;
-  total_fish_circulation?: number;
-  total_pack_purchases?: number;
-  total_item_purchases?: number;
-  total_gacha_pulls?: number;
-  total_events_7d?: number;
-  total_item_fish_spent?: number;
-  total_gacha_prizes_issued?: number;
-  event_counts?: Array<{ event_name: string; count: number }>;
-  ledger_by_reason?: Array<{ reason_type: string; total_delta: number; tx_count: number }>;
-  pack_sales?: Array<{ pack_id: string; count: number; total_fish: number }>;
+  total_users?: RpcNumeric;
+  pro_users?: RpcNumeric;
+  total_fish_circulation?: RpcNumeric;
+  total_pack_purchases?: RpcNumeric;
+  total_item_purchases?: RpcNumeric;
+  total_gacha_pulls?: RpcNumeric;
+  total_events_7d?: RpcNumeric;
+  total_item_fish_spent?: RpcNumeric;
+  total_gacha_prizes_issued?: RpcNumeric;
+  event_counts?: Array<{ event_name: string; count: RpcNumeric }> | null;
+  ledger_by_reason?: Array<{
+    reason_type: string;
+    total_delta: RpcNumeric;
+    tx_count: RpcNumeric;
+  }> | null;
+  pack_sales?: Array<{ pack_id: string; count: RpcNumeric; total_fish: RpcNumeric }> | null;
   item_sales?: Array<{
-    item_id: string;
-    count: number;
-    total_fish: number;
-    owned_users?: number;
-    total_quantity?: number;
-  }>;
+    item_id: string | null;
+    count: RpcNumeric;
+    total_fish: RpcNumeric;
+    owned_users?: RpcNumeric;
+    total_quantity?: RpcNumeric;
+  }> | null;
 };
+
+export function parseOptionalFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function toFiniteNumber(value: unknown, fallback = 0): number {
+  const parsed = parseOptionalFiniteNumber(value);
+  return parsed === null ? fallback : parsed;
+}
 
 async function fetchAnalyticsOverviewRpc(): Promise<AnalyticsOverviewRpcResponse | null> {
   return (await supabase(
@@ -356,11 +397,12 @@ export async function listPackSales(): Promise<Record<string, PackSalesStat>> {
     return stats;
   }
   const rpc = await fetchAnalyticsOverviewRpc();
-  for (const row of rpc?.pack_sales ?? []) {
+  for (const row of Array.isArray(rpc?.pack_sales) ? rpc.pack_sales : []) {
+    if (!row || typeof row.pack_id !== "string" || !row.pack_id.trim()) continue;
     stats[row.pack_id] = {
       pack_id: row.pack_id,
-      purchase_count: Number(row.count || 0),
-      total_fish: Number(row.total_fish || 0),
+      purchase_count: toFiniteNumber(row.count),
+      total_fish: toFiniteNumber(row.total_fish),
     };
   }
   return stats;
@@ -418,6 +460,38 @@ export type SaveUploadResult = {
   bytes: number;
 };
 
+const INVALID_IMAGE_ERROR_MESSAGE =
+  "图片文件已损坏或格式无效，请上传有效的 PNG、JPEG 或 WebP 图片";
+
+async function decodeAndBuildThumbnail(
+  bytes: Buffer,
+  expectedFormat: DetectedImageFormat
+): Promise<Buffer> {
+  const expectedSharpFormat = expectedFormat.ext === "jpg" ? "jpeg" : expectedFormat.ext;
+  try {
+    const sharpMod = await import("sharp");
+    const sharpFn = sharpMod.default ?? sharpMod;
+    const metadata = await sharpFn(bytes, { failOn: "error" }).metadata();
+    if (
+      metadata.format !== expectedSharpFormat ||
+      typeof metadata.width !== "number" ||
+      typeof metadata.height !== "number" ||
+      metadata.width <= 0 ||
+      metadata.height <= 0
+    ) {
+      throw new AdminError(INVALID_IMAGE_ERROR_MESSAGE);
+    }
+    return await sharpFn(bytes, { failOn: "error" })
+      .rotate()
+      .resize(256, 256, { fit: "inside", withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+  } catch (error) {
+    if (error instanceof AdminError) throw error;
+    throw new AdminError(INVALID_IMAGE_ERROR_MESSAGE);
+  }
+}
+
 export async function saveUpload(
   packId: string,
   bytes: Buffer,
@@ -433,12 +507,16 @@ export async function saveUpload(
     throw new AdminError("仅支持有效的 PNG、JPEG 或 WebP 图片");
   }
 
+  const thumbBuffer = await decodeAndBuildThumbnail(bytes, format);
+
+  const safePackPrefix =
+    trimmedPackId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 8) || "pack";
   const baseName =
     filename
       .replace(/\.[a-zA-Z0-9]+$/, "")
       .replace(/[^a-zA-Z0-9_-]/g, "")
       .slice(0, 48) || "cover";
-  const stamp = `${trimmedPackId.slice(0, 8)}-${Date.now()}-${baseName}.${format.ext}`;
+  const stamp = `${safePackPrefix}-${Date.now()}-${baseName}.${format.ext}`;
 
   if (usingRemote()) {
     const existingRows = (await supabase(
@@ -486,23 +564,27 @@ export async function saveUpload(
   const pack = store.packs.find((item) => item.id === trimmedPackId);
   if (!pack) throw new AdminError("未找到该贴纸包");
 
-  const uploadsDir = getUploadsDir();
+  const uploadsDir = path.resolve(getUploadsDir());
   fs.mkdirSync(uploadsDir, { recursive: true });
-  const full = path.join(uploadsDir, stamp);
-  fs.writeFileSync(full, bytes);
+  const full = path.resolve(uploadsDir, stamp);
   const thumbName = `thumb-${stamp.replace(/\.[a-zA-Z0-9]+$/, "")}.png`;
-  const thumb = path.join(uploadsDir, thumbName);
+  const thumb = path.resolve(uploadsDir, thumbName);
+  if (
+    !full.startsWith(`${uploadsDir}${path.sep}`) ||
+    !thumb.startsWith(`${uploadsDir}${path.sep}`)
+  ) {
+    throw new AdminError("上传文件名无效");
+  }
+  fs.writeFileSync(full, bytes);
   try {
-    const sharpMod = await import("sharp");
-    const sharpFn = sharpMod.default ?? sharpMod;
-    const resized = await sharpFn(bytes)
-      .rotate()
-      .resize(256, 256, { fit: "inside", withoutEnlargement: true })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
-    fs.writeFileSync(thumb, resized);
-  } catch {
-    fs.copyFileSync(full, thumb);
+    fs.writeFileSync(thumb, thumbBuffer);
+  } catch (error) {
+    try {
+      if (fs.existsSync(full)) fs.unlinkSync(full);
+    } catch {
+      // Ignore partial file cleanup error
+    }
+    throw error;
   }
   const coverUrl = `/api/uploads/${stamp}`;
   pack.cover_image_url = coverUrl;
@@ -797,13 +879,13 @@ export async function listAuditLogs(options: {
 export async function adjustFish(userId: string, delta: number, reason: string, actorEmail: string) {
   requireReason(reason);
   integer(delta, "鱼干变动");
-  if (delta === 0) throw new AdminError("变动不能为 0");
+  if (delta === 0) throw new AdminError("变动不能为 0", { retryableIdempotency: true });
   if (!usingRemote()) {
     const store = loadStore();
     const user = store.users.find((item) => item.id === userId);
-    if (!user) throw new AdminError("未找到该用户");
+    if (!user) throw new AdminError("未找到该用户", { retryableIdempotency: true });
     const next = user.fish_balance + delta;
-    if (next < 0) throw new AdminError("调整后余额不能为负数");
+    if (next < 0) throw new AdminError("调整后余额不能为负数", { retryableIdempotency: true });
     user.fish_balance = next;
     const now = new Date().toISOString();
     store.ledger.push({
@@ -840,12 +922,14 @@ export async function adjustFish(userId: string, delta: number, reason: string, 
 
 export async function grantPack(userId: string, packId: string, reason: string, actorEmail: string) {
   requireReason(reason);
-  if (!packId.trim()) throw new AdminError("请选择贴纸包");
+  if (!packId.trim()) throw new AdminError("请选择贴纸包", { retryableIdempotency: true });
   if (!usingRemote()) {
     const store = loadStore();
     const user = store.users.find((item) => item.id === userId);
-    if (!user) throw new AdminError("未找到该用户");
-    if (!store.packs.some((pack) => pack.id === packId)) throw new AdminError("未找到该贴纸包");
+    if (!user) throw new AdminError("未找到该用户", { retryableIdempotency: true });
+    if (!store.packs.some((pack) => pack.id === packId)) {
+      throw new AdminError("未找到该贴纸包", { retryableIdempotency: true });
+    }
     if (!user.owned_pack_ids.includes(packId)) user.owned_pack_ids.push(packId);
     store.audit.push({
       id: crypto.randomUUID(),
@@ -873,14 +957,18 @@ export async function grantPack(userId: string, packId: string, reason: string, 
 export async function grantPro(userId: string, days: number, reason: string, actorEmail: string) {
   requireReason(reason);
   integer(days, "天数");
-  if (days < 1 || days > 366) throw new AdminError("限时 Pro 天数须在 1 到 366 天之间");
+  if (days < 1 || days > 366) {
+    throw new AdminError("限时 Pro 天数须在 1 到 366 天之间", { retryableIdempotency: true });
+  }
 
   if (!usingRemote()) {
     const store = loadStore();
     const user = store.users.find((item) => item.id === userId);
-    if (!user) throw new AdminError("未找到该用户");
+    if (!user) throw new AdminError("未找到该用户", { retryableIdempotency: true });
     if (isLifetimeProUser(user)) {
-      throw new AdminError("该用户已是永久 Pro 会员，不可覆写为限时会员");
+      throw new AdminError("该用户已是永久 Pro 会员，不可覆写为限时会员", {
+        retryableIdempotency: true,
+      });
     }
     const start = user.pro_expires_at ? new Date(user.pro_expires_at) : new Date();
     const base = start.getTime() > Date.now() ? start : new Date();
@@ -910,7 +998,7 @@ export async function grantPro(userId: string, days: number, reason: string, act
     pro_expires_at: string | null;
   }>;
   const target = targetRows[0];
-  if (!target) throw new AdminError("未找到该用户");
+  if (!target) throw new AdminError("未找到该用户", { retryableIdempotency: true });
   if (
     isLifetimeProUser({
       is_pro: Boolean(target.is_pro),
@@ -918,7 +1006,9 @@ export async function grantPro(userId: string, days: number, reason: string, act
       pro_expires_at: target.pro_expires_at ?? null,
     })
   ) {
-    throw new AdminError("该用户已是永久 Pro 会员，不可覆写为限时会员");
+    throw new AdminError("该用户已是永久 Pro 会员，不可覆写为限时会员", {
+      retryableIdempotency: true,
+    });
   }
 
   await supabase("/rest/v1/rpc/service_grant_pro", {
@@ -1175,10 +1265,14 @@ export async function listAnnouncements(): Promise<Announcement[]> {
 
 export async function upsertAnnouncement(input: Announcement): Promise<string> {
   if (!ANNOUNCEMENT_KINDS.includes(input.kind)) {
-    throw new AdminError("公告类型仅支持 announcement、penguin_letter 或 compensation");
+    throw new AdminError("公告类型仅支持 announcement、penguin_letter 或 compensation", {
+      retryableIdempotency: true,
+    });
   }
   integer(input.gift_fish, "附赠小鱼干");
-  if (input.gift_fish < 0) throw new AdminError("附赠小鱼干不能是负数");
+  if (input.gift_fish < 0) {
+    throw new AdminError("附赠小鱼干不能是负数", { retryableIdempotency: true });
+  }
   validateTimeWindow(input.starts_at, input.ends_at, "开始时间", "结束时间");
 
   const giftItemId = input.gift_item_id?.trim() || null;
@@ -1186,7 +1280,7 @@ export async function upsertAnnouncement(input: Announcement): Promise<string> {
   if (!usingRemote()) {
     const store = loadStore();
     if (giftItemId && !store.shopItems.some((item) => item.id === giftItemId)) {
-      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`);
+      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`, { retryableIdempotency: true });
     }
     const id = input.id.trim() || crypto.randomUUID();
     const next: Announcement = { ...input, id, gift_item_id: giftItemId };
@@ -1202,7 +1296,7 @@ export async function upsertAnnouncement(input: Announcement): Promise<string> {
       `/rest/v1/shop_items?id=eq.${encodeURIComponent(giftItemId)}&select=id&limit=1`
     )) as Array<{ id: string }>;
     if (!itemRows[0]) {
-      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`);
+      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`, { retryableIdempotency: true });
     }
   }
 
@@ -1346,6 +1440,26 @@ function sortItemSales(items: ItemSalesStat[]): ItemSalesStat[] {
   });
 }
 
+function normalizeAnalyticsItemMeta(
+  rawItemId: unknown,
+  itemMetaMap: Map<string, ShopItem>
+): {
+  itemId: string;
+  title: string;
+  kind: ShopItem["kind"];
+  isGachaPrize: boolean;
+} {
+  const itemId =
+    typeof rawItemId === "string" && rawItemId.trim() ? rawItemId.trim() : "unknown";
+  const def = itemMetaMap.get(itemId);
+  const isGachaPrize = def
+    ? isGachaPoolPrize(def)
+    : itemId.startsWith("gacha_") && itemId !== "gacha_antarctic_box";
+  const kind = def?.kind ?? (itemId === "gacha_antarctic_box" ? "gacha" : "decor");
+  const title = def?.title_i18n.zh || def?.title_i18n.en || itemId;
+  return { itemId, title, kind, isGachaPrize };
+}
+
 function collectLocalItemAndGachaStats(
   shopItems: ShopItem[],
   ledgerByReason: Array<{ reason_type: string; total_delta: number; tx_count: number }>
@@ -1358,16 +1472,15 @@ function collectLocalItemAndGachaStats(
   const itemMeta = new Map(shopItems.map((item) => [item.id, item]));
   const statMap = new Map<string, ItemSalesStat>();
 
-  function ensureStat(itemId: string): ItemSalesStat {
+  function ensureStat(rawItemId: unknown): ItemSalesStat {
+    const { itemId, title, kind, isGachaPrize } = normalizeAnalyticsItemMeta(rawItemId, itemMeta);
     const existing = statMap.get(itemId);
     if (existing) return existing;
-    const def = itemMeta.get(itemId);
-    const kind = def?.kind ?? (itemId.startsWith("gacha_") ? "gacha" : "decor");
     const created: ItemSalesStat = {
       item_id: itemId,
-      title: def?.title_i18n.zh || def?.title_i18n.en || itemId,
+      title,
       kind,
-      is_gacha_prize: isGachaPoolPrize({ id: itemId, kind }),
+      is_gacha_prize: isGachaPrize,
       owned_users: 0,
       total_quantity: 0,
       purchase_count: 0,
@@ -1380,13 +1493,15 @@ function collectLocalItemAndGachaStats(
   let gachaPrizesIssued = 0;
   const store = loadStore();
   for (const rows of Object.values(store.userItems ?? {})) {
+    if (!Array.isArray(rows)) continue;
     for (const row of rows) {
-      if (row.quantity <= 0) continue;
-      const stat = ensureStat(row.item_id);
+      const qty = toFiniteNumber(row?.quantity);
+      if (qty <= 0) continue;
+      const stat = ensureStat(row?.item_id);
       stat.owned_users += 1;
-      stat.total_quantity += row.quantity;
+      stat.total_quantity += qty;
       if (stat.is_gacha_prize) {
-        gachaPrizesIssued += row.quantity;
+        gachaPrizesIssued += qty;
       }
     }
   }
@@ -1394,7 +1509,7 @@ function collectLocalItemAndGachaStats(
     if (row.reason_type === "item_purchase" && row.ref_id) {
       const stat = ensureStat(row.ref_id);
       stat.purchase_count += 1;
-      stat.total_fish += Math.abs(row.delta);
+      stat.total_fish += Math.abs(toFiniteNumber(row.delta));
     }
   }
 
@@ -1434,34 +1549,41 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
 
   if (usingRemote()) {
     const rpc = await fetchAnalyticsOverviewRpc();
-    if (!rpc || typeof rpc.total_users !== "number") {
+    const totalUsers = parseOptionalFiniteNumber(rpc?.total_users);
+    if (!rpc || totalUsers === null) {
       throw new AdminError("数据概览统计接口返回异常，请稍后重试");
     }
 
-    const ledgerByReason = (rpc.ledger_by_reason ?? []).map((r) => ({
-      reason_type: r.reason_type,
-      total_delta: Number(r.total_delta || 0),
-      tx_count: Number(r.tx_count || 0),
+    const ledgerByReason = (Array.isArray(rpc.ledger_by_reason) ? rpc.ledger_by_reason : []).map((r) => ({
+      reason_type: typeof r?.reason_type === "string" ? r.reason_type : "unknown",
+      total_delta: toFiniteNumber(r?.total_delta),
+      tx_count: toFiniteNumber(r?.tx_count),
     }));
-    const packSales = (rpc.pack_sales ?? []).map((s) => ({
-      pack_id: s.pack_id,
-      title: packTitleMap.get(s.pack_id) ?? s.pack_id,
-      count: Number(s.count || 0),
-      total_fish: Number(s.total_fish || 0),
-    }));
+    const packSales = (Array.isArray(rpc.pack_sales) ? rpc.pack_sales : []).map((s) => {
+      const packId =
+        typeof s?.pack_id === "string" && s.pack_id.trim() ? s.pack_id.trim() : "unknown";
+      return {
+        pack_id: packId,
+        title: packTitleMap.get(packId) ?? packId,
+        count: toFiniteNumber(s?.count),
+        total_fish: toFiniteNumber(s?.total_fish),
+      };
+    });
     const itemSales = sortItemSales(
-      (rpc.item_sales ?? []).map((row) => {
-        const def = itemMetaMap.get(row.item_id);
-        const kind = def?.kind ?? (row.item_id.startsWith("gacha_") ? "gacha" : "decor");
+      (Array.isArray(rpc.item_sales) ? rpc.item_sales : []).map((row) => {
+        const { itemId, title, kind, isGachaPrize } = normalizeAnalyticsItemMeta(
+          row?.item_id,
+          itemMetaMap
+        );
         return {
-          item_id: row.item_id,
-          title: def?.title_i18n.zh || def?.title_i18n.en || row.item_id,
+          item_id: itemId,
+          title,
           kind,
-          is_gacha_prize: isGachaPoolPrize({ id: row.item_id, kind }),
-          owned_users: Number(row.owned_users ?? 0),
-          total_quantity: Number(row.total_quantity ?? 0),
-          purchase_count: Number(row.count || 0),
-          total_fish: Number(row.total_fish || 0),
+          is_gacha_prize: isGachaPrize,
+          owned_users: toFiniteNumber(row?.owned_users),
+          total_quantity: toFiniteNumber(row?.total_quantity),
+          purchase_count: toFiniteNumber(row?.count),
+          total_fish: toFiniteNumber(row?.total_fish),
         };
       })
     );
@@ -1471,40 +1593,39 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
     const itemPurchaseRow = ledgerByReason.find((r) => r.reason_type === "item_purchase");
 
     const itemSalesFishSum = itemSales.reduce((sum, s) => sum + s.total_fish, 0);
+    const parsedItemPurchases = parseOptionalFiniteNumber(rpc.total_item_purchases);
     const totalItemPurchases =
-      typeof rpc.total_item_purchases === "number"
-        ? Number(rpc.total_item_purchases)
+      parsedItemPurchases !== null
+        ? parsedItemPurchases
         : itemPurchaseRow?.tx_count ?? itemSales.reduce((sum, s) => sum + s.purchase_count, 0);
+    const parsedItemFishSpent = parseOptionalFiniteNumber(rpc.total_item_fish_spent);
     const totalItemFishSpent =
-      typeof rpc.total_item_fish_spent === "number"
-        ? Number(rpc.total_item_fish_spent)
-        : itemSalesFishSum;
+      parsedItemFishSpent !== null ? parsedItemFishSpent : itemSalesFishSum;
 
-    const pullCount =
-      typeof rpc.total_gacha_pulls === "number"
-        ? Number(rpc.total_gacha_pulls)
-        : gachaPullRow?.tx_count ?? 0;
+    const parsedGachaPulls = parseOptionalFiniteNumber(rpc.total_gacha_pulls);
+    const pullCount = parsedGachaPulls !== null ? parsedGachaPulls : gachaPullRow?.tx_count ?? 0;
     const grossFishSpent = Math.abs(gachaPullRow?.total_delta ?? 0);
     const refundCount = gachaRefundRow?.tx_count ?? 0;
     const refundFish = Math.max(0, gachaRefundRow?.total_delta ?? 0);
+    const parsedPrizesIssued = parseOptionalFiniteNumber(rpc.total_gacha_prizes_issued);
     const totalPrizesIssued =
-      typeof rpc.total_gacha_prizes_issued === "number"
-        ? Number(rpc.total_gacha_prizes_issued)
+      parsedPrizesIssued !== null
+        ? parsedPrizesIssued
         : itemSales
             .filter((s) => s.is_gacha_prize)
             .reduce((sum, s) => sum + s.total_quantity, 0);
 
     return {
-      totalUsers: Number(rpc.total_users || 0),
-      proUsers: Number(rpc.pro_users || 0),
-      totalFishCirculation: Number(rpc.total_fish_circulation || 0),
-      totalPackPurchases: Number(rpc.total_pack_purchases || 0),
+      totalUsers,
+      proUsers: toFiniteNumber(rpc.pro_users),
+      totalFishCirculation: toFiniteNumber(rpc.total_fish_circulation),
+      totalPackPurchases: toFiniteNumber(rpc.total_pack_purchases),
       totalItemPurchases,
       totalItemFishSpent,
-      totalEvents7d: Number(rpc.total_events_7d || 0),
-      eventCounts: (rpc.event_counts ?? []).map((e) => ({
-        event_name: e.event_name,
-        count: Number(e.count || 0),
+      totalEvents7d: toFiniteNumber(rpc.total_events_7d),
+      eventCounts: (Array.isArray(rpc.event_counts) ? rpc.event_counts : []).map((e) => ({
+        event_name: typeof e?.event_name === "string" ? e.event_name : "unknown",
+        count: toFiniteNumber(e?.count),
       })),
       ledgerByReason,
       packSales,
@@ -1534,7 +1655,7 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
   const ledgerMap = new Map<string, { total_delta: number; tx_count: number }>();
   for (const row of ledger) {
     const cur = ledgerMap.get(row.reason_type) ?? { total_delta: 0, tx_count: 0 };
-    cur.total_delta += Number(row.delta || 0);
+    cur.total_delta += toFiniteNumber(row.delta);
     cur.tx_count += 1;
     ledgerMap.set(row.reason_type, cur);
   }
@@ -1557,7 +1678,7 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
   return {
     totalUsers: users.length,
     proUsers: users.filter((u) => isActiveProUser(u)).length,
-    totalFishCirculation: users.reduce((sum, u) => sum + Number(u.fish_balance || 0), 0),
+    totalFishCirculation: users.reduce((sum, u) => sum + toFiniteNumber(u.fish_balance), 0),
     totalPackPurchases: packSales.reduce((sum, s) => sum + s.count, 0),
     totalItemPurchases: extra.totalItemPurchases,
     totalItemFishSpent: extra.totalItemFishSpent,
@@ -1572,10 +1693,26 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
   };
 }
 
-export function readUpload(name: string) {
-  const safe = path.basename(name);
+export function readUpload(name: string): Buffer | null {
+  if (
+    typeof name !== "string" ||
+    !name ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("..") ||
+    name.includes("\u0000") ||
+    name !== path.basename(name)
+  ) {
+    return null;
+  }
   const uploadsRoot = path.resolve(getUploadsDir());
-  const full = path.resolve(uploadsRoot, safe);
-  if (!full.startsWith(`${uploadsRoot}${path.sep}`) || !fs.existsSync(full)) return null;
-  return fs.readFileSync(full);
+  const full = path.resolve(uploadsRoot, name);
+  if (!full.startsWith(`${uploadsRoot}${path.sep}`)) return null;
+  try {
+    const stat = fs.statSync(full);
+    if (!stat.isFile()) return null;
+    return fs.readFileSync(full);
+  } catch {
+    return null;
+  }
 }

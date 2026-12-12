@@ -13,6 +13,7 @@ import {
   isLoginRateLimited,
   isValidIdempotencyKey,
   recordLoginFailure,
+  releaseActionIdempotencyKey,
   requireAdminSession,
   resolveClientKeyFromHeaders,
 } from "@/lib/auth";
@@ -32,6 +33,7 @@ import {
   loadAchievements,
   loadQuests,
   loadRewardRules,
+  MAX_UPLOAD_BYTES,
   recordAuditLog,
   saveAchievements,
   saveQuests,
@@ -47,6 +49,7 @@ import {
 import {
   ACHIEVEMENT_METRICS,
   AdminError,
+  ANNOUNCEMENT_KINDS,
   buildItemsPath,
   DEFAULT_CANVAS_DOCUMENT,
   LOCALES,
@@ -126,14 +129,30 @@ function parseJSON<T>(raw: FormDataEntryValue | null, fallback: T, label: string
   }
 }
 
-function enforceIdempotency(scope: string, formData: FormData) {
+function requireValidIdempotencyKey(formData: FormData): string {
   const raw = formData.get("idempotency_key");
   const nonce = typeof raw === "string" ? raw.trim() : "";
   if (!isValidIdempotencyKey(nonce)) {
     throw new AdminError("缺少有效的防重令牌，请刷新页面后重试");
   }
+  return nonce;
+}
+
+async function runWithIdempotency<T>(
+  scope: string,
+  nonce: string,
+  fn: () => Promise<T>
+): Promise<T> {
   if (!claimActionIdempotencyKey(scope, nonce, Date.now())) {
     throw new AdminError("请勿重复提交同一笔操作");
+  }
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof AdminError && error.retryableIdempotency) {
+      releaseActionIdempotencyKey(scope, nonce);
+    }
+    throw error;
   }
 }
 
@@ -256,6 +275,7 @@ export async function uploadCover(formData: FormData) {
   const file = formData.get("file");
   try {
     if (!(file instanceof File) || file.size === 0) throw new AdminError("请选择一张 PNG、JPEG 或 WebP 图片");
+    if (file.size > MAX_UPLOAD_BYTES) throw new AdminError("封面文件大小不能超过 5MB");
     const bytes = Buffer.from(await file.arrayBuffer());
     const uploaded = await saveUpload(id, bytes, file.name || "sticker.png");
     await recordAuditLog({
@@ -362,12 +382,18 @@ export async function adjustFishAction(formData: FormData) {
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    enforceIdempotency("adjust_fish", formData);
-    await adjustFish(
-      String(formData.get("userId") || ""),
-      Number(formData.get("delta")),
-      String(formData.get("reason") || ""),
-      session.sub
+    const nonce = requireValidIdempotencyKey(formData);
+    const userId = String(formData.get("userId") || "").trim();
+    const delta = Number(formData.get("delta"));
+    const reason = String(formData.get("reason") || "");
+    if (!userId) throw new AdminError("未找到该用户");
+    if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的原因");
+    if (!Number.isFinite(delta) || !Number.isInteger(delta)) {
+      throw new AdminError("鱼干变动必须是整数");
+    }
+    if (delta === 0) throw new AdminError("变动不能为 0");
+    await runWithIdempotency("adjust_fish", nonce, () =>
+      adjustFish(userId, delta, reason, session.sub)
     );
   } catch (error) {
     bounce(back, error);
@@ -382,12 +408,15 @@ export async function grantPackAction(formData: FormData) {
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    enforceIdempotency("grant_pack", formData);
-    await grantPack(
-      String(formData.get("userId") || ""),
-      String(formData.get("packId") || ""),
-      String(formData.get("reason") || ""),
-      session.sub
+    const nonce = requireValidIdempotencyKey(formData);
+    const userId = String(formData.get("userId") || "").trim();
+    const packId = String(formData.get("packId") || "").trim();
+    const reason = String(formData.get("reason") || "");
+    if (!userId) throw new AdminError("未找到该用户");
+    if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的原因");
+    if (!packId) throw new AdminError("请选择贴纸包");
+    await runWithIdempotency("grant_pack", nonce, () =>
+      grantPack(userId, packId, reason, session.sub)
     );
   } catch (error) {
     bounce(back, error);
@@ -402,12 +431,20 @@ export async function grantProAction(formData: FormData) {
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    enforceIdempotency("grant_pro", formData);
-    await grantPro(
-      String(formData.get("userId") || ""),
-      Number(formData.get("days")),
-      String(formData.get("reason") || ""),
-      session.sub
+    const nonce = requireValidIdempotencyKey(formData);
+    const userId = String(formData.get("userId") || "").trim();
+    const days = Number(formData.get("days"));
+    const reason = String(formData.get("reason") || "");
+    if (!userId) throw new AdminError("未找到该用户");
+    if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的原因");
+    if (!Number.isFinite(days) || !Number.isInteger(days)) {
+      throw new AdminError("天数必须是整数");
+    }
+    if (days < 1 || days > 366) {
+      throw new AdminError("限时 Pro 天数须在 1 到 366 天之间");
+    }
+    await runWithIdempotency("grant_pro", nonce, () =>
+      grantPro(userId, days, reason, session.sub)
     );
   } catch (error) {
     bounce(back, error);
@@ -689,11 +726,12 @@ export async function saveAnnouncementAction(formData: FormData) {
   try {
     const id = String(formData.get("id") || "").trim();
     const isNew = !id;
-    if (isNew) {
-      enforceIdempotency("create_announcement", formData);
-    }
+    const nonce = isNew ? requireValidIdempotencyKey(formData) : "";
     const existingList = isNew ? [] : await listAnnouncements();
     const existing = existingList.find((ann) => ann.id === id);
+    if (!isNew && !existing) {
+      throw new AdminError("未找到该公告");
+    }
     const title = readI18n(formData, "title", existing?.title_i18n);
     const body = readI18n(formData, "body", existing?.body_i18n);
     requireBilingualOnCreate(title, isNew, "公告标题");
@@ -706,7 +744,17 @@ export async function saveAnnouncementAction(formData: FormData) {
     const kind = String(formData.get("kind") || "announcement") as AnnouncementKind;
     const giftFish = Number(formData.get("gift_fish") || 0);
 
-    const savedId = await upsertAnnouncement({
+    if (!ANNOUNCEMENT_KINDS.includes(kind)) {
+      throw new AdminError("公告类型仅支持 announcement、penguin_letter 或 compensation");
+    }
+    if (!Number.isFinite(giftFish) || !Number.isInteger(giftFish)) {
+      throw new AdminError("附赠小鱼干必须是整数");
+    }
+    if (giftFish < 0) {
+      throw new AdminError("附赠小鱼干不能是负数");
+    }
+
+    const announcementInput = {
       id,
       kind,
       title_i18n: title,
@@ -717,7 +765,14 @@ export async function saveAnnouncementAction(formData: FormData) {
       starts_at: startsIso,
       ends_at: endsIso,
       is_active: formData.get("is_active") === "on",
-    });
+    };
+
+    const savedId = isNew
+      ? await runWithIdempotency("create_announcement", nonce, () =>
+          upsertAnnouncement(announcementInput)
+        )
+      : await upsertAnnouncement(announcementInput);
+
     await recordAuditLog({
       adminEmail: session.sub,
       actionType: "upsert_announcement",
