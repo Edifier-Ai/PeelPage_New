@@ -73,12 +73,10 @@ cd admin && npm run build
 
 ### 5. 跨端共享资源与多语言表一致性校验
 - `shared/copy/copy*.tsv` 与 `ios/PenguinJournal/PenguinJournal/Resources/copy*.tsv` 保持字节一致，每行必须包含 8 个制表符分隔字段（`key`、`en`、`ja`、`ko`、`de`、`fr`、`es`、`zh`），且 `copy.txt` 与 `copy.tsv` 保持一致。
-- `shared/seed-catalog.json`、`shared/seed/seed-catalog.json` 与 `ios/PenguinJournal/PenguinJournal/Resources/seed-catalog.json` 保持字节一致；其余 `shared/seed/seed-items-*.json` 与 iOS `Resources/seed-items-*.json` 保持字节一致。
+- `shared/seed/seed-catalog.json`（唯一目录源文件）与 `ios/PenguinJournal/PenguinJournal/Resources/seed-catalog.json` 保持字节一致；其余 `shared/seed/seed-items-*.json` 与 iOS `Resources/seed-items-*.json` 保持字节一致。
 
 ```bash
-diff -u ios/PenguinJournal/PenguinJournal/Resources/copy.tsv ios/PenguinJournal/PenguinJournal/Resources/copy.txt
-diff -u shared/seed-catalog.json shared/seed/seed-catalog.json
-diff -u shared/seed-catalog.json ios/PenguinJournal/PenguinJournal/Resources/seed-catalog.json
+python3 scripts/verify-contracts.py
 ```
 
 ---

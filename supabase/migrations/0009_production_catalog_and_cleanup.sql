@@ -121,7 +121,7 @@ insert into public.shop_items (
 (
     'gacha_antarctic_box', 'gacha',
     '{"en":"Antarctic Mystery Box","ja":"南極ガチャボックス","ko":"남극 가챠 박스","de":"Antarktis-Überraschungsbox","fr":"Boîte mystère antarctique","es":"Caja misteriosa antártica","zh":"南极扭蛋盲盒"}'::jsonb,
-    '{"en":"Pull a limited sticker, outfit, or decor. Duplicates refund 15–20 fish.","ja":"限定アイテムをランダムで1つ獲得。重複時は15〜20魚を返還。","ko":"한정 아이템을 랜덤으로 뽑습니다. 중복 시 15~20 물고기 환급.","de":"Ziehe ein limitiertes Item. Duplikate erstatten 15–20 Fische.","fr":"Tire un objet limité. Les doublons remboursent 15–20 poissons.","es":"Consigue un artículo limitado. Duplicados devuelven 15–20 peces.","zh":"随机抽取限定贴纸、装扮或装饰。重复抽取返还 15–20 小鱼干。"}'::jsonb,
+    '{"en":"Pull a limited sticker, outfit, or decor. Duplicates refund 15–20 fish.","ja":"限定アイテムをランダムで1つ獲得。重複時は15〜20小魚を返還。","ko":"한정 아이템을 랜덤으로 뽑습니다. 중복 시 15~20 물고기 환급.","de":"Ziehe ein limitiertes Item. Duplikate erstatten 15–20 Fische.","fr":"Tire un objet limité. Les doublons remboursent 15–20 poissons.","es":"Consigue un artículo limitado. Duplicados devuelven 15–20 peces.","zh":"随机抽取限定贴纸、装扮或装饰。重复抽取返还 15–20 小鱼干。"}'::jsonb,
     'stk_item_gacha_box', 60, 60, null, null,
     false, true, true, null, 20, '{}'
 ),
@@ -135,7 +135,7 @@ insert into public.shop_items (
 (
     'item_aurora_snow_charm', 'decor',
     '{"en":"Aurora Snow Charm","ja":"オーロラ雪チャーム","ko":"오로라 눈꽃 참","de":"Polarlicht-Schneeschmuck","fr":"Breloque neige aurore","es":"Amuleto nieve aurora","zh":"极光雪花挂件"}'::jsonb,
-    '{"en":"Limited-time seasonal charm for your penguin''s shelf.","ja":"期間限定セールの季節チャーム。","ko":"기간 한정 세일 시즌 장식.","de":"Zeitlich begrenzter Saison-Schmuck im Angebot.","fr":"Décoration saisonnière en promotion limitée.","es":"Adorno de temporada en oferta por tiempo limitado.","zh":"限时鱼干特惠的季节小屋挂件。"}'::jsonb,
+    '{"en":"Limited-time seasonal charm for your penguin''s shelf.","ja":"期間限定セールの季節チャーム。","ko":"기간 한정 세일 시즌 장식.","de":"Zeitlich begrenzter Saison-Schmuck im Angebot.","fr":"Décoration saisonnière en promotion limitée.","es":"Adorno de temporada en oferta por tiempo limitado.","zh":"限时小鱼干特惠的季节小屋挂件。"}'::jsonb,
     'stk_decor_slot_aurora_charm', 180, 120, 90, '2026-12-31T23:59:59Z'::timestamptz,
     false, true, false, 1, 40, '{}'
 ),

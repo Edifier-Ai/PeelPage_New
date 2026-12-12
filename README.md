@@ -30,7 +30,7 @@
   - `feature`：`journal`、`calendar`、`penguin`、`market`、`social` 五大业务模块
   - `build-logic`：Gradle 约定插件与 `PeelSharedAssetsPlugin` 共享资源同步任务
 - `Packages/PenguinCore`：Swift 领域核心包，封装奖励结算、双价商店、连胜与冻结卡、日期/探险/任务、四阶饱腹养成、画布布局、权限规则与 19 骨骼 2D 动画引擎（`SkeletonRig`），附 `PenguinCoreChecks` 自检可执行目标
-- `shared`：双端共享资源源目录，包含 `artwork/`、`copy/`、`fonts/`、`seed/`、`sounds/`、`colors.json` 与 `seed-catalog.json`
+- `shared`：双端共享资源源目录，包含 `artwork/`、`copy/`、`fonts/`、`seed/`、`sounds/`、`tests/` 与 `colors.json`
 - `supabase`：数据库表结构、RLS 策略、奖励/经济/任务/社交/会员同步 RPC、Edge Functions 与一键初始化脚本
   - `supabase/bootstrap.sql`：整合迁移 `0001`–`0012` 与 15 套贴纸包及全量商品种子的完整初始化脚本
   - `supabase/migrations/0001_init.sql` – `0012_expand_market_catalog.sql`：增量数据库迁移
