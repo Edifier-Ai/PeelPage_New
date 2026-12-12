@@ -13,15 +13,8 @@ import {
 } from "./types";
 
 const file = path.join(process.cwd(), "data", "store.json");
-const catalogPath = path.join(process.cwd(), "..", "shared", "seed-catalog.json");
-const iosResourcesDir = path.join(
-  process.cwd(),
-  "..",
-  "ios",
-  "PenguinJournal",
-  "PenguinJournal",
-  "Resources"
-);
+const sharedSeedDir = path.join(process.cwd(), "..", "shared", "seed");
+const catalogPath = path.join(sharedSeedDir, "seed-catalog.json");
 
 export const defaultRules: EconomyRules = {
   welcome_bonus_fish: 50,
@@ -438,7 +431,7 @@ function loadBundledShopItems(): ShopItem[] {
   ];
   const byId = new Map<string, ShopItem>();
   for (const name of files) {
-    const fullPath = path.join(iosResourcesDir, name);
+    const fullPath = path.join(sharedSeedDir, name);
     if (!fs.existsSync(fullPath)) continue;
     try {
       const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as {

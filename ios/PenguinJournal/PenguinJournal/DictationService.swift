@@ -101,7 +101,13 @@ final class DictationService {
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .measurement, options: [.duckOthers, .allowBluetoothHFP])
+            let audioOptions: AVAudioSession.CategoryOptions
+            #if compiler(>=6.2)
+            audioOptions = [.duckOthers, .allowBluetoothHFP]
+            #else
+            audioOptions = [.duckOthers, .allowBluetooth]
+            #endif
+            try session.setCategory(.record, mode: .measurement, options: audioOptions)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
             restoreAudioAfterDictation()
