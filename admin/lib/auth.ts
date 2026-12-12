@@ -54,9 +54,61 @@ export function clearLoginFailures(clientKey: string): void {
   loginBuckets.delete(clientKey);
 }
 
+export const MIN_IDEMPOTENCY_KEY_LENGTH = 8;
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]+$/;
+const DEV_SESSION_FALLBACK_SECRET = "peelpage-dev-admin-session-secret";
+const emittedSecretWarnings = new Set<string>();
+
+function warnSecretOnce(code: string, message: string): void {
+  if (emittedSecretWarnings.has(code)) return;
+  emittedSecretWarnings.add(code);
+  console.warn(message);
+}
+
+export function resetSessionSecretWarnings(): void {
+  emittedSecretWarnings.clear();
+}
+
+export function isValidIdempotencyKey(nonce: string | null | undefined): boolean {
+  if (typeof nonce !== "string") return false;
+  const trimmed = nonce.trim();
+  if (trimmed.length < MIN_IDEMPOTENCY_KEY_LENGTH || trimmed.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    return false;
+  }
+  return IDEMPOTENCY_KEY_PATTERN.test(trimmed);
+}
+
+export function resolveClientKeyFromHeaders(
+  reqHeaders: Pick<Headers, "get">,
+  env: Record<string, string | undefined> = process.env
+): string {
+  const trustProxyRaw = (env.ADMIN_TRUST_PROXY || "").trim().toLowerCase();
+  const trustProxy = trustProxyRaw === "true" || trustProxyRaw === "1";
+  if (!trustProxy) {
+    return "direct";
+  }
+
+  const rawHops = (env.ADMIN_TRUSTED_PROXY_HOPS || "1").trim();
+  const parsedHops = /^\d+$/.test(rawHops) ? Number.parseInt(rawHops, 10) : Number.NaN;
+  const trustedHops = Number.isInteger(parsedHops) && parsedHops >= 1 ? parsedHops : 1;
+  const xff = reqHeaders.get("x-forwarded-for") || "";
+  const hops = xff
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (hops.length > 0) {
+    const idx = Math.max(0, hops.length - trustedHops);
+    return hops[idx] || "direct";
+  }
+
+  const realIp = (reqHeaders.get("x-real-ip") || "").trim();
+  return realIp || "direct";
+}
+
 export function claimActionIdempotencyKey(scope: string, nonce: string, nowMs: number): boolean {
   const trimmed = nonce.trim();
-  if (!trimmed) return true;
+  if (!isValidIdempotencyKey(trimmed)) return false;
   if (actionNonceCache.size > MAX_TRACKED_KEYS) {
     for (const [key, expiresAt] of actionNonceCache) {
       if (expiresAt <= nowMs) actionNonceCache.delete(key);
@@ -71,10 +123,54 @@ export function claimActionIdempotencyKey(scope: string, nonce: string, nowMs: n
   return true;
 }
 
-function resolveSessionSecret(): string {
-  const configured = (process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD || "").trim();
-  if (configured) return configured;
-  return process.env.NODE_ENV === "production" ? "" : "peelpage-dev-admin-session-secret";
+export function releaseActionIdempotencyKey(scope: string, nonce: string): void {
+  const trimmed = nonce.trim();
+  if (!trimmed) return;
+  actionNonceCache.delete(`${scope}:${trimmed}`);
+}
+
+export function resolveSessionSecret(env: Record<string, string | undefined> = process.env): string {
+  const sessionSecret = (env.ADMIN_SESSION_SECRET || "").trim();
+  const adminPassword = (env.ADMIN_PASSWORD || "").trim();
+  const isProd = env.NODE_ENV === "production";
+
+  if (sessionSecret) {
+    if (adminPassword && sessionSecret === adminPassword) {
+      warnSecretOnce(
+        "secret_equals_password",
+        "[peelpage-admin] SECURITY WARNING: ADMIN_SESSION_SECRET must not equal ADMIN_PASSWORD. Configure a dedicated random ADMIN_SESSION_SECRET."
+      );
+      if (isProd) {
+        return "";
+      }
+      return DEV_SESSION_FALLBACK_SECRET;
+    }
+    return sessionSecret;
+  }
+
+  if (isProd) {
+    warnSecretOnce(
+      "missing_prod_secret",
+      "[peelpage-admin] SECURITY ERROR: ADMIN_SESSION_SECRET is required in production. Refusing to fall back to the development session secret."
+    );
+    return "";
+  }
+
+  warnSecretOnce(
+    "missing_fallback_secret",
+    "[peelpage-admin] SECURITY WARNING: ADMIN_SESSION_SECRET is not set. Using local fallback secret; configure a dedicated ADMIN_SESSION_SECRET before deploying."
+  );
+  return DEV_SESSION_FALLBACK_SECRET;
+}
+
+export function getSessionCookieSecure(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.NODE_ENV !== "production") return false;
+  const allowLocalStore = (env.ADMIN_ALLOW_LOCAL_STORE || "").trim().toLowerCase();
+  const cookieSecure = (env.ADMIN_COOKIE_SECURE || "").trim().toLowerCase();
+  if ((allowLocalStore === "1" || allowLocalStore === "true") && (cookieSecure === "false" || cookieSecure === "0")) {
+    return false;
+  }
+  return true;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -115,7 +211,7 @@ export async function createAdminSessionToken(
 ): Promise<string> {
   const secret = resolveSessionSecret();
   if (!secret) {
-    throw new Error("ADMIN_SESSION_SECRET or ADMIN_PASSWORD must be configured in production");
+    throw new Error("ADMIN_SESSION_SECRET must be explicitly configured (and distinct from ADMIN_PASSWORD) in production");
   }
   const now = Math.floor(Date.now() / 1000);
   const payload: AdminSessionPayload = {

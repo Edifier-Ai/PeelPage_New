@@ -9,9 +9,11 @@ import {
   formatNumber,
   isGachaPoolPrize,
   LOCALES,
+  normalizeShopItemKindFilter,
   SHOP_ITEM_KIND_LABELS,
   SHOP_ITEM_KINDS,
   type ShopItem,
+  type ShopItemKind,
 } from "@/lib/types";
 
 export default async function ItemsPage({
@@ -21,7 +23,8 @@ export default async function ItemsPage({
 }) {
   await requireAdminSession();
   const params = await searchParams;
-  const activeKind = params.kind || "all";
+  const validKind = normalizeShopItemKindFilter(params.kind);
+  const activeKind = validKind ?? "all";
   const allItems = await listShopItems();
   const items = activeKind === "all" ? allItems : allItems.filter((item) => item.kind === activeKind);
 
@@ -57,7 +60,7 @@ export default async function ItemsPage({
       <details className="mb-6 rounded-card border border-line bg-surface p-4">
         <summary className="cursor-pointer text-base font-semibold">+ 新增商品</summary>
         <div className="mt-4">
-          <ItemForm />
+          <ItemForm activeKind={validKind} />
         </div>
       </details>
 
@@ -87,6 +90,7 @@ export default async function ItemsPage({
                 </div>
                 <form action={deleteShopItemAction}>
                   <input type="hidden" name="id" value={item.id} />
+                  {validKind ? <input type="hidden" name="active_kind" value={validKind} /> : null}
                   <SubmitButton
                     variant="danger"
                     pendingText="删除中..."
@@ -96,7 +100,7 @@ export default async function ItemsPage({
                   </SubmitButton>
                 </form>
               </div>
-              <ItemForm item={item} />
+              <ItemForm item={item} activeKind={validKind} />
             </article>
           );
         })}
@@ -105,13 +109,20 @@ export default async function ItemsPage({
   );
 }
 
-function ItemForm({ item }: { item?: ShopItem }) {
+function ItemForm({
+  item,
+  activeKind,
+}: {
+  item?: ShopItem;
+  activeKind?: ShopItemKind | null;
+}) {
   const isNew = !item;
   const gachaPrize = item ? isGachaPoolPrize(item) : false;
   const filledLocales = countFilledLocales(item?.title_i18n);
 
   return (
     <form action={saveShopItemAction} className="space-y-3">
+      {activeKind ? <input type="hidden" name="active_kind" value={activeKind} /> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">
           商品 ID
@@ -119,7 +130,7 @@ function ItemForm({ item }: { item?: ShopItem }) {
         </label>
         <label className="text-sm">
           分类
-          <select name="kind" defaultValue={item?.kind || "food"}>
+          <select name="kind" defaultValue={item?.kind || activeKind || "food"}>
             {SHOP_ITEM_KINDS.map((kind) => (
               <option key={kind} value={kind}>
                 {SHOP_ITEM_KIND_LABELS[kind] || kind} ({kind})

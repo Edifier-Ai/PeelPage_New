@@ -1,5 +1,11 @@
 import { verifyAdminRequest } from "@/lib/auth";
-import { detectImageFormat, readUpload, saveUpload } from "@/lib/backend";
+import {
+  detectImageFormat,
+  MAX_UPLOAD_BYTES,
+  readUpload,
+  recordAuditLog,
+  saveUpload,
+} from "@/lib/backend";
 import { AdminError } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -42,9 +48,24 @@ export async function POST(request: Request) {
     if (!(file instanceof File) || file.size === 0) {
       return Response.json({ error: "Missing upload file" }, { status: 400 });
     }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return Response.json({ error: "封面文件大小不能超过 5MB" }, { status: 400 });
+    }
     const bytes = Buffer.from(await file.arrayBuffer());
-    await saveUpload(packId, bytes, file.name || "sticker.png");
-    return Response.json({ ok: true });
+    const uploaded = await saveUpload(packId, bytes, file.name || "sticker.png");
+    await recordAuditLog({
+      adminEmail: session.sub,
+      actionType: "upload_pack_cover",
+      note: `通过 API 上传封面 ${uploaded.filename} → ${packId}`,
+      payload: {
+        pack_id: packId,
+        filename: uploaded.filename,
+        mime: uploaded.mime,
+        bytes: uploaded.bytes,
+        via: "api",
+      },
+    });
+    return Response.json({ ok: true, filename: uploaded.filename, coverUrl: uploaded.coverUrl });
   } catch (error) {
     const message = error instanceof AdminError ? error.message : "Upload failed";
     return Response.json({ error: message }, { status: 400 });

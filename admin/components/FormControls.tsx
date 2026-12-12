@@ -48,19 +48,45 @@ export function SubmitButton({
   );
 }
 
+function generateIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export function IdempotencyKeyField() {
   const { pending } = useFormStatus();
-  const [nonce, setNonce] = useState<string>(() => crypto.randomUUID());
+  const [nonce, setNonce] = useState<string>("");
   const wasPendingRef = useRef<boolean>(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setNonce((current) => current || generateIdempotencyKey());
+    const form = inputRef.current?.form;
+    if (!form) return;
+    const handleReset = () => {
+      setNonce(generateIdempotencyKey());
+    };
+    form.addEventListener("reset", handleReset);
+    return () => {
+      form.removeEventListener("reset", handleReset);
+    };
+  }, []);
 
   useEffect(() => {
     if (wasPendingRef.current && !pending) {
-      setNonce(crypto.randomUUID());
+      setNonce(generateIdempotencyKey());
     }
     wasPendingRef.current = pending;
   }, [pending]);
 
-  return <input type="hidden" name="idempotency_key" value={nonce} />;
+  return <input ref={inputRef} type="hidden" name="idempotency_key" value={nonce} />;
 }
 
 export function LocalDateTimeInput({
