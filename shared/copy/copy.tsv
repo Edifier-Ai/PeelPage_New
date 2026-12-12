@@ -1,0 +1,228 @@
+key	en	ja	ko	de	fr	es	zh
+app.name	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage
+mode.title	How do you want to begin?	まずはどちらで始める？	어떤 방식으로 시작할까요?	Wie möchtest du anfangen?	Par quoi commences-tu ?	¿Cómo quieres empezar?	想怎么开始？
+mode.minimal	Just write	文章だけ	글만 쓰기	Nur schreiben	Écrire seulement	Solo escribir	只写日记
+mode.minimal.body	Quiet journal, fish saved	静かな手帳・小魚は自動保存	조용한 수첩, 생선 자동 저장	Ruhiges Heft, Fische inklusive	Carnet calme, poissons gardés	Diario calmo, peces guardados	安静写手账，自动攒小鱼干
+mode.penguin	With the penguin	ペンギンと一緒	펭귄과 함께	Mit dem Pinguin	Avec le pingouin	Con el pingüino	和企鹅一起
+mode.penguin.body	Keep cottage on the dock	ドックに小屋を残す	독에 오두막 유지하기	Hütte bleibt im Dock	Garder la cabane au dock	Mantener cabaña en dock	底栏保留企鹅小屋
+tab.journal	Journal	日記	일기	Tagebuch	Journal	Diario	日记
+tab.calendar	Calendar	暦	달력	Kalender	Calendrier	Calendario	日历
+tab.penguin	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
+home.title	Journal	日記	일기	Tagebuch	Journal	Diario	日记
+home.empty.title	Today's page is waiting	今日のページが待っている	오늘의 페이지가 기다려요	Die heutige Seite wartet	La page du jour attend	La página de hoy espera	今天的一页正等你
+home.empty.body	Write one small moment today	今日の小さな瞬間を残そう	오늘의 작은 순간을 적어보세요	Halte einen kleinen Moment fest	Note un petit moment	Guarda un pequeño momento	记下今天的小瞬间
+home.write	Write today's note	今日のメモを書く	오늘의 기록 쓰기	Heutige Notiz schreiben	Écrire la note du jour	Escribir la nota de hoy	写下今天
+home.search	Search notes	メモを検索	기록 검색	Notizen suchen	Chercher une note	Buscar notas	搜索日记
+home.all	All	すべて	전체	Alle	Tout	Todo	全部
+home.newFolder	New notebook	新しいノート	새 수첩	Neues Notizbuch	Nouveau carnet	Nuevo cuaderno	新建手账本
+home.folderName	Notebook name	ノート名	수첩 이름	Name des Notizbuchs	Nom du carnet	Nombre del cuaderno	手账本名称
+home.streak	%dd	%d日	%d일	%d T.	%dj	%d d	%d 天
+cloud.synced	Synced	同期済み	동기화됨	Synchron	Synchronisé	Sincronizado	已同步
+cloud.syncing	Syncing	同期中	동기화 중	Synchronisiert	Synchro…	Sincronizando	同步中
+cloud.local	On this iPhone	この iPhone だけ	이 iPhone에만	Nur auf diesem iPhone	Sur cet iPhone	En este iPhone	仅在这台 iPhone
+cloud.title	Your pages stay here	ページはこの端末に残る	페이지는 이 기기에 남는다	Deine Seiten bleiben hier	Tes pages restent ici	Tus páginas se quedan aquí	日记留在这台设备上
+cloud.body	Private iCloud sync with Pro	Proで個人iCloud同期をオン	Pro로 개인 iCloud 동기화	Privater iCloud-Sync mit Pro	Synchro iCloud privée Pro	Sincronización iCloud con Pro	升级Pro开启私人云同步
+cloud.upgrade	See Pro	Pro を見る	Pro 보기	Pro ansehen	Voir Pro	Ver Pro	了解 Pro
+editor.placeholder	Start with one true sentence.	本当の一文から書いてみる。	진짜 문장 하나에서 시작하자.	Fang mit einem wahren Satz an.	Commence par une phrase vraie.	Empieza con una frase verdadera.	从一句真话开始。
+editor.done	Save	保存する	저장	Sichern	Enregistrer	Guardar	保存
+editor.font	Type	文字	글자	Schrift	Texte	Texto	字体
+editor.checklist	List	リスト	목록	Liste	Liste	Lista	清单
+editor.stickers	Stickers	シール	스티커	Sticker	Stickers	Stickers	贴纸
+editor.photo	Photo	写真	사진	Foto	Photo	Foto	照片
+editor.paper	Paper	用紙	편지지	Papier	Papier	Papel	信纸
+editor.prompt	Prompt	お題	질문	Impuls	Amorce	Pregunta	灵感
+editor.mood	Mood	気分	기분	Stimmung	Humeur	Ánimo	心情
+editor.delete	Delete this entry	この日記を削除	이 일기를 삭제	Diesen Eintrag löschen	Supprimer cette note	Eliminar esta nota	删除这篇日记
+editor.deleteBody	The page, its photos, and its stickers leave this iPhone.	本文と写真とシールが、この iPhone から消える。	글과 사진과 스티커가 이 iPhone에서 사라진다.	Text, Fotos und Sticker verschwinden von diesem iPhone.	Le texte, les photos et les stickers quittent cet iPhone.	El texto, las fotos y los stickers salen de este iPhone.	正文、照片和贴纸会从这台 iPhone 上消失。
+editor.front	Bring forward	手前へ	앞으로	Nach vorn	Devant	Traer al frente	移到前面
+editor.back	Send back	奥へ	뒤로	Nach hinten	Derrière	Enviar atrás	移到后面
+editor.remove	Lift off	はがす	떼기	Abziehen	Décoller	Despegar	揭下
+editor.photoLimit	3 photos max (Pro unlimited)	写真は3枚まで（Pro無制限）	사진 최대 3장 (Pro 무제한)	Max. 3 Fotos (Pro unbegrenzt)	3 photos max (Pro illimité)	Máx. 3 fotos (Pro ilimitado)	单页限3张，Pro无限
+editor.paperLocked	Pro exclusive paper	Pro専用の用紙	Pro 전용 편지지	Exklusives Pro-Papier	Papier réservé à Pro	Papel exclusivo Pro	Pro 专属信纸
+editor.promptLocked	Unlock all prompts with Pro	Proで全お題を解放	Pro로 모든 질문 열기	Alle Impulse mit Pro	Toutes les amorces avec Pro	Todas las preguntas con Pro	升级Pro解锁全部灵感
+checkout.title	A few stickers are not yours yet	まだ手元にないシールがある	아직 네 스티커가 아닌 것이 있다	Ein paar Sticker gehören dir noch nicht	Quelques stickers ne sont pas encore à toi	Algunos stickers todavía no son tuyos	还有几张贴纸不属于你
+checkout.fish	Unlock for %d fish	%d 匹の小魚で手元に	생선 %d마리로 열기	Für %d Fische holen	Débloquer pour %d poissons	Desbloquear por %d peces	用 %d 小鱼干解锁
+checkout.pro	Pro takes them at the member price	Pro は会員価格で受け取る	Pro는 회원 가격으로 받는다	Pro holt sie zum Mitgliederpreis	Pro les prend au prix membre	Pro los lleva al precio de miembro	Pro 按会员价收下
+checkout.remove	Lift off the unowned ones	持っていないシールをはがす	없는 스티커는 떼기	Die fremden Sticker abziehen	Retirer ceux qui ne sont pas à toi	Quitar los que no son tuyos	揭下还没拥有的
+checkout.short	Short by %d fish	小魚があと %d 匹	생선이 %d마리 부족하다	Noch %d Fische fehlen	Il manque %d poissons	Faltan %d peces	还差 %d 小鱼干
+shop.title	Sticker Shop	シール屋	스티커 가게	Stickerladen	Boutique	Tienda	贴纸商店
+shop.empty.title	The stall is empty	屋台が空いている	가판대가 비어 있다	Der Stand ist leer	L'étal est vide	El puesto está vacío	摊位是空的
+shop.empty.body	Nothing in the shop matches that.	その条件のシールはない。	그 조건의 스티커는 없다.	Dazu gibt es gerade nichts.	Rien dans la boutique ne correspond.	Nada en la tienda coincide.	没有符合的贴纸。
+shop.free	Free	無料	무료	Gratis	Gratuit	Gratis	免费
+shop.proFree	Pro free	Pro 無料	Pro 무료	Pro gratis	Pro offert	Pro gratis	Pro 免费
+shop.owned	In your book	手帳の中	수첩 안	Im Heft	Dans le cahier	En tu cuaderno	已在手账里
+shop.buy	Trade %d fish	小魚 %d で換える	생선 %d마리로 바꾸기	%d Fische tauschen	Échanger %d poissons	Canjear %d peces	用 %d 小鱼干换
+shop.exclusive	Pro only	Pro だけ	Pro 전용	Nur Pro	Réservé à Pro	Solo Pro	仅限 Pro
+shop.offline	Offline · Journal still works	オフライン・日記は利用可能	오프라인 · 일기장은 정상 작동	Offline · Tagebuch bereit	Hors ligne · Journal actif	Sin red · Diario disponible	离线中，手账正常可用
+shop.retry	Try the shop again	お店をもう一度	가게 다시 열기	Laden erneut laden	Réessayer la boutique	Reintentar la tienda	重新加载商店
+shop.try	Try it on the page	ページに置いてみる	페이지에 올려 보기	Auf die Seite legen	L'essayer sur la page	Probarlo en la página	放到页面上试试
+shop.insufficient	Not enough dried fish yet.	小魚がまだ足りない。	생선이 아직 부족하다.	Noch nicht genug getrockneter Fisch.	Pas encore assez de poissons séchés.	Aún no hay suficiente pescado.	小鱼干还不够。
+shop.success	The sticker is in your book.	シールが手帳に入った。	스티커가 수첩에 들어갔다.	Der Sticker liegt im Heft.	Le sticker est dans le cahier.	El sticker ya está en el cuaderno.	贴纸已经放进手账。
+shop.regular	Standard	通常	일반	Standard	Standard	Normal	普通价
+shop.member	Pro	Pro	Pro	Pro	Pro	Pro	Pro
+cal.title	Calendar	暦	달력	Kalender	Calendrier	Calendario	日历
+cal.sticker	Stickers	シール	스티커	Sticker	Stickers	Stickers	贴纸
+cal.photo	Photos	写真	사진	Fotos	Photos	Fotos	照片
+cal.mood	Mood	気分	기분	Stimmung	Humeur	Ánimo	心情
+cal.jar	This month's jar	今月の瓶	이번 달 병	Glas dieses Monats	Bocal du mois	Frasco del mes	这个月的罐子
+cal.jarEmpty	No mood stickers yet	気分シールはまだありません	아직 기분 스티커가 없어요	Noch keine Stimmungssticker	Aucun sticker d'humeur	Aún sin stickers de ánimo	罐里还没有心情贴纸
+cal.empty	No entries this month	今月の記録はまだありません	이번 달 기록이 없어요	Noch keine Einträge	Aucune note ce mois-ci	Sin entradas este mes	本月暂无手账记录
+penguin.title	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
+penguin.body	Stays nearby while you write	書いている間そばにいます	글 쓰는 동안 곁에 있어요	Bleibt beim Schreiben nah	Reste près de toi	Te acompaña al escribir	写字时安静陪伴你
+penguin.toQuiet	Switch to a quiet dock	静かなドックに切り替える	조용한 독으로 바꾸기	Zu einem ruhigen Dock wechseln	Passer à un dock calme	Cambiar a un dock tranquilo	换成安静底栏
+penguin.toCottage	Show the cottage	小屋を表示	오두막 보이기	Hütte zeigen	Afficher la cabane	Mostrar la cabaña	显示小屋
+shelf.title	Shelf	本棚	책장	Regal	Étagère	Estante	书架
+shelf.language	Language	言語	언어	Sprache	Langue	Idioma	语言
+shelf.privacy	Privacy lock	プライバシーロック	잠금	Privatsperre	Verrou	Bloqueo	隐私锁
+shelf.ledger	Fish ledger	小魚の帳簿	생선 장부	Fischbuch	Registre des poissons	Libro del pescado	小鱼干账本
+shelf.pro	PeelPage Pro	PeelPage Pro	PeelPage Pro	PeelPage Pro	PeelPage Pro	PeelPage Pro	PeelPage Pro
+shelf.apple	Sign in with Apple	Apple でサインイン	Apple로 로그인	Mit Apple anmelden	Se connecter avec Apple	Iniciar sesión con Apple	通过 Apple 登录
+shelf.appleOn	Apple ID linked	Apple ID を連携済み	Apple ID 연결됨	Apple-ID verknüpft	Identifiant Apple lié	Apple ID vinculado	已绑定 Apple ID
+shelf.code	Support code	サポートコード	지원 코드	Support-Code	Code d'assistance	Código de soporte	客服短码
+shelf.icloud	iCloud sync	iCloud 同期	iCloud 동기화	iCloud-Sync	Synchro iCloud	Sincronización iCloud	iCloud 同步
+shelf.icloudOn	Active with Pro	Proで同期オン	Pro 동기화 켜짐	Aktiv mit Pro	Active avec Pro	Activa con Pro	Pro 云同步已开启
+shelf.icloudOff	Stored on this iPhone	このiPhoneに保存	이 iPhone에만 저장	Nur auf diesem iPhone	Sur cet iPhone uniquement	Guardado en este iPhone	仅保存在本机
+shelf.deleteAll	Erase journal on this iPhone	この iPhone の日記を消す	이 iPhone의 일기 지우기	Tagebuch auf diesem iPhone löschen	Effacer le journal sur cet iPhone	Borrar el diario de este iPhone	清除这台 iPhone 上的日记
+shelf.deleteAllBody	Entries, photos, and the sticker jar on this iPhone are removed. Fish and stickers you bought stay with your account.	この iPhone の本文・写真・シール瓶が消える。買った小魚とシールはアカウントに残る。	이 iPhone의 글, 사진, 스티커 병이 사라진다. 산 생선과 스티커는 계정에 남는다.	Einträge, Fotos und das Glas auf diesem iPhone werden gelöscht. Gekaufte Fische und Sticker bleiben am Konto.	Les notes, photos et le bocal de cet iPhone sont effacés. Les poissons et stickers achetés restent sur le compte.	Se borran las notas, fotos y el frasco de este iPhone. El pescado y los stickers comprados siguen en la cuenta.	这台 iPhone 上的日记、照片和贴纸罐会被清掉。已经买下的小鱼干和贴纸还在账号里。
+shelf.previewPro	Preview Pro on this device	この端末で Pro をプレビュー	이 기기에서 Pro 미리보기	Pro auf diesem Gerät ansehen	Aperçu Pro sur cet appareil	Previsualizar Pro en este dispositivo	在这台设备上预览 Pro
+privacy.title	Privacy lock	プライバシーロック	잠금	Privatsperre	Verrou	Bloqueo	隐私锁
+privacy.enable	Ask for a PIN	PIN を求める	PIN 묻기	PIN verlangen	Demander un code	Pedir un PIN	启用 PIN
+privacy.set	Choose a 4–6 digit PIN	4〜6桁の PIN	4–6자리 PIN	4–6-stellige PIN wählen	Choisis un code de 4 à 6 chiffres	Elige un PIN de 4 a 6 dígitos	设置 4–6 位 PIN
+privacy.confirm	Type it again	もう一度	다시 입력	Noch einmal	Retape-le	Escríbelo otra vez	再输入一次
+privacy.mismatch	Those two PINs differ.	2つの PIN が違っている。	두 PIN이 다르다.	Die beiden PINs sind verschieden.	Les deux codes sont différents.	Los dos PIN no coinciden.	两次 PIN 不一致。
+privacy.face	Unlock with Face ID	Face ID で開く	Face ID로 열기	Mit Face ID öffnen	Ouvrir avec Face ID	Abrir con Face ID	用 Face ID 解锁
+privacy.unlock	Unlock	開く	열기	Öffnen	Ouvrir	Abrir	解锁
+privacy.wrong	That PIN does not match.	PIN が合わない。	PIN이 맞지 않다.	Diese PIN passt nicht.	Ce code ne correspond pas.	Ese PIN no coincide.	PIN 不正确。
+privacy.reason	PeelPage uses Face ID to open your journal.	日記を開くために Face ID を使う。	일기를 열 때 Face ID를 쓴다.	PeelPage nutzt Face ID, um dein Tagebuch zu öffnen.	PeelPage utilise Face ID pour ouvrir le journal.	PeelPage usa Face ID para abrir tu diario.	PeelPage 使用 Face ID 打开你的日记。
+paywall.title	Pro	Pro	Pro	Pro	Pro	Pro	Pro
+paywall.body	iCloud sync, discounts & papers	iCloud同期・会員割・全用紙	동기화, 할인 및 모든 편지지	iCloud-Sync, Rabatte & Papiere	Synchro, remises et papiers	Sincronización, descuentos y papeles	云同步、折扣与全套信纸
+paywall.trial	7 days free, then chosen plan	7日間無料、その後選んだプラン	7일 무료 후 선택한 요금제	7 Tage gratis, dann Plan	7 jours gratuits puis abonnement	7 días gratis, luego tu plan	免费7天，按所选方案续订
+paywall.annual	Yearly	年額	연간	Jährlich	Annuel	Anual	年订阅
+paywall.monthly	Monthly	月額	월간	Monatlich	Mensuel	Mensual	月订阅
+paywall.weekly	Weekly	週額	주간	Wöchentlich	Hebdo	Semanal	周订阅
+paywall.lifetime	Lifetime	買い切り	평생	Einmalig	À vie	De por vida	永久
+paywall.restore	Restore purchase	購入を復元	구매 복원	Kauf wiederherstellen	Restaurer l'achat	Restaurar compra	恢复购买
+paywall.unavailable	The App Store has no prices for this build yet.	このビルドには App Store の価格がまだない。	이 빌드에는 아직 App Store 가격이 없다.	Für diesen Build gibt es noch keine App-Store-Preise.	L'App Store n'a pas encore de prix pour cette version.	El App Store aún no tiene precios para esta versión.	这个安装包还没有 App Store 价格。
+paywall.current	Pro is active	Pro は有効	Pro 사용 중	Pro ist aktiv	Pro est actif	Pro está activo	Pro 已生效
+fish.gained	+%d dried fish	小魚 +%d	생선 +%d	+%d Fische	+%d poissons	+%d peces	+%d 小鱼干
+fish.pending	Saved locally, syncs when online	端末に保存・接続時に反映	기기 저장 · 온라인 시 반영	Lokal gesichert, synct online	Gardé ici, synchro en ligne	Guardado local, sincroniza online	已存本机，联网后入账
+fish.cap	Daily writing fish limit reached	本日の執筆小魚は上限です	오늘 글쓰기 보상 상한 도달	Tageslimit für Fische erreicht	Limite du jour atteinte	Límite diario alcanzado	今日写作小鱼干已满
+fish.balance	%d	%d	%d	%d	%d	%d	%d
+ledger.title	Fish ledger	小魚の帳簿	생선 장부	Fischbuch	Registre	Libro del pescado	小鱼干账本
+ledger.empty	No fish has moved yet.	小魚の出入りはまだない。	생선이 아직 움직이지 않았다.	Noch keine Fischbewegung.	Aucun mouvement de poissons.	El pescado todavía no se movió.	还没有小鱼干进出。
+reason.journal	Writing	執筆	글쓰기	Schreiben	Écriture	Escritura	写日记
+reason.streak	7-day streak	7日連続	7일 연속	7-Tage-Serie	Série de 7 jours	Racha de 7 días	连续 7 天
+reason.shop	Sticker shop	シール屋	스티커 가게	Stickerladen	Boutique	Tienda	贴纸商店
+reason.welcome	Welcome	はじめに	시작	Willkommen	Bienvenue	Bienvenida	初次见面
+reason.admin	Support	サポート	지원	Support	Assistance	Soporte	客服
+common.cancel	Cancel	キャンセル	취소	Abbrechen	Annuler	Cancelar	取消
+common.delete	Delete	削除	삭제	Löschen	Supprimer	Eliminar	删除
+common.save	Save	保存	저장	Sichern	Enregistrer	Guardar	保存
+common.close	Close	閉じる	닫기	Schließen	Fermer	Cerrar	关闭
+common.notNow	Not now	今はしない	지금은 아니야	Nicht jetzt	Pas maintenant	Ahora no	先不要
+folder.delete	Delete this notebook	このノートを削除	이 수첩 삭제	Dieses Notizbuch löschen	Supprimer ce carnet	Eliminar este cuaderno	删除这个手账本
+folder.deleteBody	Notes stay safe in All	中の日記は「すべて」に残ります	안의 일기는 전체에 남아요	Notizen bleiben unter Alle	Les notes restent dans Tout	Las notas siguen en Todo	日记仍保留在「全部」
+paper.cream	Cream	クリーム	크림	Creme	Crème	Crema	奶油
+paper.grid	Sage grid	セージの格子	세이지 격자	Salbeigitter	Grille sauge	Cuadrícula salvia	鼠尾草绿格
+paper.dots	Polar dots	極地の点	극지 점	Polarpunkte	Points polaires	Puntos polares	极地点阵
+paper.kraft	Kraft	クラフト	크라프트	Kraft	Kraft	Kraft	牛皮纸
+font.system	Text	本文	본문	Text	Texte	Texto	正文
+font.rounded	Rounded	丸ゴ	둥근 글꼴	Rund	Arrondi	Redonda	圆体
+font.avenir	Avenir	Avenir	Avenir	Avenir	Avenir	Avenir	Avenir
+font.note	Noteworthy	ノート	노트	Noteworthy	Noteworthy	Noteworthy	手写
+font.script	Script	スクリプト	스크립트	Skript	Script	Caligrafía	花体
+prompt.0	What felt warm today?	今日あたたかかったことは？	오늘 따뜻했던 일은?	Was war heute warm?	Qu'est-ce qui était chaud aujourd'hui ?	¿Qué se sintió cálido hoy?	今天有什么是暖的？
+prompt.1	Who would you thank in one line?	一行で感謝するなら誰に？	한 줄로 고마운 사람은?	Wem dankst du in einer Zeile?	Qui remercierais-tu en une ligne ?	¿A quién agradecerías en una línea?	如果只写一行，你想谢谁？
+prompt.2	What did you notice on the way?	途中で気づいたことは？	오는 길에 무엇을 봤어?	Was ist dir unterwegs aufgefallen?	Qu'as-tu remarqué en chemin ?	¿Qué notaste por el camino?	路上你注意到了什么？
+prompt.3	What can wait until tomorrow?	明日まで待っていいことは？	내일까지 미뤄도 되는 일은?	Was kann bis morgen warten?	Qu'est-ce qui peut attendre demain ?	¿Qué puede esperar a mañana?	哪件事可以等到明天？
+prompt.4	What did you do slowly?	ゆっくりやったことは？	천천히 한 일은?	Was hast du langsam getan?	Qu'as-tu fait lentement ?	¿Qué hiciste despacio?	你慢慢做了什么？
+prompt.5	Where did your shoulders drop?	肩の力が抜けた場所は？	어깨가 풀린 곳은?	Wo sind deine Schultern gefallen?	Où tes épaules se sont-elles baissées ?	¿Dónde se te bajaron los hombros?	你的肩膀在哪里松下来了？
+prompt.6	What small thing did you finish?	小さく終えたことは？	작게 끝낸 일은?	Welche kleine Sache ist fertig?	Quelle petite chose as-tu finie ?	¿Qué cosa pequeña terminaste?	你完成了哪件小事？
+prompt.7	What do you want this page to remember?	このページに残したいことは？	이 페이지가 기억했으면 하는 일은?	Was soll diese Seite behalten?	Que doit retenir cette page ?	¿Qué quieres que recuerde esta página?	你希望这一页记住什么？
+shop.loading	Loading the stall	屋台を用意している	가판대를 준비하는 중	Der Stand wird aufgebaut	L'étal se prépare	Preparando el puesto	正在把摊位摆出来
+editor.checking	Checking the stickers	シールを確認している	스티커를 확인하는 중	Sticker werden geprüft	Vérification des stickers	Comprobando los stickers	正在核对贴纸
+common.back	Back	戻る	뒤로	Zurück	Retour	Atrás	返回
+shelf.syncFailed	iCloud sync unavailable right now	iCloudを切り替えられませんでした	iCloud 전환에 실패했어요	iCloud-Sync fehlgeschlagen	Synchro iCloud indisponible	Error al cambiar iCloud	iCloud 暂未切换成功
+paywall.perks	Sync, discounts, papers & photos	同期・割引・全用紙・写真無制限	동기화·할인·편지지·무제한 사진	Sync, Rabatte, Papiere & Fotos	Synchro, remises, papiers, photos	Sync, descuentos, papeles y fotos	云同步、折扣与无限照片
+editor.owned	Yours	持っている	보유	Dein	À toi	Tuyo	已拥有
+editor.preview	Preview	試し貼り	미리보기	Probe	Essai	Prueba	试贴
+cal.open	Open this day	この日を開く	이 날 열기	Diesen Tag öffnen	Ouvrir ce jour	Abrir este día	打开这一天
+cal.write	Write this day	この日を書く	이 날 쓰기	Diesen Tag schreiben	Écrire ce jour	Escribir este día	写下这一天
+shop.balance	%d dried fish	小魚 %d	생선 %d	%d Fische	%d poissons	%d peces	%d 小鱼干
+privacy.enter	Enter your PIN	PIN を入力	PIN 입력	PIN eingeben	Entre ton code	Escribe tu PIN	输入 PIN
+shelf.linkedNote	Restores fish & stickers	新端末で小魚とシールを復元	새 기기에서 생선·스티커 복원	Stellt Fische & Sticker her	Restaure poissons et stickers	Recupera peces y stickers	跨设备找回小鱼干与贴纸
+common.retry	Try again	もう一度	다시	Erneut	Réessayer	Reintentar	再试一次
+editor.caption	A short caption	短いキャプション	짧은 캡션	Kurze Beschriftung	Légende courte	Un pie corto	短短的一句话
+shop.category.all	All	すべて	전체	Alle	Tout	Todo	全部
+shop.category.mood_set	Moods	気分	기분	Stimmung	Humeurs	Ánimos	心情
+shop.category.sticker_pack	Packs	パック	팩	Packs	Packs	Packs	贴纸包
+shop.category.washi_tape	Tape	テープ	테이프	Tape	Ruban	Cinta	胶带
+shop.category.polaroid_frame	Frames	フレーム	프레임	Rahmen	Cadres	Marcos	相框
+editor.size	Size	大きさ	크기	Größe	Taille	Tamaño	字号
+editor.spacing	Leading	行間	행간	Zeilenabstand	Interligne	Interlineado	行距
+shelf.mode	Dock	ドック	독	Dock	Dock	Dock	底栏
+mode.currentQuiet	Quiet dock	静かなドック	조용한 독	Ruhiges Dock	Dock calme	Dock tranquilo	安静底栏
+mode.currentPenguin	Cottage on the dock	小屋つきドック	오두막 독	Dock mit Hütte	Dock avec cabane	Dock con cabaña	带小屋的底栏
+fish.none	Already rewarded today	本日の小魚は受取済み	오늘 보상을 이미 받았어요	Heute bereits erhalten	Déjà reçu aujourd'hui	Recompensa diaria recibida	今日小鱼干已领取
+shelf.copied	Support code copied	サポートコードをコピーした	지원 코드를 복사했다	Support-Code kopiert	Code d'assistance copié	Código de soporte copiado	客服短码已复制
+editor.sample	A quiet afternoon, and the kettle just clicked off.	静かな午後。やかんが今、音を止めた。	조용한 오후. 주전자가 방금 멈췄다.	Ein ruhiger Nachmittag, der Kessel ist gerade still.	Un après-midi calme, la bouilloire vient de se taire.	Una tarde quieta, y el hervidor acaba de callarse.	安静的下午，水壶刚刚停了。
+home.todayNew	A page for today	今日のページ	오늘의 페이지	Eine Seite für heute	Une page pour aujourd’hui	Una página para hoy	今天，记一页
+home.todayDraft	Today’s draft	今日の下書き	오늘의 초안	Heutiger Entwurf	Brouillon du jour	Borrador de hoy	今天有一篇草稿
+home.todayWritten	Today in your journal	今日の記録	오늘의 기록	Heute im Tagebuch	La page du jour	Lo que escribiste hoy	今天已经记下了
+home.resume	Resume draft	下書きを続ける	초안 이어 쓰기	Weiter am Entwurf	Reprendre le brouillon	Continuar borrador	继续写
+home.readToday	Open today’s page	今日のページを開く	오늘의 페이지 열기	Heutige Seite öffnen	Ouvrir la page du jour	Abrir la página de hoy	打开今日记录
+home.collection	My journal	マイ手帳	내 수첩	Mein Tagebuch	Mon journal	Mi diario	我的手账
+home.count	Saved pages · %lld	保存済み %lld ページ	저장한 기록 %lld개	%lld gespeicherte Seiten	%lld pages enregistrées	%lld páginas guardadas	已记录 %lld 篇
+home.collectionEmpty	Your saved pages will appear here.	保存したページがここに並びます。	저장한 기록이 여기에 표시돼요.	Deine gespeicherten Seiten erscheinen hier.	Tes pages enregistrées apparaîtront ici.	Aquí verás tus páginas guardadas.	保存的记录会出现在这里。
+home.folderEmpty	This notebook is empty.	このノートにはまだページがありません。	이 수첩에는 아직 기록이 없어요.	Dieses Notizbuch ist leer.	Ce carnet est vide.	Este cuaderno está vacío.	这本手账还没有记录。
+home.draft	Draft	下書き	초안	Entwurf	Brouillon	Borrador	草稿
+home.noResults	No matching pages.	一致するページがありません。	일치하는 기록이 없어요.	Keine passenden Seiten.	Aucune page trouvée.	No hay páginas que coincidan.	没找到符合的记录。
+home.move	Move to notebook	ノートに移動	수첩으로 이동	In Notizbuch verschieben	Déplacer vers un carnet	Mover a un cuaderno	移到手账本
+home.unfiled	No notebook	未分類	미분류	Ohne Notizbuch	Sans carnet	Sin cuaderno	不归类
+common.clear	Clear search	検索を消去	검색 지우기	Suche leeren	Effacer la recherche	Borrar búsqueda	清空搜索
+editor.titleField	Title (optional)	タイトル（任意）	제목 (선택)	Titel (optional)	Titre (facultatif)	Título (opcional)	标题（选填）
+editor.untitled	Untitled page	無題のページ	제목 없는 기록	Seite ohne Titel	Page sans titre	Página sin título	无标题记录
+editor.saveFailed	Couldn’t save. Please try again.	保存できませんでした。もう一度お試しください。	저장하지 못했어요. 다시 시도해 주세요.	Speichern fehlgeschlagen. Bitte erneut versuchen.	Enregistrement impossible. Réessaie.	No se pudo guardar. Inténtalo de nuevo.	保存失败，请重试。
+editor.more	More tools	その他のツール	도구 더 보기	Weitere Werkzeuge	Plus d’outils	Más herramientas	更多工具
+editor.addNote	Add sticky note	付箋を追加	메모지 추가	Haftnotiz hinzufügen	Ajouter une note	Añadir una nota adhesiva	添加便签
+editor.note	Sticky note	付箋	메모지	Haftnotiz	Note	Nota adhesiva	便签
+editor.layers	Canvas layers	キャンバスのレイヤー	캔버스 레이어	Leinwandebenen	Calques de la page	Capas de la página	管理图层
+editor.layersEmpty	No layers on this page	レイヤーはまだありません	이 페이지에 레이어 없음	Keine Ebenen vorhanden	Aucun calque sur la page	Sin capas en la página	本页暂无拼贴图层
+penguin.wardrobe	Wardrobe	クローゼット	옷장	Kleiderschrank	Garde-robe	Armario	企鹅衣橱
+penguin.feedReady	Today’s meal is ready	今日のごはんの準備ができました	오늘의 먹이가 준비됐어요	Das heutige Futter ist bereit	Le repas du jour est prêt	La comida de hoy está lista	今日的企鹅餐已解锁
+penguin.feedLocked	Save a page today to unlock a meal.	今日のページを保存するとごはんがもらえます。	오늘 기록을 저장하면 먹이가 열려요.	Speichere heute eine Seite, um Futter zu erhalten.	Enregistre une page aujourd’hui pour débloquer un repas.	Guarda una página hoy para desbloquear una comida.	保存一篇今日手账，就能喂它一次。
+penguin.fed	Your penguin has eaten today.	今日はもうごはんを食べました。	오늘은 이미 밥을 먹었어요.	Dein Pinguin hat heute schon gefressen.	Ton pingouin a déjà mangé aujourd’hui.	Tu pingüino ya comió hoy.	小企鹅今天已经吃饱了。
+penguin.fedButton	Fed today	今日はごはん済み	오늘 먹이 완료	Heute gefüttert	Nourri aujourd’hui	Ya le diste de comer	今日已喂食
+penguin.feed	Feed penguin	ごはんをあげる	먹이 주기	Pinguin füttern	Nourrir le pingouin	Dar de comer al pingüino	喂小企鹅
+penguin.pet	Pet the penguin	ペンギンをなでる	펭귄 쓰다듬기	Pinguin streicheln	Caresser le pingouin	Acariciar al pingüino	摸摸企鹅
+penguin.meals	Meals shared · %lld	ごはんをあげた回数 %lld	함께한 식사 %lld번	%lld Mahlzeiten geteilt	%lld repas partagés	%lld comidas compartidas	一起吃了 %lld 顿饭
+penguin.next	Meals to next outfit · %lld	次の衣装まであと %lld 回	다음 옷까지 식사 %lld번	Noch %lld Mahlzeiten bis zum nächsten Outfit	Encore %lld repas avant la prochaine tenue	%lld comidas más para el próximo atuendo	再喂 %lld 次，就能解锁下一件装扮
+penguin.unlockMeals	Unlocks at %lld meals	ごはん %lld 回で解放	식사 %lld번에 잠금 해제	Ab %lld Mahlzeiten	Débloqué après %lld repas	Se desbloquea tras %lld comidas	喂食 %lld 次解锁
+penguin.unlocked	Unlocked	解放済み	잠금 해제됨	Freigeschaltet	Débloqué	Desbloqueado	已解锁
+penguin.equip	Wear	着せる	입히기	Anziehen	Porter	Poner	穿上
+penguin.equipped	Wearing	着用中	착용 중	Wird getragen	Porté	Puesto	穿戴中
+outfit.classic	Classic	いつもの姿	기본	Klassisch	Classique	Clásico	原本模样
+outfit.scarf	Coral scarf	コーラルマフラー	코랄 목도리	Korallenschal	Écharpe corail	Bufanda coral	珊瑚围巾
+outfit.bow	Lavender bow	ラベンダーリボン	라벤더 리본	Lavendelschleife	Nœud lavande	Lazo lavanda	薰衣草蝴蝶结
+outfit.star	Golden star	金色の星	황금별	Goldstern	Étoile dorée	Estrella dorada	金色星星
+shop.regularAmount	Standard · %lld fish	通常 · %lld 小魚	일반 · 물고기 %lld	Standard · %lld Fische	Standard · %lld poissons	Normal · %lld peces	普通价 · %lld 小鱼干
+shop.memberAmount	Pro · %lld fish	Pro · %lld 小魚	Pro · 물고기 %lld	Pro · %lld Fische	Pro · %lld poissons	Pro · %lld peces	Pro · %lld 小鱼干
+home.streakDays	Streak · %lld d	連続 · %lld 日	연속 · %lld일	Serie · %lld Tage	Série · %lld jours	Racha · %lld días	连续记录 %lld 天
+home.dayRecorded	Recorded	記録あり	기록 있음	Eintrag vorhanden	Entrée enregistrée	Con registro	已记录
+home.dayEmpty	No entry	記録なし	기록 없음	Kein Eintrag	Aucune entrée	Sin registro	暂无记录
+home.newEntry	New entry	新しい記録	새 기록	Neuer Eintrag	Nouvelle entrée	Nueva entrada	新建记录
+cal.writeDay	Add an entry	記録を追加	기록 추가	Eintrag hinzufügen	Ajouter une entrée	Añadir una entrada	补写这一天
+paper.oat_ruled	Oat ruled	オートミール罫線	오트밀 줄노트	Hafer-Liniert	Avoine ligné	Avena rayado	燕麦横线
+paper.blush_floral	Blush petals	さくら押し花	벚꽃 압화	Blütenrosa	Pétales rosés	Pétalos sakura	樱粉压花
+paper.glacier_lined	Glacier breeze	氷河ブルー	빙하 하늘색	Gletscherblau	Brise glaciaire	Brisa glaciar	冰川浅蓝
+paper.botanical_herb	Botanical press	ボタニカル標本	보태니컬 표본	Herbarium	Herbier doux	Herbario	草木标本
+paper.lavender_dream	Lavender mist	ラベンダー霞	라벤더 안개	Lavendelnebel	Brume lavande	Bruma lavanda	薰衣草雾霭
+paper.starry_parchment	Starry parchment	星図パーチメント	별자리 양피지	Sternenpergament	Parchemin étoilé	Pergamino estelar	星夜羊皮纸
+paper.honey_gingham	Honey gingham	ハニーチェック	허니 깅엄체크	Honig-Karo	Vichy miel	Cuadros miel	奶油野餐格
+paper.airmail_vintage	Polar airmail	極地エアメール	극지 항공우편	Polar-Luftpost	Par avion polaire	Correo aéreo polar	极地航空信
+paper.music_manuscript	Music manuscript	オルゴール楽譜	오르골 악보	Notenblatt	Partition boîte	Partitura musical	八音盒乐谱
+paper.matcha_washi	Matcha washi	抹茶雲龍和紙	말차 운룡한지	Matcha-Washi	Washi matcha	Washi matcha	抹茶云龙和纸
+mood.pancake	Sweet	あまい幸せ	달콤함	Süß	Douceur	Dulce	甜蜜
+mood.campfire	Toasty	ぽかぽか焚き火	모닥불 온기	Wohlige Wärme	Coin du feu	Calorcito	暖融融
+mood.umbrella	Listening	雨音さんぽ	빗소리 산책	Regenlauschen	Sous l'averse	Bajo la lluvia	听雨
+mood.airmail	Hopeful	おたより待ち	설레는 소식	Vorfreude	Impatient	Ilusionado	期待

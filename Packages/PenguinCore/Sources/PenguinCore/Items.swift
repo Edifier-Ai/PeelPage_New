@@ -96,11 +96,23 @@ public struct ShopItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func title(language: String) -> String {
-        titleI18n[language] ?? titleI18n["en"] ?? id
+        Self.localizedValue(in: titleI18n, language: language) ?? id
     }
 
     public func detail(language: String) -> String {
-        descriptionI18n[language] ?? descriptionI18n["en"] ?? ""
+        Self.localizedValue(in: descriptionI18n, language: language) ?? ""
+    }
+
+    private static func localizedValue(in map: [String: String], language: String) -> String? {
+        let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        let prefix = String(lower.prefix(2))
+        for candidate in [trimmed, lower, prefix, "en", "zh"] where !candidate.isEmpty {
+            if let value = map[candidate]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 }
 
@@ -302,9 +314,17 @@ public struct RewardRules: Codable, Equatable, Sendable {
 
     public static let p0Default = RewardRules(rules: [
         "quest": RewardRule(amount: 15, dailyCap: 45),
+        "achievement": RewardRule(amount: 50, dailyCap: 500),
         "friend_greeting": RewardRule(amount: 5, dailyCap: 15),
         "adventure_return": RewardRule(amount: 20, dailyCap: 60),
+        "adventure_reward": RewardRule(amount: 20, dailyCap: 60),
+        "seasonal_event": RewardRule(amount: 20, dailyCap: 100),
+        "gacha_refund": RewardRule(amount: 15, dailyCap: 120),
         "mood_jar": RewardRule(amount: 50, dailyCap: 50),
-        "return_gift": RewardRule(amount: 30, dailyCap: 30)
+        "return_gift": RewardRule(amount: 30, dailyCap: 30),
+        "penguin_energized_bonus": RewardRule(amount: 5, dailyCap: 15),
+        "ad_fish_topup": RewardRule(amount: 20, dailyCap: 60),
+        "penguin_level_gift": RewardRule(amount: 15, dailyCap: 300),
+        "penguin_level_gift_double": RewardRule(amount: 30, dailyCap: 300)
     ])
 }

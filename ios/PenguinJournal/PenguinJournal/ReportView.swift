@@ -11,6 +11,13 @@ private struct PixelMonthSelection: Identifiable, Equatable {
     }
 }
 
+private struct PixelDaySummary {
+    let dateKey: String
+    let moodStickerID: String
+    let entry: JournalEntry?
+    let standaloneDrops: [StickerJarRecord]
+}
+
 struct ReportView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -20,7 +27,7 @@ struct ReportView: View {
     @Query(sort: \StickerJarRecord.createdAt) private var jarRecords: [StickerJarRecord]
     @State var selectedMonth: Date
     @State private var tab = 0
-    @State private var selectedPixelEntry: JournalEntry?
+    @State private var selectedPixelDayKey: String?
     @State private var selectedPixelMonth: PixelMonthSelection?
 
     private var quietMode: Bool {
@@ -52,11 +59,23 @@ struct ReportView: View {
     }
 
     private var standaloneMonthJarRecords: [StickerJarRecord] {
-        jarRecords.filter { $0.monthKey == monthKey && $0.entryId == nil }
+        jarRecords.filter {
+            $0.entryId == nil && ($0.monthKey == monthKey || $0.dayKey.hasPrefix(monthKey))
+        }
     }
 
     private var monthMoodIDs: [String] {
         monthEntries.map(\.moodStickerId) + standaloneMonthJarRecords.map(\.stickerId)
+    }
+
+    private var monthRecordedCount: Int {
+        let entryDays = Set(monthEntries.map(\.entryDateKey))
+        let standaloneOnlyDays = Set(
+            standaloneMonthJarRecords
+                .map(\.dayKey)
+                .filter { $0.hasPrefix(monthKey) }
+        ).subtracting(entryDays)
+        return monthEntries.count + standaloneOnlyDays.count
     }
 
     private var reportTabs: [WashiSegmentItem<Int>] {
@@ -131,14 +150,14 @@ struct ReportView: View {
             } else {
                 HStack(spacing: 10) {
                     statCard(
-                        value: "\(monthEntries.count)",
+                        value: "\(monthRecordedCount)",
                         label: app.text("journal.report.entries"),
                         tint: Palette.butterSoft,
                         tapeStyle: .butter,
                         seed: 19
                     )
                     statCard(
-                        value: "\(longestStreak(in: monthEntries))",
+                        value: "\(longestStreak(entries: monthEntries, standaloneDrops: standaloneMonthJarRecords))",
                         label: app.text("journal.report.longestStreak"),
                         tint: Palette.sageSoft,
                         tapeStyle: .sageGrid,
@@ -360,18 +379,52 @@ struct ReportView: View {
 
     // MARK: - Year in Pixels (>= 48pt Tappable Month Rows + Day-Picker Sheet)
 
-    private func yearEntryMap(for year: Int) -> [String: JournalEntry] {
+    private func yearDayMap(for year: Int) -> [String: PixelDaySummary] {
         let prefix = String(format: "%04d-", year)
-        return Dictionary(
+        let entryByDay = Dictionary(
             recorded
                 .filter { $0.entryDateKey.hasPrefix(prefix) }
                 .map { ($0.entryDateKey, $0) },
             uniquingKeysWith: { first, second in first.updatedAt >= second.updatedAt ? first : second }
         )
+        let dropsByDay = Dictionary(
+            grouping: jarRecords.filter { $0.entryId == nil && $0.dayKey.hasPrefix(prefix) },
+            by: \.dayKey
+        ).mapValues { list in
+            list.sorted { $0.createdAt > $1.createdAt }
+        }
+
+        let allKeys = Set(entryByDay.keys).union(dropsByDay.keys)
+        var result: [String: PixelDaySummary] = [:]
+        result.reserveCapacity(allKeys.count)
+
+        for key in allKeys {
+            let entry = entryByDay[key]
+            let drops = dropsByDay[key] ?? []
+            let latestDrop = drops.first
+            let resolvedMood: String
+            switch (entry, latestDrop) {
+            case let (e?, d?):
+                resolvedMood = d.createdAt > e.updatedAt ? d.stickerId : e.moodStickerId
+            case let (e?, nil):
+                resolvedMood = e.moodStickerId
+            case let (nil, d?):
+                resolvedMood = d.stickerId
+            case (nil, nil):
+                continue
+            }
+            result[key] = PixelDaySummary(
+                dateKey: key,
+                moodStickerID: resolvedMood,
+                entry: entry,
+                standaloneDrops: drops
+            )
+        }
+        return result
     }
 
     private var yearInPixelsSection: some View {
-        let yearMap = yearEntryMap(for: yearNumber)
+        let yearMap = yearDayMap(for: yearNumber)
 
         return VStack(alignment: .leading, spacing: 16) {
             periodNavigator(
@@ -402,13 +455,13 @@ struct ReportView: View {
             }
             .padding(.top, 2)
 
-            if let entry = selectedPixelEntry {
-                pixelEntryPreviewCard(entry)
+            if let dayKey = selectedPixelDayKey, let summary = yearMap[dayKey] {
+                pixelDayPreviewCard(summary)
             }
         }
     }
 
-    private func tappableMonthPixelRow(month: Int, yearMap: [String: JournalEntry]) -> some View {
+    private func tappableMonthPixelRow(month: Int, yearMap: [String: PixelDaySummary]) -> some View {
         let totalDays = daysInMonth(year: yearNumber, month: month)
         let firstHalf = Array(1...min(16, totalDays))
         let secondHalf = totalDays > 16 ? Array(17...totalDays) : []
@@ -474,16 +527,16 @@ struct ReportView: View {
         .accessibilityLabel("\(fullMonthTitle(year: yearNumber, month: month)) · \(recordedCount)")
     }
 
-    private func pixelSwatch(day: Int, month: Int, yearMap: [String: JournalEntry]) -> some View {
+    private func pixelSwatch(day: Int, month: Int, yearMap: [String: PixelDaySummary]) -> some View {
         let key = DateKeys.format(year: yearNumber, month: month, day: day)
-        let entry = yearMap[key]
-        let isSelected = selectedPixelEntry?.entryDateKey == key && entry != nil
+        let summary = yearMap[key]
+        let isSelected = selectedPixelDayKey == key && summary != nil
         return RoundedRectangle(cornerRadius: 2.8, style: .continuous)
-            .fill(entry.map { Color(MoodCatalog.colorName(for: $0.moodStickerId)) } ?? Palette.elevated)
+            .fill(summary.map { Color(MoodCatalog.colorName(for: $0.moodStickerID)) } ?? Palette.elevated)
             .overlay {
                 RoundedRectangle(cornerRadius: 2.8, style: .continuous)
                     .strokeBorder(
-                        isSelected ? Palette.ink : Palette.stitchLine.opacity(entry == nil ? 0.24 : 0.58),
+                        isSelected ? Palette.ink : Palette.stitchLine.opacity(summary == nil ? 0.24 : 0.58),
                         lineWidth: isSelected ? 1.3 : 0.5
                     )
             }
@@ -491,7 +544,7 @@ struct ReportView: View {
     }
 
     private func monthPixelDayPickerSheet(for selection: PixelMonthSelection) -> some View {
-        let yearMap = yearEntryMap(for: selection.year)
+        let yearMap = yearDayMap(for: selection.year)
         let totalDays = daysInMonth(year: selection.year, month: selection.month)
         let leadingBlankCount: Int = {
             var comps = DateComponents()
@@ -535,14 +588,14 @@ struct ReportView: View {
 
                                 ForEach(1...totalDays, id: \.self) { day in
                                     let key = DateKeys.format(year: selection.year, month: selection.month, day: day)
-                                    let entry = yearMap[key]
-                                    let isSelected = selectedPixelEntry?.entryDateKey == key && entry != nil
+                                    let summary = yearMap[key]
+                                    let isSelected = selectedPixelDayKey == key && summary != nil
 
-                                    if let entry {
+                                    if let summary {
                                         Button {
                                             PeelHaptics.selection(quietMode: quietMode)
                                             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
-                                                selectedPixelEntry = entry
+                                                selectedPixelDayKey = key
                                             }
                                         } label: {
                                             VStack(spacing: 2) {
@@ -550,15 +603,15 @@ struct ReportView: View {
                                                     .font(PeelTypography.fishDigits(size: 10.5, weight: .bold))
                                                     .foregroundStyle(Palette.ink)
                                                 StickerArtwork(
-                                                    name: entry.moodStickerId,
+                                                    name: summary.moodStickerID,
                                                     label: "",
-                                                    tint: Color(MoodCatalog.colorName(for: entry.moodStickerId))
+                                                    tint: Color(MoodCatalog.colorName(for: summary.moodStickerID))
                                                 )
                                                 .frame(width: 24, height: 24)
                                             }
                                             .frame(maxWidth: .infinity, minHeight: 48)
                                             .background(
-                                                Color(MoodCatalog.colorName(for: entry.moodStickerId)),
+                                                Color(MoodCatalog.colorName(for: summary.moodStickerID)),
                                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                             )
                                             .overlay(
@@ -571,7 +624,7 @@ struct ReportView: View {
                                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                         }
                                         .buttonStyle(StickerPressStyle(selected: isSelected))
-                                        .accessibilityLabel("\(key) · \(app.text(MoodCatalog.labelKey(for: entry.moodStickerId)))")
+                                        .accessibilityLabel("\(key) · \(app.text(MoodCatalog.labelKey(for: summary.moodStickerID)))")
                                     } else {
                                         VStack(spacing: 2) {
                                             Text("\(day)")
@@ -594,13 +647,14 @@ struct ReportView: View {
                         }
                     }
 
-                    if let entry = selectedPixelEntry,
-                       entry.entryDateKey.hasPrefix(selection.id) {
-                        pixelEntryPreviewCard(entry)
+                    if let dayKey = selectedPixelDayKey,
+                       dayKey.hasPrefix(selection.id),
+                       let selectedSummary = yearMap[dayKey] {
+                        pixelDayPreviewCard(selectedSummary)
                     } else if let firstOfMonth = (1...totalDays).lazy.compactMap({ d in
                         yearMap[DateKeys.format(year: selection.year, month: selection.month, day: d)]
                     }).first {
-                        pixelEntryPreviewCard(firstOfMonth)
+                        pixelDayPreviewCard(firstOfMonth)
                     } else {
                         Text(app.text("cal.empty"))
                             .font(PeelTypography.body(size: 14))
@@ -628,6 +682,53 @@ struct ReportView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private func pixelDayPreviewCard(_ summary: PixelDaySummary) -> some View {
+        if let entry = summary.entry {
+            pixelEntryPreviewCard(entry)
+        } else {
+            DeckledPaperCard(
+                fill: Palette.butterSoft.opacity(0.68),
+                padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14),
+                seed: 73
+            ) {
+                HStack(spacing: 12) {
+                    StickerArtwork(
+                        name: summary.moodStickerID,
+                        label: "",
+                        tint: Color(MoodCatalog.colorName(for: summary.moodStickerID))
+                    )
+                    .frame(width: 44, height: 44)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(summary.dateKey)
+                                .font(PeelTypography.fishDigits(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.inkSecondary)
+                            Text("·")
+                                .foregroundStyle(Palette.inkTertiary)
+                            Text(app.text("cal.daySheet.moodDrops"))
+                                .font(PeelTypography.body(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        let uniqueLabels: [String] = {
+                            var seen = Set<String>()
+                            return summary.standaloneDrops.compactMap { drop in
+                                guard seen.insert(drop.stickerId).inserted else { return nil }
+                                return app.text(MoodCatalog.labelKey(for: drop.stickerId))
+                            }
+                        }()
+                        Text(uniqueLabels.joined(separator: " · "))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
     }
 
     private func pixelEntryPreviewCard(_ entry: JournalEntry) -> some View {
@@ -720,8 +821,15 @@ struct ReportView: View {
         }
     }
 
-    private func longestStreak(in items: [JournalEntry]) -> Int {
-        let sortedDays = Set(items.map(\.entryDateKey)).sorted()
+    private func longestStreak(entries items: [JournalEntry], standaloneDrops: [StickerJarRecord]) -> Int {
+        var daySet = Set(items.map(\.entryDateKey))
+        for drop in standaloneDrops {
+            let day = drop.dayKey
+            if day.hasPrefix(monthKey) {
+                daySet.insert(day)
+            }
+        }
+        let sortedDays = daySet.sorted()
         guard !sortedDays.isEmpty else { return 0 }
         var best = 1
         var current = 1

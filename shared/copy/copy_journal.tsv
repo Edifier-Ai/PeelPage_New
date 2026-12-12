@@ -1,0 +1,66 @@
+key	en	ja	ko	de	fr	es	zh
+journal.checkin.cta	10s Check-in	10秒記録	10초 체크인	10s Check-in	Check-in 10s	Check-in 10s	10秒打卡
+journal.checkin.title	Quick Check-in	クイック記録	빠른 체크인	Schnell-Check-in	Check-in rapide	Check-in rápido	快速心情打卡
+journal.checkin.moodPrompt	Today's mood (multi-select)	今の気分は？（複数可）	오늘 기분은? (복수 선택)	Stimmung wählen (Mehrfach)	Tes humeurs (multi-choix)	Tu ánimo (opción múltiple)	今天心情如何？（可多选）
+journal.checkin.activityPrompt	Activities (up to 3)	何をした？（3つまで）	오늘 한 일 (최대 3개)	Aktivitäten (max. 3)	Activités (3 max)	Actividades (máx. 3)	做了什么（最多3项）
+journal.checkin.save	Drop into Jar	瓶に落とす	병에 담기	Ins Glas legen	Déposer	Guardar en frasco	投入心情罐
+journal.checkin.saveCount	Drop into Jar (%d)	瓶に落とす (%d)	병에 담기 (%d)	Ins Glas legen (%d)	Déposer (%d)	Guardar en frasco (%d)	投入心情罐 (%d)
+journal.checkin.saved	Checked in! +%d fish	記録完了！+%d 小魚	체크인 완료! +%d 물고기	Eingecheckt! +%d Fisch	Enregistré ! +%d poisson	¡Listo! +%d pez	打卡成功！+%d 小鱼干
+journal.checkin.savedNoFish	Checked in!	記録しました！	체크인 완료!	Eingecheckt!	Enregistré !	¡Registrado!	打卡成功！
+journal.checkin.savedJar	Dropped in jar · +%d fish	気分瓶に保存 · +%d 小魚	기분 병에 저장 · +%d 물고기	Im Glas · +%d Fisch	Dans le bocal · +%d poisson	En el frasco · +%d pez	已投入心情罐 · +%d 小鱼干
+journal.checkin.savedJarNoFish	Dropped in jar	気分瓶に保存	기분 병에 저장	Im Glas gespeichert	Déposé dans le bocal	Guardado en el frasco	已投入心情罐
+journal.checkin.viewJar	View Jar	瓶を見る	병 보기	Glas ansehen	Voir le bocal	Ver frasco	查看心情罐
+dock.compose.writeJournal	Write Journal	手帳を書く	일기 쓰기	Tagebuch	Écrire	Diario	写手账
+dock.compose.moodCheckIn	Log Mood	気分を記録	기분 기록	Stimmung	Humeur	Ánimo	记心情
+dock.compose.menuClose	Close create menu	作成メニューを閉じる	작성 메뉴 닫기	Menü schließen	Fermer le menu	Cerrar menú	关闭新建菜单
+journal.act.coffee	Coffee	コーヒー	커피	Kaffee	Café	Café	咖啡
+journal.act.walk	Walk	散歩	산책	Spaziergang	Balade	Paseo	散步
+journal.act.reading	Reading	読書	독서	Lesen	Lecture	Lectura	阅读
+journal.act.work	Work	仕事	일	Arbeit	Travail	Trabajo	工作
+journal.act.exercise	Workout	運動	운동	Sport	Sport	Ejercicio	运动
+journal.act.friends	Friends	友達	친구	Freunde	Amis	Amigos	朋友
+journal.act.cooking	Cooking	料理	요리	Kochen	Cuisine	Cocina	做饭
+journal.act.music	Music	音楽	음악	Musik	Musique	Música	听歌
+journal.act.rest	Rest	休息	휴식	Ruhe	Repos	Descanso	休息
+journal.act.movie	Movie	映画	영화	Film	Film	Película	电影
+journal.filter.all	All	すべて	전체	Alle	Tout	Todo	全部
+journal.filter.photo	Has Photo	写真あり	사진 있음	Mit Foto	Avec photo	Con foto	有照片
+journal.filter.sticker	Has Sticker	シールあり	스티커 있음	Mit Sticker	Avec sticker	Con sticker	有贴纸
+journal.filter.mood	Mood	気分	기분	Stimmung	Humeur	Ánimo	心情
+journal.filter.tag	Tag	タグ	태그	Tag	Tag	Etiqueta	标签
+journal.filter.toggle	Search & Filter	検索・絞り込み	검색 및 필터	Suchen & Filtern	Rechercher et filtrer	Buscar y filtrar	搜索与筛选
+journal.filter.clear	Clear	クリア	초기화	Zurücksetzen	Effacer	Limpiar	清除筛选
+journal.tags.title	Tags	タグ	태그	Tags	Tags	Etiquetas	标签
+journal.tags.add	Add #tag...	#タグを追加...	#태그 추가...	#Tag hinzufügen...	Ajouter #tag...	Añadir #etiqueta...	添加 #标签...
+journal.tags.edit	Edit Tags	タグを編集	태그 편집	Tags bearbeiten	Modifier les tags	Editar etiquetas	编辑标签
+journal.view.list	List	リスト	목록	Liste	Liste	Lista	列表
+journal.view.timeline	Timeline	タイムライン	타임라인	Zeitleiste	Chronologie	Línea de tiempo	时间轴
+journal.memory.title	On This Day	あの日の記憶	그날의 기억	An diesem Tag	Ce jour-là	En este día	那年今日
+journal.memory.lastYear	1 Year Ago	1年前	1년 전	Vor 1 Jahr	Il y a 1 an	Hace 1 año	去年今天
+journal.memory.lastMonth	1 Month Ago	1か月前	1개월 전	Vor 1 Monat	Il y a 1 mois	Hace 1 mes	上月今日
+journal.memory.yearsAgo	%d Years Ago	%d年前	%d년 전	Vor %d Jahren	Il y a %d ans	Hace %d años	%d 年前
+journal.folder.cover	Cover Color	カバー色	표지 색상	Einbandfarbe	Couleur	Color de portada	封面颜色
+journal.folder.badge	Notebook Sticker	ノートシール	수첩 스티커	Notizbuch-Sticker	Sticker du carnet	Sticker del cuaderno	手账本贴纸
+journal.folder.stats	%d notes · %d photos	%d件 · 写真%d枚	%d편 · 사진 %d장	%d Notizen · %d Fotos	%d notes · %d photos	%d notas · %d fotos	%d 篇 · %d 张照片
+journal.folder.edit	Customize Notebook	ノートを編集	수첩 꾸미기	Notizbuch anpassen	Personnaliser	Personalizar	自定义手账本
+journal.report.title	Mood Report	気分レポート	기분 리포트	Stimmungsbericht	Bilan d'humeur	Informe de ánimo	情绪报告
+journal.report.monthly	Monthly	月別	월간	Monatlich	Mensuel	Mensual	月报
+journal.report.yearPixels	Year in Pixels	一年ピクセル	연간 픽셀	Jahr in Pixeln	Année en pixels	Año en píxeles	像素年历
+journal.report.entries	Entries	記録数	기록 수	Einträge	Entrées	Entradas	篇数
+journal.report.longestStreak	Best Streak	最長連続	최장 연속	Längste Serie	Meilleure série	Mejor racha	最长连胜
+journal.report.words	Words	文字数	글자 수	Wörter	Mots	Palabras	字数
+journal.report.moodMix	Mood Breakdown	気分の内訳	기분 분포	Stimmungsmix	Répartition	Resumen de ánimo	心情分布
+journal.report.topStickers	Top Stickers	よく使うシール	자주 쓴 스티커	Top-Sticker	Stickers favoris	Stickers más usados	常用贴纸
+journal.report.empty	Write notes to unlock report	書くとレポートが開きます	기록하면 리포트가 열려요	Schreibe für deinen Bericht	Écris pour voir le bilan	Escribe para ver el informe	写几篇即可解锁报告
+journal.report.pixelsHint	One square per daily mood	1マスが1日の気分	한 칸은 하루의 기분	Ein Feld pro Tag	Un carré par humeur	Un cuadro por día	每格代表一天心情
+journal.jar.tapHint	Tap a sticker to peek	シールをタップして見る	스티커를 눌러 보기	Sticker zum Ansehen tippen	Touche un sticker	Toca un sticker	轻点贴纸查看心情
+journal.jar.dropMood	Drop Mood	気分を入れる	기분 담기	Stimmung einwerfen	Ajouter humeur	Añadir ánimo	投颗心情
+journal.jar.removeDrop	Remove	取り出す	꺼내기	Entfernen	Retirer	Quitar	取出
+cal.daySheet.moodDrops	Moods in Jar	瓶に入れた気分	병에 담은 기분	Stimmungen im Glas	Humeurs du bocal	Ánimos en el frasco	当日投入心情
+journal.jar.monthCard	Monthly Jar Card	今月の瓶カード	이달의 병 카드	Monatsglas-Karte	Carte du bocal	Tarjeta del frasco	本月心情罐收藏卡
+journal.jar.claimReward	Claim Jar Bonus (+50 Fish)	月間ボーナス受取 (+50)	월간 보너스 받기 (+50)	Monatsbonus (+50 Fisch)	Réclamer (+50 poissons)	Reclamar (+50 peces)	领取月度罐奖励 (+50 小鱼干)
+journal.jar.claimed	Monthly Bonus Claimed	受取済み	수령 완료	Eingelöst	Réclamé	Reclamado	已领取本月奖励
+journal.jar.openEntry	Open Full Entry	全文を開く	전체 일기 열기	Eintrag öffnen	Ouvrir la note	Abrir nota completa	打开完整日记
+journal.jar.count	%d moods collected	%d個の気分を収集	%d개의 기분 수집	%d Stimmungen gesammelt	%d humeurs collectées	%d ánimos guardados	已收集 %d 颗心情
+journal.cal.emptyTitle	A quiet month so far	今月はまだ静かです	아직 조용한 달이에요	Ein ruhiger Monat bisher	Un mois calme jusqu'ici	Un mes tranquilo por ahora	这个月还很安静
+journal.cal.writeToday	Write Today's Note	今日のメモを書く	오늘 일기 쓰기	Heutige Notiz schreiben	Écrire la note du jour	Escribir nota de hoy	补写今天

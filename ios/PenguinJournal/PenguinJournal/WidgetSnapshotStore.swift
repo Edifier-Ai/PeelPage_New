@@ -178,10 +178,13 @@ enum WidgetSnapshotStore {
         if lower.contains("coffee") || lower.contains("cocoa") || lower.contains("tea") { return "coffee" }
         if lower.contains("rain") || lower.contains("cloud") || lower.contains("blue") { return "rainy" }
         if lower.contains("star") || lower.contains("spark") || lower.contains("excited") { return "star" }
+        if lower.contains("cheer") || lower.contains("energ") { return "cheer" }
         if lower.contains("sleep") || lower.contains("tired") || lower.contains("night") { return "sleepy" }
+        if lower.contains("shy") || lower.contains("blush") { return "shy" }
+        if lower.contains("fish") || lower.contains("snack") || lower.contains("satisf") { return "fish" }
         if lower.contains("writ") || lower.contains("note") || lower.contains("read") { return "writing" }
         if lower.contains("calm") || lower.contains("peace") { return "calm" }
-        return lower.isEmpty ? "calm" : "calm"
+        return "calm"
     }
 
     static func load() -> WidgetSnapshot {

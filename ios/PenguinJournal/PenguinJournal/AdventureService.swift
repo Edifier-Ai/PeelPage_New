@@ -11,6 +11,13 @@ enum AdventureService {
         guard let adventure = AdventureEngine.start(destinationID: landmark.id, isPro: app.commerce.isPro) else { return }
         app.penguin.state.adventure = adventure
         app.penguin.save()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.adventureStart,
+            properties: [
+                AnalyticsParamKey.landmarkID: landmark.id,
+                AnalyticsParamKey.isPro: app.commerce.isPro ? "true" : "false"
+            ]
+        )
 
         let title = app.text("world.map.ready")
         let body = app.text(landmark.titleKey)
@@ -57,6 +64,14 @@ enum AdventureService {
         UNUserNotificationCenter.current().removePendingNotificationRequests(
             withIdentifiers: [NotificationScheduler.adventureReturnID, "peel.adventure.return"]
         )
-        return (landmark, grant?.delta ?? 0)
+        let fishDelta = grant?.delta ?? 0
+        AnalyticsService.shared.track(
+            AnalyticsEventName.adventureClaim,
+            properties: [
+                AnalyticsParamKey.landmarkID: landmark.id,
+                AnalyticsParamKey.fishEarned: "\(fishDelta)"
+            ]
+        )
+        return (landmark, fishDelta)
     }
 }

@@ -6,6 +6,7 @@ struct PenguinJournalApp: App {
     @State private var appModel = AppModel()
 
     init() {
+        AnalyticsService.shared.configureFirebaseIfAvailable()
         PeelTypography.registerBundledFonts()
     }
 

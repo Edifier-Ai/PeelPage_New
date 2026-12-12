@@ -28,6 +28,14 @@ enum DeepLink: Equatable {
             return .tab(.shelf)
         case "settings":
             return .sheet(name: "settings")
+        case "checkin":
+            return .sheet(name: "checkin")
+        case "moodjar":
+            return .sheet(name: "moodjar")
+        case "report":
+            return .sheet(name: "report")
+        case "quests":
+            return .sheet(name: "quests")
         case "compose", "new":
             return .compose
         case "today", "entry":

@@ -26,7 +26,7 @@ editor.format.bold	Bold	太字	굵게	Fett	Gras	Negrita	加粗
 editor.format.italic	Italic	斜体	기울임꼴	Kursiv	Italique	Cursiva	斜体
 editor.dictation.noMic	No microphone available	マイクが利用できません	마이크를 사용할 수 없습니다	Kein Mikrofon verfügbar	Aucun micro disponible	Sin micrófono disponible	未检测到可用麦克风
 editor.textBox.add	Add Text	テキスト	텍스트	Text	Texte	Texto	加文字
-editor.textBox.placeHint	Tap anywhere to place text	紙面をタップして文字を配置	원하는 곳을 눌러 텍스트 추가	Zum Platzieren tippen	Touche pour placer le texte	Toca para colocar texto	点按纸面任意位置插入文字
+editor.textBox.placeHint	Tap paper to place text	紙面をタップして文字配置	종이를 눌러 텍스트 배치	Zum Platzieren tippen	Touche pour placer	Toca para colocar texto	轻点纸面放置文字
 editor.textBox.placeholder	Write here…	ここに書く…	여기에 입력…	Hier schreiben…	Écris ici…	Escribe aquí…	输入文字…
 editor.textBox.edit	Edit	編集	편집	Bearbeiten	Modifier	Editar	编辑
 editor.textBox.layer	Text box	テキスト	텍스트 상자	Textfeld	Zone de texte	Cuadro de texto	自由文字
@@ -34,3 +34,6 @@ editor.textBox.style.plain	Clear	透明	투명	Klar	Simple	Simple	透明
 editor.textBox.style.card	Paper	紙カード	종이	Karte	Carte	Tarjeta	纸卡
 editor.textBox.style.tape	Tape	テープ	테이프	Band	Ruban	Cinta	胶带
 editor.textBox.style.sticky	Sticky	付箋	메모	Notiz	Post-it	Nota	便签
+social.export.lockedNoticeTitle	Preview stickers excluded	試し貼りシールは除外されます	미보유 스티커 제외 안내	Probe-Sticker werden entfernt	Stickers d’essai exclus	Stickers de prueba excluidos	未拥有的试贴贴纸将被剔除
+social.export.lockedNoticeConfirm	Remove & Export	除外して書き出す	제외하고 내보내기	Ohne sie exportieren	Exporter sans eux	Exportar sin ellos	剔除并导出
+editor.dictation.interrupted	Voice recognition interrupted	音声認識が中断されました	음성 인식이 중단되었습니다	Spracherkennung unterbrochen	Reconnaissance vocale interrompue	Reconocimiento de voz interrumpido	语音识别已中断，请重试

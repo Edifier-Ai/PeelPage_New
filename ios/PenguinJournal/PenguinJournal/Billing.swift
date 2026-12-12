@@ -1,3 +1,4 @@
+import Foundation
 import StoreKit
 
 enum Billing {
@@ -23,10 +24,38 @@ enum Billing {
 
     @MainActor
     static func refresh(app: AppModel) async {
+        let now = Date()
+        var bestTransaction: Transaction?
+        var bestIsLifetime = false
+
         for await result in Transaction.currentEntitlements {
-            guard let transaction = verified(result), productIDs.contains(transaction.productID) else { continue }
-            apply(transaction, to: app)
-            return
+            guard let transaction = verified(result),
+                  productIDs.contains(transaction.productID),
+                  transaction.revocationDate == nil else {
+                continue
+            }
+            let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
+            if !isLifetime, let exp = transaction.expirationDate, exp <= now {
+                continue
+            }
+            if isLifetime {
+                bestTransaction = transaction
+                bestIsLifetime = true
+                break
+            }
+            if bestTransaction == nil {
+                bestTransaction = transaction
+            } else if let currentExp = bestTransaction?.expirationDate,
+                      let candidateExp = transaction.expirationDate,
+                      candidateExp > currentExp {
+                bestTransaction = transaction
+            }
+        }
+
+        if let bestTransaction {
+            apply(bestTransaction, to: app)
+        } else if !bestIsLifetime {
+            app.commerce.handleNoActiveStoreKitEntitlement()
         }
     }
 
@@ -37,6 +66,14 @@ enum Billing {
             guard case .success(let verification) = result, let transaction = verified(verification) else { return }
             await transaction.finish()
             apply(transaction, to: app)
+            let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
+            AnalyticsService.shared.track(
+                AnalyticsEventName.paywallPurchaseSuccess,
+                properties: [
+                    AnalyticsParamKey.offerID: transaction.productID,
+                    AnalyticsParamKey.isLifetime: isLifetime ? "true" : "false"
+                ]
+            )
         } catch {
             app.showToast(app.text("paywall.unavailable"))
         }
@@ -61,7 +98,13 @@ enum Billing {
     @MainActor
     private static func apply(_ transaction: Transaction, to app: AppModel) {
         let lifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
-        let active = transaction.revocationDate == nil
-        app.commerce.applyStoreKit(active: active, expires: transaction.expirationDate, lifetime: lifetime && active)
+        let notExpired = lifetime || (transaction.expirationDate.map { $0 > Date() } ?? true)
+        let active = transaction.revocationDate == nil && notExpired
+        app.commerce.applyStoreKit(
+            active: active,
+            expires: transaction.expirationDate,
+            lifetime: lifetime && active,
+            productID: transaction.productID
+        )
     }
 }

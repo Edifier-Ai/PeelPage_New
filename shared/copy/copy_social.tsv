@@ -1,0 +1,62 @@
+key	en	ja	ko	de	fr	es	zh
+social.friends.title	Penguin Friends	ペンギンフレンド	펭귄 친구	Pinguin-Freunde	Amis Pingouins	Amigos Pingüinos	企鹅好友
+social.friends.myCode	My Friend Code	マイフレンドコード	내 친구 코드	Mein Freundescode	Mon code ami	Mi código de amigo	我的好友码
+social.friends.copyCode	Copy Code	コピー	복사	Code kopieren	Copier le code	Copiar código	复制好友码
+social.friends.copied	Code copied	コピーしました	복사됨	Code kopiert	Code copié	Código copiado	已复制好友码
+social.friends.addPlaceholder	Enter code (e.g. PG-8492A1)	コードを入力 (例: PG-8492A1)	코드 입력 (예: PG-8492A1)	Code eingeben (z.B. PG-8492A1)	Entrer le code (ex: PG-8492A1)	Ingresa el código (ej. PG-8492A1)	输入好友码（如 PG-8492A1）
+social.friends.addButton	Send Request	申請する	요청 보내기	Anfrage senden	Envoyer une demande	Enviar solicitud	发送好友申请
+social.friends.incoming	Friend Requests	届いた申請	받은 요청	Freundschaftsanfragen	Demandes d'amis	Solicitudes recibidas	收到的好友申请
+social.friends.outgoing	Pending Sent	送信済み	보낸 요청	Gesendete Anfragen	Demandes envoyées	Solicitudes enviadas	已发送的申请
+social.friends.list	Friends	フレンド一覧	친구 목록	Freunde	Amis	Amigos	我的好友
+social.friends.empty	Share your code to invite	コードを共有して招待しよう	코드를 공유해 초대하세요	Code teilen & einladen	Partage ton code ami	Comparte tu código	分享好友码邀请企鹅做客
+social.friends.accept	Accept	承認	수락	Annehmen	Accepter	Aceptar	同意
+social.friends.decline	Decline	断る	거절	Ablehnen	Refuser	Rechazar	拒绝
+social.friends.greet	Greet (+5 Fish)	あいさつ (+5)	인사하기 (+5)	Grüßen (+5)	Saluer (+5)	Saludar (+5)	打招呼 (+5小鱼干)
+social.friends.greeted	Greeted today	本日あいさつ済み	오늘 인사 완료	Heute gegrüßt	Salué aujourd'hui	Saludado hoy	今日已问候
+social.friends.greetLimit	Daily greetings: %d / %d	今日のあいさつ: %d / %d	오늘의 인사: %d / %d	Tägliche Grüße: %d / %d	Salutations du jour : %d / %d	Saludos de hoy: %d / %d	今日问候次数：%d / %d
+social.friends.greetSuccess	Sent a warm greeting! +%d fish	あたたかいあいさつを送りました！+%d 匹	따뜻한 인사를 보냈어요! +%d 물고기	Lieben Gruß gesendet! +%d Fisch	Salutation envoyée ! +%d poisson	¡Saludo enviado! +%d pez	已送出暖心问候！+%d 小鱼干
+social.friends.visit	Visit Cottage	おうちに招待	놀러 오기	Iglu besuchen	Visiter le chalet	Visitar cabaña	来小屋做客
+social.friends.gift	Gift Pack	ギフトを贈る	선물하기	Paket schenken	Offrir un pack	Regalar paquete	赠送贴纸包
+social.friends.remove	Remove Friend	フレンド解除	친구 삭제	Freund entfernen	Supprimer l'ami	Eliminar amigo	删除好友
+social.friends.block	Block User	ブロック	차단하기	Blockieren	Bloquer	Bloquear	屏蔽用户
+social.friends.pendingLabel	Waiting for reply	返信待ち	수락 대기 중	Wartet auf Antwort	En attente de réponse	Esperando respuesta	等待对方确认
+social.friends.receivedGreeting	Waved hello to you today	今日あなたに手を振りました	오늘 나에게 인사했어요	Hat dir heute gewinkt	T'a fait coucou aujourd'hui	Te saludó hoy	今天向你挥手问候了
+social.friends.privacyNote	Outfit & cottage only	コーデとおうちのみ公開	의상과 오두막만 공개	Nur Outfit & Hütte sichtbar	Tenue et chalet uniquement	Solo atuendo y cabaña	仅展示企鹅穿搭与小屋
+social.friends.offlineTitle	Friends Offline	オフライン中	오프라인 상태	Offline	Hors ligne	Sin conexión	好友功能暂未联网
+social.friends.offlineBody	Journal works 100% offline	日記と小屋はオフライン対応	일기와 오두막은 오프라인 지원	Tagebuch läuft offline	Journal 100% hors ligne	Diario 100% sin conexión	手账与小屋支持纯离线
+social.friends.visitTitle	Visiting Your Cottage	おうちに遊びに来ました	집에 놀러 왔어요	Zu Besuch im Iglu	En visite au chalet	De visita en tu cabaña	正在你的小屋做客
+social.friends.visitSubtitle	Outfit and cottage vibe shared	コーデとお部屋の雰囲気を表示	펭귄 코디와 오두막 분위기	Outfit & Hütten-Stil geteilt	Tenue et ambiance partagées	Atuendo y ambiente compartidos	仅展示企鹅装扮与氛围
+social.gift.title	Gift a Sticker Pack	ステッカーパックを贈る	스티커 팩 선물하기	Stickerpaket schenken	Offrir un pack d'autocollants	Regalar paquete de stickers	赠送贴纸包
+social.gift.subtitle	Pick a pack for %@	%@へ贈るパックを選択	%@에게 보낼 팩 선택	Wähle ein Paket für %@	Choisis un pack pour %@	Elige un pack para %@	挑一份贴纸包送给%@
+social.gift.send	Send Gift (%d)	贈る (%d)	선물하기 (%d)	Schenken (%d)	Offrir (%d)	Regalar (%d)	赠送 (%d 小鱼干)
+social.gift.sent	Gift sent to %@!	%@ にギフトを贈りました！	%@ 님에게 선물을 보냈어요!	Geschenk an %@ gesendet!	Cadeau envoyé à %@ !	¡Regalo enviado a %@!	已成功将贴纸包送给 %@！
+social.gift.free	Free Gift	無料ギフト	무료 선물	Gratis-Geschenk	Cadeau gratuit	Regalo gratis	免费赠送
+social.gift.proRequired	Pro Required	Pro限定	Pro 전용	Pro erforderlich	Pro requis	Requiere Pro	需要 Pro 会员
+social.gift.insufficientFish	Not enough fish	お魚が足りません	물고기가 부족해요	Nicht genug Fisch	Pas assez de poissons	Faltan peces	小鱼干不足
+social.share.title	Create Share Card	シェアカードを作成	공유 카드 만들기	Teilen-Karte erstellen	Créer une carte à partager	Crear tarjeta para compartir	生成分享卡片
+social.share.cardOutfit	Penguin Outfit	ペンギンコーデ	펭귄 코디	Pinguin-Outfit	Tenue du pingouin	Atuendo del pingüino	企鹅本周穿搭
+social.share.cardMoodJar	Mood Jar	気分ジャー	기분 유리병	Stimmungsglas	Bocal d'humeur	Frasco de ánimo	本月心情罐
+social.share.cardPage	Journal Page	日記ページ	일기 페이지	Tagebuchseite	Page de journal	Página del diario	手账单页
+social.share.blurText	Blur private text	本文にぼかしを入れる	일기 텍스트 흐리게	Privaten Text verwischen	Flouter le texte privé	Difuminar texto privado	模糊隐私正文
+social.share.shareButton	Share Card	カードをシェア	카드 공유하기	Karte teilen	Partager la carte	Compartir tarjeta	分享卡片
+social.share.savePhoto	Save Image	画像を保存	이미지 저장	Bild speichern	Enregistrer l'image	Guardar imagen	保存图片
+social.share.savedToast	Saved to Photos	写真に保存しました	사진첩에 저장됨	In Fotos gespeichert	Enregistré dans Photos	Guardado en Fotos	已保存到相册
+social.share.outfitCaption	Cozy days with %@	%@ とほっこり毎日	%@와 포근한 하루	Gemütlich mit %@	Douceur avec %@	Días con %@	与 %@ 的温暖日常
+social.share.moodJarCaption	Monthly Mood Jar	今月の気分ジャー	이달의 기분 유리병	Monatliches Stimmungsglas	Bocal d'humeur du mois	Frasco de ánimo mensual	本月心情罐收藏
+social.share.watermark	PeelPage • Cozy Penguin Journal	PeelPage • ペンギン手帳	PeelPage • 펭귄 다이어리	PeelPage • Gemütliches Tagebuch	PeelPage • Journal Pingouin	PeelPage • Diario Pingüino	PeelPage • 企鹅手账
+social.export.title	Export & Print	書き出しと印刷	내보내기 및 인쇄	Exportieren & Drucken	Exporter et imprimer	Exportar e imprimir	导出与阅读
+social.export.pageImage	Export Page Image	ページ画像を書き出す	페이지 이미지 내보내기	Seitenbild exportieren	Exporter l'image de la page	Exportar imagen de página	导出高清单页图片
+social.export.pageImageDesc	High-res PNG with stickers	シール付き高画質PNG	스티커 포함 고화질 PNG	Hochauflösendes PNG	PNG HD avec stickers	PNG HD con pegatinas	含贴纸与纹理高清长图
+social.export.notebookPDF	Export Full Notebook PDF	ノート全体をPDF書き出し	노트 전체 PDF 내보내기	Gesamtes Notizbuch als PDF	Exporter tout le carnet en PDF	Exportar cuaderno completo en PDF	导出整本手账 PDF
+social.export.notebookPDFDesc	Printable multi-page PDF (Pro)	全ページ印刷用PDF (Pro)	전체 페이지 PDF (Pro)	Druckfertiges PDF (Pro)	PDF multipage (Pro)	PDF imprimible (Pro)	可打印多页PDF·Pro
+social.export.proBadge	PRO	PRO	PRO	PRO	PRO	PRO	PRO
+social.export.generating	Rendering…	作成中…	생성 중…	Wird erstellt…	Génération…	Generando…	正在生成…
+social.export.emptyNotebook	No recorded pages yet	記録されたページがありません	기록된 페이지가 없어요	Noch keine Seiten	Aucune page enregistrée	Sin páginas guardadas	暂无可导出的手账页
+social.reading.title	Reading Mode	読書モード	읽기 모드	Lesemodus	Mode lecture	Modo lectura	翻页阅读模式
+social.reading.pageOf	Page %d of %d	%d / %d ページ	%d / %d 페이지	Seite %d von %d	Page %d sur %d	Página %d de %d	第 %d / %d 页
+social.reading.empty	Write a page to start reading	1ページ書くとめくれます	첫 페이지를 쓰면 열려요	Schreibe zuerst eine Seite	Écris une première page	Escribe tu primera página	写下首篇即可翻页阅读
+social.reading.prev	Previous	前へ	이전	Zurück	Précédent	Anterior	上一页
+social.reading.next	Next	次へ	다음	Weiter	Suivant	Siguiente	下一页
+social.reading.coverTitle	My PeelPage Notebook	マイ PeelPage ノート	나의 PeelPage 노트	Mein PeelPage Notizbuch	Mon carnet PeelPage	Mi cuaderno PeelPage	我的 PeelPage 手账本
+social.export.latestPageImage	Export Latest Page (PNG)	最新ページをPNG書き出し	최신 페이지 PNG 내보내기	Letzte Seite als PNG	Dernière page en PNG	Última página en PNG	导出最新一页 (PNG)
+social.friends.privacySheetBody	Friends can only view your penguin's outfit and cottage decor. Your journal pages, moods, and photos stay strictly on your device (and your private iCloud if enabled).	フレンドに表示されるのはペンギンのコーデと小屋の模様替えだけです。日記の本文・気分・写真は端末内（および個人のiCloud）のみに安全に保たれます。	친구에게는 펭귄의 의상과 오두막 인테리어만 공개됩니다. 일기 본문, 기분, 사진은 오직 내 기기(및 개인 iCloud)에만 안전하게 보관됩니다.	Freunde sehen ausschließlich das Outfit deines Pinguins und deine Hüttendeko. Tagebuchseiten, Stimmungen und Fotos bleiben privat auf deinem Gerät.	Les amis voient uniquement la tenue de ton pingouin et ta cabane. Tes pages de journal, humeurs et photos restent strictement sur ton appareil.	Tus amigos solo pueden ver el atuendo de tu pingüino y tu cabaña. Tus páginas, estados de ánimo y fotos permanecen privados en tu dispositivo.	好友仅能看到你的小企鹅穿搭与小屋布置；所有日记正文、标题、心情记录与照片均严格保存在你的设备（及个人私有 iCloud）中，绝不对外公开。

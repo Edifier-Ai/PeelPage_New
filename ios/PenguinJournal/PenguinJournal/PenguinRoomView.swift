@@ -56,7 +56,9 @@ struct PenguinRoomView: View {
     @State private var lastRubPetRewardAt: Date = .distantPast
     @State private var shortfallContext: FishShortfallContext?
     @State private var levelUpGiftContext: LevelUpGiftContext?
+    @State private var levelUpScheduleTask: Task<Void, Never>?
     @State private var hasPlayedEnergizedGreeting = false
+    @State private var minuteRefreshTick = 0
 
     // Friends, Mailbox & Active Seasonal Event state
     @State private var friendsService = FriendsService()
@@ -203,6 +205,7 @@ struct PenguinRoomView: View {
     }
 
     var body: some View {
+        let _ = minuteRefreshTick
         GeometryReader { geo in
             let safeTop = geo.safeAreaInsets.top
             let isCompactWidth = geo.size.width < 390
@@ -274,6 +277,14 @@ struct PenguinRoomView: View {
         .onAppear {
             consumeCottageDeepLinkSheet()
             playEnergizedGreetingIfNeeded()
+            presentPendingLevelUpGiftIfNeeded(delayMs: 420)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { break }
+                minuteRefreshTick &+= 1
+            }
         }
         .task(id: app.languageCode) {
             consumeCottageDeepLinkSheet()
@@ -285,6 +296,14 @@ struct PenguinRoomView: View {
         .onChange(of: app.commerce.snapshot) { _, _ in
             autoEquipNewGachaKeepsakeIfNeeded()
         }
+        .onChange(of: app.penguin.levelProgress.level) { _, _ in
+            presentPendingLevelUpGiftIfNeeded(delayMs: 550)
+        }
+        .onChange(of: isAnyModalPresented) { _, presented in
+            if !presented {
+                presentPendingLevelUpGiftIfNeeded(delayMs: 380)
+            }
+        }
         .onChange(of: app.deepLinkSheet) { _, _ in
             consumeCottageDeepLinkSheet()
         }
@@ -292,6 +311,7 @@ struct PenguinRoomView: View {
             speechResetTask?.cancel()
             eatingResetTask?.cancel()
             feedbackResetTask?.cancel()
+            levelUpScheduleTask?.cancel()
         }
         .sheet(isPresented: $showProfileSheet) {
             PenguinCottageProfileSheet(
@@ -331,7 +351,9 @@ struct PenguinRoomView: View {
                 openTodayCompose()
             }
         }
-        .sheet(item: $levelUpGiftContext) { ctx in
+        .sheet(item: $levelUpGiftContext, onDismiss: {
+            presentPendingLevelUpGiftIfNeeded(delayMs: 360)
+        }) { ctx in
             PenguinLevelUpGiftSheet(context: ctx)
         }
         .sheet(isPresented: $showWardrobe) {
@@ -619,7 +641,7 @@ struct PenguinRoomView: View {
                 showTemporarySpeech(app.text("cottage.speech.petted"), duration: 2.6)
             }
             if let level = result.leveledUpTo {
-                scheduleLevelUpGift(level: level, delayMs: 550)
+                scheduleLevelUpGift(level: app.penguin.nextPendingGiftLevel ?? level, delayMs: 550)
             }
         } else {
             showFloatingFeedback(
@@ -702,12 +724,13 @@ struct PenguinRoomView: View {
         Task {
             let outcome = await RewardedAdService.shared.requestReward(
                 for: .dailyFreeTreat,
-                isPro: app.commerce.isPro
+                isPro: app.commerce.isPro,
+                userID: app.commerce.currentUserId
             )
             guard case .rewarded = outcome else { return }
             let result = app.penguin.feedDailyBonusTreat()
             launchInlineFeedingFlight(
-                assetKey: "stk_food_cocoa",
+                assetKey: "stk_deco_coral_heart",
                 sourceAnchor: sourceAnchor,
                 result: result
             )
@@ -745,7 +768,7 @@ struct PenguinRoomView: View {
             PeelHaptics.celebrate(quietMode: quietMode)
 
             if let level = result.leveledUpTo {
-                scheduleLevelUpGift(level: level, delayMs: 850)
+                scheduleLevelUpGift(level: app.penguin.nextPendingGiftLevel ?? level, delayMs: 850)
             }
 
             eatingResetTask?.cancel()
@@ -774,11 +797,19 @@ struct PenguinRoomView: View {
     }
 
     private func scheduleLevelUpGift(level: Int, delayMs: Int) {
-        Task { @MainActor in
+        levelUpScheduleTask?.cancel()
+        levelUpScheduleTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(delayMs))
+            guard !Task.isCancelled, !isAnyModalPresented else { return }
+            let target = app.penguin.nextPendingGiftLevel ?? level
             SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
-            levelUpGiftContext = LevelUpGiftContext(level: level)
+            levelUpGiftContext = LevelUpGiftContext(level: target)
         }
+    }
+
+    private func presentPendingLevelUpGiftIfNeeded(delayMs: Int) {
+        guard !isAnyModalPresented, let pending = app.penguin.nextPendingGiftLevel else { return }
+        scheduleLevelUpGift(level: pending, delayMs: delayMs)
     }
 
     private func openTodayCompose() {
@@ -796,15 +827,13 @@ struct PenguinRoomView: View {
             hasUnreadMail = false
             return
         }
-        if app.commerce.accessToken.isEmpty {
-            try? await app.commerce.ensureAuthenticatedSession()
-        }
+        try? await app.commerce.ensureAuthenticatedSession()
         let letters = await MailboxService.fetchLetters(
             remote: app.commerce.remote,
             language: app.languageCode,
             accessToken: app.commerce.accessToken
         )
-        let read = MailboxService.readIDs()
+        let read = MailboxService.readIDs(userID: app.commerce.currentUserId)
         hasUnreadMail = letters.contains { !read.contains($0.id) }
     }
 
@@ -815,7 +844,8 @@ struct PenguinRoomView: View {
             "gacha_polaroid_aurora",
             "gacha_star_lantern"
         ]
-        let seenKey = "peel.cottage.seenKeepsakeIDs"
+        let uid = app.commerce.currentUserId
+        let seenKey = uid.isEmpty ? "peel.cottage.seenKeepsakeIDs" : "peel.cottage.seenKeepsakeIDs.\(uid)"
         var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
         let ownedKeepsakes = keepsakeIDs.filter { app.commerce.quantity(of: $0) > 0 }
         guard !ownedKeepsakes.isEmpty else { return }
@@ -837,9 +867,7 @@ struct PenguinRoomView: View {
             hasActiveFestival = false
             return
         }
-        if app.commerce.accessToken.isEmpty {
-            try? await app.commerce.ensureAuthenticatedSession()
-        }
+        try? await app.commerce.ensureAuthenticatedSession()
         let baseStr = remote.baseURL.absoluteString.hasSuffix("/")
             ? remote.baseURL.absoluteString
             : remote.baseURL.absoluteString + "/"
@@ -858,12 +886,14 @@ struct PenguinRoomView: View {
             return
         }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        req.assumesHTTP3Capable = false
         req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
         let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: true)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 hasActiveFestival = false
                 return
@@ -952,9 +982,10 @@ private struct CottageDoorHubSheet: View {
                 selectedTab = initialTab
             }
             .task {
-                readIDs = MailboxService.readIDs()
+                let uid = app.commerce.currentUserId
+                readIDs = MailboxService.readIDs(userID: uid)
                 loadingLetters = true
-                if app.commerce.remote != nil && app.commerce.accessToken.isEmpty {
+                if app.commerce.remote != nil {
                     try? await app.commerce.ensureAuthenticatedSession()
                 }
                 letters = await MailboxService.fetchLetters(
@@ -1045,17 +1076,23 @@ private struct CottageDoorHubSheet: View {
                                 trailingSticker: letter.giftFish > 0 ? UIStickerAsset.badgeFishCoin.rawValue : nil
                             ) {
                                 Task {
-                                    await MailboxService.claimGift(letter: letter, commerce: app.commerce)
-                                    PeelHaptics.celebrate(quietMode: quietMode)
-                                    MailboxService.markRead(letter.id)
-                                    readIDs = MailboxService.readIDs()
+                                    let uid = app.commerce.currentUserId
+                                    let claimed = await MailboxService.claimGift(letter: letter, commerce: app.commerce)
+                                    if claimed {
+                                        PeelHaptics.celebrate(quietMode: quietMode)
+                                        MailboxService.markRead(letter.id, userID: uid)
+                                        readIDs = MailboxService.readIDs(userID: uid)
+                                    } else if let err = MailboxService.lastClaimError ?? app.commerce.shopError {
+                                        app.showToast(err)
+                                    }
                                 }
                             }
                         } else {
                             StitchedPillButton(app.text("world.mailbox.markRead"), role: .cream, compact: true) {
+                                let uid = app.commerce.currentUserId
                                 PeelHaptics.soft(quietMode: quietMode)
-                                MailboxService.markRead(letter.id)
-                                readIDs = MailboxService.readIDs()
+                                MailboxService.markRead(letter.id, userID: uid)
+                                readIDs = MailboxService.readIDs(userID: uid)
                             }
                         }
                     }

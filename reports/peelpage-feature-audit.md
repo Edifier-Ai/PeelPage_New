@@ -1,69 +1,47 @@
-# PeelPage 功能实现审计报告（`v2.1.0` / Build `3` 实盘对照）
+# PeelPage 功能实现审计报告（`v2.2.0` / Build `4`）
 
-本报告基于仓库当前实际代码基线（**`v2.1.0`**，iOS `MARKETING_VERSION = 2.1.0` / `CURRENT_PROJECT_VERSION = 3`，运营后台 `peelpage-admin@2.1.0`），对 P0 首发需求、P1/P2 拓展需求、V2 触感视觉与骨骼重构以及 `v2.1.0` 体验与商业化升级进行全量核对。
+本报告基于仓库 `v2.2.0` 代码基线（iOS 与小组件 `MARKETING_VERSION = 2.2.0` / `CURRENT_PROJECT_VERSION = 4`，Android `versionName = "2.2.0"` / `versionCode = 4`，运营后台 `peelpage-admin@2.2.0`），记录各子系统的设计方案、实际实现与运行前置条件。
 
 ---
 
-## 1. 产品架构与核心取舍（当前实际形态）
+## 1. 系统架构与产品形态对照
 
-| 维度 | 早期立项假设 | `v2.1.0` 实际落地结果 |
+| 模块 | 初始方案 | 当前实现（`v2.2.0`） |
 | --- | --- | --- |
-| 主导航与信息架构 | 底部含“极简/企鹅”双模式切换与“书架（Shelf）”页 | 企鹅 Pip 确立为核心陪伴角色，移除二元模式切换（由“安静模式”统一降噪）；底部 Dock 升级为 **日记 / 日历 / 小屋 / 市集（Market）** 四主栏 + 中央 **`+` 扇形新建菜单（写手账 / 记心情）**，设置抽离为独立模态页 **`SettingsSheet`**（`peelpage://settings`） |
-| 手账创作与自由画布 | 线性文本 + 贴纸/照片/胶带/便签拼贴 | 棉纸点阵多主题画布（TextKit 2 + 长条拼贴层），新增**自由文本框（`text_box`）**（点按纸面任意处放置，含透明/纸卡/胶带/便签 4 种底衬、字体/字号 `10–48pt`/墨水色/对齐/粗斜体）、撤销/重做、拼贴组合、场景模板、端侧语音听写（带 Obj-C `AudioTapGuard` 异常防护）与可选端侧 Apple Intelligence 企鹅小记 |
-| 心情打卡与物理心情罐 | 打卡强制生成日记记录，基础物理瓶 | 支持**多选心情（`1+`）独立投入心情罐**（`StickerJarRecord.entryId == nil`，无需生成空白日记页），自动同步微任务、小组件、心情统计与小屋天气；升级 SpriteKit 异形贴纸碰撞体与 `CoreMotion` 重力倾斜/摇晃脉冲物理引擎 |
-| 企鹅养成与互动 | 写日记解锁每日 1 次喂食，3 档静态装扮 | **19 骨骼 2D 剪纸正向运动学（FK）+ 2 节弹簧围巾物理引擎**全场景实时驱动；**四阶饱腹状态**（饥饿/嘴馋/惬意/元气满满 `85+`），元气态享抚摸 `+8 XP` 与写手账 `+5 小鱼干` 加成；`Lv.1–20` 亲密成长、升级庆祝谢礼（`+15/+30` 鱼干）、5 槽位换装、分层冰屋装修与南极 8 地标探险 |
-| 商业化与激励机制 | 单一鱼干 + Pro 订阅/买断，无任何广告点位 | 保持**零横幅/零插屏广告、零鱼干内购包**；新增克制可选的 **`RewardedAdService` 激励点位**（每日免费爱心加餐 `2/日`、鱼干差额 `+20` 补给 `3/日`、亲密升级谢礼双倍），**Pro 会员享免广告一键直领全部激励奖励** |
-| 轻社交与隐私底线 | 排除情侣绑定与公开 UGC 模板广场 | 日记正文、照片与心情**绝不上传业务服务器或暴露给好友**；保留好友短码串门、每日问候（`+5` 鱼干，`3/日`）、赠送贴纸包、正文可选打码分享卡，模板由运营后台统一策划下发 |
+| 客户端平台与资源管线 | 单一 iOS iPhone 竖屏工程 | iOS 启用 iPhone + iPad 通用架构（`TARGETED_DEVICE_FAMILY = "1,2"`）；新增 Android 原生 11 模块 Jetpack Compose 客户端（`android/`）；建立 `shared/` 跨端资源源目录，通过 `PeelSharedAssetsPlugin` 在 Android 构建期自动同步贴纸美术、7 语种文案、字体、音效、色板与商品种子 |
+| 主导航与弹窗层级 | 底部包含二元模式切换与“书架”页 | 移除二元模式切换（由“安静模式”统一控制动效与声音）；双端底部主栏统一为 **日记 / 日历 / 小屋 / 市集（Market）** + 中央 **`+` 新建菜单（写手账 / 记心情）**；设置独立为模态面板 `SettingsSheet`（`peelpage://settings`）；iOS 通过透传窗口 `AppToastWindowPresenter` 在模态页上方渲染交互式提示条 |
+| 编辑器与自由画布 | 线性文本与贴纸/照片/胶带/便签拼贴 | 支持多款基础与插画信纸（新增 10 款 `paper_art_*` 主题）、富文本、清单、灵感提示、照片（免费页最多 3 张，Pro 无上限）、贴纸、胶带、便签与**自由文本框（`text_box`）**（含透明/纸卡/胶带/便签 4 种底衬及字体、字号 `10–48pt`、颜色、对齐、粗斜体），并与撤销栈、全文 RTF/画布检索索引（`CanvasSummaryCache`）及长图/PDF 导出对齐 |
+| 心情记录与物理心情罐 | 打卡绑定日记页，基础碰撞模拟 | 支持一次多选心情（`1+`）独立投入心情罐（`entryId == nil`），数据联动每日任务、桌面小组件、统计报表与小屋窗景；iOS 采用 SpriteKit 异形碰撞体 + `CoreMotion` 传感器输入（带静止休眠节电机制），Android 采用 JBox2D 物理引擎 + 加速度计输入 |
+| 企鹅骨骼动画与养成 | 写日记解锁每日单次投喂，3 档静态换装 | 双端内置 19 骨骼 2D 正向运动学（FK）与双节弹簧围巾物理引擎（`SkeletonRig`），全场景动态渲染；实现四阶饱腹状态（饥饿 `<35` / 有点馋 `35–59` / 惬意 `60–84` / 元气 `85–100`），元气态下抚摸获 `+8 XP`、写手账额外获 `+5` 小鱼干；支持 `Lv.1–20` 亲密等级、升级谢礼（`+15/+30` 小鱼干）、5 槽位换装、分层冰屋布置与南极 8 地标探险 |
+| 市集目录与商业化 | 6 套基础贴纸包，单一内购订阅 | 扩充至 **15 套贴纸/和纸胶带/拍立得相框包** 及新增 44 项零食、装扮、家具、礼包/道具与扭蛋藏品（迁移 `0012`）；无横幅与插屏广告、无小鱼干内购包，通过 `RewardedAdService` 提供 3 处可选激励点位（每日免费加餐 `2/日`、差额补给 `+20` 小鱼干 `3/日`、升级谢礼翻倍），Pro 会员直接免广告领取；iOS 接入 StoreKit 2，Android 接入 Google Play Billing 7，服务端通过 `sync_client_pro_status` 保护永久买断与后台赠予权益 |
+| 隐私、分析与运营后台 | 本地锁屏与基础后台表单 | 日记正文与照片仅保存在设备本地（iOS Pro 可选私有 CloudKit 同步，Android Pro 可选本地加密云备份导出/恢复）；双端锁屏采用 PIN + 生物识别（iOS Keychain + Face ID，Android Tink AEAD + BiometricPrompt）；接入无 IDFA 隐私安全 Firebase Analytics（过滤正文与图片字段，无配置文件时自动静默降级）；Next.js 15 运营后台（`v2.2.0`）增加登录限流、服务端动作幂等校验、上传图片二进制魔数检测、安全响应头与全局错误边界 |
 
 ---
 
-## 2. P0 核心需求验收对照
+## 2. 核心需求与子系统状态核对
 
-| 需求编号 | `v2.1.0` 状态 | 实际代码实现与说明 |
-| --- | --- | --- |
-| F-01-01 轻量富文本 | 已完成 | 标题、正文、多款手写/圆体字体、字号、行距、清单、可切换灵感卡均已落地（`EditorScreen.swift`） |
-| F-01-02 自由画布 | 已完成（含 `v2.1.0` 增强） | 支持照片（免费页 3 张 / Pro 不限）、贴纸、和纸胶带、便签及 **`v2.1.0` 自由文本框（`FreeTextPieceView`）**，含选区控制柄、图层上下移动、删除及完整撤销/重做栈（`EditorComposerView.swift`、`EditorUndoManager.swift`） |
-| F-01-03 渲染与防抖性能 | 已完成 | 打开编辑器期间自动暂停心情罐 SpriteKit 物理模拟；300ms 防抖落盘 + 关闭/切后台强制保存；`CanvasSummaryCache` 按内容与画布哈希缓存字数与拼贴摘要 |
-| F-02-01 时间轴与首页 | 已完成（含 `v2.1.0` 增强） | 含小屋实时探头横幅（联动饱腹阶梯与升级提示）、可换题今日手撕灵感卡、当日篇数角标、近 7 日企鹅心情印章（点击可查看当日详情）、拍立得页卡与折叠时间轴双视图、多维筛选（`#标签`/心情/照片/贴纸）与自定义手账本封面 |
-| F-02-02 三视角月历 | 已完成 | 和纸胶带分段器切换**心情（默认）/ 照片 / 贴纸**三视角，支持同日多篇手账与当日独立心情投罐明细查看及增删（`CalendarScreen.swift`） |
-| F-02-03 物理心情罐 | 已完成（含 `v2.1.0` 增强） | 橡木桌玻璃梅森罐，SpriteKit 异形轮廓碰撞体 + `CoreMotion` 真机倾斜与摇晃脉冲（含无陀螺仪环境模拟摇晃）、点击偷看详情、罐内直接投颗心情、记录满天数领 `+50` 小鱼干月度奖励及心情罐分享卡 |
-| F-03-01 模式与降噪 | 已演进完成 | 按产品最终决策移除二元模式切换，小屋与企鹅常驻；在 `SettingsSheet` 提供**安静模式（Quiet Mode）**，一键收敛循环动效、音效、触感与提醒 |
-| F-03-02 小鱼干经济结算 | 已完成 | 支持手账首篇/续篇、7 日连胜、元气伴写加成、微任务、成就、探险归来、心情罐月奖、久别回归礼、亲密升级礼与差额补给；本地账本优先落盘并通过幂等键与 Supabase `claim-journal-reward` / `claim_reward` 同步 |
-| F-05-01 本地持久化 | 已完成 | SwiftData 双容器隔离（日记库与商业账本库分离），清空本机日记需二次确认且不影响小鱼干余额与已购贴纸/装扮/家具 |
-| F-05-02 Pro iCloud 同步 | 已完成（待真机签名联调） | Pro 开启后切换个人私有 CloudKit 容器（`iCloud.com.peelpage.penguinjournal`），所有 `@Model` 字段均遵循 CloudKit 默认值与可选关系约束，编辑器打开期间禁止切库以保障写入安全 |
-| F-05-03 隐私锁与凭据安全 | 已完成 | PIN 码（Keychain SHA-256 加盐哈希）+ Face ID 解锁、后台毛玻璃防窥遮罩、锁屏态深链延迟执行隔离（`LockScreen.swift`、`RootView.swift`） |
-| F-06-01 商业化与 Paywall | 已完成（待线上商品联调） | StoreKit 2（`Products.storekit` 周/月/年/买断 4 档商品）+ `revenuecat-webhook` Edge Function + V2 极光皇冠企鹅邀请函 Paywall + `RewardedAdService` Pro 免广告直领权益 |
-| F-06-02 七语种本地化 | 已完成 | `en / ja / ko / de / fr / es / zh` 全部 `copy*.tsv` 严格 8 列对齐，`copy.txt` 镜像同步，Info.plist 与 Bundle 本地化脚本支持应用内即时切换语言 |
-| F-07-01 ~ 04 市集、试贴与账本 | 已完成 | 底部第 4 栏**市集（Market）**整合贴纸、零食、装扮、家具、道具、扭蛋 6 大分类；支持未购贴纸入画布试贴（结算前带锁态）、普通价/Pro 价/限时折扣双价结算、离线目录缓存、小鱼干收支账本与 Sign in with Apple 账号绑定 |
-| F-08-01 ~ 04 运营后台（`admin`） | 已完成 | Next.js 15 + React 19 + Tailwind CSS 后台（`peelpage-admin@2.1.0`），覆盖贴纸包（含作者署名与销量）、道具商店、任务与成就、手账模板、季节活动、应用内公告、用户与鱼干调账、经济规则配置及隐私埋点看板，具备 HMAC 会话签名鉴权与本地 `store.json` 回退能力 |
+| 模块 | 实现位置 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 富文本与自由拼贴画布 | iOS `EditorScreen.swift`、`EditorComposerView.swift`；Android `feature/journal/Editor*.kt` | 已完成 | 涵盖自由文本框、便签、胶带、相框、照片、贴纸、图层排序、拼贴组合收藏与撤销/重做 |
+| 场景模板与远程下发 | iOS `TemplateService.swift`；Android `PeelAppStore.kt`；后台 `admin/app/templates` | 已完成 | 支持内置模板与 Supabase 远程配置模板拉取 |
+| 端侧语音听写与端侧摘要 | iOS `DictationService.swift` + `AudioTapGuard.h/.m`、`EditorPenguinNote.swift`；Android `DictationController.kt` | 已完成 | iOS 通过 Obj-C 异常边界捕获 `AVAudioEngine` 硬件格式异常；Apple Intelligence 企鹅小记默认关闭且仅在端侧可用设备展示 |
+| 首页、全文检索与多维筛选 | iOS `JournalHomeView.swift`、`JournalStore.swift`；Android `JournalHomeScreen.kt` | 已完成 | 索引覆盖标题、RTF/RTFD 正文与画布文本框内容；支持 `#标签`、心情、照片、贴纸筛选及手账本封面定制 |
+| 三视角月历、物理罐与报表 | iOS `CalendarScreen.swift`、`ReportView.swift`；Android `feature/calendar/*.kt` | 已完成 | 默认心情贴纸视角，含月度集满天数 `+50` 小鱼干奖励、月报/年报与年度像素热力图 |
+| 长图 / PDF 导出与阅读态 | iOS `ExportRenderer.swift`、`ReadingModeView.swift`；Android `ExportRenderer.kt`、`ReadingModeDialog.kt` | 已完成 | 完整还原信纸底纹、贴纸、便签与自由文本框样式 |
+| 企鹅养成、冰屋、探险与季节活动 | `PenguinCore`；iOS `PenguinRoomView.swift`、`AdventureService.swift`、`EventViews.swift`；Android `feature/penguin/*.kt` | 已完成 | 含四阶饱腹度、元气伴写加成、久别回归来信、南极 8 地标明信片与 14 天双轨季节活动 |
+| 南极市集、扭蛋机与双价账本 | iOS `ShopViews.swift`、`GachaView.swift`、`CommerceService.swift`；Android `feature/market/*.kt` | 已完成 | 6 大分类货架、未购贴纸画布试贴、礼包自动拆包入库、离线扭蛋与奖励队列重放、小鱼干账本 |
+| 轻社交、信箱与隐私分享卡 | iOS `FriendsView.swift`、`MailboxView.swift`、`ShareCardView.swift`；Android `feature/social/*.kt` | 已完成 | 好友短码串门、每日问候（`+5` 小鱼干，`3/日`）、贴纸包赠礼（双行死锁防护锁）、最低版本过滤公告与可选正文打码分享卡 |
+| 桌面小组件与本地提醒 | iOS `PeelPageWidgets/`（12 种心情表情渲染）；Android `widget/*GlanceWidget.kt` | 已完成 | 通过 App Group（iOS）与共享快照存储（Android）同步只读状态与桌面摸企鹅交互 |
+| 数据库迁移与 Edge Functions | `supabase/migrations/0001`–`0012`、`supabase/bootstrap.sql`、`supabase/functions/*` | 已完成 | `bootstrap.sql` 整合 `0001`–`0012` 全部表结构、RLS 时间窗策略、幂等扣减/领奖 RPC 与 15 包生产目录；`revenuecat-webhook` 采用恒定时间密钥比对 |
+| 运营后台（`admin`） | `admin/app/*`、`admin/lib/*`、`admin/components/*` | 已完成 | 9 大运营模块全部就绪，侧边栏与登录页展示 `v2.2.0` 版本号，支持 Supabase 正式库与本地 `store.json` 双模式运行 |
 
 ---
 
-## 3. P1 / P2、V2 与 `v2.1.0` 拓展能力完成度总览
+## 3. 生产环境部署前置条件
 
-| 模块 | 代表文件 | 当前状态 |
-| --- | --- | --- |
-| 场景模板与后台远程下发 | `TemplateModels.swift`、`TemplateService.swift`、`TemplatePickerSheet.swift`、`admin/app/templates` | **已完成** |
-| 端侧语音听写（含硬件异常防护） | `DictationService.swift`、`AudioTapGuard.h/.m`、`PenguinJournal-Bridging-Header.h` | **已完成**（`requiresOnDeviceRecognition = true`，安全拦截无麦克风/路由切换底层 `NSException`） |
-| 端侧 Apple Intelligence 企鹅小记 | `EditorPenguinNote.swift`、`ShelfView.swift` | **已完成**（`#if canImport(FoundationModels)` 守卫，默认关闭，日记不出设备） |
-| 长图 / Pro PDF 导出与翻页阅读态 | `ExportRenderer.swift`、`ReadingModeView.swift`、`ShareCardView.swift` | **已完成**（完整还原便签与 `v2.1.0` 自由文本框样式） |
-| 月报 / 年报与年度像素热力图 | `ReportView.swift` | **已完成**（含独立心情投罐统计与月份下钻阅读） |
-| 2D 剪纸骨骼引擎与全场景活体企鹅 | `SkeletonRig.swift`、`PenguinSkeletonRig.swift`、`InteractivePenguinView.swift` | **已完成**（19 骨骼 FK + 2 节弹簧围巾 + 12 组动画状态 + 预留 `ExternalPenguinRigAdapter`） |
-| 四阶饱腹养成与元气伴写加成 | `Penguin.swift`、`PenguinStore.swift`、`PenguinRoomView.swift`、`PenguinInteractionViews.swift` | **已完成（`v2.1.0`）** |
-| 拖拽摇杆扭蛋机与手撕贴纸袋开箱 | `GachaView.swift`、`ShopViews.swift` | **已完成**（含重复抽中鱼干返还与小屋纪念摆件解锁） |
-| 南极 8 地标探险、季节活动与邮箱 | `AdventureService.swift`、`WorldMapView.swift`、`EventViews.swift`、`MailboxView.swift` | **已完成** |
-| 好友短码串门、问候与赠礼 | `FriendsService.swift`、`FriendsView.swift`、`0005_social.sql` | **已完成** |
-| 桌面/锁屏小组件与交互式摸企鹅 | `PeelPageWidgets/`、`WidgetSnapshotStore.swift`、`PetPenguinIntent.swift` | **已完成**（支持 App Group 快照共享与未签名环境平滑降级） |
-| 克制激励视频点位与 Pro 免广告直领 | `RewardedAdService.swift`、`PenguinInteractionViews.swift`、`ShopViews.swift`、`PaywallView.swift` | **已完成（`v2.1.0`）**（预留 `presentPlatformRewardedAd` 第三方 SDK 接入点） |
-| 数据库一键引导与 7 语种生产目录 | `supabase/bootstrap.sql`、`supabase/migrations/0001`–`0010` | **已完成** |
+仓库代码、自动化自检与本地/模拟器构建均已验证通过；正式上线前需在目标部署环境配置以下外部凭据（均已通过 `.gitignore` 隔离，禁止提交至代码仓库）：
 
----
-
-## 4. 正式上架前外部环境配置清单
-
-代码与本地/模拟器闭环均已就绪，正式发布至 App Store 与生产环境前仅需完成以下外部凭据接入：
-
-1. **Apple Developer 签名与容器**：在 Xcode / `project.yml` 填入正式 `DEVELOPMENT_TEAM`，在开发者后台开启 `iCloud.com.peelpage.penguinjournal`（CloudKit）与 `group.com.peelpage.penguinjournal`（App Group）。
-2. **Supabase 生产库部署**：在正式 Supabase 实例执行 `supabase/bootstrap.sql`，部署 `claim-journal-reward` 与 `revenuecat-webhook` 两个 Edge Functions，并将线上 URL 与 `anon key` 写入本地未追踪的 `ios/PenguinJournal/PenguinJournal/Supabase.plist`（生产运营若需服务端校验 `ad_fish_topup` / `penguin_energized_bonus` / `penguin_level_gift`，可在后台 `app_remote_config.reward_rules` 同步添加对应规则键）。
-3. **StoreKit / RevenueCat 生产联调**：在 App Store Connect 配置 `peelpage.pro.annual` / `monthly` / `weekly` / `lifetime` 四档商品并与 RevenueCat Webhook 密钥联通。
-4. **激励视频 SDK 接入（可选）**：如需向免费用户展示真实激励视频广告，在 `RewardedAdService.presentPlatformRewardedAd(for:)` 中接入 AdMob / AppLovin MAX / Unity LevelPlay 广告单元回调即可（Pro 会员走免广告直领分支，不受影响）。
+1. **客户端签名与商店配置**：iOS 在 `project.yml` / Xcode 配置正式 `DEVELOPMENT_TEAM` 并开通 `iCloud.com.peelpage.penguinjournal` 与 `group.com.peelpage.penguinjournal`；Android 配置正式签名密钥并在 Google Play Console 创建与 `peelpage.pro.annual` / `monthly` / `weekly` / `lifetime` 对应的商品项。
+2. **Supabase 实例与 Webhook**：在生产数据库执行 `supabase/bootstrap.sql`，部署 `claim-journal-reward` 与 `revenuecat-webhook`（配置环境变量 `REVENUECAT_WEBHOOK_SECRET`），并分别将项目 URL 与 `anon key` 填入本地 `ios/PenguinJournal/PenguinJournal/Supabase.plist` 与 `android/app/src/main/assets/supabase.json`。
+3. **Firebase Analytics 配置文件（可选）**：如需启用线上埋点上报，在 iOS 放置 `ios/PenguinJournal/PenguinJournal/Resources/GoogleService-Info.plist`，在 Android 放置 `android/app/google-services.json`（仓库内已提供对应 `.example` 模板）。
+4. **第三方激励视频 SDK 绑定（可选）**：如需向免费用户展示真实激励视频，分别在 iOS `RewardedAdService.swift` 的 `presentPlatformRewardedAd(for:)` 与 Android `RewardedAdService.kt` 中绑定对应广告平台回调。

@@ -1,53 +1,88 @@
-import Link from "next/link";
 import { logout } from "@/app/actions";
+import { NavLinks } from "@/components/NavLinks";
 import { usingRemote } from "@/lib/store";
+import pkg from "../package.json";
 
-const links = [
-  { href: "/packs", label: "贴纸商店" },
-  { href: "/items", label: "商品目录" },
-  { href: "/economy", label: "经济数值" },
-  { href: "/quests", label: "任务与成就" },
-  { href: "/events", label: "季节活动" },
-  { href: "/announcements", label: "公告与企鹅信" },
-  { href: "/templates", label: "精选模板" },
-  { href: "/analytics", label: "数据概览" },
-  { href: "/users", label: "用户与资产" },
-];
+export const ADMIN_VERSION = pkg.version;
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const remote = usingRemote();
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink md:flex-row">
-      <aside className="border-b border-line bg-surface md:w-56 md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between gap-3 px-4 py-4 md:block">
+      <aside className="border-b border-line bg-surface md:w-56 md:shrink-0 md:border-b-0 md:border-r">
+        <div className="flex items-center justify-between gap-3 px-4 py-3.5 md:block md:py-4">
           <div>
-            <p className="text-lg font-semibold">PeelPage</p>
-            <p className="text-xs text-mute">{usingRemote() ? "已连接 Supabase" : "未连接数据库"}</p>
+            <div className="flex items-center gap-2">
+              <p className="text-lg font-semibold">PeelPage</p>
+              <span className="rounded-full border border-line bg-elevated px-2 py-0.5 text-xs font-medium text-mute">
+                v{ADMIN_VERSION}
+              </span>
+            </div>
+            <p className={`text-xs ${remote ? "text-mute" : "font-semibold text-coral"}`}>
+              {remote ? "已连接 Supabase" : "本地 store.json 调试"}
+            </p>
           </div>
-          <form action={logout}>
-            <button className="text-sm text-mute underline" type="submit">
+          <form action={logout} className="md:mt-2">
+            <button className="btn-plain text-sm text-mute underline" type="submit">
               退出
             </button>
           </form>
         </div>
-        <nav className="flex gap-2 overflow-x-auto px-3 pb-3 md:block md:px-3 md:pb-6">
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="mb-1 inline-flex h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold hover:bg-elevated md:flex"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        <NavLinks />
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
+      <main className="min-w-0 flex-1 px-4 py-6 md:px-8">
+        {!remote ? (
+          <div
+            role="status"
+            className="mb-5 rounded-card border-2 border-coral bg-coral/15 px-4 py-3 text-sm font-medium text-ink"
+          >
+            当前处于本地文件模式（未配置 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY），所有变更仅写入本地 data/store.json，不会同步至线上数据库。
+          </div>
+        ) : null}
+        {children}
+      </main>
     </div>
   );
 }
 
 export function Banner({ error, saved }: { error?: string; saved?: string }) {
-  if (error) return <p className="mb-4 rounded-card border border-coral bg-surface px-4 py-3 text-sm">{error}</p>;
-  if (saved) return <p className="mb-4 rounded-card border border-sage bg-surface px-4 py-3 text-sm">已保存</p>;
+  if (error) {
+    return (
+      <p role="alert" className="mb-4 rounded-card border border-coral bg-coral/10 px-4 py-3 text-sm font-medium text-ink">
+        {error}
+      </p>
+    );
+  }
+  if (saved) {
+    return (
+      <p role="status" className="mb-4 rounded-card border border-sage bg-sage/15 px-4 py-3 text-sm font-medium text-ink">
+        已保存
+      </p>
+    );
+  }
   return null;
+}
+
+export function LocaleSummary({
+  label,
+  filledCount,
+  totalCount = 7,
+}: {
+  label: string;
+  filledCount: number;
+  totalCount?: number;
+}) {
+  const complete = filledCount >= totalCount;
+  return (
+    <summary className="flex cursor-pointer items-center justify-between gap-2 text-sm font-semibold">
+      <span>{label}</span>
+      <span
+        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+          complete ? "bg-sage/25 text-ink" : "bg-coral/25 text-ink"
+        }`}
+      >
+        已填 {filledCount}/{totalCount} 语种
+      </span>
+    </summary>
+  );
 }

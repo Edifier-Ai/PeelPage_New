@@ -99,6 +99,10 @@ public enum RewardCalculator {
     public static let journalReason = "journal_reward"
     public static let streakReason = "streak_bonus"
     public static let welcomeReason = "welcome_gift"
+    public static let penguinEnergizedBonusReason = "penguin_energized_bonus"
+    public static let adFishTopupReason = "ad_fish_topup"
+    public static let penguinLevelGiftReason = "penguin_level_gift"
+    public static let penguinLevelGiftDoubleReason = "penguin_level_gift_double"
 
     public static func welcomeGrant(rules: EconomyRules, userID: String) -> FishGrant {
         FishGrant(

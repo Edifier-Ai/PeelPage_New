@@ -1,9 +1,11 @@
 import AuthenticationServices
 import CryptoKit
+import LocalAuthentication
 import PenguinCore
 import Security
 import SwiftData
 import SwiftUI
+import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -42,8 +44,16 @@ struct SettingsSheet: View {
     }
 
     private var appVersionText: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.0"
         return "PeelPage v\(version)"
+    }
+
+    private func deviceAdaptedText(_ key: String) -> String {
+        let raw = app.text(key)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return raw.replacingOccurrences(of: "iPhone", with: "iPad")
+        }
+        return raw
     }
 
     var body: some View {
@@ -77,25 +87,25 @@ struct SettingsSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .task {
-            privacyLockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
+            privacyLockOn = UserDefaults.standard.bool(forKey: "peel.lock.on") && PrivacyPIN.hasPIN
             await scheduler.refreshAuthorizationStatus()
         }
         .sheet(isPresented: $showPaywall) {
             PaywallView()
         }
         .sheet(isPresented: $showPrivacy, onDismiss: {
-            privacyLockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
+            privacyLockOn = UserDefaults.standard.bool(forKey: "peel.lock.on") && PrivacyPIN.hasPIN
         }) {
             PrivacySheet()
         }
         .sheet(isPresented: $showAnalyticsInfo) {
             AnalyticsPrivacyInfoSheet()
         }
-        .confirmationDialog(app.text("shelf.deleteAll"), isPresented: $confirmErase, titleVisibility: .visible) {
+        .confirmationDialog(deviceAdaptedText("shelf.deleteAll"), isPresented: $confirmErase, titleVisibility: .visible) {
             Button(app.text("common.delete"), role: .destructive) { eraseJournal() }
             Button(app.text("common.cancel"), role: .cancel) {}
         } message: {
-            Text(app.text("shelf.deleteAllBody"))
+            Text(deviceAdaptedText("shelf.deleteAllBody"))
         }
     }
 
@@ -549,7 +559,7 @@ struct SettingsSheet: View {
                             .foregroundStyle(Palette.coral)
                             .frame(width: 28, height: 28)
 
-                        Text(app.text("shelf.deleteAll"))
+                        Text(deviceAdaptedText("shelf.deleteAll"))
                             .font(PeelTypography.body(size: 15.5, weight: .semibold))
                             .foregroundStyle(Palette.coral)
                             .lineLimit(1)
@@ -680,8 +690,47 @@ private struct PrivacySheet: View {
     @State private var first = ""
     @State private var second = ""
     @State private var mismatch = false
-    @State private var lockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
+    @State private var hasActivePIN = PrivacyPIN.hasPIN && UserDefaults.standard.bool(forKey: "peel.lock.on")
+    @State private var lockOn = PrivacyPIN.hasPIN && UserDefaults.standard.bool(forKey: "peel.lock.on")
     @State private var faceOn = UserDefaults.standard.bool(forKey: "peel.face.on")
+    @State private var isVerifyingDisable = false
+    @State private var verifyPin = ""
+    @State private var verifyWrong = false
+
+    private var quietMode: Bool { app.penguin.state.quietMode }
+    private var langPrefix: String { String(app.languageCode.prefix(2)).lowercased() }
+
+    private var pinEnabledChangeLabel: String {
+        let resolved = app.text("privacy.pinEnabledChange")
+        if resolved != "privacy.pinEnabledChange" && !resolved.isEmpty {
+            return resolved
+        }
+        switch langPrefix {
+        case "zh": return "已启用 PIN（可修改）"
+        case "ja": return "PIN設定済み（変更可）"
+        case "ko": return "PIN 사용 중 (변경 가능)"
+        case "de": return "PIN aktiv (änderbar)"
+        case "fr": return "Code PIN actif (modifiable)"
+        case "es": return "PIN activo (editable)"
+        default: return "PIN enabled (editable)"
+        }
+    }
+
+    private var verifyToDisableLabel: String {
+        let resolved = app.text("privacy.verifyToDisable")
+        if resolved != "privacy.verifyToDisable" && !resolved.isEmpty {
+            return resolved
+        }
+        switch langPrefix {
+        case "zh": return "请输入当前 PIN 以关闭隐私锁"
+        case "ja": return "オフにするには現在のPINを入力"
+        case "ko": return "잠금을 끄려면 현재 PIN을 입력하세요"
+        case "de": return "Aktuelle PIN zum Deaktivieren eingeben"
+        case "fr": return "Entrez le PIN actuel pour désactiver"
+        case "es": return "Ingresa el PIN actual para desactivar"
+        default: return "Verify current PIN to turn off"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -690,57 +739,121 @@ private struct PrivacySheet: View {
                     .overlay(PaperGrainOverlay(opacity: 0.055))
                     .ignoresSafeArea()
 
-                VStack(alignment: .leading, spacing: 16) {
-                    DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16), seed: 13) {
-                        Toggle(app.text("privacy.enable"), isOn: $lockOn)
-                            .font(PeelTypography.body(size: 16, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .tint(Palette.lavender)
-                            .onChange(of: lockOn) { _, enabled in
-                                if !enabled {
-                                    PrivacyPIN.clear()
-                                    UserDefaults.standard.set(false, forKey: "peel.lock.on")
-                                    UserDefaults.standard.set(false, forKey: "peel.face.on")
-                                    faceOn = false
-                                    app.isLocked = false
-                                }
-                            }
-                    }
-
-                    if lockOn {
-                        PinBulletInputField(
-                            placeholder: app.text("privacy.set"),
-                            text: $first
-                        )
-                        PinBulletInputField(
-                            placeholder: app.text("privacy.confirm"),
-                            text: $second
-                        )
-                        if mismatch {
-                            Text(app.text("privacy.mismatch"))
-                                .font(PeelTypography.caption)
-                                .foregroundStyle(Palette.coral)
-                        }
-                        StitchedPillButton(app.text("common.save"), role: .primary, fullWidth: true) {
-                            savePIN()
-                        }
-                        DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16), seed: 17) {
-                            Toggle(app.text("privacy.face"), isOn: $faceOn)
-                                .font(PeelTypography.body(size: 15.5, weight: .medium))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        DeckledPaperCard(
+                            fill: Palette.paperCream,
+                            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16),
+                            seed: 13
+                        ) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Toggle(app.text("privacy.enable"), isOn: Binding(
+                                    get: { lockOn },
+                                    set: { requested in
+                                        handleLockToggleRequest(requested)
+                                    }
+                                ))
+                                .font(PeelTypography.body(size: 16, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
                                 .tint(Palette.lavender)
-                                .onChange(of: faceOn) { _, enabled in
-                                    guard PrivacyPIN.hasPIN else {
-                                        faceOn = false
-                                        return
+
+                                if hasActivePIN {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "checkmark.seal.fill")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Palette.waxSage)
+                                        Text(pinEnabledChangeLabel)
+                                            .font(PeelTypography.body(size: 13, weight: .semibold))
+                                            .foregroundStyle(Palette.waxSage)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
                                     }
-                                    UserDefaults.standard.set(enabled, forKey: "peel.face.on")
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Palette.sageSoft, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Palette.waxSage.opacity(0.45), lineWidth: 0.9))
                                 }
+                            }
+                        }
+
+                        if isVerifyingDisable {
+                            DeckledPaperCard(
+                                fill: Palette.paperCream,
+                                padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
+                                seed: 19
+                            ) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text(verifyToDisableLabel)
+                                        .font(PeelTypography.body(size: 14.5, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+
+                                    PinBulletInputField(
+                                        placeholder: app.text("privacy.enter"),
+                                        text: $verifyPin
+                                    )
+                                    .onChange(of: verifyPin) { _, updated in
+                                        verifyWrong = false
+                                        if updated.count >= PrivacyPIN.pinLength && PrivacyPIN.matches(updated) {
+                                            confirmDisableLock()
+                                        }
+                                    }
+
+                                    if verifyWrong {
+                                        Text(app.text("privacy.wrong"))
+                                            .font(PeelTypography.caption)
+                                            .foregroundStyle(Palette.coral)
+                                    }
+
+                                    HStack(spacing: 10) {
+                                        StitchedPillButton(app.text("common.cancel"), role: .cream, fullWidth: true, compact: true) {
+                                            isVerifyingDisable = false
+                                            verifyPin = ""
+                                            verifyWrong = false
+                                            lockOn = true
+                                        }
+
+                                        StitchedPillButton(app.text("privacy.unlock"), role: .primary, fullWidth: true, compact: true) {
+                                            submitVerifyDisable()
+                                        }
+                                    }
+                                }
+                            }
+                        } else if lockOn {
+                            PinBulletInputField(
+                                placeholder: app.text("privacy.set"),
+                                text: $first
+                            )
+                            PinBulletInputField(
+                                placeholder: app.text("privacy.confirm"),
+                                text: $second
+                            )
+                            if mismatch {
+                                Text(app.text("privacy.mismatch"))
+                                    .font(PeelTypography.caption)
+                                    .foregroundStyle(Palette.coral)
+                            }
+                            StitchedPillButton(app.text("common.save"), role: .primary, fullWidth: true) {
+                                savePIN()
+                            }
+                            if hasActivePIN {
+                                DeckledPaperCard(fill: Palette.paperCream, padding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16), seed: 17) {
+                                    Toggle(app.text("privacy.face"), isOn: $faceOn)
+                                        .font(PeelTypography.body(size: 15.5, weight: .medium))
+                                        .foregroundStyle(Palette.ink)
+                                        .tint(Palette.lavender)
+                                        .onChange(of: faceOn) { _, enabled in
+                                            guard PrivacyPIN.hasPIN else {
+                                                faceOn = false
+                                                return
+                                            }
+                                            UserDefaults.standard.set(enabled, forKey: "peel.face.on")
+                                        }
+                                }
+                            }
                         }
                     }
-                    Spacer()
+                    .padding(20)
                 }
-                .padding(20)
             }
             .navigationTitle(app.text("privacy.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -753,6 +866,79 @@ private struct PrivacySheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func handleLockToggleRequest(_ requested: Bool) {
+        if requested {
+            lockOn = true
+            isVerifyingDisable = false
+            verifyPin = ""
+            verifyWrong = false
+            return
+        }
+
+        // Turning off when no PIN was ever saved requires no verification.
+        guard hasActivePIN && PrivacyPIN.hasPIN else {
+            lockOn = false
+            isVerifyingDisable = false
+            return
+        }
+
+        // Keep lock active until current PIN or Face ID is verified!
+        lockOn = true
+        if faceOn {
+            Task { @MainActor in
+                let ok = await evaluateBiometricsForDisable()
+                if ok {
+                    confirmDisableLock()
+                } else {
+                    verifyPin = ""
+                    verifyWrong = false
+                    isVerifyingDisable = true
+                }
+            }
+        } else {
+            verifyPin = ""
+            verifyWrong = false
+            isVerifyingDisable = true
+        }
+    }
+
+    private func evaluateBiometricsForDisable() async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            return false
+        }
+        return (try? await context.evaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics,
+            localizedReason: app.text("privacy.reason")
+        )) ?? false
+    }
+
+    private func submitVerifyDisable() {
+        let cleaned = verifyPin.filter(\.isNumber)
+        if PrivacyPIN.matches(cleaned) {
+            confirmDisableLock()
+        } else {
+            PeelHaptics.soft(intensity: 0.85, quietMode: quietMode)
+            verifyWrong = true
+        }
+    }
+
+    private func confirmDisableLock() {
+        PeelHaptics.celebrate(quietMode: quietMode)
+        PrivacyPIN.clear()
+        UserDefaults.standard.set(false, forKey: "peel.lock.on")
+        UserDefaults.standard.set(false, forKey: "peel.face.on")
+        hasActivePIN = false
+        lockOn = false
+        faceOn = false
+        isVerifyingDisable = false
+        verifyPin = ""
+        verifyWrong = false
+        app.isLocked = false
+        app.refreshWidgetSnapshot()
+    }
+
     private func savePIN() {
         let a = first.filter(\.isNumber)
         let b = second.filter(\.isNumber)
@@ -762,6 +948,8 @@ private struct PrivacySheet: View {
         }
         PrivacyPIN.set(a)
         UserDefaults.standard.set(true, forKey: "peel.lock.on")
+        hasActivePIN = true
+        lockOn = true
         mismatch = false
         first = ""
         second = ""

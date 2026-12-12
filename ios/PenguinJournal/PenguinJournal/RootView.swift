@@ -7,6 +7,17 @@ enum DockTab: Hashable {
     case journal, calendar, penguin, shelf
 }
 
+private enum RootModalRoute: String, Identifiable {
+    case quickCheckIn
+    case paywall
+    case ledger
+    case shop
+    case settings
+    case returnLetter
+
+    var id: String { rawValue }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
@@ -17,12 +28,15 @@ struct RootView: View {
     @State private var tab: DockTab = .journal
     @State private var openEntry: OpenEntry?
     @State private var showComposeMenu = false
-    @State private var showQuickCheckIn = false
+    @State private var activeRootModal: RootModalRoute?
+    @State private var queuedRootModal: RootModalRoute?
+    @State private var modalTransitionTask: Task<Void, Never>?
     @State private var checkInEntry: JournalEntry?
     @State private var pendingCheckInFeedback: (moodStickerIDs: [String], grantedFish: Int)?
     @State private var returnGiftDays: Int?
     @State private var deferredReturnGiftDays: Int?
     @State private var pendingDeepLink: URL?
+    @State private var isKeyboardVisible = false
 
     private var isPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
@@ -61,10 +75,12 @@ struct RootView: View {
                 .frame(maxWidth: isPad ? 1080 : 720)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if !isModalBlocking {
+                if !isModalBlocking && !isKeyboardVisible {
                     dock
                         .frame(maxWidth: 560)
                         .frame(maxWidth: .infinity)
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .allowsHitTesting(!isModalBlocking && !showComposeMenu)
@@ -93,16 +109,6 @@ struct RootView: View {
                     .allowsHitTesting(false)
                     .zIndex(60)
             }
-            if let toast = app.toast {
-                VStack {
-                    toastBanner(toast)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                    Spacer()
-                }
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(70)
-            }
             PeelFlightOverlay(coordinator: app.flights)
                 .zIndex(80)
         }
@@ -113,11 +119,31 @@ struct RootView: View {
         }
         .onAppear {
             PeelHaptics.isQuietMode = app.penguin.state.quietMode
+            AppToastWindowPresenter.shared.attachIfNeeded(app: app)
             if app.isLocked {
                 enforceLockIsolation()
             }
             app.refreshWidgetSnapshot()
             consumeRootDeepLinkSheet()
+            AnalyticsService.shared.syncUserID(app.commerce.currentUserId)
+            AnalyticsService.shared.track(AnalyticsEventName.appOpen)
+            if app.penguin.needsOnboarding {
+                AnalyticsService.shared.trackScreen("onboarding", screenClass: "OnboardingView")
+            } else {
+                reportTabScreenView(tab)
+            }
+        }
+        .onChange(of: tab) { _, nextTab in
+            guard !app.penguin.needsOnboarding else { return }
+            reportTabScreenView(nextTab)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            updateKeyboardVisibility(from: note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            if isKeyboardVisible {
+                isKeyboardVisible = false
+            }
         }
         .onChange(of: app.deepLinkSheet) { _, _ in
             consumeRootDeepLinkSheet()
@@ -125,24 +151,47 @@ struct RootView: View {
         .onChange(of: app.penguin.state.quietMode) { _, quiet in
             PeelHaptics.isQuietMode = quiet
         }
+        .onChange(of: app.showPaywall) { _, wanted in
+            if wanted {
+                requestRootModal(.paywall)
+            } else if activeRootModal == .paywall && queuedRootModal == nil {
+                activeRootModal = nil
+            }
+        }
+        .onChange(of: app.showLedger) { _, wanted in
+            if wanted {
+                requestRootModal(.ledger)
+            } else if activeRootModal == .ledger && queuedRootModal == nil {
+                activeRootModal = nil
+            }
+        }
+        .onChange(of: app.showShop) { _, wanted in
+            if wanted {
+                requestRootModal(.shop)
+            } else if activeRootModal == .shop && queuedRootModal == nil {
+                activeRootModal = nil
+            }
+        }
+        .onChange(of: app.showSettings) { _, wanted in
+            if wanted {
+                requestRootModal(.settings)
+            } else if activeRootModal == .settings && queuedRootModal == nil {
+                activeRootModal = nil
+            }
+        }
         .onChange(of: app.isLocked) { _, locked in
             if locked {
                 enforceLockIsolation()
-            } else {
-                if let url = pendingDeepLink {
-                    pendingDeepLink = nil
-                    handleDeepLink(url)
-                } else if let days = deferredReturnGiftDays {
-                    deferredReturnGiftDays = nil
-                    returnGiftDays = days
-                }
+            } else if !app.penguin.needsOnboarding {
+                flushDeferredNavigationIfPossible()
             }
             app.refreshWidgetSnapshot()
         }
-        .animation(
-            PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode),
-            value: app.toast
-        )
+        .onChange(of: app.penguin.needsOnboarding) { _, onboarding in
+            if !onboarding && !app.isLocked {
+                flushDeferredNavigationIfPossible()
+            }
+        }
         .animation(
             PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode),
             value: showComposeMenu
@@ -150,47 +199,57 @@ struct RootView: View {
         .fullScreenCover(item: $openEntry, onDismiss: {
             app.reconcileCloudSync()
             app.refreshWidgetSnapshot()
+            if !isModalBlocking, openEntry == nil {
+                flushDeferredNavigationIfPossible()
+            }
         }) { route in
             EditorScreen(
                 entryID: route.id,
                 initialStickerKey: route.stickerKey,
                 initialPromptText: route.initialPromptText
             )
-        }
-        .sheet(isPresented: $showQuickCheckIn, onDismiss: {
-            handleCheckInDismissed()
-        }) {
-            QuickCheckInSheet(existingEntry: checkInEntry) { moodStickerIDs, grantedFish in
-                pendingCheckInFeedback = (moodStickerIDs, grantedFish)
+            .onAppear {
+                AnalyticsService.shared.trackScreen("editor", screenClass: "EditorScreen")
             }
         }
-        .sheet(isPresented: Bindable(app).showPaywall) {
-            PaywallView()
-        }
-        .sheet(isPresented: Bindable(app).showLedger) {
-            FishLedgerView()
-        }
-        .sheet(isPresented: Bindable(app).showShop) {
-            ShopView { key in
-                app.showShop = false
-                app.shopStickerRequest = key
-            }
-        }
-        .sheet(isPresented: Bindable(app).showSettings) {
-            SettingsSheet()
-        }
-        .sheet(isPresented: Binding(
-            get: { returnGiftDays != nil && !app.isLocked },
-            set: { if !$0 { returnGiftDays = nil } }
-        )) {
-            if let days = returnGiftDays {
-                PenguinReturnLetterSheet(daysAway: days) {
-                    returnGiftDays = nil
+        .sheet(item: $activeRootModal, onDismiss: {
+            handleRootModalDismissed()
+        }) { modal in
+            Group {
+                switch modal {
+                case .quickCheckIn:
+                    QuickCheckInSheet(existingEntry: checkInEntry) { moodStickerIDs, grantedFish in
+                        pendingCheckInFeedback = (moodStickerIDs, grantedFish)
+                    }
+                case .paywall:
+                    PaywallView()
+                case .ledger:
+                    FishLedgerView()
+                case .shop:
+                    ShopView { key in
+                        app.showShop = false
+                        activeRootModal = nil
+                        app.shopStickerRequest = key
+                    }
+                case .settings:
+                    SettingsSheet()
+                case .returnLetter:
+                    if let days = returnGiftDays {
+                        PenguinReturnLetterSheet(daysAway: days) {
+                            returnGiftDays = nil
+                            if activeRootModal == .returnLetter {
+                                activeRootModal = nil
+                            }
+                        }
+                    }
                 }
+            }
+            .onAppear {
+                reportModalScreenView(modal)
             }
         }
         .onOpenURL { url in
-            if app.isLocked {
+            if isModalBlocking {
                 pendingDeepLink = url
             } else {
                 handleDeepLink(url)
@@ -199,9 +258,11 @@ struct RootView: View {
         .onChange(of: app.shopStickerRequest) { _, key in
             guard let key else { return }
             app.shopStickerRequest = nil
-            guard !app.isLocked else { return }
-            tab = .journal
-            compose(stickerKey: key)
+            guard !isModalBlocking else { return }
+            performAfterDismissingModals {
+                tab = .journal
+                compose(stickerKey: key)
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             let lockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
@@ -217,6 +278,7 @@ struct RootView: View {
                 }
             }
             if phase == .active {
+                AppToastWindowPresenter.shared.attachIfNeeded(app: app)
                 if openEntry == nil { app.reconcileCloudSync() }
                 Task {
                     await syncActiveState()
@@ -224,6 +286,7 @@ struct RootView: View {
             }
         }
         .task {
+            AppToastWindowPresenter.shared.attachIfNeeded(app: app)
             if app.isLocked {
                 enforceLockIsolation()
             }
@@ -231,10 +294,11 @@ struct RootView: View {
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
             if let days = app.penguin.pendingReturnGiftDays() {
-                if app.isLocked {
+                if isModalBlocking {
                     deferredReturnGiftDays = days
                 } else {
                     returnGiftDays = days
+                    requestRootModal(.returnLetter)
                 }
             } else {
                 app.penguin.markOpened()
@@ -246,16 +310,221 @@ struct RootView: View {
         }
     }
 
-    private func enforceLockIsolation() {
+    private func reportTabScreenView(_ targetTab: DockTab) {
+        switch targetTab {
+        case .journal:
+            AnalyticsService.shared.trackScreen("journal_home", screenClass: "JournalHomeView")
+        case .calendar:
+            AnalyticsService.shared.trackScreen("calendar", screenClass: "CalendarScreen")
+        case .penguin:
+            AnalyticsService.shared.trackScreen("penguin_room", screenClass: "PenguinRoomView")
+        case .shelf:
+            AnalyticsService.shared.trackScreen("market", screenClass: "ShopView")
+        }
+    }
+
+    private func reportModalScreenView(_ modal: RootModalRoute) {
+        switch modal {
+        case .quickCheckIn:
+            AnalyticsService.shared.trackScreen("quick_checkin", screenClass: "QuickCheckInSheet")
+        case .paywall:
+            AnalyticsService.shared.trackScreen("paywall", screenClass: "PaywallView")
+        case .ledger:
+            AnalyticsService.shared.trackScreen("fish_ledger", screenClass: "FishLedgerView")
+        case .shop:
+            AnalyticsService.shared.trackScreen("market_sheet", screenClass: "ShopView")
+        case .settings:
+            AnalyticsService.shared.trackScreen("settings", screenClass: "SettingsSheet")
+        case .returnLetter:
+            AnalyticsService.shared.trackScreen("return_letter", screenClass: "PenguinReturnLetterSheet")
+        }
+    }
+
+    private func updateKeyboardVisibility(from notification: Notification) {
+        guard let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return
+        }
+        let screenBounds = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }?
+            .screen.bounds ?? CGRect(x: 0, y: 0, width: 390, height: 844)
+        let overlap = screenBounds.intersection(endFrame)
+        let visible = !overlap.isNull && overlap.height > 100
+        if visible != isKeyboardVisible {
+            isKeyboardVisible = visible
+        }
+    }
+
+    private func flushDeferredNavigationIfPossible() {
+        guard !isModalBlocking else { return }
+        if let url = pendingDeepLink {
+            if openEntry != nil, let parsed = DeepLink.parse(url), (parsed == .compose || parsed == .openToday) {
+                pendingDeepLink = nil
+                return
+            }
+            guard openEntry == nil else { return }
+            pendingDeepLink = nil
+            handleDeepLink(url)
+        } else if let days = deferredReturnGiftDays, openEntry == nil {
+            deferredReturnGiftDays = nil
+            returnGiftDays = days
+            requestRootModal(.returnLetter)
+        }
+    }
+
+    private func primaryRootViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        return activeScene?.windows.first { $0.windowLevel == .normal }?.rootViewController
+    }
+
+    private func syncAppModalFlags(for active: RootModalRoute?) {
+        if app.showPaywall != (active == .paywall) {
+            app.showPaywall = (active == .paywall)
+        }
+        if app.showLedger != (active == .ledger) {
+            app.showLedger = (active == .ledger)
+        }
+        if app.showShop != (active == .shop) {
+            app.showShop = (active == .shop)
+        }
+        if app.showSettings != (active == .settings) {
+            app.showSettings = (active == .settings)
+        }
+    }
+
+    private func requestRootModal(_ target: RootModalRoute) {
+        guard !isModalBlocking else {
+            syncAppModalFlags(for: nil)
+            return
+        }
         showComposeMenu = false
-        showQuickCheckIn = false
+        if activeRootModal == target {
+            syncAppModalFlags(for: target)
+            return
+        }
+
+        modalTransitionTask?.cancel()
+
+        if activeRootModal != nil {
+            queuedRootModal = target
+            activeRootModal = nil
+            return
+        }
+
+        // Dismiss any child-view sheet (e.g. Wardrobe, Decor, Event, CloudNote, or nested ExportSheet)
+        // before presenting the root modal so UIKit never drops the presentation silently.
+        let hostRoot = primaryRootViewController()
+        if let presented = hostRoot?.presentedViewController {
+            if openEntry != nil {
+                // Full-screen editor is active: dismiss any sub-sheet above EditorScreen, or close editor if needed.
+                if let subPresented = presented.presentedViewController, !subPresented.isBeingDismissed {
+                    subPresented.dismiss(animated: true)
+                }
+                openEntry = nil
+            } else if !presented.isBeingDismissed {
+                presented.dismiss(animated: true)
+            }
+        }
+
+        if hostRoot?.presentedViewController == nil && openEntry == nil {
+            syncAppModalFlags(for: target)
+            activeRootModal = target
+            return
+        }
+
+        queuedRootModal = target
+        modalTransitionTask = Task { @MainActor in
+            for _ in 0..<24 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard !Task.isCancelled, !isModalBlocking else { return }
+                if primaryRootViewController()?.presentedViewController == nil && openEntry == nil {
+                    break
+                }
+            }
+            guard !Task.isCancelled, !isModalBlocking else { return }
+            let next = queuedRootModal ?? target
+            queuedRootModal = nil
+            syncAppModalFlags(for: next)
+            activeRootModal = next
+        }
+    }
+
+    private func handleRootModalDismissed() {
+        if pendingCheckInFeedback != nil || checkInEntry != nil {
+            handleCheckInDismissed()
+        }
+        if queuedRootModal == nil {
+            if activeRootModal == nil {
+                returnGiftDays = nil
+                syncAppModalFlags(for: nil)
+            }
+            return
+        }
+
+        let next = queuedRootModal
+        queuedRootModal = nil
+        modalTransitionTask?.cancel()
+        modalTransitionTask = Task { @MainActor in
+            for _ in 0..<20 {
+                if primaryRootViewController()?.presentedViewController == nil {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+                guard !Task.isCancelled else { return }
+            }
+            guard !Task.isCancelled, !isModalBlocking, let next else { return }
+            syncAppModalFlags(for: next)
+            activeRootModal = next
+        }
+    }
+
+    private func performAfterDismissingModals(_ action: @escaping @MainActor () -> Void) {
+        modalTransitionTask?.cancel()
+        queuedRootModal = nil
+        showComposeMenu = false
+
+        let hadRootModal = (activeRootModal != nil)
+        if hadRootModal {
+            activeRootModal = nil
+            syncAppModalFlags(for: nil)
+        }
+
+        let hostRoot = primaryRootViewController()
+        if openEntry != nil {
+            openEntry = nil
+        } else if let presented = hostRoot?.presentedViewController, !presented.isBeingDismissed {
+            presented.dismiss(animated: true)
+        }
+
+        if !hadRootModal && hostRoot?.presentedViewController == nil && openEntry == nil {
+            action()
+            return
+        }
+
+        modalTransitionTask = Task { @MainActor in
+            for _ in 0..<24 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard !Task.isCancelled, !isModalBlocking else { return }
+                if primaryRootViewController()?.presentedViewController == nil && openEntry == nil {
+                    break
+                }
+            }
+            guard !Task.isCancelled, !isModalBlocking else { return }
+            action()
+        }
+    }
+
+    private func enforceLockIsolation() {
+        modalTransitionTask?.cancel()
+        queuedRootModal = nil
+        showComposeMenu = false
+        activeRootModal = nil
         checkInEntry = nil
         pendingCheckInFeedback = nil
         app.dismissToast()
-        app.showPaywall = false
-        app.showLedger = false
-        app.showShop = false
-        app.showSettings = false
+        syncAppModalFlags(for: nil)
         returnGiftDays = nil
         if openEntry != nil {
             openEntry = nil
@@ -270,7 +539,12 @@ struct RootView: View {
             }
         }
         let allEntries = (try? app.journalContainer.mainContext.fetch(FetchDescriptor<JournalEntry>())) ?? []
-        _ = await JournalStore.evaluateAndApplyFreezes(entries: allEntries, commerce: app.commerce)
+        let allJarRecords = (try? app.journalContainer.mainContext.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
+        _ = await JournalStore.evaluateAndApplyFreezes(
+            entries: allEntries,
+            jarRecords: allJarRecords,
+            commerce: app.commerce
+        )
         app.refreshWidgetSnapshot()
     }
 
@@ -374,52 +648,84 @@ struct RootView: View {
         guard let link = DeepLink.parse(url) else { return }
         switch link {
         case .tab(let destination):
-            tab = destination
+            performAfterDismissingModals {
+                tab = destination
+            }
         case .compose:
-            tab = .journal
-            compose()
-        case .openToday:
-            tab = .journal
-            let todayKey = DateKeys.day(Date(), timeZone: .current)
-            let existing = try? app.journalContainer.mainContext.fetch(
-                FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.entryDateKey == todayKey })
-            )
-            if let first = existing?.first(where: \.isRecorded) ?? existing?.first {
-                openEntry = OpenEntry(id: first.id)
-            } else {
+            performAfterDismissingModals {
+                tab = .journal
                 compose()
             }
+        case .openToday:
+            performAfterDismissingModals {
+                let todayKey = DateKeys.day(Date(), timeZone: .current)
+                let context = app.journalContainer.mainContext
+                let existing = (try? context.fetch(
+                    FetchDescriptor<JournalEntry>(
+                        predicate: #Predicate { $0.entryDateKey == todayKey && !$0.isDeletedSoft },
+                        sortBy: [SortDescriptor(\JournalEntry.updatedAt, order: .reverse)]
+                    )
+                )) ?? []
+                if let first = existing.first(where: \.isRecorded) ?? existing.first(where: \.hasContent) {
+                    tab = .journal
+                    openEntry = OpenEntry(id: first.id)
+                } else {
+                    let jarDrops = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
+                    let hasTodayDrop = jarDrops.contains { $0.entryId == nil && $0.dayKey == todayKey }
+                    if hasTodayDrop {
+                        tab = .calendar
+                        app.deepLinkSheet = "moodjar"
+                    } else {
+                        tab = .journal
+                        compose()
+                    }
+                }
+            }
         case .paywall:
-            app.showPaywall = true
+            requestRootModal(.paywall)
         case .ledger:
-            app.showLedger = true
+            requestRootModal(.ledger)
         case .shop:
-            tab = .shelf
+            performAfterDismissingModals {
+                tab = .shelf
+            }
         case .shopTab(let tabName):
-            app.deepLinkSheet = "shoptab:\(tabName)"
-            tab = .shelf
+            performAfterDismissingModals {
+                tab = .shelf
+                app.deepLinkSheet = "shoptab:\(tabName)"
+            }
         case .item(let id):
-            app.deepLinkItemID = id
-            tab = .shelf
+            performAfterDismissingModals {
+                tab = .shelf
+                app.deepLinkItemID = id
+            }
         case .sheet(let name):
             let lower = name.lowercased()
             switch lower {
             case "checkin":
                 presentQuickCheckIn()
-                return
             case "settings":
-                app.showSettings = true
-                return
+                requestRootModal(.settings)
             case "moodjar", "report":
-                tab = .calendar
+                performAfterDismissingModals {
+                    tab = .calendar
+                    app.deepLinkSheet = lower
+                }
             case "feed", "wardrobe", "decor", "worldmap", "event", "door", "mailbox", "friends", "profile":
-                tab = .penguin
+                performAfterDismissingModals {
+                    tab = .penguin
+                    app.deepLinkSheet = lower
+                }
             case "quests":
-                tab = .shelf
+                performAfterDismissingModals {
+                    tab = .shelf
+                    app.deepLinkSheet = lower
+                }
             default:
-                break
+                performAfterDismissingModals {
+                    app.deepLinkSheet = lower
+                }
             }
-            app.deepLinkSheet = lower
         }
     }
 
@@ -451,7 +757,7 @@ struct RootView: View {
     private func presentQuickCheckIn() {
         showComposeMenu = false
         checkInEntry = nil
-        showQuickCheckIn = true
+        requestRootModal(.quickCheckIn)
     }
 
     private func handleCheckInDismissed() {
@@ -515,66 +821,12 @@ struct RootView: View {
             actionLabel: app.text("journal.checkin.viewJar"),
             duration: 4.0
         ) {
-            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quiet) {
-                tab = .calendar
-                app.deepLinkSheet = "moodjar"
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func toastBanner(_ toast: AppToast) -> some View {
-        let quiet = app.penguin.state.quietMode
-        let content = HStack(spacing: 8) {
-            if let sticker = toast.stickerAsset {
-                StickerArtwork(
-                    name: sticker,
-                    label: "",
-                    tint: Color(MoodCatalog.colorName(for: sticker))
-                )
-                .frame(width: 26, height: 26)
-                .rotationEffect(.degrees(-4))
-            }
-
-            Text(toast.message)
-                .font(PeelTypography.body(size: 14.5, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-
-            if let actionLabel = toast.actionLabel {
-                Rectangle()
-                    .fill(Palette.stitchLine.opacity(0.6))
-                    .frame(width: 1, height: 16)
-
-                HStack(spacing: 3) {
-                    Text(actionLabel)
-                        .font(PeelTypography.body(size: 14, weight: .bold))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
+            performAfterDismissingModals {
+                PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quiet) {
+                    tab = .calendar
+                    app.deepLinkSheet = "moodjar"
                 }
-                .foregroundStyle(Palette.lavender)
-                .fixedSize(horizontal: true, vertical: false)
             }
-        }
-        .padding(.leading, toast.stickerAsset == nil ? 16 : 11)
-        .padding(.trailing, 15)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .background(Palette.paperCream, in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-        .shadow(color: Palette.shadow.opacity(0.16), radius: 10, y: 4)
-
-        if toast.actionLabel != nil {
-            Button {
-                PeelHaptics.selection(quietMode: quiet)
-                app.triggerToastAction()
-            } label: {
-                content
-            }
-            .buttonStyle(StickerPressStyle())
-        } else {
-            content
         }
     }
 
@@ -598,6 +850,10 @@ struct RootView: View {
                 .ignoresSafeArea()
                 .accessibilityLabel(app.text("dock.compose.menuClose"))
                 .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.escape) {
+                    PeelHaptics.soft(intensity: 0.45, quietMode: quiet)
+                    closeComposeMenu()
+                }
                 .transition(.opacity)
 
             Group {
@@ -674,6 +930,10 @@ struct RootView: View {
             .buttonStyle(StickerPressStyle())
             .padding(.bottom, 8)
             .accessibilityLabel(app.text("dock.compose.menuClose"))
+        }
+        .accessibilityAction(.escape) {
+            PeelHaptics.soft(intensity: 0.45, quietMode: quiet)
+            closeComposeMenu()
         }
     }
 

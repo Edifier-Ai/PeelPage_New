@@ -1,0 +1,28 @@
+key	en	ja	ko	de	fr	es	zh
+mood.calm	Calm	おだやか	차분함	Ruhig	Calme	Tranquilo	平静
+mood.happy	Happy	ごきげん	행복함	Fröhlich	Joyeux	Feliz	开心
+mood.cozy	Cozy	ほっこり	포근함	Gemütlich	Douillet	Acogedor	温暖惬意
+mood.coffee	Relaxed	ゆったり	여유로움	Entspannt	Détendu	Relajado	悠闲自在
+mood.cocoa	Comforted	ぬくもり	따스함	Geborgen	Réconforté	Reconfortado	治愈暖心
+mood.rainy	Melancholy	しんみり	센치함	Wehmütig	Mélancolique	Melancólico	微郁低落
+mood.star	Excited	わくわく	설렘	Begeistert	Émerveillé	Ilusionado	闪耀期待
+mood.cheer	Cheerful	げんき	활기참	Beschwingt	Enjoué	Animado	元气满满
+mood.sleepy	Sleepy	ねむい	나른함	Schläfrig	Somnolent	Soñoliento	困倦想睡
+mood.shy	Shy	てれや	수줍음	Schüchtern	Timide	Tímido	害羞腼腆
+mood.fish	Content	まんぞく	뿌듯함	Zufrieden	Comblé	Satisfecho	雀跃满足
+mood.writing	Thoughtful	しみじみ	사색적	Nachdenklich	Pensif	Reflexivo	专注沉思
+home.action.readingMode	Read	読書モード	읽기 모드	Lesen	Lecture	Lectura	翻页阅读
+home.action.export	Export	書き出し	내보내기	Export	Exporter	Exportar	导出手账
+home.action.shareCard	Share Card	シェアカード	공유 카드	Teilen-Karte	Carte à partager	Tarjeta para compartir	生成分享卡片
+home.action.exportPage	Export Page	ページ書き出し	페이지 내보내기	Seite exportieren	Exporter la page	Exportar página	导出单页
+calendar.futureDayNotice	Come back when this day arrives	その日が来たら書きましょう	그날이 오면 기록해 보세요	Komm an diesem Tag wieder	Reviens quand ce jour arrive	Vuelve cuando llegue el día	等这一天到来再记录吧
+calendar.jar.share	Share Mood Jar	気分瓶をシェア	기분 병 공유	Stimmungsglas teilen	Partager le bocal	Compartir frasco	分享心情罐
+calendar.jar.rewardProgress	%d/%d days · +50 fish	今月 %d/%d 日で +50 小魚	%d/%d일 기록 · +50 물고기	%d/%d Tage · +50 Fische	%d/%d jours · +50 poissons	%d/%d días · +50 peces	满%d/%d天领50小鱼干
+report.pixels.tapMonthHint	Tap a month for moods	月をタップして日別表示	월을 눌러 일별 기분 보기	Monat für Details tippen	Touche un mois	Toca un mes para ver	轻点月份看每日心情
+report.pixels.monthSheetHint	Tap a colored day	色つきの日付で記録表示	색칠된 날짜 눌러 읽기	Farbigen Tag antippen	Touche un jour coloré	Toca un día con color	轻点彩色日期看手账
+home.todayBadge	%d today	今日 %d頁	오늘 %d편	Heute %d	%d auj.	%d hoy	今日 %d 篇
+home.promptWrite	Write	書く	쓰기	Schreiben	Écrire	Escribir	写一页
+home.promptWriteAnother	New page	もう1頁	한 편 더	Neue Seite	Autre page	Otra pág.	再记一页
+home.promptShuffle	Next prompt	別のお題	다른 질문	Neue Frage	Autre idée	Otra idea	换个灵感
+home.todayPrefix	Today	今日	오늘	Heute	Aujourd’hui	Hoy	今天
+home.dayEntriesCount	%d pages	%d ページ	%d편	%d Seiten	%d pages	%d págs.	%d 篇

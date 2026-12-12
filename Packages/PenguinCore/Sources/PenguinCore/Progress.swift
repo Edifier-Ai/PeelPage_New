@@ -753,6 +753,70 @@ public enum GachaEngine {
             weight: 5,
             rewardShopItemID: "decor_window_arch"
         ),
+        GachaPoolEntry(
+            id: "gacha_igloo_teapot",
+            assetKey: "stk_item_gacha_teapot",
+            titleKey: "progress.gacha.item.igloo_teapot",
+            rarity: .common,
+            weight: 25,
+            rewardShopItemID: "decor_shelf_books"
+        ),
+        GachaPoolEntry(
+            id: "gacha_aurora_muffin",
+            assetKey: "stk_item_gacha_muffin",
+            titleKey: "progress.gacha.item.aurora_muffin",
+            rarity: .common,
+            weight: 25,
+            rewardShopItemID: "food_berry_tart"
+        ),
+        GachaPoolEntry(
+            id: "gacha_wooden_sled",
+            assetKey: "stk_item_gacha_sled",
+            titleKey: "progress.gacha.item.wooden_sled",
+            rarity: .common,
+            weight: 25,
+            rewardShopItemID: "decor_rug_cream"
+        ),
+        GachaPoolEntry(
+            id: "gacha_message_bottle",
+            assetKey: "stk_item_gacha_bottle",
+            titleKey: "progress.gacha.item.message_bottle",
+            rarity: .rare,
+            weight: 14,
+            rewardShopItemID: "decor_keepsake_gramophone"
+        ),
+        GachaPoolEntry(
+            id: "gacha_sailor_collar",
+            assetKey: "stk_outfit_neck_sailor",
+            titleKey: "progress.gacha.item.sailor_collar",
+            rarity: .rare,
+            weight: 14,
+            rewardShopItemID: "outfit_neck_bowtie"
+        ),
+        GachaPoolEntry(
+            id: "gacha_music_carousel",
+            assetKey: "stk_item_gacha_carousel",
+            titleKey: "progress.gacha.item.music_carousel",
+            rarity: .rare,
+            weight: 14,
+            rewardShopItemID: "decor_lamp_lantern"
+        ),
+        GachaPoolEntry(
+            id: "gacha_celestial_orrery",
+            assetKey: "stk_item_gacha_orrery",
+            titleKey: "progress.gacha.item.celestial_orrery",
+            rarity: .epic,
+            weight: 5,
+            rewardShopItemID: "decor_desk_walnut"
+        ),
+        GachaPoolEntry(
+            id: "gacha_aurora_wings",
+            assetKey: "stk_outfit_aura_aurora",
+            titleKey: "progress.gacha.item.aurora_wings",
+            rarity: .epic,
+            weight: 5,
+            rewardShopItemID: "outfit_aura_petals"
+        ),
     ]
 
     public static func canonicalPrizeID(_ id: String) -> String {

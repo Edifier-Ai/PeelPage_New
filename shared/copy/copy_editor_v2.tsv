@@ -1,0 +1,39 @@
+key	en	ja	ko	de	fr	es	zh
+cal.lens.moods	Moods	気分	기분	Stimmungen	Humeurs	Ánimos	心情
+cal.jarTag	%@ Jar	%@の瓶	%@ 병	%@-Glas	Bocal de %@	Frasco de %@	%@罐子
+cal.reportSummary	Mood Report · %d days	気分レポート · %d日	기분 리포트 · %d일	Stimmungsbericht · %d Tage	Bilan · %d jours	Informe · %d días	情绪报告 · %d天
+cal.prevMonth	Previous month	前の月	이전 달	Vorheriger Monat	Mois précédent	Mes anterior	上个月
+cal.nextMonth	Next month	次の月	다음 달	Nächster Monat	Mois suivant	Mes siguiente	下个月
+cal.daySheet.entries	Saved on this day	この日の記録	이 날의 기록	An diesem Tag gespeichert	Enregistré ce jour	Guardado este día	这一天的记录
+cal.daySheet.empty	No pages on this day yet.	この日はまだページがありません。	이 날에는 아직 기록이 없어요.	Noch keine Seite an diesem Tag.	Aucune page ce jour-là.	Aún no hay páginas este día.	这一天还没有写下日记。
+cal.jar.openHint	Tap jar to peek inside	瓶をタップして中を見る	병을 눌러 안을 보기	Tippe aufs Glas	Touche le bocal	Toca el frasco	轻点玻璃罐查看心情
+cal.report.openHint	Open monthly mood report	月間気分レポートを開く	월간 기분 리포트 열기	Monatsbericht öffnen	Ouvrir le bilan mensuel	Abrir informe mensual	打开本月情绪报告
+editor.ceremony.stamped	Stamped & tucked into your journal!	スタンプを押して手帳に収めました！	도장을 꾹 찍어 일기장에 담았어요!	Abgestempelt und im Heft bewahrt!	Tamponné et rangé dans ton journal !	¡Sellado y guardado en tu diario!	盖好印章，收进手账本啦！
+editor.pouch.label	Pencil pouch	ペンケース	필통	Federmäppchen	Trousse	Estuche	笔袋工具栏
+editor.more.tools	Stationery Drawer	文具の引き出し	문구 서랍	Schreibwaren-Schublade	Tiroir papeterie	Cajón de papelería	文具抽屉
+editor.sound.active	Playing	再生中	재생 중	Läuft	En cours	Sonando	播放中
+common.done	Done	完了	완료	Fertig	Terminé	Listo	完成
+editor.keyboard.dismiss	Hide keyboard	キーボードを閉じる	키보드 내리기	Tastatur ausblenden	Masquer le clavier	Ocultar teclado	收起键盘
+editor.selection.delete	Delete item	アイテムを削除	요소 삭제	Element löschen	Supprimer l'élément	Eliminar elemento	删除贴纸或照片
+editor.selection.bringFront	Bring to front	最前面へ	맨 앞으로	Nach ganz vorn	Premier plan	Traer al frente	移至最前层
+editor.selection.resizeRotate	Drag to resize and rotate	ドラッグして拡大縮小・回転	드래그하여 크기 및 회전 조절	Ziehen zum Skalieren und Drehen	Glisser pour redimensionner et pivoter	Arrastrar para escalar y girar	拖拽缩放与旋转
+editor.more.shareCard	Share Card	シェアカードを作成	공유 카드 만들기	Teilen-Karte	Carte à partager	Tarjeta para compartir	生成分享卡片
+editor.more.export	Export Page & PDF	書き出しとPDF	페이지 및 PDF 내보내기	Seite & PDF exportieren	Exporter page et PDF	Exportar página y PDF	导出长图与 PDF
+cal.reportSummaryOne	Mood Report · 1 day	気分レポート · 1日	기분 리포트 · 1일	Stimmungsbericht · 1 Tag	Bilan · 1 jour	Informe · 1 día	情绪报告 · 1天
+editor.gachaStickers.title	Gacha Keepsakes	ガチャコレクション	가챠 컬렉션	Gacha-Schätze	Trésors Gacha	Tesoros Gacha	扭蛋珍藏贴纸
+editor.layer.sticker	Sticker	シール	스티커	Sticker	Sticker	Sticker	贴纸
+editor.format.bold	Bold	太字	굵게	Fett	Gras	Negrita	加粗
+editor.format.italic	Italic	斜体	기울임꼴	Kursiv	Italique	Cursiva	斜体
+editor.dictation.noMic	No microphone available	マイクが利用できません	마이크를 사용할 수 없습니다	Kein Mikrofon verfügbar	Aucun micro disponible	Sin micrófono disponible	未检测到可用麦克风
+editor.textBox.add	Add Text	テキスト	텍스트	Text	Texte	Texto	加文字
+editor.textBox.placeHint	Tap paper to place text	紙面をタップして文字配置	종이를 눌러 텍스트 배치	Zum Platzieren tippen	Touche pour placer	Toca para colocar texto	轻点纸面放置文字
+editor.textBox.placeholder	Write here…	ここに書く…	여기에 입력…	Hier schreiben…	Écris ici…	Escribe aquí…	输入文字…
+editor.textBox.edit	Edit	編集	편집	Bearbeiten	Modifier	Editar	编辑
+editor.textBox.layer	Text box	テキスト	텍스트 상자	Textfeld	Zone de texte	Cuadro de texto	自由文字
+editor.textBox.style.plain	Clear	透明	투명	Klar	Simple	Simple	透明
+editor.textBox.style.card	Paper	紙カード	종이	Karte	Carte	Tarjeta	纸卡
+editor.textBox.style.tape	Tape	テープ	테이프	Band	Ruban	Cinta	胶带
+editor.textBox.style.sticky	Sticky	付箋	메모	Notiz	Post-it	Nota	便签
+social.export.lockedNoticeTitle	Preview stickers excluded	試し貼りシールは除外されます	미보유 스티커 제외 안내	Probe-Sticker werden entfernt	Stickers d’essai exclus	Stickers de prueba excluidos	未拥有的试贴贴纸将被剔除
+social.export.lockedNoticeConfirm	Remove & Export	除外して書き出す	제외하고 내보내기	Ohne sie exportieren	Exporter sans eux	Exportar sin ellos	剔除并导出
+editor.dictation.interrupted	Voice recognition interrupted	音声認識が中断されました	음성 인식이 중단되었습니다	Spracherkennung unterbrochen	Reconnaissance vocale interrompue	Reconocimiento de voz interrumpido	语音识别已中断，请重试

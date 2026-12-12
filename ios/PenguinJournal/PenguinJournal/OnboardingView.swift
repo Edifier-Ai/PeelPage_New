@@ -101,15 +101,6 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            let adoptBody = app.text("penguin.onboarding.adoptBody").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !adoptBody.isEmpty {
-                Text(adoptBody)
-                    .font(PeelTypography.body)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.center)
-            }
 
             TextField(
                 app.text("penguin.onboarding.namePlaceholder"),
@@ -215,15 +206,6 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            let giftBody = app.text("penguin.onboarding.giftBody").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !giftBody.isEmpty {
-                Text(giftBody)
-                    .font(PeelTypography.body)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.center)
-            }
             Button {
                 PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 2
@@ -249,15 +231,6 @@ struct OnboardingView: View {
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            let writeBody = app.format("penguin.onboarding.writeBody", chosenName).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !writeBody.isEmpty {
-                Text(writeBody)
-                    .font(PeelTypography.body)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.center)
-            }
             Button {
                 app.penguin.adopt(name: chosenName)
                 onWriteFirstPage()

@@ -342,6 +342,285 @@
       "metadata_json": "{\"slot\":\"shelf\",\"theme_tag\":\"aurora\"}"
     },
     {
+      "id": "decor_wallpaper_sage",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Sage Botanical Wall",
+        "ja": "ボタニカル草花壁紙",
+        "ko": "세이지 보태니컬 벽지",
+        "de": "Salbei-Blumentapete",
+        "fr": "Papier peint botanique",
+        "es": "Papel tapiz botánico",
+        "zh": "鼠尾草花草壁纸"
+      },
+      "description_i18n": {
+        "en": "Cream cottage wallpaper printed with eucalyptus and wild daisies.",
+        "ja": "ユーカリと白い小花が描かれた爽やかなナチュラル壁紙。",
+        "ko": "유칼립투스와 들꽃이 그려진 싱그러운 크림 벽지.",
+        "de": "Cremetapete mit Eukalyptus- und Kamillenmotiven.",
+        "fr": "Papier peint crème à motifs d'eucalyptus et fleurs.",
+        "es": "Papel crema estampado con eucalipto y margaritas.",
+        "zh": "印着清雅尤加利叶与白雏菊的田园木护墙壁纸。"
+      },
+      "asset_key": "stk_decor_wallpaper_sage",
+      "regular_price_fish": 220,
+      "pro_price_fish": 150,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 312,
+      "metadata_json": "{\"slot\":\"wallpaper\",\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "decor_floor_terracotta",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Warm Terracotta Floor",
+        "ja": "テラコッタ素焼き床",
+        "ko": "따스한 테라코타 바닥",
+        "de": "Terrakotta-Fliesen",
+        "fr": "Sol en terre cuite",
+        "es": "Suelo de terracota",
+        "zh": "暖陶方砖地板"
+      },
+      "description_i18n": {
+        "en": "Handmade apricot-clay floor tiles baking the room in warmth.",
+        "ja": "素朴であたたかみのある手作りの素焼きタイル床。",
+        "ko": "햇살을 머금은 듯 포근한 수제 테라코타 타일 바닥.",
+        "de": "Handgefertigte warme Terrakotta-Bodenfliesen.",
+        "fr": "Carreaux artisanaux en terre cuite chaleureuse.",
+        "es": "Baldosas artesanales de arcilla cálida.",
+        "zh": "如同午后阳光烘烤般温润的手工赤陶方砖地面。"
+      },
+      "asset_key": "stk_decor_floor_terracotta",
+      "regular_price_fish": 170,
+      "pro_price_fish": 115,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 313,
+      "metadata_json": "{\"slot\":\"floor\",\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "decor_window_stained",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Stained Glass Window",
+        "ja": "星月ステンドグラス窓",
+        "ko": "별달 스테인드글라스 창",
+        "de": "Buntglas-Bogenfenster",
+        "fr": "Vitrail étoilé",
+        "es": "Vitral estelar",
+        "zh": "星月彩绘玻璃窗"
+      },
+      "description_i18n": {
+        "en": "Arched timber window crowned with pastel stained-glass panes.",
+        "ja": "上部にパステル色のステンドグラスが輝くアーチ木窓。",
+        "ko": "파스텔 스테인드글라스 아치가 빛나는 원목 창문.",
+        "de": "Holzbogenfenster mit pastellfarbenem Buntglas.",
+        "fr": "Fenêtre cintrée ornée de vitraux pastel.",
+        "es": "Ventana en arco con vitrales pastel luminosos.",
+        "zh": "拱顶镶嵌着梦幻几何彩绘玻璃的观景木窗。"
+      },
+      "asset_key": "stk_decor_window_stained",
+      "regular_price_fish": 250,
+      "pro_price_fish": 170,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 314,
+      "metadata_json": "{\"slot\":\"window\",\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "decor_rug_starry",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Starry Woven Rug",
+        "ja": "星夜の織りラグ",
+        "ko": "별밤 직조 러그",
+        "de": "Sternennacht-Teppich",
+        "fr": "Tapis tissé étoilé",
+        "es": "Alfombra noche estelar",
+        "zh": "星月夜色编织毯"
+      },
+      "description_i18n": {
+        "en": "Twilight indigo oval rug embroidered with moons and stardust.",
+        "ja": "三日月と星くずを織り込んだ宵色のオーバルラグ。",
+        "ko": "초승달과 별빛을 수놓은 밤하늘빛 타원형 러그.",
+        "de": "Abendblauer Teppich mit eingewebten Monden und Sternen.",
+        "fr": "Tapis ovale indigo brodé de lunes et d'étoiles.",
+        "es": "Alfombra ovalada índigo tejida con lunas y estrellas.",
+        "zh": "织入弦月与点点星尘的暮夜靛蓝椭圆编织地毯。"
+      },
+      "asset_key": "stk_decor_rug_starry",
+      "regular_price_fish": 130,
+      "pro_price_fish": 90,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 315,
+      "metadata_json": "{\"slot\":\"rug\",\"theme_tag\":\"starlight\"}"
+    },
+    {
+      "id": "decor_desk_walnut",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Vintage Walnut Desk",
+        "ja": "胡桃のアンティーク机",
+        "ko": "월넛 앤티크 책상",
+        "de": "Walnuss-Schreibtisch",
+        "fr": "Bureau en noyer ancien",
+        "es": "Escritorio de nogal",
+        "zh": "胡桃木古董书桌"
+      },
+      "description_i18n": {
+        "en": "Rich walnut writing table with brass pulls and leather journal.",
+        "ja": "真鍮の取っ手と革手帳が似合う深みのあるウォールナット机。",
+        "ko": "황동 손잡이와 가죽 노트가 놓인 클래식 월넛 책상.",
+        "de": "Edler Walnusstisch mit Messinggriffen und Lederbuch.",
+        "fr": "Table d'écriture en noyer avec poignées en laiton.",
+        "es": "Mesa clásica de nogal con tiradores de latón.",
+        "zh": "配有黄铜抽屉拉手与皮质手账本的沉稳胡桃木书桌。"
+      },
+      "asset_key": "stk_decor_desk_walnut",
+      "regular_price_fish": 230,
+      "pro_price_fish": 160,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 316,
+      "metadata_json": "{\"slot\":\"desk\",\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "decor_lamp_lantern",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Brass Oil Lantern",
+        "ja": "真鍮オイルランプ",
+        "ko": "황동 오일 램프",
+        "de": "Messing-Öllaterne",
+        "fr": "Lampe à huile laiton",
+        "es": "Farol de latón",
+        "zh": "黄铜极光煤油灯"
+      },
+      "description_i18n": {
+        "en": "Antique glass-chimney brass lamp glowing like hearth fire.",
+        "ja": "暖炉の火のようにやさしく揺れる真鍮ガラスランプ。",
+        "ko": "벽난로 불빛처럼 아늑하게 타오르는 황동 유리 램프.",
+        "de": "Antike Messinglampe mit sanftem Bernsteinglanz.",
+        "fr": "Lampe ancienne en laiton à douce lueur ambrée.",
+        "es": "Lámpara antigua de latón con brillo ámbar.",
+        "zh": "玻璃灯罩内跃动着琥珀暖光的复古黄铜煤油台灯。"
+      },
+      "asset_key": "stk_decor_lamp_lantern",
+      "regular_price_fish": 150,
+      "pro_price_fish": 100,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 317,
+      "metadata_json": "{\"slot\":\"lamp\",\"theme_tag\":\"starlight\"}"
+    },
+    {
+      "id": "decor_plant_lavender",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Potted Lavender",
+        "ja": "ラベンダーの素焼き鉢",
+        "ko": "라벤더 토분 화분",
+        "de": "Lavendel im Tontopf",
+        "fr": "Lavande en pot d'argile",
+        "es": "Lavanda en maceta",
+        "zh": "陶罐薰衣草盆栽"
+      },
+      "description_i18n": {
+        "en": "Fragrant purple lavender blooms in a weathered clay pot.",
+        "ja": "やさしい香りが漂うテラコッタ鉢のラベンダー。",
+        "ko": "은은한 향기가 퍼지는 토분 속 보랏빛 라벤더.",
+        "de": "Duftender Lavendel im rustikalen Terrakottatopf.",
+        "fr": "Brins de lavande parfumée en pot de terre cuite.",
+        "es": "Lavanda aromática en maceta rústica de barro.",
+        "zh": "栽在粗陶花盆里静静散发安神清香的紫薰衣草。"
+      },
+      "asset_key": "stk_decor_plant_lavender",
+      "regular_price_fish": 100,
+      "pro_price_fish": 70,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 318,
+      "metadata_json": "{\"slot\":\"plant\",\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "decor_keepsake_gramophone",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Mini Brass Gramophone",
+        "ja": "ミニ蓄音機",
+        "ko": "미니 황동 축음기",
+        "de": "Mini-Grammophon",
+        "fr": "Mini gramophone laiton",
+        "es": "Mini gramófono",
+        "zh": "黄铜小留声机"
+      },
+      "description_i18n": {
+        "en": "Keepsake · Morning-glory horn phonograph humming vinyl warmth.",
+        "ja": "記念品・朝顔型の真鍮ホーンがレトロな小さな蓄音機。",
+        "ko": "기념품 · 나팔꽃 모양 황동 혼이 멋스러운 미니 축음기.",
+        "de": "Andenken · Kleines Holz-Grammophon mit Messingtrichter.",
+        "fr": "Souvenir · Petit phonographe à pavillon en laiton.",
+        "es": "Recuerdo · Pequeño gramófono con bocina de latón.",
+        "zh": "纪念摆件 · 喇叭花黄铜号角流淌着黑胶暖音的小留声机。"
+      },
+      "asset_key": "stk_decor_keepsake_gramophone",
+      "regular_price_fish": 210,
+      "pro_price_fish": 145,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 319,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"starlight\"}"
+    },
+    {
+      "id": "decor_shelf_books",
+      "kind": "decor",
+      "title_i18n": {
+        "en": "Storybook Wood Shelf",
+        "ja": "絵本の木製ウォール棚",
+        "ko": "동화책 원목 벽선반",
+        "de": "Bilderbuch-Wandregal",
+        "fr": "Étagère à livres",
+        "es": "Estante de cuentos",
+        "zh": "绘本藏书木壁架"
+      },
+      "description_i18n": {
+        "en": "Lined with pastel storybooks and a tiny ceramic teacup.",
+        "ja": "パステル色の背表紙の絵本と小カップが並ぶ壁掛け棚。",
+        "ko": "파스텔 표지의 동화책과 작은 찻잔이 놓인 벽선반.",
+        "de": "Wandregal voller Pastell-Bücher und kleiner Teetasse.",
+        "fr": "Étagère murale garnie de carnets pastel et tasse.",
+        "es": "Estante de madera con libros pastel y tacita.",
+        "zh": "整齐码放着马卡龙色绘本与小瓷杯的木质壁挂书架。"
+      },
+      "asset_key": "stk_decor_shelf_books",
+      "regular_price_fish": 280,
+      "pro_price_fish": 190,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 319,
+      "metadata_json": "{\"slot\":\"shelf\",\"theme_tag\":\"botanical\"}"
+    },
+    {
       "id": "bundle_aurora_cottage",
       "kind": "bundle",
       "title_i18n": {
@@ -402,6 +681,68 @@
       "max_owned": 1,
       "sort_order": 321,
       "metadata_json": "{\"item_ids\":[\"decor_wallpaper_cozy_wood\",\"decor_floor_oak\",\"decor_window_porthole\",\"decor_rug_cream\",\"decor_desk_birch\",\"decor_plant_fern\"],\"theme_tag\":\"hygge\"}"
+    },
+    {
+      "id": "bundle_sage_conservatory",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Botanical Study Set",
+        "ja": "草花書斎フルセット",
+        "ko": "보태니컬 서재 세트",
+        "de": "Botanik-Studierzimmer",
+        "fr": "Pack Atelier Botanique",
+        "es": "Set Estudio Botánico",
+        "zh": "花草阳光房套装"
+      },
+      "description_i18n": {
+        "en": "Complete set: Sage Wall, Terracotta Floor, Stained Glass, Walnut Desk, Lavender & Book Shelf.",
+        "ja": "草花壁紙・素焼き床・ステンド窓・胡桃机・ラベンダー・絵本棚の6点セット。",
+        "ko": "보태니컬 벽지·테라코타 바닥·스테인드 창·월넛 책상·라벤더·책선반 풀세트.",
+        "de": "6-teiliges Set: Tapete, Terrakotta, Buntglas, Tisch, Lavendel & Regal.",
+        "fr": "Ensemble 6 pièces : mur botanique, terre cuite, vitrail, bureau, lavande, étagère.",
+        "es": "Set completo de 6 piezas botánicas para la cabaña.",
+        "zh": "整套含鼠尾草壁纸、暖陶地板、彩绘玻璃窗、胡桃木桌、薰衣草与绘本架。"
+      },
+      "asset_key": "stk_bundle_sage_conservatory",
+      "regular_price_fish": 860,
+      "pro_price_fish": 620,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 325,
+      "metadata_json": "{\"item_ids\":[\"decor_wallpaper_sage\",\"decor_floor_terracotta\",\"decor_window_stained\",\"decor_desk_walnut\",\"decor_plant_lavender\",\"decor_shelf_books\"],\"theme_tag\":\"botanical\"}"
+    },
+    {
+      "id": "bundle_starlight_nook",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Starlight Nook Set",
+        "ja": "星夜レコード隅セット",
+        "ko": "별밤 음악 코너 세트",
+        "de": "Sternennacht-Ecke",
+        "fr": "Pack Coin Étoilé",
+        "es": "Set Rincón Estelar",
+        "zh": "星夜留声角落套装"
+      },
+      "description_i18n": {
+        "en": "Cozy trio: Starry Woven Rug, Brass Oil Lantern & Mini Brass Gramophone.",
+        "ja": "星夜ラグ・真鍮オイルランプ・ミニ蓄音機のくつろぎ3点セット。",
+        "ko": "별밤 직조 러그·황동 오일 램프·미니 축음기 감성 3종 세트.",
+        "de": "Gemütliches Trio: Sternenteppich, Öllaterne & Mini-Grammophon.",
+        "fr": "Trio cosy : tapis étoilé, lampe à huile et mini gramophone.",
+        "es": "Trío acogedor: alfombra estelar, farol de latón y gramófono.",
+        "zh": "整套含星月夜色编织毯、黄铜极光煤油灯与黄铜小留声机。"
+      },
+      "asset_key": "stk_bundle_starlight_nook",
+      "regular_price_fish": 420,
+      "pro_price_fish": 295,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 328,
+      "metadata_json": "{\"item_ids\":[\"decor_rug_starry\",\"decor_lamp_lantern\",\"decor_keepsake_gramophone\"],\"theme_tag\":\"starlight\"}"
     }
   ]
 }

@@ -230,7 +230,7 @@ struct FishLedgerView: View {
         case "adventure_return", "adventure_reward": return "stk_ui_world_map"
         case "seasonal_event": return "stk_decor_slot_lantern"
         case "feed_penguin": return "stk_ui_feed_bowl"
-        case "penguin_energized_bonus", "penguin_level_gift": return UIStickerAsset.navPenguinRoom.rawValue
+        case "penguin_energized_bonus", "penguin_level_gift", "penguin_level_gift_double": return UIStickerAsset.navPenguinRoom.rawValue
         case "ad_fish_topup": return UIStickerAsset.badgeFishCoin.rawValue
         case "mood_jar": return "stk_mood_happy"
         case "welcome_gift", "announcement_gift", "return_gift": return UIStickerAsset.badgeFishCoin.rawValue
@@ -263,7 +263,7 @@ struct FishLedgerView: View {
         case "return_gift": return app.text("progress.reason.return_gift")
         case "feed_penguin": return app.text("progress.reason.feed_penguin")
         case "penguin_energized_bonus": return app.text("ledgerv2.reason.penguin_energized")
-        case "penguin_level_gift": return app.text("ledgerv2.reason.penguin_level_gift")
+        case "penguin_level_gift", "penguin_level_gift_double": return app.text("ledgerv2.reason.penguin_level_gift")
         case "ad_fish_topup": return app.text("ledgerv2.reason.ad_fish_topup")
         default: return app.text("reason.admin")
         }

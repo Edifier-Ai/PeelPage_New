@@ -44,6 +44,7 @@ struct JournalHomeView: View {
                   SortDescriptor(\JournalEntry.createdAt, order: .reverse)])
     private var entries: [JournalEntry]
     @Query(sort: \JournalFolder.sortOrder) private var folders: [JournalFolder]
+    @Query(sort: \StickerJarRecord.createdAt, order: .reverse) private var jarRecords: [StickerJarRecord]
 
     var open: (UUID) -> Void
     var compose: (JournalFolder?, String?) -> Void
@@ -63,6 +64,7 @@ struct JournalHomeView: View {
     @State private var folderColorToken = "sage"
     @State private var folderStickerKey = "stk_nav_journal"
     @State private var cloudNote = false
+    @State private var showQuests = false
     @State private var pendingDelete: JournalEntry?
     @State private var pendingFolderDelete: JournalFolder?
 
@@ -107,6 +109,7 @@ struct JournalHomeView: View {
     private var selectedFolder: JournalFolder? { folders.first { $0.id == folderID } }
     private var journal: [JournalEntry] { entries.filter { !$0.isDeletedSoft && $0.hasContent } }
     private var recorded: [JournalEntry] { journal.filter { !$0.isDraft } }
+    private var standaloneJarRecords: [StickerJarRecord] { jarRecords.filter { $0.entryId == nil } }
     private var todayEntries: [JournalEntry] {
         journal.filter { $0.entryDateKey == today }
     }
@@ -126,11 +129,31 @@ struct JournalHomeView: View {
     }
 
     private var latestMoodStickerID: String? {
-        recorded.first?.moodStickerId
+        let latestEntry = recorded.max { $0.updatedAt < $1.updatedAt }
+        let latestDrop = standaloneJarRecords.max { $0.createdAt < $1.createdAt }
+        switch (latestEntry, latestDrop) {
+        case let (entry?, drop?):
+            return drop.createdAt > entry.updatedAt ? drop.stickerId : entry.moodStickerId
+        case let (entry?, nil):
+            return entry.moodStickerId
+        case let (nil, drop?):
+            return drop.stickerId
+        case (nil, nil):
+            return nil
+        }
     }
 
     private var streakDays: Int {
-        JournalStore.streak(entries: recorded)
+        JournalStore.streak(entries: recorded, jarRecords: jarRecords, userID: app.commerce.currentUserId)
+    }
+
+    private var hasClaimableRewards: Bool {
+        ProgressLocalStore.hasUnclaimedRewards(
+            entries: entries,
+            jarRecords: jarRecords,
+            commerce: app.commerce,
+            penguinState: app.penguin.state
+        )
     }
 
     private var greetingKey: String {
@@ -184,7 +207,7 @@ struct JournalHomeView: View {
                 return tagQuery.isEmpty ? !entry.tags.isEmpty : entry.tags.contains { $0.localizedCaseInsensitiveContains(tagQuery) }
             }
             let tagMatch = entry.tags.contains { $0.localizedCaseInsensitiveContains(keyword) }
-            let searchable = [entry.title, entry.plainTextPreview, entry.canvasTextSummary].joined(separator: " ")
+            let searchable = CanvasSummaryCache.fullSearchableText(for: entry)
             return searchable.localizedCaseInsensitiveContains(keyword) || tagMatch
         }
     }
@@ -197,10 +220,11 @@ struct JournalHomeView: View {
                 .ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     header
                     cottagePeekBanner
                     todayCard
+                        .padding(.top, 2)
                     if let memory = onThisDayMemory {
                         OnThisDayCard(memory: memory, onOpen: open)
                     }
@@ -228,14 +252,22 @@ struct JournalHomeView: View {
 
             topSafeAreaPaperScrim
         }
-        .task(id: entries.count) {
+        .task(id: "\(entries.count)-\(jarRecords.count)") {
             JournalStore.purgeExpiredSoftDeletedEntries(in: context)
-            _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
+            _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, jarRecords: jarRecords, commerce: app.commerce)
         }
         .onChange(of: recorded.count) { _, _ in
             Task {
-                _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, commerce: app.commerce)
+                _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, jarRecords: jarRecords, commerce: app.commerce)
             }
+        }
+        .onChange(of: standaloneJarRecords.count) { _, _ in
+            Task {
+                _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, jarRecords: jarRecords, commerce: app.commerce)
+            }
+        }
+        .sheet(isPresented: $showQuests) {
+            QuestSheetView()
         }
         .sheet(isPresented: $showReadingMode) {
             ReadingModeView(entries: visible, notebookTitle: currentNotebookTitle)
@@ -318,12 +350,12 @@ struct JournalHomeView: View {
     // MARK: - Editorial Handwritten Header (Matches concept_02_home.jpg)
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 6) {
             Text(app.text(greetingKey))
                 .font(PeelTypography.displayTitle)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(0.68)
+                .minimumScaleFactor(0.64)
                 .layoutPriority(1)
                 .accessibilityAddTraits(.isHeader)
 
@@ -334,13 +366,17 @@ struct JournalHomeView: View {
 
             streakPill
                 .fixedSize(horizontal: true, vertical: false)
+
+            settingsStickerButton
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
     private var streakPill: some View {
-        Button {
+        let showRedDot = hasClaimableRewards
+        return Button {
             PeelHaptics.selection(quietMode: quietMode)
-            showCalendar()
+            showQuests = true
         } label: {
             HStack(spacing: 4) {
                 ZStack {
@@ -371,12 +407,39 @@ struct JournalHomeView: View {
                 in: Capsule()
             )
             .overlay(Capsule().strokeBorder(Palette.fish.opacity(0.55), lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                if showRedDot {
+                    Circle()
+                        .fill(Palette.coral)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().strokeBorder(Palette.paperCream, lineWidth: 1.6))
+                        .shadow(color: Palette.coral.opacity(0.45), radius: 2, y: 1)
+                        .offset(x: 2, y: -2)
+                }
+            }
             .shadow(color: Palette.cottageGlow.opacity(0.45), radius: 5, y: 2)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle())
         .accessibilityLabel(app.format("home.streakDays", streakDays))
+    }
+
+    private var settingsStickerButton: some View {
+        Button {
+            PeelHaptics.soft(quietMode: quietMode)
+            app.showSettings = true
+        } label: {
+            StickerGearBadgeIcon(side: 23, tiltDegrees: -5)
+                .frame(width: 36, height: 36)
+                .background(Palette.paperCream, in: Circle())
+                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+                .shadow(color: Palette.shadow.opacity(0.10), radius: 3, x: 0, y: 1.5)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(StickerPressStyle())
+        .accessibilityLabel(app.text("settings.title"))
     }
 
     // MARK: - Panoramic Living Cottage Peek Banner (Matches concept_02_home.jpg)
@@ -406,14 +469,42 @@ struct JournalHomeView: View {
                 return app.format("home.peek.cozyShort", app.penguin.displayName)
             }
         }()
-        let bondSummary: String = {
-            if progress.level >= PenguinLeveling.maxLevel {
-                return app.format("penguin.level", progress.level)
+        let statusLineText: String = {
+            if tier == .hungry || tier == .peckish {
+                return "\(app.text("penguin.hunger.short")) \(hunger)%"
             } else if progress.isCloseToLevelUp {
                 return app.format("penguin.bond.nearNextTiny", progress.remainingXP)
+            } else if tier == .energized {
+                return app.text("home.peek.energizedMeta")
             } else {
-                return "\(app.format("penguin.level", progress.level)) \(progress.currentInLevel)/\(progress.neededForNext)"
+                return "\(app.text("penguin.hunger.short")) \(hunger)% · \(app.format("penguin.level", progress.level))"
             }
+        }()
+        let statusDotTint: Color = {
+            if tier == .hungry { return Palette.coral }
+            if progress.isCloseToLevelUp { return Palette.lavender }
+            return PenguinFullnessTierStyle.dotTint(for: tier)
+        }()
+        let cardSurfaceFill: Color = colorScheme == .dark
+            ? Color(red: 0.165, green: 0.153, blue: 0.140)
+            : Color(red: 0.992, green: 0.979, blue: 0.948)
+        let pipHaloTint: Color = {
+            switch tier {
+            case .hungry:
+                return Palette.coral.opacity(colorScheme == .dark ? 0.16 : 0.14)
+            case .energized:
+                return Palette.cottageGlow.opacity(colorScheme == .dark ? 0.20 : 0.44)
+            case .peckish, .cozy:
+                return Palette.sageSoft.opacity(colorScheme == .dark ? 0.18 : 0.52)
+            }
+        }()
+        let outerBorderTint: Color = {
+            if tier == .hungry {
+                return Palette.coral.opacity(0.76)
+            }
+            return colorScheme == .dark
+                ? Palette.woodDark.opacity(0.46)
+                : Palette.stitchLine.opacity(0.75)
         }()
         let atmosphere = WorldAtmosphere.current(date: Date(), latestMoodStickerID: latestMoodStickerID)
 
@@ -425,144 +516,146 @@ struct JournalHomeView: View {
             showPenguin()
         } label: {
             GeometryReader { geo in
-                let w = geo.size.width
                 let h = geo.size.height
 
                 ZStack(alignment: .leading) {
-                    // 1. Live snowy sky across left & center
-                    CottageWindowSkyView(
-                        atmosphere: atmosphere,
-                        animated: ambientMotionAllowed
-                    )
-                    .frame(width: w, height: h)
+                    // 1. Clean, high-contrast warm stationery paper base so typography stays crisp in all day phases
+                    cardSurfaceFill
+                        .overlay(PaperGrainOverlay(opacity: 0.045, seed: 43))
 
-                    // 2. Soft cream atmospheric paper mist in the middle for effortless text legibility
-                    LinearGradient(
-                        colors: [
-                            Palette.paperCream.opacity(0.12),
-                            Palette.paperCream.opacity(0.84),
-                            Palette.paperCream.opacity(0.92),
-                            Palette.paperCream.opacity(0.32)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: w, height: h)
+                    // 2. Soft localized halo behind Pip on the far left (never intrudes into text zone)
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pipHaloTint, Color.clear],
+                                center: .center,
+                                startRadius: 4,
+                                endRadius: 42
+                            )
+                        )
+                        .frame(width: 84, height: 84)
+                        .offset(x: 0, y: 8)
 
-                    // 3. Cozy cottage nook on the right (wood wall + warm glowing lamp + lit window)
+                    // 3. Cozy cottage nook confined to the right 82pt (wood wall + live sky inside arch window + lamp)
                     HStack(spacing: 0) {
-                        Spacer()
+                        Spacer(minLength: 0)
                         ZStack(alignment: .bottomLeading) {
                             if let wallImg = UIImage(named: "scene_wall_wood") {
                                 Image(uiImage: wallImg)
                                     .resizable()
                                     .scaledToFill()
-                                    .frame(width: w * 0.30, height: h)
-                                    .brightness(colorScheme == .dark ? -0.26 : 0)
+                                    .frame(width: 80, height: h)
+                                    .brightness(colorScheme == .dark ? -0.24 : 0)
                                     .colorMultiply(colorScheme == .dark ? Color(red: 0.72, green: 0.62, blue: 0.52) : .white)
                                     .clipped()
                                     .mask(
                                         LinearGradient(
-                                            colors: [Color.clear, Color.black, Color.black],
+                                            stops: [
+                                                .init(color: .clear, location: 0.0),
+                                                .init(color: .black.opacity(0.68), location: 0.36),
+                                                .init(color: .black, location: 0.68)
+                                            ],
                                             startPoint: .leading,
                                             endPoint: .trailing
                                         )
                                     )
                             }
 
-                            // Miniature warm lit arched window
                             ZStack {
+                                CottageWindowSkyView(
+                                    atmosphere: atmosphere,
+                                    animated: ambientMotionAllowed
+                                )
+                                .clipShape(CottageArchWindowPaneShape())
+
                                 CottageArchWindowPaneShape()
                                     .fill(
                                         RadialGradient(
-                                            colors: [Palette.cottageGlow, Palette.butterSoft, Palette.woodWarm],
-                                            center: .center,
-                                            startRadius: 4,
-                                            endRadius: 30
+                                            colors: [Palette.cottageGlow.opacity(0.28), Color.clear],
+                                            center: .bottom,
+                                            startRadius: 2,
+                                            endRadius: 26
                                         )
                                     )
+
                                 if let winImg = UIImage(named: "scene_window_arch") {
                                     Image(uiImage: winImg)
                                         .resizable()
                                         .scaledToFit()
                                 }
                             }
-                            .frame(width: 38, height: 48)
-                            .offset(x: w * 0.13, y: -11)
+                            .frame(width: 35, height: 45)
+                            .offset(x: 35, y: -20)
 
-                            // Miniature glowing mushroom lamp
                             ZStack {
                                 Circle()
                                     .fill(
                                         RadialGradient(
-                                            colors: [Palette.cottageGlow.opacity(0.95), Color.clear],
+                                            colors: [Palette.cottageGlow.opacity(colorScheme == .dark ? 0.55 : 0.85), Color.clear],
                                             center: .center,
                                             startRadius: 2,
-                                            endRadius: 22
+                                            endRadius: 20
                                         )
                                     )
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 36, height: 36)
                                 if let lampImg = UIImage(named: "scene_lamp_mushroom") {
                                     Image(uiImage: lampImg)
                                         .resizable()
                                         .scaledToFit()
-                                        .frame(width: 23, height: 36)
+                                        .frame(width: 22, height: 34)
                                 }
                             }
-                            .offset(x: 10, y: 2)
+                            .offset(x: 9, y: -3)
                         }
-                        .frame(width: w * 0.30, height: h)
+                        .frame(width: 82, height: h)
                     }
 
-                    // 4. Live skeletal Pip peeking from the bottom-left corner (reacts to live fullness tier!)
+                    // 4. Live skeletal Pip centered harmoniously on the left
                     PenguinRigView(
                         state: pipAnim,
                         outfitSlots: app.penguin.state.outfit,
                         stage: progress.stage,
-                        size: 72,
+                        size: 76,
                         isInteractive: false,
                         animated: true,
                         showGroundShadow: false
                     )
-                    .offset(x: 4, y: 12)
+                    .offset(x: 6, y: 5)
 
-                    // 5. Crisp single-line status headline + live Fullness/Bond capsule & quick Feed CTA
-                    VStack(alignment: .leading, spacing: 5) {
+                    // 5. Breathable, high-contrast status headline + concise single-metric status row
+                    VStack(alignment: .leading, spacing: 7) {
                         Text(headlineText)
-                            .font(PeelTypography.body(size: 13, weight: .bold))
+                            .font(PeelTypography.body(size: 16, weight: .bold))
+                            .tracking(0.25)
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.74)
+                            .minimumScaleFactor(0.84)
 
-                        HStack(spacing: 6) {
-                            HStack(spacing: 4) {
-                                if tier == .energized {
+                        HStack(alignment: .center, spacing: 8) {
+                            HStack(alignment: .center, spacing: 5.5) {
+                                if tier == .energized && !progress.isCloseToLevelUp {
                                     Text("✨")
-                                        .font(.system(size: 9.5))
+                                        .font(.system(size: 11))
                                 } else {
                                     Circle()
-                                        .fill(PenguinFullnessTierStyle.dotTint(for: tier))
-                                        .frame(width: 6, height: 6)
+                                        .fill(statusDotTint)
+                                        .frame(width: 6.5, height: 6.5)
                                 }
-                                Text("\(app.text("penguin.hunger.short")) \(hunger)% · \(bondSummary)")
-                                    .font(PeelTypography.body(size: 11, weight: .semibold))
-                                    .foregroundStyle(Palette.inkSecondary)
+                                Text(statusLineText)
+                                    .font(PeelTypography.fishDigits(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.ink.opacity(colorScheme == .dark ? 0.82 : 0.76))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                    .minimumScaleFactor(0.85)
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Palette.paperCream.opacity(0.94), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 0.8))
 
                             if shouldOpenFeed {
                                 Text(app.text("home.peek.feedCTA"))
-                                    .font(PeelTypography.body(size: 11, weight: .bold))
+                                    .font(PeelTypography.body(size: 11.5, weight: .bold))
                                     .foregroundStyle(tier == .hungry ? Palette.stickerWhite : Palette.ink)
                                     .lineLimit(1)
                                     .fixedSize()
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
+                                    .padding(.horizontal, 9.5)
+                                    .padding(.vertical, 3.5)
                                     .background(
                                         tier == .hungry
                                             ? Palette.coral
@@ -571,32 +664,36 @@ struct JournalHomeView: View {
                                     )
                                     .overlay(
                                         Capsule().strokeBorder(
-                                            tier == .hungry ? Color.clear : Palette.stitchLine.opacity(0.6),
-                                            lineWidth: 0.8
+                                            tier == .hungry
+                                                ? Color.clear
+                                                : (progress.isCloseToLevelUp ? Palette.lavender.opacity(0.58) : Palette.fish.opacity(0.55)),
+                                            lineWidth: 0.9
                                         )
                                     )
                             }
                         }
                     }
-                    .padding(.leading, 76)
-                    .padding(.trailing, 74)
+                    .padding(.leading, 84)
+                    .padding(.trailing, 82)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             }
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? 92 : 76)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 104 : 88)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(
-                        tier == .hungry ? Palette.coral.opacity(0.65) : Palette.stitchLine.opacity(0.55),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 21, style: .continuous)
+                    .inset(by: 1)
+                    .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.06 : 0.74), lineWidth: 0.9)
             )
-            .shadow(color: Palette.shadow.opacity(0.11), radius: 6, y: 2.5)
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(outerBorderTint, lineWidth: 1.15)
+            )
+            .shadow(color: Palette.shadow.opacity(colorScheme == .dark ? 0.22 : 0.10), radius: 7, y: 2.5)
         }
         .buttonStyle(StickerPressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(headlineText), \(app.text("penguin.hunger.label")) \(hunger)%, \(bondSummary)")
+        .accessibilityLabel("\(headlineText), \(statusLineText)")
     }
 
     // MARK: - Tactile Deckled Weekly Stamp & Daily Inspiration Card
@@ -722,7 +819,7 @@ struct JournalHomeView: View {
         }
         .overlay(alignment: .topTrailing) {
             WashiTapeStrip(style: .sageGrid, width: 82, height: 20, rotationDegrees: 34)
-                .offset(x: 12, y: 1)
+                .offset(x: 10, y: 8)
                 .allowsHitTesting(false)
         }
     }
@@ -735,6 +832,7 @@ struct JournalHomeView: View {
             uniquingKeysWith: { a, b in a.updatedAt >= b.updatedAt ? a : b }
         )
         let allByDay = Dictionary(grouping: journal, by: \.entryDateKey)
+        let dropsByDay = Dictionary(grouping: standaloneJarRecords, by: \.dayKey)
         let dates = (0...6).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: Date()) }
         let tilts: [Double] = [-3.0, 2.5, -2.2, 3.0, -2.5, 2.0, 0.0]
 
@@ -743,16 +841,32 @@ struct JournalHomeView: View {
                 let key = DateKeys.day(date, timeZone: .current)
                 let stampedEntry = recordedByDay[key]
                 let dayEntries = allByDay[key] ?? []
+                let dayDrops = dropsByDay[key] ?? []
+                let latestDrop = dayDrops.max { $0.createdAt < $1.createdAt }
+                let resolvedMoodID: String? = {
+                    switch (stampedEntry, latestDrop) {
+                    case let (entry?, drop?):
+                        return drop.createdAt > entry.updatedAt ? drop.stickerId : entry.moodStickerId
+                    case let (entry?, nil):
+                        return entry.moodStickerId
+                    case let (nil, drop?):
+                        return drop.stickerId
+                    case (nil, nil):
+                        return nil
+                    }
+                }()
                 let dayCount = dayEntries.count
                 let isToday = key == today
                 let tilt = tilts[index % tilts.count]
 
                 Button {
                     PeelHaptics.selection(quietMode: quietMode)
-                    if dayCount >= 2 {
+                    if dayCount >= 2 || (!dayDrops.isEmpty && dayCount >= 1) {
                         selectedStampDay = StampDaySelection(dateKey: key)
                     } else if let single = dayEntries.first {
                         open(single.id)
+                    } else if !dayDrops.isEmpty {
+                        selectedStampDay = StampDaySelection(dateKey: key)
                     } else if isToday {
                         compose(selectedFolder, nil)
                     } else {
@@ -773,11 +887,11 @@ struct JournalHomeView: View {
                             }
 
                         ZStack {
-                            if let stampedEntry {
+                            if let resolvedMoodID {
                                 StickerArtwork(
-                                    name: stampedEntry.moodStickerId,
+                                    name: resolvedMoodID,
                                     label: "",
-                                    tint: Color(MoodCatalog.colorName(for: stampedEntry.moodStickerId))
+                                    tint: Color(MoodCatalog.colorName(for: resolvedMoodID))
                                 )
                                 .frame(width: 34, height: 34)
                                 .rotationEffect(.degrees(tilt))
@@ -834,7 +948,7 @@ struct JournalHomeView: View {
                 .accessibilityValue(
                     dayCount >= 2
                         ? app.format("home.dayEntriesCount", dayCount)
-                        : app.text(stampedEntry != nil ? "home.dayRecorded" : "home.dayEmpty")
+                        : app.text(resolvedMoodID != nil ? "home.dayRecorded" : "home.dayEmpty")
                 )
             }
         }
@@ -1786,6 +1900,7 @@ struct JournalHomeView: View {
 
     private func stampDaySheet(_ selection: StampDaySelection) -> some View {
         let dayEntries = journal.filter { $0.entryDateKey == selection.dateKey }
+        let dayDrops = standaloneJarRecords.filter { $0.dayKey == selection.dateKey }
         let isTodaySheet = selection.dateKey == today
 
         return ZStack {
@@ -1801,13 +1916,15 @@ struct JournalHomeView: View {
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
 
-                    Text(app.format("home.dayEntriesCount", dayEntries.count))
-                        .font(PeelTypography.body(size: 12, weight: .bold))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(Palette.paperCream, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+                    if !dayEntries.isEmpty {
+                        Text(app.format("home.dayEntriesCount", dayEntries.count))
+                            .font(PeelTypography.body(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Palette.paperCream, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
+                    }
 
                     Spacer(minLength: 8)
 
@@ -1821,7 +1938,7 @@ struct JournalHomeView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 11, weight: .bold))
-                                Text(app.text("home.promptWriteAnother"))
+                                Text(app.text(dayEntries.isEmpty ? "home.promptWrite" : "home.promptWriteAnother"))
                                     .font(PeelTypography.body(size: 12.5, weight: .bold))
                             }
                             .foregroundStyle(Palette.ink)
@@ -1837,7 +1954,54 @@ struct JournalHomeView: View {
                 .padding(.top, 24)
 
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if !dayDrops.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(app.text("cal.daySheet.moodDrops"))
+                                        .font(PeelTypography.cardTitle)
+                                        .foregroundStyle(Palette.inkSecondary)
+                                    Spacer()
+                                    Button(app.text("journal.checkin.viewJar")) {
+                                        deferredStampSheetAction = {
+                                            app.deepLinkSheet = "moodjar"
+                                            showCalendar()
+                                        }
+                                        selectedStampDay = nil
+                                    }
+                                    .font(PeelTypography.body(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.lavender)
+                                }
+
+                                FlowLayout(spacing: 8) {
+                                    ForEach(dayDrops) { drop in
+                                        HStack(spacing: 6) {
+                                            StickerArtwork(
+                                                name: drop.stickerId,
+                                                label: "",
+                                                tint: Color(MoodCatalog.colorName(for: drop.stickerId))
+                                            )
+                                            .frame(width: 28, height: 28)
+
+                                            Text(app.text(MoodCatalog.labelKey(for: drop.stickerId)))
+                                                .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                                .foregroundStyle(Palette.ink)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.leading, 9)
+                                        .padding(.trailing, 12)
+                                        .padding(.vertical, 6)
+                                        .background(Palette.paperCream, in: Capsule())
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 1)
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(.bottom, dayEntries.isEmpty ? 0 : 4)
+                        }
+
                         ForEach(dayEntries) { entry in
                             polaroidEntryCard(entry) {
                                 let targetID = entry.id

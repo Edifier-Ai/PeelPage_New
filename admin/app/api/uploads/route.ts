@@ -1,5 +1,5 @@
 import { verifyAdminRequest } from "@/lib/auth";
-import { readUpload, saveUpload } from "@/lib/backend";
+import { detectImageFormat, readUpload, saveUpload } from "@/lib/backend";
 import { AdminError } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -16,11 +16,12 @@ export async function GET(request: Request) {
   if (!bytes) {
     return new Response("missing", { status: 404 });
   }
-  const lower = name.toLowerCase();
-  const contentType = lower.endsWith(".webp") ? "image/webp" : "image/png";
+  const detected = detectImageFormat(bytes);
+  const contentType = detected?.mime ?? "application/octet-stream";
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": contentType,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=3600",
     },
   });

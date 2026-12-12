@@ -15,7 +15,7 @@ textarea {
   font: inherit;
 }
 
-input:not([type="checkbox"]):not([type="file"]),
+input:not([type="checkbox"]):not([type="file"]):not([type="hidden"]),
 select,
 textarea {
   width: 100%;
@@ -26,13 +26,18 @@ textarea {
   padding: 0 12px;
 }
 
+textarea {
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
 input[type="file"] {
   display: block;
   max-width: 100%;
   margin-top: 4px;
 }
 
-button[type="submit"] {
+button[type="submit"]:not(.btn-danger):not(.btn-plain) {
   flex-shrink: 0;
   min-height: 44px;
   border: 0;
@@ -42,6 +47,26 @@ button[type="submit"] {
   padding: 0 16px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+button[type="submit"].btn-danger {
+  flex-shrink: 0;
+  min-height: 36px;
+  border: 1px solid #c95240;
+  border-radius: 999px;
+  background: #d95c4b;
+  color: #fffdf9;
+  padding: 0 14px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button[type="submit"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @media (min-width: 640px) {

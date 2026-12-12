@@ -210,6 +210,7 @@ public enum PenguinCare {
     public static let hungryThreshold = 35
     public static let peckishThreshold = 60
     public static let energizedThreshold = 85
+    public static let initialAdoptHunger = 95
     public static let maxDailyPetAffection = 3
     public static let basePetAffectionXP = 5
     public static let energizedPetAffectionXP = 8
@@ -255,13 +256,20 @@ public enum PenguinCare {
 
     public static func effectiveMood(state: PenguinState, now: Date = Date()) -> PenguinMood {
         let hunger = decayedHunger(current: state.hunger, lastUpdated: state.hungerUpdatedAt, now: now)
-        if hunger < hungryThreshold {
+        let parsed = PenguinMood(rawValue: state.mood)
+        switch fullnessTier(for: hunger) {
+        case .hungry:
             return .hungry
+        case .peckish:
+            return parsed == .sleepy ? .sleepy : .calm
+        case .cozy:
+            return parsed == .sleepy ? .sleepy : .cozy
+        case .energized:
+            if let parsed, parsed != .hungry {
+                return parsed
+            }
+            return .happy
         }
-        if let parsed = PenguinMood(rawValue: state.mood), parsed != .hungry {
-            return parsed
-        }
-        return .calm
     }
 
     public static func daysSinceLastOpen(lastOpenedAt: Date?, now: Date = Date()) -> Int {

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_penguin_status_title">Penguin Companion</string>
+    <string name="widget_penguin_status_desc">Check on your penguin, pet them, or jump straight into today\'s page.</string>
+    <string name="widget_week_mood_title">Week Mood Strip</string>
+    <string name="widget_week_mood_desc">See your last 7 days of moods and current streak at a glance.</string>
+    <string name="widget_memory_line_title">Memory Line</string>
+    <string name="widget_memory_line_desc">A gentle prompt or memory from your PeelPage notebook.</string>
+</resources>

@@ -82,7 +82,13 @@ enum FreeTextInkToken: String, CaseIterable, Identifiable {
         case .lavender:
             return UIColor(named: "accentLavender") ?? UIColor(red: 0.48, green: 0.41, blue: 0.67, alpha: 1.0)
         case .sage:
-            return UIColor(named: "waxSage") ?? UIColor(red: 0.36, green: 0.52, blue: 0.40, alpha: 1.0)
+            return UIColor { traits in
+                if traits.userInterfaceStyle == .dark {
+                    return UIColor(named: "waxSage")?.resolvedColor(with: traits)
+                        ?? UIColor(red: 0.745, green: 0.886, blue: 0.753, alpha: 1.0)
+                }
+                return UIColor(red: 0.212, green: 0.396, blue: 0.243, alpha: 1.0)
+            }
         case .coral:
             return UIColor(named: "accentCoralSoft") ?? UIColor(red: 0.78, green: 0.36, blue: 0.31, alpha: 1.0)
         case .polar:
@@ -96,7 +102,7 @@ enum FreeTextInkToken: String, CaseIterable, Identifiable {
         switch self {
         case .ink: return Palette.ink
         case .lavender: return Palette.lavender
-        case .sage: return Palette.waxSage
+        case .sage: return Color(uiColor: Self.sage.uiColor)
         case .coral: return Palette.coral
         case .polar: return Palette.polar
         case .wood: return Palette.woodDark
@@ -280,6 +286,23 @@ final class ComposerBridge: ObservableObject {
     }
     func syncActiveFreeTextIfNeeded() { view?.syncActiveFreeTextCaption() }
     func setPlacingTextMode(_ active: Bool) { view?.setPlacingTextMode(active) }
+    var canUndoBodyText: Bool {
+        guard let view, view.textView.isFirstResponder else { return false }
+        return view.textView.undoManager?.canUndo == true
+    }
+
+    @discardableResult
+    func undoBodyText() -> Bool {
+        guard let view, view.textView.isFirstResponder,
+              let manager = view.textView.undoManager,
+              manager.canUndo else {
+            return false
+        }
+        manager.undo()
+        view.didPerformProgrammaticTextUndo()
+        return true
+    }
+
     func updateTextBox(id: String, recordUndo: Bool = true, mutate: (inout CanvasItem) -> Void) {
         view?.updateFreeTextItem(id: id, recordUndo: recordUndo, mutate: mutate)
     }
@@ -1298,10 +1321,18 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             }
             if editingTextBoxID != nil {
                 endEditingFreeText()
-                return false
             }
         }
         return true
+    }
+
+    func didPerformProgrammaticTextUndo() {
+        refreshChecklistStyling()
+        updatePlaceholderVisibility()
+        updateScrollableMetrics()
+        notifyFormattingState()
+        rasterizeIfNeeded()
+        onChange?()
     }
 
     func textViewDidChange(_ textView: UITextView) {
@@ -1429,7 +1460,8 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         let canSafelyRasterize = typing && selectedPieceID == nil && editingTextBoxID == nil && host.bounds.height <= 1500
         host.layer.shouldRasterize = canSafelyRasterize
         if canSafelyRasterize {
-            host.layer.rasterizationScale = UIScreen.main.scale
+            let resolvedScale = window?.windowScene?.screen.scale ?? traitCollection.displayScale
+            host.layer.rasterizationScale = resolvedScale > 0 ? resolvedScale : 3.0
         }
     }
 
@@ -1870,12 +1902,25 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
         let pageW = currentPageWidth
         guard let view = gesture.view, pageW > 0, var item = item(for: view) else { return }
         if gesture.state == .began {
+            if editingTextBoxID != nil {
+                endEditingFreeText(removeIfEmpty: false, clearSelection: false)
+            }
+            if textView.isFirstResponder {
+                textView.resignFirstResponder()
+            }
+            let selectionChanged = selectedPieceID != item.id
             selectedPieceID = item.id
+            if selectionChanged {
+                onSelectionChanged?(item.id)
+            }
             onBeforeCanvasMutation?()
+            host.bringSubviewToFront(view)
+            host.bringSubviewToFront(selectionGizmo)
             applyLiftedShadow(to: view)
         }
-        gestureActive = true
-        let next = view.bounds.width * gesture.scale
+        gestureActive = gesture.state != .ended && gesture.state != .cancelled
+        let currentWidth = CGFloat(item.widthRatio) * pageW
+        let next = (currentWidth > 1 ? currentWidth : view.bounds.width) * gesture.scale
         let minRatio: Double = FreeTextMetrics.isTextItem(item) ? 0.16 : 0.12
         let maxRatio: Double = FreeTextMetrics.isTextItem(item) ? 0.92 : 0.84
         let ratio = min(maxRatio, max(minRatio, Double(next / pageW)))
@@ -1887,10 +1932,15 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
             setPieceLifted(false, view: view, item: item)
             onChange?()
         } else {
+            update(item)
             let newW = CGFloat(ratio) * pageW
             let newH = pieceHeight(for: item, width: newW)
-            view.bounds.size = CGSize(width: newW, height: newH)
-            update(item)
+            let rad = CGFloat(item.rotationDeg * .pi / 180)
+            view.transform = .identity
+            view.bounds = CGRect(x: 0, y: 0, width: newW, height: newH)
+            decorate(view, item: item)
+            view.transform = CGAffineTransform(rotationAngle: rad)
+            applyLiftedShadow(to: view)
             syncSelectionGizmo()
         }
     }
@@ -1898,11 +1948,23 @@ final class ComposerView: UIView, UITextViewDelegate, UIGestureRecognizerDelegat
     @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {
         guard let view = gesture.view, var item = item(for: view) else { return }
         if gesture.state == .began {
+            if editingTextBoxID != nil {
+                endEditingFreeText(removeIfEmpty: false, clearSelection: false)
+            }
+            if textView.isFirstResponder {
+                textView.resignFirstResponder()
+            }
+            let selectionChanged = selectedPieceID != item.id
             selectedPieceID = item.id
+            if selectionChanged {
+                onSelectionChanged?(item.id)
+            }
             onBeforeCanvasMutation?()
+            host.bringSubviewToFront(view)
+            host.bringSubviewToFront(selectionGizmo)
             applyLiftedShadow(to: view)
         }
-        gestureActive = true
+        gestureActive = gesture.state != .ended && gesture.state != .cancelled
         var degrees = item.rotationDeg + Double(gesture.rotation) * 180 / .pi
         if abs(degrees) < 2.5 {
             if abs(item.rotationDeg) >= 2.5 {

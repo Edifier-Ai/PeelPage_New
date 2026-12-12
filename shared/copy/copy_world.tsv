@@ -1,0 +1,87 @@
+key	en	ja	ko	de	fr	es	zh
+world.cottage.decorate	Decorate	模様替え	꾸미기	Einrichten	Décorer	Decorar	装修小屋
+world.cottage.map	Antarctica Map	南極マップ	남극 지도	Antarktis-Karte	Carte Antarctique	Mapa Antártida	南极地图
+world.cottage.event	Festival	イベント	축제	Festival	Festival	Festival	极光节活动
+world.cottage.mailbox	Mailbox	郵便受け	우체통	Briefkasten	Boîte aux lettres	Buzón	小屋信箱
+world.cottage.weather.clear	Crisp Polar Sky	澄んだ空	맑은 하늘	Klarer Himmel	Ciel polaire clair	Cielo polar despejado	晴朗极地天
+world.cottage.weather.sunbeams	Warm Sunbeams	あたたかな日差し	따스한 햇살	Warme Sonnenstrahlen	Rayons de soleil	Rayos de sol	暖阳微光
+world.cottage.weather.snow	Gentle Snowfall	やさしい雪	포근한 눈	Sanfter Schneefall	Neige douce	Nieve suave	窗外飘雪
+world.cottage.weather.aurora	Aurora Glow	オーロラの光	오로라 빛	Polarlicht-Glanz	Lueur d'aurore	Brillo de aurora	极光微亮
+world.cottage.weather.sparkles	Starlight Sparkles	星屑のきらめき	별빛 반짝임	Sternenfunkeln	Étoiles scintillantes	Destellos estelares	星光闪烁
+world.cottage.phase.dawn	Dawn	夜明け	새벽	Morgengrauen	Aube	Amanecer	清晨
+world.cottage.phase.morning	Morning	朝	아침	Morgen	Matin	Mañana	上午
+world.cottage.phase.afternoon	Afternoon	午後	오후	Nachmittag	Après-midi	Tarde	午后
+world.cottage.phase.evening	Evening	夕方	저녁	Abend	Soir	Atardecer	黄昏
+world.cottage.phase.night	Night	夜	밤	Nacht	Nuit	Noche	深夜
+world.decor.title	Cottage Decor	小屋の模様替え	오두막 꾸미기	Hütten-Deko	Décor du chalet	Decoración	企鹅小屋装修
+world.decor.sets	Theme Sets	テーマセット	테마 세트	Themen-Sets	Ensembles	Sets temáticos	主题套装
+world.decor.items	Furniture & Walls	家具・壁紙	가구 및 벽지	Möbel & Wände	Meubles & murs	Muebles y paredes	单品家具与墙面
+world.decor.applySet	Apply Set	セット適用	세트 적용	Set anwenden	Appliquer	Aplicar set	一键换装套装
+world.decor.equipped	Equipped	配置中	장착됨	Ausgerüstet	Équipé	Equipado	已摆放
+world.decor.equip	Place	配置する	배치하기	Platzieren	Placer	Colocar	摆放
+world.decor.remove	Remove	はずす	해제	Entfernen	Retirer	Quitar	收起
+world.decor.buy	Buy (%d fish)	%d 小魚で購入	%d 물고기 구매	Für %d Fische kaufen	Acheter (%d poissons)	Comprar (%d peces)	%d 小鱼干购买
+world.decor.previewStageTitle	Live Cottage Preview	小屋ライブプレビュー	오두막 실시간 미리보기	Live-Hüttenvorschau	Aperçu du chalet	Vista previa en vivo	小屋实景试装台
+world.decor.previewBadge	Previewing	試着プレビュー中	미리보기 중	Vorschau aktiv	Aperçu en cours	Vista previa	预览中
+world.decor.currentBadge	Current Cottage	現在の小屋	현재 오두막	Aktuelle Hütte	Chalet actuel	Cabaña actual	当前实景
+world.decor.tryPreview	Preview	試着する	미리보기	Vorschau	Aperçu	Probar	预览
+world.decor.previewingBtn	Previewing	試着中	미리보기 중	Aktiv	En aperçu	Viendo	预览中
+world.decor.resetPreview	Reset	元に戻す	원래대로	Zurücksetzen	Réinitialiser	Restaurar	还原
+world.decor.previewHint	Tap Preview to try items	タップで家具を試着	미리보기로 바로 확인	Tippe zum Live-Testen	Touche Aperçu pour tester	Toca Probar para ver	点按预览实时试装小屋
+world.decor.previewSpeech	Ooh, this looks so cozy!	わあ、すごく素敵なお部屋だね！	와, 방이 정말 포근해졌어요!	Oh, wie gemütlich das aussieht!	Oh, comme c'est douillet !	¡Qué acogedor queda así!	哇，这样布置好温馨呀！
+world.decor.slot.wallpaper	Wallpaper	壁紙	벽지	Tapete	Papier peint	Papel tapiz	壁纸
+world.decor.slot.floor	Floor	床	바닥	Boden	Sol	Suelo	地板
+world.decor.slot.window	Window	窓	창문	Fenster	Fenêtre	Ventana	窗户
+world.decor.slot.rug	Rug	ラグ	러그	Teppich	Tapis	Alfombra	地毯
+world.decor.slot.desk	Desk	机	책상	Schreibtisch	Bureau	Escritorio	书桌
+world.decor.slot.lamp	Lamp	ランプ	조명	Lampe	Lampe	Lámpara	台灯
+world.decor.slot.plant	Plant	植物	화분	Pflanze	Plante	Planta	盆栽
+world.decor.slot.shelf	Shelf	棚	선반	Regal	Étagère	Estante	陈列架
+world.map.title	Antarctica Map	南極マップ	남극 지도	Antarktis-Karte	Carte de l'Antarctique	Mapa de la Antártida	南极探险地图
+world.map.progress	%d / 8 Landmarks	%d / 8 ランドマーク	%d / 8 랜드마크	%d / 8 Orte	%d / 8 lieux	%d / 8 lugares	已探索 %d/8 地标
+world.map.proHalf	Pro: 2x Faster Trips	Pro: 探検時間半分	Pro: 탐험 시간 절반	Pro: Halbe Dauer	Pro : Temps réduit de moitié	Pro: Mitad de tiempo	Pro 权益：探险耗时减半
+world.map.depart	Send on Adventure	探検に出発	탐험 보내기	Abenteuer starten	Partir à l'aventure	Iniciar aventura	出发探险
+world.map.activeTitle	On an Adventure!	探検中！	탐험 중!	Unterwegs!	En aventure !	¡De aventura!	正在探险途中
+world.map.ready	Returned with a Postcard!	絵葉書を持ち帰ったよ！	엽서를 가져왔어요!	Mit Postkarte zurück!	De retour avec une carte !	¡Volvió con una postal!	带着明信片回来啦！
+world.map.claim	Open Postcard & Claim	絵葉書を受け取る	엽서 및 보상 받기	Postkarte öffnen	Ouvrir la carte	Abrir postal	收下明信片与奖励
+world.map.useInJournal	Stick in Journal	日記に貼る	일기에 붙이기	Ins Tagebuch kleben	Coller au journal	Pegar en el diario	贴进今日手账
+world.map.visits	Visits: %d	訪問 %d 回	방문 %d회	Besuche: %d	Visites : %d	Visitas: %d	到访 %d 次
+world.landmark.glacier_post.title	Glacier Post Office	氷河郵便局	빙하 우체국	Gletscherpostamt	Poste du Glacier	Oficina Postal Glaciar	冰川邮局
+world.landmark.glacier_post.sub	Stamps letters with frost ink	氷のインクで消印を押す郵便局	얼음 잉크로 소인을 찍는 우체국	Stempelt Briefe mit Frosttinte	Tamponne les lettres à l'encre de givre	Sella cartas con tinta de escarcha	用冰晶墨水盖邮戳的小邮局
+world.landmark.aurora_station.title	Aurora Observatory	オーロラ観測所	오로라 관측소	Polarlicht-Warte	Observatoire Aurore	Observatorio Aurora	极光观测站
+world.landmark.aurora_station.sub	Glass dome under emerald skies	エメラルド色の空の下のドーム	에메랄드 하늘 아래 유리 돔	Glaskuppel unter dem Polarlicht	Dôme de verre sous les aurores	Cúpula bajo cielos esmeralda	极光正下方的玻璃观星穹顶
+world.landmark.cocoa_cabin.title	Hot Cocoa Cabin	ホットココア小屋	핫초코 오두막	Kakao-Hütte	Chalet Chocolat Chaud	Cabaña de Cacao	热可可木屋
+world.landmark.cocoa_cabin.sub	Steaming mugs & cinnamon toast	湯気の立つココアとシナモン	김이 모락모락 나는 핫초코	Dampfende Tassen & Zimt	Tasses fumantes et cannelle	Tazas humeantes y canela	飘着肉桂香气的雪地木屋
+world.landmark.whale_bay.title	Whale Bay	クジラ湾	고래 만	Walbucht	Baie des Baleines	Bahía de Ballenas	鲸鱼湾
+world.landmark.whale_bay.sub	Gentle songs across quiet ice	静かな氷に響く優しい歌声	고요한 얼음 바다의 노래	Sanfte Lieder übers Eis	Chants doux sur la glace	Cantos suaves sobre el hielo	冰湾里传来温柔的鲸歌
+world.landmark.iceberg_cafe.title	Iceberg Cafe	氷山カフェ	빙산 카페	Eisberg-Café	Café Iceberg	Café Iceberg	冰山咖啡馆
+world.landmark.iceberg_cafe.sub	Pour-over coffee on floating ice	流氷の上のハンドドリップ	유빙 위의 핸드드립 커피	Filterkaffee auf Treibeis	Café filtre sur la banquise	Café sobre hielo flotante	浮冰上的手冲咖啡小馆
+world.landmark.penguin_springs.title	Penguin Hot Springs	ペンギン温泉	펭귄 온천	Pinguin-Thermen	Sources des Pingouins	Aguas Termales	企鹅温泉
+world.landmark.penguin_springs.sub	Warm steam in polar air	澄んだ空気のあたたかい湯気	차가운 공기 속 따스한 온천	Warmer Dampf im Eis	Vapeur douce polaire	Vapor cálido polar	雪地里冒热气的温泉池
+world.landmark.shipwreck_museum.title	Shipwreck Museum	難破船博物館	난파선 박물관	Schiffswrack-Museum	Musée de l'Épave	Museo del Naufragio	沉船博物馆
+world.landmark.shipwreck_museum.sub	Brass compasses & sea maps	真鍮コンパスと古い海図	황동 나침반과 오래된 해도	Messingkompasse & Seekarten	Boussoles et vieilles cartes	Brújulas y mapas antiguos	黄铜罗盘与古海图小馆
+world.landmark.starlight_cape.title	Starlight Cape	星明かり岬	별빛 곶	Sternenlicht-Kap	Cap Étoilé	Cabo Estelar	星光海角
+world.landmark.starlight_cape.sub	Lighthouse at the edge of night	夜の果てに立つ灯台	밤의 끝에 서 있는 등대	Leuchtturm am Rand der Nacht	Phare au bout de la nuit	Faro al borde de la noche	南极夜空尽头的温暖灯塔
+world.event.title	Seasonal Festival	季節のイベント	시즌 축제	Saison-Festival	Festival Saisonnier	Festival de Temporada	季节限定活动
+world.event.daysLeft	%d days left	あと %d 日	%d일 남음	Noch %d Tage	%d jours restants	Quedan %d días	剩余 %d 天
+world.event.points	%d pts	%d pt	%d점	%d Pkt	%d pts	%d pts	%d 积分
+world.event.freeTrack	Free Track	無料トラック	무료 트랙	Gratis-Pfad	Voie gratuite	Vía gratis	免费奖励轨
+world.event.proTrack	Pro Track	Pro トラック	Pro 트랙	Pro-Pfad	Voie Pro	Vía Pro	Pro 专属轨
+world.event.claim	Claim	受け取る	받기	Einlösen	Réclamer	Reclamar	领取
+world.event.claimed	Claimed	受取済	수령 완료	Eingelöst	Réclamé	Reclamado	已领取
+world.event.hint	Journal daily for points	日記を書いてポイント獲得	일기 쓰고 포인트 모으기	Täglich schreiben für Punkte	Écris pour des points	Escribe para ganar puntos	写手账攒活动积分
+world.mailbox.title	Cottage Mailbox	小屋の郵便受け	오두막 우체통	Hütten-Briefkasten	Boîte aux lettres	Buzón de la cabaña	小屋信箱
+world.mailbox.empty	No new letters right now.	新しいお手紙はありません。	새 편지가 없습니다.	Keine neuen Briefe.	Aucune nouvelle lettre.	No hay cartas nuevas.	信箱暂时空空的。
+world.mailbox.markRead	Mark Read	既読にする	읽음 표시	Als gelesen	Marquer lu	Marcar leído	标为已读
+world.mailbox.claimGift	Claim +%d fish	+%d 小魚を受け取る	+%d 물고기 받기	+%d Fische erhalten	Réclamer +%d poissons	Reclamar +%d peces	收下 +%d 小鱼干
+world.mailbox.welcomeTitle	Welcome to Your Polar Cottage	極地の小さなコテージへようこそ	북극 오두막에 오신 걸 환영해요	Willkommen in deiner Polarhütte	Bienvenue dans ton chalet polaire	Bienvenido a tu cabaña polar	欢迎来到你的极地木屋
+world.mailbox.welcomeBody	Your penguin fluffed the sage rug, lit the mushroom lamp, and tucked a little pouch of dried fish inside this envelope for your first week!	ラグをふかふかにして、きのこランプを灯しておいたよ。最初の1週間のおやつに小魚をどうぞ！	세이지 러그를 폭신하게 정리하고 버섯 램프를 켜 두었어요. 환영 선물로 말린 물고기를 동봉했답니다!	Der Teppich ist aufgeschüttelt und die Pilzlampe leuchtet. Hier sind ein paar Fische zur Begrüßung!	Le tapis est prêt et la lampe champignon brille doucement. Voici quelques poissons de bienvenue !	La alfombra está lista y la lámpara brilla suave. ¡Aquí tienes unos peces de bienvenida!	小企鹅已经把鼠尾草地毯拍得松松软软，点亮了角落的蘑菇小灯，还在信封里塞了一小包欢迎小鱼干送给你！
+world.mailbox.festivalTitle	Aurora Lanterns Are Glowing	オーロラランタン祭りが開催中	오로라 등불 축제가 열렸어요	Die Polarlicht-Laternen leuchten	Les lanternes d'aurore brillent	Los faroles de aurora brillan	极光纸灯节正在闪耀
+world.mailbox.festivalBody	For the next 14 evenings, every journal page you write earns Aurora Festival points toward limited-edition lanterns and dried fish!	これからの14日間、日記を書くたびにイベントポイントが貯まって限定ランタンや小魚がもらえるよ！	앞으로 14일 동안 일기를 쓸 때마다 축제 포인트가 쌓여 특별 등불과 물고기를 받을 수 있어요!	Jeder Tagebucheintrag bringt Festival-Punkte für Laternen und Fische!	Chaque page écrite rapporte des points du festival pour débloquer des lanternes !	¡Cada página escrita suma puntos del festival para ganar faroles y peces!	接下来的 14 个夜晚，每写下一篇手账都会点亮极光节积分，解锁限定星光提灯与小鱼干奖励！
+world.mailbox.postcardTipTitle	Postcards from Antarctica	南極からの絵葉書コレクション	남극에서 온 우표 엽서	Postkarten aus der Antarktis	Cartes postales d'Antarctique	Postales desde la Antártida	来自南极远方的邮票明信片
+world.mailbox.postcardTipBody	Tap the World Map charm in the cottage anytime to send your penguin to Glacier Post Office or Penguin Hot Springs for illustrated stamp postcards.	小屋の「マップ」チャームから氷河郵便局やペンギン温泉へ探検に出すと、手描きの切手風絵葉書を持ち帰るよ。	오두막의 지도 버튼을 눌러 빙하 우체국이나 펭귄 온천으로 탐험을 보내면 손그림 우표 엽서를 가져와요.	Schicke deinen Pinguin über die Weltkarte auf Reisen und sammle illustrierte Postkarten.	Envoie ton pingouin explorer la carte pour collectionner des cartes postales illustrées.	Envía a tu pingüino de aventura en el mapa para coleccionar postales ilustradas.	随时点击小屋底部的「地图」吊坠，派小企鹅前往冰川邮局或企鹅温泉，就能带回手绘邮票明信片贴进手账里！
+world.event.tier	Tier %d	ステップ %d	단계 %d	Stufe %d	Palier %d	Nivel %d	第 %d 阶
+world.event.fishReward	+%d Dried Fish	+%d 小魚	+%d 물고기	+%d Fisch	+%d poissons	+%d peces	+%d 小鱼干
+world.event.empty	No Active Festival Right Now	現在開催中のイベントはありません	현재 진행 중인 축제가 없어요	Derzeit kein Festival aktiv	Aucun festival en cours	No hay festivales activos ahora	暂无进行中的季节活动
+world.decor.slot.keepsake	Keepsakes	記念品	기념품	Andenken	Souvenirs	Recuerdos	纪念摆件
+world.decor.keepsakeEmpty	Win keepsakes in Mystery Gacha	ガチャで記念品を集めよう	가챠에서 기념품을 뽑아보세요	Ziehe Andenken im Gacha	Gagne des souvenirs au Gacha	Gana recuerdos en el Gacha	去神秘扭蛋抽取纪念摆件

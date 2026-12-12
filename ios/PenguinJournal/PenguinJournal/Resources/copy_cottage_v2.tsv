@@ -28,7 +28,7 @@ cottage.speech.petted	Hehe, that tickles! Warm flippers ♡	えへへ、くす�
 cottage.speech.dropped	Waddle landing! Soft sage rug!	ふわふわラグに無事ちゃくち！	폭신한 러그에 사뿐히 착지!	Sanfte Landung auf dem Teppich!	Atterrissage tout doux sur le tapis !	¡Aterrizaje suave en la alfombra!	稳稳降落在软绵绵地毯上！
 cottage.speech.lampToggle	Cozy honey glow by the window	窓辺にやさしいはちみつ色の灯り	창가에 은은한 꿀빛 조명이에요	Gemütliches Honiglicht am Fenster	Douce lueur dorée près de la fenêtre	Brillo cálido junto a la ventana	窗边亮起温柔的蜂蜜暖光
 cottage.speech.adventure	Packing postcards from Antarctica!	南極から絵葉書を届けるね！	남극에서 엽서를 보내줄게요!	Postkarten aus der Antarktis!	Des cartes postales d'Antarctique !	¡Postales desde la Antártida!	正在南极给你挑好看的明信片！
-cottage.feed.tapToToss	Tap a treat for %@	おやつをタップして%@へ	간식을 눌러 %@에게 주기	Tippe einen Snack für %@	Touche un goûter pour %@	Toca un premio para %@	点零食投喂 %@
+cottage.feed.tapToToss	Tap a treat for %@	おやつを選んで%@へ	간식을 눌러 %@에게 주기	Tippe einen Snack für %@	Touche un goûter pour %@	Toca un premio para %@	轻点零食投喂%@
 home.greeting.morning	Good morning	おはよう	좋은 아침이에요	Guten Morgen	Bonjour	Buenos días	早上好
 home.greeting.afternoon	Good afternoon	こんにちは	좋은 오후예요	Guten Tag	Bon après-midi	Buenas tardes	下午好
 home.greeting.evening	Good evening	こんばんは	좋은 저녁이에요	Guten Abend	Bonsoir	Buenas noches	晚上好
@@ -48,20 +48,21 @@ cottage.wardrobe.previewBadge	Previewing	試着プレビュー中	시착 미리�
 cottage.wardrobe.currentBadge	Current Outfit	現在のコーデ	현재 착용 중	Aktuelles Outfit	Tenue actuelle	Atuendo actual	当前穿搭
 cottage.wardrobe.tryOn	Try On	試着する	입어보기	Anprobieren	Essayer	Probar	试穿
 cottage.wardrobe.tryingOn	Trying On	試着中	시착 중	Anprobiert	En essai	Puesto	试穿中
-cottage.wardrobe.previewHint	Tap an outfit to try on	タップして試着しよう	의상을 눌러 입혀보세요	Tippen zum Anprobieren	Touche pour essayer	Toca para probar	点按服饰即可试穿
+cottage.wardrobe.previewHint	Tap an outfit to try	タップして試着しよう	의상을 눌러 입혀보세요	Tippen zum Anprobieren	Touche pour essayer	Toca para probar	点按服饰即可试穿
 cottage.wardrobe.previewSpeech	How does this look on me? ✨	えへへ、似合ってるかな？ ✨	헤헤, 잘 어울리나요? ✨	Steht mir das gut? ✨	Ça me va bien ? ✨	¿Qué tal me queda? ✨	嘿嘿，这身好看吗？✨
 cottage.balanceLabel	Dried Fish Pouch	小魚ポケット	보유 생선	Fischbeutel	Bourse de poissons	Bolsa de peces	小鱼干袋
 cottage.feed.drawerTitle	Feed %@	%@にごはん	%@ 밥 주기	%@ füttern	Nourrir %@	Alimentar a %@	投喂%@
 cottage.speech.peckish	Shall we share a little treat soon?	そろそろ一緒におやつにしない？	이제 같이 간식 하나 먹을까요?	Teilen wir bald einen kleinen Snack?	On partage un petit goûter bientôt ?	¿Compartimos pronto un bocadito?	写完手账要不要一起吃点心？
 cottage.speech.peckishPetted	So cozy~ a little snack would make it perfect!	ぽかぽかだね〜おやつもあったら最高！	포근해요~ 간식까지 있으면 완벽할 텐데!	So kuschelig~ ein Snack wäre jetzt perfekt!	Si doux~ avec un goûter ce serait parfait !	¡Qué rico mimo! Con un snack sería perfecto.	好舒服呀～要是再来口点心就更棒啦
-cottage.speech.energized	Full and energized! Ready to journal with you ✨	おなかいっぱいで元気満タン！一緒に書こう ✨	배부르고 활력 만땅! 오늘 일기도 힘내요 ✨	Satt und voller Energie! Bereit fürs Tagebuch ✨	Bien rassasié ! Prêt à écrire avec toi ✨	¡Lleno de energía para tu diario de hoy! ✨	吃得饱饱的！今天陪你写手账超有干劲 ✨
+cottage.speech.energized	Full and energized! Ready to journal with you ✨	おなかいっぱいで元気満タン！一緒に書こう ✨	배부르고 활력 만땅! 오늘 일기도 힘내요 ✨	Satt und voller Energie! Bereit fürs Tagebuch ✨	Bien rassasié ! Prêt à écrire avec toi ✨	¡Lleno de energía para tu diario de hoy! ✨	吃饱啦！陪你写手账干劲满满 ✨
 cottage.speech.nearLevelUp	I feel like I'm about to grow a little taller!	なんだかもうすぐ成長できそうな気がする！	조금만 더 친해지면 레벨업할 것 같아요!	Ich glaube, ich wachse gleich ein Stück!	J'ai l'impression que je vais bientôt grandir !	¡Siento que estoy a punto de subir de nivel!	感觉快要长高一点点啦！再互动下就升级咯
 cottage.speech.stageJunior	We make such a cozy team! What's on your mind?	わたしたち息ぴったりだね！今日は何を書く？	우리 정말 단짝이네요! 오늘은 뭘 적을까요?	Wir sind ein tolles Team! Was schreibst du?	On forme une belle équipe ! Qu'écris-tu ?	¡Hacemos gran equipo! ¿Qué anotamos hoy?	我们已经好默契啦，今天想记点什么？
 cottage.speech.stageExplorer	No matter how far I explore, our cottage is home ♡	南極のどこへ行っても、あなたとの小屋が一番好き ♡	남극 어디를 탐험해도 너와 있는 오두막이 최고야 ♡	Egal wie weit ich reise, unsere Hütte ist mein Zuhause ♡	Où que j'aille, notre cabane reste mon foyer ♡	Viaje donde viaje, nuestra cabaña es mi hogar ♡	不管去南极多远，最喜欢的还是和你待在小屋 ♡
 cottage.speech.petCapReached	Hehe, all petted up today! Treats still boost our bond~	今日はたくさんなでてもらえて幸せ！おやつでもっと仲良くなれるよ〜	오늘 쓰다듬기 충전 완료! 간식을 주면 친밀도가 더 올라요~	Heute genug gekuschelt! Snacks stärken unser Band weiter~	Plein de câlins aujourd'hui ! Un goûter augmente encore l'affection~	¡Muchos mimos por hoy! Un premio sigue subiendo el cariño~	今天摸得超开心啦，喂点零食还能继续涨亲密哦～
-home.peek.hungryShort	%@'s tummy is rumbling	%@のおなかが鳴ってるよ	%@가 배고파하며 기다려요	%@ hat Hunger	%@ a un petit creux	%@ tiene hambre	%@肚子饿了，等你投喂呢
-home.peek.nearLevelShort	%@ is close to Lv.%d	%@はもうすぐ Lv.%d	%@ Lv.%2$d 달성 임박	%@ fast auf Lv.%d	%@ proche du Niv.%d	%@ cerca del Nv.%d	%@快升到 Lv.%d 啦
-home.peek.peckishShort	%@ is craving a snack	%@がおやつを待ってるよ	%@가 간식을 먹고 싶어해요	%@ hätte gern einen Snack	%@ aimerait un goûter	%@ quiere un bocadito	%@有点馋小点心啦
-home.peek.energizedShort	%@ energized · +5 page fish	%@元気満タン・日記+5小魚	%@ 활력 만땅 · 일기 +5생선	%@ voller Energie · +5 Fische	%@ en forme · +5 poissons	%@ radiante · +5 peces	%@元气满满 · 写手账 +5 鱼干
-home.peek.cozyShort	%@ saved you a warm spot	%@がランプのそばで待ってるよ	%@가 램프 옆에서 기다려요	%@ hält deinen Platz warm	%@ t'attend près de la lampe	%@ te guardó un rincón	%@在蘑菇灯旁给你留了暖位置
+home.peek.hungryShort	%@ is hungry	%@のおなかがぺこぺこ	%@가 배고파해요	%@ hat Hunger	%@ a un petit creux	%@ tiene hambre	%@肚子饿啦
+home.peek.nearLevelShort	%@ is close to Lv.%d	%@はもうすぐ Lv.%d	%@ 곧 Lv.%d 달성	%@ fast auf Lv.%d	%@ proche du Niv.%d	%@ cerca del Nv.%d	%@快升到 Lv.%d 啦
+home.peek.peckishShort	%@ wants a snack	%@がおやつを待ってるよ	%@가 간식을 기다려요	%@ möchte einen Snack	%@ veut un goûter	%@ quiere un bocadito	%@有点馋小点心
+home.peek.energizedShort	%@ is full of energy	%@は元気いっぱい	%@ 활력 만땅이에요	%@ ist voller Energie	%@ est en pleine forme	%@ rebosa energía	%@元气满满
+home.peek.energizedMeta	+5 bonus fish per page	手帳で +5 小魚ボーナス	일기 쓰면 +5 생선	+5 Fische pro Seite	+5 poissons par page	+5 peces por página	写手账 +5 小鱼干
+home.peek.cozyShort	%@ saved a warm spot	%@が小屋で待ってるよ	%@가 오두막에서 기다려요	%@ wartet im Warmen	%@ t'attend au chaud	%@ te espera en casa	%@在暖灯旁等你
 home.peek.feedCTA	Feed ›	ごはん ›	밥 주기 ›	Füttern ›	Nourrir ›	Alimentar ›	去投喂 ›

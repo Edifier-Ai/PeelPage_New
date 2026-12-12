@@ -1,20 +1,27 @@
 import { deleteTemplateAction, saveTemplateAction } from "@/app/actions";
-import { Banner, Shell } from "@/components/Shell";
+import { SubmitButton } from "@/components/FormControls";
+import { Banner, LocaleSummary, Shell } from "@/components/Shell";
+import { requireAdminSession } from "@/lib/auth";
 import { listTemplates } from "@/lib/backend";
-import { LOCALES, type CuratedTemplate } from "@/lib/types";
+import {
+  countFilledLocales,
+  DEFAULT_CANVAS_DOCUMENT,
+  LOCALES,
+  type CuratedTemplate,
+} from "@/lib/types";
 
 export default async function TemplatesPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; saved?: string }>;
 }) {
+  await requireAdminSession();
   const params = await searchParams;
   const templates = await listTemplates();
 
   return (
     <Shell>
-      <h1 className="text-3xl font-semibold">官方精选模板 (templates)</h1>
-      <p className="mt-1 text-sm text-mute">运营策划的手账模板（替代 UGC 广场），支持引导文案与预设拼贴画布 JSON。</p>
+      <h1 className="text-3xl font-semibold">精选模板</h1>
       <div className="mt-4">
         <Banner error={params.error} saved={params.saved} />
       </div>
@@ -27,37 +34,53 @@ export default async function TemplatesPage({
       </details>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {templates.map((tpl) => (
-          <article key={tpl.id} className="rounded-card border border-line bg-surface p-4">
-            <div className="mb-3 flex items-start justify-between">
-              <div>
-                <p className="text-xs text-mute">
-                  {tpl.category} · {tpl.id} · {tpl.preview_asset_key || "无预览图"}
-                </p>
-                <h2 className="text-lg font-semibold">{tpl.title_i18n.zh || tpl.title_i18n.en || tpl.id}</h2>
+        {templates.map((tpl) => {
+          const title = tpl.title_i18n.zh || tpl.title_i18n.en || tpl.id;
+          return (
+            <article key={tpl.id} className="rounded-card border border-line bg-surface p-4">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs text-mute">
+                    {tpl.category} · {tpl.id} · {tpl.preview_asset_key || "无预览图"}
+                  </p>
+                  <h2 className="text-lg font-semibold">{title}</h2>
+                </div>
+                <form action={deleteTemplateAction}>
+                  <input type="hidden" name="id" value={tpl.id} />
+                  <SubmitButton
+                    variant="danger"
+                    pendingText="删除中..."
+                    confirmMessage={`确认删除精选模板「${title} (${tpl.id})」？`}
+                  >
+                    删除
+                  </SubmitButton>
+                </form>
               </div>
-              <form action={deleteTemplateAction}>
-                <input type="hidden" name="id" value={tpl.id} />
-                <button className="text-xs text-mute underline" type="submit">
-                  删除
-                </button>
-              </form>
-            </div>
-            <TemplateForm template={tpl} />
-          </article>
-        ))}
+              <TemplateForm template={tpl} />
+            </article>
+          );
+        })}
       </div>
     </Shell>
   );
 }
 
 function TemplateForm({ template }: { template?: CuratedTemplate }) {
+  const isNew = !template;
+  const filledLocales = countFilledLocales(template?.title_i18n);
+
   return (
     <form action={saveTemplateAction} className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="text-sm">
           模板 ID
-          <input name="id" defaultValue={template?.id || ""} readOnly={Boolean(template)} required placeholder="tpl_weekend_movie" />
+          <input
+            name="id"
+            defaultValue={template?.id || ""}
+            readOnly={!isNew}
+            required
+            placeholder="tpl_weekend_movie"
+          />
         </label>
         <label className="text-sm">
           分类
@@ -83,31 +106,52 @@ function TemplateForm({ template }: { template?: CuratedTemplate }) {
         </label>
       </div>
       <label className="block text-sm">
-        画布布局 JSON (canvas_json)
-        <textarea name="canvas_json" rows={3} defaultValue={JSON.stringify(template?.canvas_json ?? { stickers: [] }, null, 2)} />
+        画布布局 JSON (CanvasDocument)
+        <textarea
+          name="canvas_json"
+          rows={5}
+          className="font-mono text-xs"
+          defaultValue={JSON.stringify(template?.canvas_json ?? DEFAULT_CANVAS_DOCUMENT, null, 2)}
+        />
       </label>
-      <details>
-        <summary className="cursor-pointer text-sm font-semibold">多语言标题、说明与引导正文</summary>
-        <div className="mt-2 space-y-2">
-          {LOCALES.map((locale) => (
-            <div key={locale} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <label className="text-sm">
-                标题 {locale}
-                <input name={`title_${locale}`} defaultValue={template?.title_i18n[locale] || ""} />
-              </label>
-              <label className="text-sm">
-                说明 {locale}
-                <input name={`desc_${locale}`} defaultValue={template?.description_i18n[locale] || ""} />
-              </label>
-              <label className="text-sm">
-                引导正文 {locale}
-                <input name={`prompt_${locale}`} defaultValue={template?.prompt_i18n[locale] || ""} />
-              </label>
-            </div>
-          ))}
+      <details open={isNew} className="rounded-2xl border border-line p-3">
+        <LocaleSummary
+          label={isNew ? "多语言标题、说明与引导正文（必填 en / zh）" : "多语言标题、说明与引导正文"}
+          filledCount={filledLocales}
+        />
+        <div className="mt-2 space-y-3">
+          {LOCALES.map((locale) => {
+            const mustFill = isNew && (locale === "en" || locale === "zh");
+            return (
+              <div key={locale} className="space-y-2 rounded-xl bg-elevated/40 p-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="text-sm">
+                    标题 ({locale}){mustFill ? " *" : ""}
+                    <input
+                      name={`title_${locale}`}
+                      defaultValue={template?.title_i18n[locale] || ""}
+                      required={mustFill}
+                    />
+                  </label>
+                  <label className="text-sm">
+                    说明 ({locale})
+                    <input name={`desc_${locale}`} defaultValue={template?.description_i18n[locale] || ""} />
+                  </label>
+                </div>
+                <label className="block text-sm">
+                  引导正文 ({locale})
+                  <textarea
+                    name={`prompt_${locale}`}
+                    rows={3}
+                    defaultValue={template?.prompt_i18n[locale] || ""}
+                  />
+                </label>
+              </div>
+            );
+          })}
         </div>
       </details>
-      <button type="submit">{template ? "保存模板" : "创建模板"}</button>
+      <SubmitButton pendingText="保存中...">{template ? "保存模板" : "创建模板"}</SubmitButton>
     </form>
   );
 }

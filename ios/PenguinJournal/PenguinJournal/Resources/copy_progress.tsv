@@ -9,7 +9,7 @@ progress.shop.sale	SALE	セール	세일	ANGEBOT	PROMO	OFERTA	限时特惠
 progress.shop.saleEnds	Ends in %@	残り%@	%@ 남음	Noch %@	Fin dans %@	Termina en %@	剩 %@
 progress.shop.ownedCount	Owned: %lld	所持: %lld	보유: %lld	Besitz: %lld	Possédé: %lld	Tienes: %lld	已拥有: %lld
 progress.shop.maxed	Maxed	上限	최대	Max	Max	Máx	已达上限
-progress.shop.buyCount	Buy (%lld fish)	買う（%lld 魚）	구매 (%lld 물고기)	Kaufen (%lld Fisch)	Acheter (%lld)	Comprar (%lld)	购买（%lld 小鱼干）
+progress.shop.buyCount	Buy (%lld fish)	買う（%lld 小魚）	구매 (%lld 물고기)	Kaufen (%lld Fische)	Acheter (%lld poissons)	Comprar (%lld peces)	购买（%lld 小鱼干）
 progress.shop.proPerks.title	Pro Monthly Perks	Pro月間特典	Pro 월간 혜택	Pro-Monatsvorteile	Avantages Pro du mois	Ventajas Pro del mes	Pro 本月专属福利
 progress.shop.proPerks.body	Free Freeze & monthly charm	無料フリーズ＆今月のチャーム	무료 보호권 & 이달의 참	Gratis-Eis & Monatsanhänger	Glaçon & breloque offerts	Hielo y amuleto gratis	免费领冻结卡与月度挂饰
 progress.shop.proPerks.claim	Claim Monthly Perks	今月の特典を受け取る	이달의 혜택 받기	Vorteile einlösen	Réclamer	Reclamar	领取本月福利
@@ -21,7 +21,7 @@ progress.quests.achievementsHeader	Milestone Badges	実績バッジ	달성 배�
 progress.quests.claim	Claim +%lld	+%lld 受取	+%lld 받기	+%lld holen	Réclamer +%lld	Reclamar +%lld	领取 +%lld
 progress.quests.claimed	Done	完了	완료	Fertig	Fait	Hecho	已领取
 progress.quests.locked	In Progress	進行中	진행 중	In Arbeit	En cours	En progreso	进行中
-progress.quest.write_journal	Write a journal entry today	きょう1ページ書く	오늘 일기 1편 쓰기	Heute einen Eintrag schreiben	Écrire une page aujourd'hui	Escribir una entrada hoy	今天写 1 篇日记
+progress.quest.write_journal	Write today's page	今日1ページ書く	오늘 일기 1편 쓰기	Heute eine Seite schreiben	Écrire une page aujourd'hui	Escribir una página hoy	写下今日手账
 progress.quest.place_sticker	Decorate a page with a sticker	ページにステッカーを貼る	페이지에 스티커 붙이기	Seite mit Sticker verzieren	Ajouter un sticker sur une page	Decorar con una pegatina	在手账页贴 1 张贴纸
 progress.quest.care_penguin	Feed or pet your penguin	ペンギンにごはん・なでなで	펭귄 돌봐주기	Pinguin füttern oder streicheln	Nourrir ou caresser le pingouin	Alimentar o acariciar al pingüino	喂食或摸摸小企鹅
 progress.quest.mood_checkin	Log today's mood	きょうの気分を記録する	오늘의 기분 기록하기	Heutige Stimmung festhalten	Noter ton humeur du jour	Registrar tu estado de ánimo	记录今天的心情
@@ -45,10 +45,10 @@ progress.ach.night_owl.detail	Write after midnight	深夜0時以降に書こう	
 progress.ach.collector.title	Cottage Collector	コレクター	수집가	Sammler	Collectionneur	Coleccionista	小屋收藏家
 progress.ach.collector.detail	Own 5 packs or items	アイテムを5つ集めよう	아이템 5개 모으기	5 Pakete oder Items	Possède 5 objets	Ten 5 artículos	拥有5件物品或贴纸包
 progress.gacha.title	Antarctic Gacha	南極ガチャ	남극 가챠	Antarktis-Gacha	Gacha antarctique	Gacha antártico	南极扭蛋机
-progress.gacha.subtitle	Duplicates refund 15–20 fish	重複時は15〜20魚を返還	중복 시 15~20 물고기 환급	Duplikate geben 15–20 Fisch	Doublons : 15–20 rendus	Duplicados dan 15–20 peces	重复返还15–20小鱼
-progress.gacha.pull	Pull Gacha (60 fish)	ガチャを引く（60魚）	뽑기 (60 물고기)	Ziehen (60 Fisch)	Tirer (60 poissons)	Tirar (60 peces)	抽一次（60 小鱼干）
+progress.gacha.subtitle	Duplicates refund 15–20 fish	重複時は15〜20小魚を返還	중복 시 15~20 생선 환급	Duplikate: +15–20 Fische	Doublons : +15–20 poissons	Duplicados: +15–20 peces	重复返还15–20小鱼干
+progress.gacha.pull	Pull Gacha (60 fish)	ガチャを引く（60小魚）	뽑기 (60 물고기)	Ziehen (60 Fische)	Tirer (60 poissons)	Tirar (60 peces)	抽一次（60 小鱼干）
 progress.gacha.new	NEW!	NEW!	NEW!	NEU!	NOUVEAU !	¡NUEVO!	新获得！
-progress.gacha.duplicate	Duplicate · +%lld fish	重複 · +%lld 魚返還	중복 · +%lld 환급	Duplikat · +%lld Fisch	Doublon · +%lld poissons	Duplicado · +%lld peces	重复·返还+%lld鱼
+progress.gacha.duplicate	Duplicate · +%lld fish	重複 · +%lld 小魚返還	중복 · +%lld 생선 환급	Duplikat · +%lld Fische	Doublon · +%lld poissons	Duplicado · +%lld peces	重复 · 返还 +%lld 小鱼干
 progress.gacha.poolTitle	Prize Pool	ラインナップ	획득 가능 목록	Gewinnpool	Liste des prix	Premios posibles	奖池一览
 progress.gacha.rarity.common	Common	ノーマル	일반	Gewöhnlich	Commun	Común	普通
 progress.gacha.rarity.rare	Rare	レア	레어	Selten	Rare	Raro	稀有
@@ -61,6 +61,14 @@ progress.gacha.item.knit_hat	Cozy Knit Beanie	ぬくぬくニット帽	포근 �
 progress.gacha.item.star_lantern	Starlight Lantern	星あかりランタン	별빛 랜턴	Sternenlaterne	Lanterne étoilée	Farol estelar	星光小灯笼
 progress.gacha.item.crown_penguin	Starry Penguin Crown	星空の王冠	별빛 펭귄 왕관	Sternenkrone	Couronne étoilée	Corona estelar	星空企鹅王冠
 progress.gacha.item.crystal_igloo	Crystal Igloo Window	クリスタルイグルー窓	수정 이글루 창문	Kristall-Iglu-Fenster	Fenêtre igloo cristal	Ventana iglú cristal	水晶冰屋窗景
+progress.gacha.item.igloo_teapot	Igloo Ceramic Teapot	イグルー急須	이글루 도자기 티포트	Iglu-Teekanne	Théière igloo	Tetera iglú	冰屋陶瓷茶壶
+progress.gacha.item.aurora_muffin	Aurora Blueberry Muffin	オーロラマフィン	오로라 블루베리 머핀	Polarlicht-Muffin	Muffin aurore	Muffin aurora	极光蓝莓麦芬
+progress.gacha.item.wooden_sled	Mini Pine Toboggan	ミニ木製そり	미니 소나무 썰매	Mini-Holzschlitten	Luge en pin	Trineo de pino	迷你松木雪橇
+progress.gacha.item.message_bottle	Starlight Drift Bottle	星砂のボトルメール	별모래 유리병 편지	Sternen-Flaschenpost	Bouteille étoilée	Botella estelar	星砂漂流许愿瓶
+progress.gacha.item.sailor_collar	Polar Sailor Collar	南極セーラー襟	남극 세일러 카라	Polar-Matrosenkragen	Col marin polaire	Cuello marinero	南极水手领巾
+progress.gacha.item.music_carousel	Penguin Carousel Box	ペンギン回転木馬	펭귄 회전목마	Pinguin-Karussell	Carrousel pingouin	Carrusel pingüino	企鹅旋转木马
+progress.gacha.item.celestial_orrery	Brass Celestial Globe	真鍮の天球儀	황동 천구의	Messing-Himmelsglobus	Sphère céleste	Esfera celeste	黄铜星象仪
+progress.gacha.item.aurora_wings	Aurora Ribbon Aura	オーロラリボンオーラ	오로라 리본 아우라	Polarlicht-Aura	Aura ruban aurore	Aura cinta aurora	极光流彩光环
 progress.freeze.banner	Streak protected (%lld left)	氷フリーズ保護中（残%lld）	보호권 적용 (%lld 남음)	Geschützt (%lld übrig)	Série protégée (%lld)	Racha protegida (%lld)	冻结卡护航·剩%lld张
 progress.reason.item_purchase	Shop item purchase	ショップアイテム購入	상점 아이템 구매	Item-Kauf	Achat d'objet	Compra de artículo	购买商店物品
 progress.reason.quest	Daily quest reward	デイリータスク報酬	일일 퀘스트 보상	Quest-Belohnung	Récompense de quête	Recompensa de misión	每日任务奖励

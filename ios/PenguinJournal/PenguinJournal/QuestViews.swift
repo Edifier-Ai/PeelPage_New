@@ -4,17 +4,19 @@ import SwiftUI
 
 enum ProgressLocalStore {
     private static func questClaimKey(day: String, userID: String = "") -> String {
-        userID.isEmpty ? "peel.progress.quests.claimed.\(day)" : "peel.progress.quests.claimed.\(userID).\(day)"
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "peel.progress.quests.claimed.\(day)" : "peel.progress.quests.claimed.\(trimmed).\(day)"
     }
 
     static func claimedQuests(day: String, userID: String = "") -> Set<String> {
-        let primary = UserDefaults.standard.stringArray(forKey: questClaimKey(day: day, userID: userID)) ?? []
-        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: questClaimKey(day: day)) ?? [])
-        return Set(primary + legacy)
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = UserDefaults.standard.stringArray(forKey: questClaimKey(day: day, userID: trimmed)) ?? []
+        return Set(primary)
     }
 
     static func markQuestClaimed(_ questID: String, day: String, userID: String = "") {
-        let key = questClaimKey(day: day, userID: userID)
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = questClaimKey(day: day, userID: trimmed)
         var set = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         set.insert(questID)
         UserDefaults.standard.set(Array(set), forKey: key)
@@ -23,17 +25,19 @@ enum ProgressLocalStore {
     private static let achievementClaimKey = "peel.progress.achievements.claimed"
 
     private static func scopedAchievementKey(userID: String) -> String {
-        userID.isEmpty ? achievementClaimKey : "\(achievementClaimKey).\(userID)"
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? achievementClaimKey : "\(achievementClaimKey).\(trimmed)"
     }
 
     static func claimedAchievements(userID: String = "") -> Set<String> {
-        let primary = UserDefaults.standard.stringArray(forKey: scopedAchievementKey(userID: userID)) ?? []
-        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: achievementClaimKey) ?? [])
-        return Set(primary + legacy)
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = UserDefaults.standard.stringArray(forKey: scopedAchievementKey(userID: trimmed)) ?? []
+        return Set(primary)
     }
 
     static func markAchievementClaimed(_ id: String, userID: String = "") {
-        let key = scopedAchievementKey(userID: userID)
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = scopedAchievementKey(userID: trimmed)
         var set = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         set.insert(id)
         UserDefaults.standard.set(Array(set), forKey: key)
@@ -41,14 +45,186 @@ enum ProgressLocalStore {
 
     private static let proMonthlyClaimKey = "peel.progress.pro.monthlyClaims"
 
-    static func claimedProMonths() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: proMonthlyClaimKey) ?? [])
+    private static func scopedProMonthlyClaimKey(userID: String) -> String {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? proMonthlyClaimKey : "\(proMonthlyClaimKey).\(trimmed)"
     }
 
-    static func markProMonthClaimed(_ monthKey: String) {
-        var set = claimedProMonths()
+    static func claimedProMonths(userID: String = "") -> Set<String> {
+        let key = scopedProMonthlyClaimKey(userID: userID)
+        return Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    static func markProMonthClaimed(_ monthKey: String, userID: String = "") {
+        let key = scopedProMonthlyClaimKey(userID: userID)
+        var set = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         set.insert(monthKey)
-        UserDefaults.standard.set(Array(set), forKey: proMonthlyClaimKey)
+        UserDefaults.standard.set(Array(set), forKey: key)
+    }
+
+    static func placedStickerCount(in entry: JournalEntry) -> Int {
+        CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON)
+            .items
+            .filter { ($0.type == "sticker" || $0.type == "custom_sticker") && $0.isPreviewLocked != true }
+            .count
+    }
+
+    static func scopedFrozenDates(userID: String) -> Set<String> {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseKey = "peel.progress.streak.frozenDates"
+        if !trimmed.isEmpty,
+           let scoped = UserDefaults.standard.stringArray(forKey: "\(baseKey).\(trimmed)") {
+            return Set(scoped)
+        }
+        return Set(UserDefaults.standard.stringArray(forKey: baseKey) ?? [])
+    }
+
+    static func unifiedStreakDays(
+        recordedEntries: [JournalEntry],
+        jarRecords: [StickerJarRecord],
+        userID: String,
+        today: String
+    ) -> Int {
+        let entryDates = Set(recordedEntries.map(\.entryDateKey))
+        let standaloneJarDates = Set(jarRecords.filter { $0.entryId == nil }.map(\.dayKey))
+        let activeDates = entryDates.union(standaloneJarDates)
+        return StreakCalculator.evaluate(
+            entryDates: activeDates,
+            frozenDates: scopedFrozenDates(userID: userID),
+            availableFreezes: 0,
+            today: today
+        ).streakDays
+    }
+
+    @MainActor
+    static func resolvedClaimedSets(
+        day: String,
+        commerce: CommerceService
+    ) -> (quests: Set<String>, achievements: Set<String>) {
+        let uid = commerce.currentUserId
+        var questSet = claimedQuests(day: day, userID: uid)
+        var achSet = claimedAchievements(userID: uid)
+        for row in commerce.ledger() where row.delta > 0 {
+            if row.reasonType == "quest", row.refID.hasPrefix("\(day):") {
+                let qid = String(row.refID.dropFirst(day.count + 1))
+                if !qid.isEmpty { questSet.insert(qid) }
+            } else if row.reasonType == "achievement", !row.refID.isEmpty {
+                achSet.insert(row.refID)
+            }
+        }
+        return (questSet, achSet)
+    }
+
+    @MainActor
+    static func hasUnclaimedRewards(
+        entries: [JournalEntry],
+        jarRecords: [StickerJarRecord],
+        commerce: CommerceService,
+        penguinState: PenguinState,
+        now: Date = Date()
+    ) -> Bool {
+        let today = DateKeys.day(now, timeZone: .current)
+        let recorded = entries.filter(\.isRecorded)
+        let standaloneJars = jarRecords.filter { $0.entryId == nil }
+        let claimed = resolvedClaimedSets(day: today, commerce: commerce)
+
+        let dailyQuests: [DailyQuestDefinition] = {
+            let remote = commerce.remoteQuests
+            if !remote.isEmpty {
+                let mappedPool = remote.map { q in
+                    DailyQuestDefinition(
+                        id: q.id,
+                        kind: q.resolvedKind,
+                        titleKey: "progress.quest.\(q.resolvedKind.rawValue)",
+                        rewardFish: q.rewardFish,
+                        targetCount: q.targetCount,
+                        titleI18n: q.titleI18n,
+                        descriptionI18n: q.descriptionI18n,
+                        isActive: q.isActive
+                    )
+                }
+                return QuestCatalog.dailyQuests(for: today, pool: mappedPool)
+            }
+            return QuestCatalog.dailyQuests(for: today)
+        }()
+
+        let todayEntries = recorded.filter { $0.entryDateKey == today }
+        let hasTodayStandaloneJar = standaloneJars.contains { $0.dayKey == today }
+        let todayRecordUnits = todayEntries.count + (hasTodayStandaloneJar ? 1 : 0)
+
+        for quest in dailyQuests where !claimed.quests.contains(quest.id) {
+            let done: Bool
+            switch quest.kind {
+            case .writeJournal:
+                done = todayRecordUnits >= max(1, quest.targetCount)
+            case .placeSticker:
+                let count = todayEntries.reduce(0) { $0 + placedStickerCount(in: $1) }
+                done = count >= max(1, quest.targetCount)
+            case .carePenguin:
+                done = penguinState.fedLog.contains(today) || penguinState.lastPetDay == today
+            case .moodCheckIn:
+                let hasEntryMood = todayEntries.contains { !$0.moodStickerId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                done = hasEntryMood || hasTodayStandaloneJar
+            case .extraJournal:
+                done = todayRecordUnits >= max(2, quest.targetCount)
+            }
+            if done { return true }
+        }
+
+        let activeAchievements: [AchievementDefinition] = {
+            let remote = commerce.remoteAchievements
+            if !remote.isEmpty {
+                return remote.map { a in
+                    AchievementDefinition(
+                        id: a.id,
+                        assetKey: a.badgeAssetKey.isEmpty ? "stk_ach_first_page" : a.badgeAssetKey,
+                        titleKey: "progress.ach.\(a.id).title",
+                        detailKey: "progress.ach.\(a.id).detail",
+                        targetCount: a.threshold,
+                        rewardFish: a.rewardFish,
+                        metric: a.resolvedMetric,
+                        titleI18n: a.titleI18n,
+                        descriptionI18n: a.descriptionI18n,
+                        isActive: a.isActive
+                    )
+                }
+            }
+            return QuestCatalog.achievements
+        }()
+
+        let entryDates = Set(recorded.map(\.entryDateKey))
+        let standaloneOnlyDays = Set(standaloneJars.map(\.dayKey)).subtracting(entryDates)
+        let moods = Set(recorded.map(\.moodStickerId) + standaloneJars.map(\.stickerId))
+        let hasMidnight = recorded.contains { (0...4).contains(Calendar.current.component(.hour, from: $0.createdAt)) }
+            || standaloneJars.contains { (0...4).contains(Calendar.current.component(.hour, from: $0.createdAt)) }
+        let ownedCount = commerce.ownedPackIDs().count
+            + commerce.ownedItemQuantities().values.filter { $0 > 0 }.count
+        let input = AchievementProgressInput(
+            totalEntries: recorded.count + standaloneOnlyDays.count,
+            uniqueMoodCount: moods.count,
+            currentStreak: unifiedStreakDays(
+                recordedEntries: recorded,
+                jarRecords: jarRecords,
+                userID: commerce.currentUserId,
+                today: today
+            ),
+            hasMidnightEntry: hasMidnight,
+            ownedCollectionCount: ownedCount
+        )
+
+        for ach in activeAchievements where !claimed.achievements.contains(ach.id) {
+            var current = QuestCatalog.progressValue(for: ach, input: input)
+            if current <= 0 {
+                let lower = ach.id.lowercased()
+                if lower.contains("entries") || lower.contains("page") { current = input.totalEntries }
+                else if lower.contains("mood") { current = input.uniqueMoodCount }
+                else if lower.contains("streak") { current = input.currentStreak }
+                else if lower.contains("night") || lower.contains("midnight") { current = input.hasMidnightEntry ? 1 : 0 }
+                else if lower.contains("collect") { current = input.ownedCollectionCount }
+            }
+            if current >= ach.targetCount { return true }
+        }
+        return false
     }
 
     @MainActor
@@ -209,18 +385,28 @@ struct QuestSheetView: View {
 
     private var achievementInput: AchievementProgressInput {
         let recorded = recordedEntries
-        let standaloneMoods = jarRecords.filter { $0.entryId == nil }.map(\.stickerId)
-        let moods = Set(recorded.map(\.moodStickerId) + standaloneMoods)
+        let standaloneJars = jarRecords.filter { $0.entryId == nil }
+        let entryDates = Set(recorded.map(\.entryDateKey))
+        let standaloneOnlyDays = Set(standaloneJars.map(\.dayKey)).subtracting(entryDates)
+        let moods = Set(recorded.map(\.moodStickerId) + standaloneJars.map(\.stickerId))
         let hasMidnight = recorded.contains { entry in
             let hour = Calendar.current.component(.hour, from: entry.createdAt)
+            return (0...4).contains(hour)
+        } || standaloneJars.contains { jar in
+            let hour = Calendar.current.component(.hour, from: jar.createdAt)
             return (0...4).contains(hour)
         }
         let ownedCount = app.commerce.ownedPackIDs().count
             + app.commerce.ownedItemQuantities().values.filter { $0 > 0 }.count
         return AchievementProgressInput(
-            totalEntries: recorded.count,
+            totalEntries: recorded.count + standaloneOnlyDays.count,
             uniqueMoodCount: moods.count,
-            currentStreak: JournalStore.streak(entries: recorded),
+            currentStreak: ProgressLocalStore.unifiedStreakDays(
+                recordedEntries: recorded,
+                jarRecords: jarRecords,
+                userID: app.commerce.currentUserId,
+                today: today
+            ),
             hasMidnightEntry: hasMidnight,
             ownedCollectionCount: ownedCount
         )
@@ -279,19 +465,9 @@ struct QuestSheetView: View {
                 FishLedgerView()
             }
             .onAppear {
-                let uid = app.commerce.currentUserId
-                var questSet = ProgressLocalStore.claimedQuests(day: today, userID: uid)
-                var achSet = ProgressLocalStore.claimedAchievements(userID: uid)
-                for row in app.commerce.ledger() where row.delta > 0 {
-                    if row.reasonType == "quest", row.refID.hasPrefix("\(today):") {
-                        let qid = String(row.refID.dropFirst(today.count + 1))
-                        if !qid.isEmpty { questSet.insert(qid) }
-                    } else if row.reasonType == "achievement", !row.refID.isEmpty {
-                        achSet.insert(row.refID)
-                    }
-                }
-                claimedQuests = questSet
-                claimedAchievements = achSet
+                let claimed = ProgressLocalStore.resolvedClaimedSets(day: today, commerce: app.commerce)
+                claimedQuests = claimed.quests
+                claimedAchievements = claimed.achievements
             }
         }
     }
@@ -333,20 +509,21 @@ struct QuestSheetView: View {
 
     private func isQuestCompleted(_ quest: DailyQuestDefinition) -> Bool {
         let todayEntries = recordedEntries.filter { $0.entryDateKey == today }
+        let hasJarDrop = jarRecords.contains { $0.entryId == nil && $0.dayKey == today }
+        let todayRecordUnits = todayEntries.count + (hasJarDrop ? 1 : 0)
         switch quest.kind {
         case .writeJournal:
-            return todayEntries.count >= max(1, quest.targetCount)
+            return todayRecordUnits >= max(1, quest.targetCount)
         case .placeSticker:
-            let placedCount = todayEntries.reduce(0) { $0 + CanvasItem.decodeJSON($1.canvasLayoutJSON).items.count }
+            let placedCount = todayEntries.reduce(0) { $0 + ProgressLocalStore.placedStickerCount(in: $1) }
             return placedCount >= max(1, quest.targetCount)
         case .carePenguin:
             return app.penguin.state.fedLog.contains(today) || app.penguin.state.lastPetDay == today
         case .moodCheckIn:
             let hasEntryMood = todayEntries.contains { !$0.moodStickerId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let hasJarDrop = jarRecords.contains { $0.entryId == nil && $0.dayKey == today }
             return hasEntryMood || hasJarDrop
         case .extraJournal:
-            return todayEntries.count >= max(2, quest.targetCount)
+            return todayRecordUnits >= max(2, quest.targetCount)
         }
     }
 
@@ -377,15 +554,17 @@ struct QuestSheetView: View {
             padding: EdgeInsets(top: 18, leading: 14, bottom: 14, trailing: 14),
             seed: index * 17 + 11
         ) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 StickerArtwork(name: iconSpec.asset, label: quest.id, tint: iconSpec.tint)
-                    .frame(width: 46, height: 46)
+                    .frame(width: 44, height: 44)
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(localizedQuestTitle(quest))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
 
                     if !showClaimButton {
                         HStack(spacing: 5) {
@@ -397,7 +576,7 @@ struct QuestSheetView: View {
                     }
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 if claimed {
                     statusStamp(text: app.text("progress.quests.claimed"), active: true)
@@ -443,15 +622,12 @@ struct QuestSheetView: View {
                     .frame(width: 54, height: 54)
                     .opacity(unlocked ? 1 : 0.58)
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(localizedAchievementTitle(ach))
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
-
-                    Text(localizedAchievementDetail(ach))
-                        .font(PeelTypography.body(size: 13, weight: .regular))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
 
                     HStack(spacing: 8) {
                         GeometryReader { proxy in
@@ -504,11 +680,12 @@ struct QuestSheetView: View {
 
     private func statusStamp(text: String, active: Bool) -> some View {
         Text(text)
-            .font(PeelTypography.body(size: 12.5, weight: .bold))
+            .font(PeelTypography.body(size: 12, weight: .bold))
             .foregroundStyle(active ? Palette.waxSage : Palette.inkTertiary)
             .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
             .background(
                 active ? Palette.sageSoft : Palette.canvas,
                 in: Capsule()
@@ -528,20 +705,19 @@ struct QuestSheetView: View {
         Task {
             let ref = "\(today):\(quest.id)"
             let granted = await app.commerce.claimReward(reason: "quest", ref: ref, customAmount: quest.rewardFish)
-            if granted == nil {
-                ProgressLocalStore.grantLocalFallback(
-                    commerce: app.commerce,
-                    amount: quest.rewardFish,
-                    reason: "quest",
-                    idempotencyKey: "reward:quest:\(today):\(quest.id)",
-                    refID: ref
-                )
+            let uid = app.commerce.currentUserId
+            if let granted, granted.delta > 0 {
+                PeelHaptics.celebrate(quietMode: quietMode)
+                ProgressLocalStore.markQuestClaimed(quest.id, day: today, userID: uid)
+                claimedQuests.insert(quest.id)
+                app.showToast(app.format("fish.shortfall.claimedToast", granted.delta))
+            } else {
+                PeelHaptics.soft(quietMode: quietMode)
+                ProgressLocalStore.markQuestClaimed(quest.id, day: today, userID: uid)
+                claimedQuests.insert(quest.id)
+                app.showToast(app.text("fish.none"))
             }
-            PeelHaptics.celebrate(quietMode: quietMode)
-            ProgressLocalStore.markQuestClaimed(quest.id, day: today, userID: app.commerce.currentUserId)
-            claimedQuests.insert(quest.id)
             busyID = nil
-            app.showToast("+\(granted?.delta ?? quest.rewardFish)")
         }
     }
 
@@ -550,20 +726,19 @@ struct QuestSheetView: View {
         busyID = ach.id
         Task {
             let granted = await app.commerce.claimReward(reason: "achievement", ref: ach.id, customAmount: ach.rewardFish)
-            if granted == nil {
-                ProgressLocalStore.grantLocalFallback(
-                    commerce: app.commerce,
-                    amount: ach.rewardFish,
-                    reason: "achievement",
-                    idempotencyKey: "reward:achievement:\(ach.id)",
-                    refID: ach.id
-                )
+            let uid = app.commerce.currentUserId
+            if let granted, granted.delta > 0 {
+                PeelHaptics.celebrate(quietMode: quietMode)
+                ProgressLocalStore.markAchievementClaimed(ach.id, userID: uid)
+                claimedAchievements.insert(ach.id)
+                app.showToast(app.format("fish.shortfall.claimedToast", granted.delta))
+            } else {
+                PeelHaptics.soft(quietMode: quietMode)
+                ProgressLocalStore.markAchievementClaimed(ach.id, userID: uid)
+                claimedAchievements.insert(ach.id)
+                app.showToast(app.text("fish.none"))
             }
-            PeelHaptics.celebrate(quietMode: quietMode)
-            ProgressLocalStore.markAchievementClaimed(ach.id, userID: app.commerce.currentUserId)
-            claimedAchievements.insert(ach.id)
             busyID = nil
-            app.showToast("+\(granted?.delta ?? ach.rewardFish)")
         }
     }
 }

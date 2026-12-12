@@ -1,23 +1,25 @@
 import Link from "next/link";
 import { deleteShopItemAction, saveShopItemAction } from "@/app/actions";
-import { Banner, Shell } from "@/components/Shell";
+import { LocalDateTimeInput, SubmitButton } from "@/components/FormControls";
+import { Banner, LocaleSummary, Shell } from "@/components/Shell";
+import { requireAdminSession } from "@/lib/auth";
 import { listShopItems } from "@/lib/backend";
-import { LOCALES, SHOP_ITEM_KINDS, type ShopItem } from "@/lib/types";
-
-const kindLabels: Record<string, string> = {
-  food: "食物",
-  consumable: "消耗品",
-  decor: "小屋家具",
-  outfit: "企鹅服饰",
-  gacha: "扭蛋盲盒",
-  bundle: "主题套装",
-};
+import {
+  countFilledLocales,
+  formatNumber,
+  isGachaPoolPrize,
+  LOCALES,
+  SHOP_ITEM_KIND_LABELS,
+  SHOP_ITEM_KINDS,
+  type ShopItem,
+} from "@/lib/types";
 
 export default async function ItemsPage({
   searchParams,
 }: {
   searchParams: Promise<{ kind?: string; error?: string; saved?: string }>;
 }) {
+  await requireAdminSession();
   const params = await searchParams;
   const activeKind = params.kind || "all";
   const allItems = await listShopItems();
@@ -25,8 +27,7 @@ export default async function ItemsPage({
 
   return (
     <Shell>
-      <h1 className="text-3xl font-semibold">商品目录 (shop_items)</h1>
-      <p className="mt-1 text-sm text-mute">管理食物、冻结卡、小屋家具、企鹅服饰、扭蛋与套装的价格、促销与上下架。</p>
+      <h1 className="text-3xl font-semibold">商品目录</h1>
       <div className="mt-4">
         <Banner error={params.error} saved={params.saved} />
       </div>
@@ -48,7 +49,7 @@ export default async function ItemsPage({
               activeKind === kind ? "border-ink bg-elevated" : "border-line bg-surface"
             }`}
           >
-            {kindLabels[kind] || kind}
+            {SHOP_ITEM_KIND_LABELS[kind] || kind}
           </Link>
         ))}
       </div>
@@ -61,48 +62,67 @@ export default async function ItemsPage({
       </details>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {items.map((item) => (
-          <article key={item.id} className="rounded-card border border-line bg-surface p-4">
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <div>
-                <p className="text-xs text-mute">
-                  {kindLabels[item.kind] || item.kind} · {item.id} · {item.asset_key || "无资源键"}
-                </p>
-                <h2 className="text-lg font-semibold">{item.title_i18n.zh || item.title_i18n.en || item.id}</h2>
-                <p className="text-sm text-mute">
-                  普通 {item.regular_price_fish} · Pro {item.pro_price_fish}
-                  {item.sale_price_fish !== null ? ` · 促销 ${item.sale_price_fish}` : ""}
-                </p>
+        {items.map((item) => {
+          const gachaPrize = isGachaPoolPrize(item);
+          const displayTitle = item.title_i18n.zh || item.title_i18n.en || item.id;
+          return (
+            <article key={item.id} className="rounded-card border border-line bg-surface p-4">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-mute">
+                      {SHOP_ITEM_KIND_LABELS[item.kind] || item.kind} · {item.id} · {item.asset_key || "无资源键"}
+                    </span>
+                    {gachaPrize ? (
+                      <span className="inline-flex items-center rounded-full border border-coral bg-coral/20 px-2.5 py-0.5 text-xs font-semibold text-ink">
+                        扭蛋奖池专属
+                      </span>
+                    ) : null}
+                  </div>
+                  <h2 className="mt-0.5 text-lg font-semibold">{displayTitle}</h2>
+                  <p className="text-sm text-mute">
+                    普通 {formatNumber(item.regular_price_fish)} · Pro {formatNumber(item.pro_price_fish)}
+                    {item.sale_price_fish !== null ? ` · 促销 ${formatNumber(item.sale_price_fish)}` : ""} 小鱼干
+                  </p>
+                </div>
+                <form action={deleteShopItemAction}>
+                  <input type="hidden" name="id" value={item.id} />
+                  <SubmitButton
+                    variant="danger"
+                    pendingText="删除中..."
+                    confirmMessage={`确认删除商品「${displayTitle} (${item.id})」？若已有用户持有该商品将被外键拦截。`}
+                  >
+                    删除
+                  </SubmitButton>
+                </form>
               </div>
-              <form action={deleteShopItemAction}>
-                <input type="hidden" name="id" value={item.id} />
-                <button className="text-xs text-mute underline" type="submit">
-                  删除
-                </button>
-              </form>
-            </div>
-            <ItemForm item={item} />
-          </article>
-        ))}
+              <ItemForm item={item} />
+            </article>
+          );
+        })}
       </div>
     </Shell>
   );
 }
 
 function ItemForm({ item }: { item?: ShopItem }) {
+  const isNew = !item;
+  const gachaPrize = item ? isGachaPoolPrize(item) : false;
+  const filledLocales = countFilledLocales(item?.title_i18n);
+
   return (
     <form action={saveShopItemAction} className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">
           商品 ID
-          <input name="id" defaultValue={item?.id || ""} readOnly={Boolean(item)} required placeholder="food_salmon" />
+          <input name="id" defaultValue={item?.id || ""} readOnly={!isNew} required placeholder="food_salmon" />
         </label>
         <label className="text-sm">
           分类
           <select name="kind" defaultValue={item?.kind || "food"}>
             {SHOP_ITEM_KINDS.map((kind) => (
               <option key={kind} value={kind}>
-                {kindLabels[kind] || kind} ({kind})
+                {SHOP_ITEM_KIND_LABELS[kind] || kind} ({kind})
               </option>
             ))}
           </select>
@@ -137,13 +157,13 @@ function ItemForm({ item }: { item?: ShopItem }) {
         </label>
       </div>
       <label className="block text-sm">
-        促销截止时间
-        <input name="sale_until" type="datetime-local" defaultValue={localValue(item?.sale_until ?? null)} />
+        促销截止时间（本地时区）
+        <LocalDateTimeInput name="sale_until" defaultValue={item?.sale_until ?? null} />
       </label>
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <label className="flex min-h-10 items-center gap-2 text-sm">
           <input className="h-4 w-4" type="checkbox" name="is_available" defaultChecked={item?.is_available ?? true} />
-          上架中
+          上架普通商店
         </label>
         <label className="flex min-h-10 items-center gap-2 text-sm">
           <input className="h-4 w-4" type="checkbox" name="is_pro_exclusive" defaultChecked={item?.is_pro_exclusive ?? false} />
@@ -154,36 +174,40 @@ function ItemForm({ item }: { item?: ShopItem }) {
           可堆叠
         </label>
       </div>
+      {gachaPrize ? (
+        <p className="rounded-xl border border-coral/60 bg-coral/10 px-3 py-2 text-xs text-ink">
+          此项为扭蛋奖池专属奖品，不可设为 0 小鱼干直接上架普通商店。
+        </p>
+      ) : null}
       <label className="block text-sm">
-        metadata_json
+        扩展元数据 JSON 对象 (metadata_json)
         <input name="metadata_json" defaultValue={item?.metadata_json || "{}"} />
       </label>
-      <details>
-        <summary className="cursor-pointer text-sm font-semibold">多语言标题与说明</summary>
+      <details open={isNew} className="rounded-2xl border border-line p-3">
+        <LocaleSummary label={isNew ? "多语言标题与说明（必填 en / zh）" : "多语言标题与说明"} filledCount={filledLocales} />
         <div className="mt-3 space-y-2">
-          {LOCALES.map((locale) => (
-            <div key={locale} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="text-sm">
-                标题 {locale}
-                <input name={`title_${locale}`} defaultValue={item?.title_i18n[locale] || ""} />
-              </label>
-              <label className="text-sm">
-                说明 {locale}
-                <input name={`desc_${locale}`} defaultValue={item?.description_i18n[locale] || ""} />
-              </label>
-            </div>
-          ))}
+          {LOCALES.map((locale) => {
+            const mustFill = isNew && (locale === "en" || locale === "zh");
+            return (
+              <div key={locale} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="text-sm">
+                  标题 ({locale}){mustFill ? " *" : ""}
+                  <input
+                    name={`title_${locale}`}
+                    defaultValue={item?.title_i18n[locale] || ""}
+                    required={mustFill}
+                  />
+                </label>
+                <label className="text-sm">
+                  说明 ({locale})
+                  <input name={`desc_${locale}`} defaultValue={item?.description_i18n[locale] || ""} />
+                </label>
+              </div>
+            );
+          })}
         </div>
       </details>
-      <button type="submit">{item ? "保存商品" : "创建商品"}</button>
+      <SubmitButton pendingText="保存中...">{item ? "保存商品" : "创建商品"}</SubmitButton>
     </form>
   );
-}
-
-function localValue(value: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

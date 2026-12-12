@@ -209,28 +209,17 @@ final class FriendsService {
     }
 
     private func callRPC(name: String, body: [String: Any], commerce: CommerceService) async throws -> Data {
-        guard let remote = commerce.remote else {
+        guard commerce.remote != nil else {
             throw NSError(domain: "PeelPage.Social", code: 1, userInfo: [NSLocalizedDescriptionKey: "Supabase is not configured"])
         }
-        if commerce.accessToken.isEmpty {
-            try await commerce.ensureAuthenticatedSession()
-        }
-        guard !commerce.accessToken.isEmpty else {
-            throw NSError(domain: "PeelPage.Social", code: 2, userInfo: [NSLocalizedDescriptionKey: "Session unavailable"])
-        }
-        let root = remote.baseURL.absoluteString.hasSuffix("/") ? remote.baseURL.absoluteString : remote.baseURL.absoluteString + "/"
-        guard let url = URL(string: root + "rest/v1/rpc/\(name)") else {
-            throw URLError(.badURL)
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(commerce.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        let payload = try JSONSerialization.data(withJSONObject: body)
+        let (data, http) = try await commerce.sendAuthorizedRequest(
+            path: "rest/v1/rpc/\(name)",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        if !(200..<300).contains(http.statusCode) {
             let message = String(data: data, encoding: .utf8) ?? "request failed"
             throw NSError(domain: "PeelPage.Social", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
         }

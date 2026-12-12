@@ -1,13 +1,14 @@
 # PeelPage V2 Visual, Skeletal Rig & Tactile Redesign — Swarm Specification
 
-Repo: `/Users/summer2077/Desktop/T5/AI_Projects/PeelPage` (current release **`v2.1.0` / iOS Build `3`**; V2 baseline `main` @ `5a258fe`)
+Repo: `/Users/summer2077/Desktop/T5/AI_Projects/PeelPage` (current release **`v2.2.0` / Build & `versionCode` `4`**; V2 baseline `main` @ `5a258fe`)
 
-> **`v2.1.0` Production Alignment Notes**:
-> - **Screen 5 (`Market` Root Tab) & `SettingsSheet`**: The 4th Dock tab is now **Market (`市集`)** (`ShopView(isRootTab: true)` with 6 tabs: `Stickers`, `Treats`, `Outfits`, `Decor`, `Items`, `Gacha`), while `ShelfView.swift` serves as the dedicated modal **`SettingsSheet`** (`typealias ShelfView = SettingsSheet`, `peelpage://settings`). The center Dock `+` button opens an animated `Write Journal` / `Log Mood` fan menu.
-> - **Screen 6 (Pro Paywall)**: Wax seal and footer copy now present **`"Ad-free rewards / 免广告直领"`**, pairing with `RewardedAdService.swift` (opt-in video rewards for free users; instant ad-free claim for Pro subscribers).
-> - **Screen 3 (Calendar & Physics Mood Jar)**: Upgraded with multi-mood standalone jar drops (`QuickCheckInSheet(pureJarDropOnly:)`), contoured SpriteKit die-cut physics + `CoreMotion` device tilt & `ShakeCatchingSKView` shake impulses, and recorded-days monthly bonus tracking.
-> - **Screen 4 (Editor & Free-Text Canvas)**: Added movable/rotatable `text_box` elements (`FreeTextPieceView` with `Clear` / `Paper` / `Tape` / `Sticky` styles, font/size/ink/alignment/bold/italic & `ExportRenderer` parity) and Obj-C `AudioTapGuard` crash-safe on-device dictation.
-> - **Screen 1 (Pip's Cottage)**: Expanded with 4-tier fullness (`hungry` / `peckish` / `cozy` / `energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), floating numerical `+XP` chips, and Bond Level-Up celebration + gift cards.
+> **`v2.1.0` – `v2.2.0` Production Alignment Notes**:
+> - **Dual-Platform Parity (`ios/` + `android/` + `shared/`)**: All V2 tactile components, 19-bone 2D skeletal rig (`PenguinRigView`), fonts (`PatrickHand`, `Gaegu`), 6 `.wav` SFX, and expanded 15-pack / 10-illustrated-paper catalog are shared across universal iOS/iPadOS (`TARGETED_DEVICE_FAMILY = "1,2"`) and native Android Jetpack Compose (`android/`, synced at build time via `PeelSharedAssetsPlugin` from `shared/`).
+> - **Screen 5 (`Market` Root Tab) & `SettingsSheet`**: The 4th Dock tab is **Market (`市集`)** (`ShopView(isRootTab: true)` / `ShopScreen.kt` with 6 tabs: `Stickers`, `Treats`, `Outfits`, `Decor`, `Items`, `Gacha`), while Settings lives in modal **`SettingsSheet`** (`ShelfView.swift` / `SettingsSheet.kt`, `peelpage://settings`). The center Dock `+` button opens a `Write Journal` / `Log Mood` menu, and iOS toasts render through pass-through `AppToastWindowPresenter`.
+> - **Screen 6 (Pro Paywall)**: Wax seal and footer copy present **`"Ad-free rewards / 免广告直领"`**, pairing with `RewardedAdService` (opt-in video rewards for free users; instant ad-free claim for Pro subscribers) and `sync_client_pro_status` lifetime/`admin_grant` membership protection.
+> - **Screen 3 (Calendar & Physics Mood Jar)**: Supports multi-mood standalone jar drops, contoured SpriteKit/`CoreMotion` (iOS, with idle physics sleep) & JBox2D/accelerometer (Android) physics, and recorded-days monthly bonus tracking.
+> - **Screen 4 (Editor & Free-Text Canvas)**: Supports movable/rotatable `text_box` elements (`Clear` / `Paper` / `Tape` / `Sticky` styles, font/size/ink/alignment/bold/italic & `ExportRenderer` parity), 10 illustrated paper themes (`paper_art_*`), full-body RTF/canvas search indexing, and Obj-C `AudioTapGuard` (iOS) / `DictationController` (Android) speech dictation.
+> - **Screen 1 (Pip's Cottage)**: Implements 4-tier fullness (`hungry` / `peckish` / `cozy` / `energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), floating numerical `+XP` feedback, and Bond Level-Up celebration + gift cards.
 
 ## 1. User Decisions (Final)
 1. **Visual Direction Approved ("这套好极了")**: Match the 6 approved concept mockups under `/Users/summer2077/.gemini/antigravity/brain/df248fc2-a421-4642-88c3-9572239dbbb3/design_concepts/`:

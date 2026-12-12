@@ -432,11 +432,23 @@ public struct SeasonalEvent: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func title(language: String) -> String {
-        titleI18n[language] ?? titleI18n["en"] ?? slug
+        Self.localizedValue(in: titleI18n, language: language) ?? slug
     }
 
     public func detail(language: String) -> String {
-        descriptionI18n[language] ?? descriptionI18n["en"] ?? ""
+        Self.localizedValue(in: descriptionI18n, language: language) ?? ""
+    }
+
+    private static func localizedValue(in map: [String: String], language: String) -> String? {
+        let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        let prefix = String(lower.prefix(2))
+        for candidate in [trimmed, lower, prefix, "en", "zh"] where !candidate.isEmpty {
+            if let value = map[candidate]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 
     public func isActive(at now: Date = Date()) -> Bool {

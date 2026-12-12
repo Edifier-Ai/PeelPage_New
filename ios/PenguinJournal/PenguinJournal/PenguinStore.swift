@@ -28,11 +28,14 @@ final class PenguinStore {
     @ObservationIgnored var onSave: (() -> Void)?
     @ObservationIgnored private static let migratedKey = "peel.penguin.migratedV1"
     @ObservationIgnored private static let returnGiftClaimedDayKey = "peel.penguin.returnGiftClaimedDay"
+    @ObservationIgnored private static let lastClaimedGiftLevelKeyPrefix = "peel.penguin.lastClaimedGiftLevel"
+    private(set) var giftQueueRevision: Int = 0
 
     init(commerce: CommerceService) {
         self.commerce = commerce
         self.state = PenguinState.decodeJSON(commerce.profile.penguinStateJSON)
         migrateLegacyUserDefaultsIfNeeded()
+        ensureLastClaimedGiftLevelInitialized()
     }
 
     var displayName: String {
@@ -69,13 +72,96 @@ final class PenguinStore {
         state.adoptedAt == nil
     }
 
+    private var scopedReturnGiftClaimedDayKey: String {
+        let uid = commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return uid.isEmpty ? Self.returnGiftClaimedDayKey : "\(Self.returnGiftClaimedDayKey).\(uid)"
+    }
+
+    private var scopedLastClaimedGiftLevelKey: String {
+        let uid = commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return uid.isEmpty ? Self.lastClaimedGiftLevelKeyPrefix : "\(Self.lastClaimedGiftLevelKeyPrefix).\(uid)"
+    }
+
+    private func claimedGiftLevelsInLedger() -> Set<Int> {
+        let uid = commerce.currentUserId
+        let prefix = "reward:penguin_level_gift:lv_"
+        let rows = (try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
+        var levels: Set<Int> = []
+        for row in rows where row.userId.isEmpty || uid.isEmpty || row.userId == uid {
+            if row.idempotencyKey.hasPrefix(prefix),
+               let lv = Int(row.idempotencyKey.dropFirst(prefix.count)) {
+                levels.insert(lv)
+            } else if (row.reasonType == "penguin_level_gift" || row.reasonType == "penguin_level_gift_double"),
+                      row.refID.hasPrefix("lv_"),
+                      let lv = Int(row.refID.dropFirst(3)) {
+                levels.insert(lv)
+            }
+        }
+        return levels
+    }
+
+    private func ensureLastClaimedGiftLevelInitialized() {
+        let key = scopedLastClaimedGiftLevelKey
+        guard UserDefaults.standard.object(forKey: key) == nil else { return }
+        if needsOnboarding {
+            UserDefaults.standard.set(1, forKey: key)
+        } else {
+            let maxLedger = claimedGiftLevelsInLedger().max() ?? 1
+            let initial = max(1, max(maxLedger, levelProgress.level))
+            UserDefaults.standard.set(initial, forKey: key)
+        }
+    }
+
+    var lastClaimedGiftLevel: Int {
+        let _ = giftQueueRevision
+        ensureLastClaimedGiftLevelInitialized()
+        return max(1, UserDefaults.standard.integer(forKey: scopedLastClaimedGiftLevelKey))
+    }
+
+    func unclaimedGiftLevels() -> [Int] {
+        let _ = giftQueueRevision
+        guard !needsOnboarding else { return [] }
+        let currentLv = levelProgress.level
+        let baseLv = lastClaimedGiftLevel
+        guard currentLv > baseLv else { return [] }
+        let ledgerClaimed = claimedGiftLevelsInLedger()
+        var pending: [Int] = []
+        var contiguousClaimed = baseLv
+        for lv in (baseLv + 1)...currentLv {
+            if ledgerClaimed.contains(lv) {
+                if pending.isEmpty {
+                    contiguousClaimed = lv
+                }
+            } else {
+                pending.append(lv)
+            }
+        }
+        if contiguousClaimed > baseLv {
+            UserDefaults.standard.set(contiguousClaimed, forKey: scopedLastClaimedGiftLevelKey)
+        }
+        return pending
+    }
+
+    var nextPendingGiftLevel: Int? {
+        unclaimedGiftLevels().first
+    }
+
+    func markGiftLevelClaimed(_ level: Int) {
+        let key = scopedLastClaimedGiftLevelKey
+        let current = max(1, UserDefaults.standard.integer(forKey: key))
+        if level > current {
+            UserDefaults.standard.set(level, forKey: key)
+        }
+        giftQueueRevision += 1
+    }
+
     func pendingReturnGiftDays(now: Date = Date()) -> Int? {
         guard !needsOnboarding,
               PenguinCare.shouldOfferReturnGift(lastOpenedAt: state.lastOpenedAt, now: now) else {
             return nil
         }
         let today = DateKeys.day(now, timeZone: .current)
-        if UserDefaults.standard.string(forKey: Self.returnGiftClaimedDayKey) == today {
+        if UserDefaults.standard.string(forKey: scopedReturnGiftClaimedDayKey) == today {
             return nil
         }
         return PenguinCare.daysSinceLastOpen(lastOpenedAt: state.lastOpenedAt, now: now)
@@ -96,7 +182,7 @@ final class PenguinStore {
         if state.adoptedAt == nil {
             state.adoptedAt = now
         }
-        state.hunger = max(state.hunger, 85)
+        state.hunger = max(state.hunger, PenguinCare.initialAdoptHunger)
         state.hungerUpdatedAt = now
         state.mood = PenguinMood.happy.rawValue
         state.lastOpenedAt = now
@@ -104,7 +190,12 @@ final class PenguinStore {
             state.outfit[PenguinOutfitSlot.neck.rawValue] = "outfit_neck_sage"
         }
         ensureStarterScarfOwned()
+        markGiftLevelClaimed(max(1, levelProgress.level))
         save()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.onboardingAdopt,
+            properties: [AnalyticsParamKey.isPro: commerce.isPro ? "true" : "false"]
+        )
     }
 
     func ensureStarterScarfOwned() {
@@ -171,6 +262,16 @@ final class PenguinStore {
         state.mood = PenguinMood.happy.rawValue
         save()
         let afterLevel = levelProgress.level
+        if withinCap {
+            AnalyticsService.shared.track(
+                AnalyticsEventName.penguinInteract,
+                properties: [
+                    AnalyticsParamKey.action: "pet",
+                    AnalyticsParamKey.energized: isEnergized ? "true" : "false",
+                    AnalyticsParamKey.penguinLevel: "\(afterLevel)"
+                ]
+            )
+        }
         return PenguinPetResult(
             gainedXP: xpGain,
             petCountToday: state.petCountToday,
@@ -193,13 +294,22 @@ final class PenguinStore {
         }
 
         let meta = PenguinFoodMetadata.parse(from: item.metadataJSON)
-        return applyFeedingGain(
+        let result = applyFeedingGain(
             hungerGain: meta.hungerGain,
             affectionGain: meta.affectionGain,
             poseKey: meta.pose,
             lineKey: meta.lineKey,
             now: now
         )
+        AnalyticsService.shared.track(
+            AnalyticsEventName.penguinInteract,
+            properties: [
+                AnalyticsParamKey.action: "feed_snack",
+                AnalyticsParamKey.itemID: item.id,
+                AnalyticsParamKey.penguinLevel: "\(result.leveledUpTo ?? levelProgress.level)"
+            ]
+        )
+        return result
     }
 
     func feedDailyBonusTreat(
@@ -207,13 +317,21 @@ final class PenguinStore {
         affectionGain: Int = RewardedAdPlacement.freeTreatAffectionGain,
         now: Date = Date()
     ) -> PenguinFeedResult {
-        applyFeedingGain(
+        let result = applyFeedingGain(
             hungerGain: hungerGain,
             affectionGain: affectionGain,
             poseKey: PenguinPose.happy.rawValue,
             lineKey: "penguin.feed.line.cocoa",
             now: now
         )
+        AnalyticsService.shared.track(
+            AnalyticsEventName.penguinInteract,
+            properties: [
+                AnalyticsParamKey.action: "feed_free_treat",
+                AnalyticsParamKey.penguinLevel: "\(result.leveledUpTo ?? levelProgress.level)"
+            ]
+        )
+        return result
     }
 
     private func applyFeedingGain(
@@ -279,13 +397,15 @@ final class PenguinStore {
     @discardableResult
     func claimLevelUpGift(level: Int, doubled: Bool) async -> Int {
         let amount = doubled ? PenguinCare.levelUpGiftBaseFish * 2 : PenguinCare.levelUpGiftBaseFish
+        let reason = doubled ? "penguin_level_gift_double" : "penguin_level_gift"
         let key = "reward:penguin_level_gift:lv_\(level)"
         let granted = grantCustomFishSynchronously(
             amount: amount,
-            reasonType: "penguin_level_gift",
+            reasonType: reason,
             idempotencyKey: key,
             refID: "lv_\(level)"
         )
+        markGiftLevelClaimed(level)
         if granted > 0, commerce.remote != nil {
             await commerce.flushRewards()
         }
@@ -334,22 +454,31 @@ final class PenguinStore {
             state.outfit.removeValue(forKey: slot.rawValue)
         }
         save()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.penguinInteract,
+            properties: [
+                AnalyticsParamKey.action: "equip_outfit",
+                AnalyticsParamKey.slot: slot.rawValue,
+                AnalyticsParamKey.penguinLevel: "\(levelProgress.level)"
+            ]
+        )
     }
 
     func claimReturnGift(now: Date = Date()) async -> FishGrant? {
         let today = DateKeys.day(now, timeZone: .current)
         let grant = await commerce.claimReward(reason: "return_gift", ref: today)
-        UserDefaults.standard.set(today, forKey: Self.returnGiftClaimedDayKey)
+        UserDefaults.standard.set(today, forKey: scopedReturnGiftClaimedDayKey)
         state.lastOpenedAt = now
         state.mood = PenguinMood.happy.rawValue
         state.affectionXP += 10
+        giftQueueRevision += 1
         save()
         return grant
     }
 
     func dismissReturnLetter(now: Date = Date()) {
         let today = DateKeys.day(now, timeZone: .current)
-        UserDefaults.standard.set(today, forKey: Self.returnGiftClaimedDayKey)
+        UserDefaults.standard.set(today, forKey: scopedReturnGiftClaimedDayKey)
         state.lastOpenedAt = now
         save()
     }
@@ -379,6 +508,8 @@ final class PenguinStore {
         if decoded != state {
             state = decoded
         }
+        ensureLastClaimedGiftLevelInitialized()
+        giftQueueRevision += 1
         PeelHaptics.isQuietMode = state.quietMode
     }
 

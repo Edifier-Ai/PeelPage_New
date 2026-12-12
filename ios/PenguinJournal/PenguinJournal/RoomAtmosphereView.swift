@@ -347,6 +347,8 @@ struct RoomSceneView: View {
             return "scene_wall_aurora"
         case "decor_wallpaper_cozy_wood":
             return "scene_wall_cozy_wood"
+        case "decor_wallpaper_sage":
+            return "scene_wall_sage"
         default:
             return "scene_wall_wood"
         }
@@ -482,6 +484,8 @@ struct RoomSceneView: View {
         switch layout.floor {
         case "decor_floor_ice":
             return "scene_floor_ice"
+        case "decor_floor_terracotta":
+            return "scene_floor_terracotta"
         default:
             return "scene_floor_oak"
         }
@@ -578,6 +582,14 @@ struct RoomSceneView: View {
                 )
                 .frame(width: width, height: height)
                 .clipShape(CottageArchWindowPaneShape())
+
+                //Animated stained-glass top arch overlay when Stained Glass Window is equipped
+                if layout.window == "decor_window_stained" {
+                    CottageStainedGlassArchOverlay()
+                        .frame(width: width, height: height)
+                        .clipShape(CottageArchWindowPaneShape())
+                        .allowsHitTesting(false)
+                }
 
                 // Painted wooden arched window frame on top of the sky
                 if let winImg = UIImage(named: "scene_window_arch") {
@@ -1147,6 +1159,58 @@ struct CottageArchWindowPaneShape: Shape {
         // Sloped perspective bottom sill back to left jamb
         p.closeSubpath()
         return p
+    }
+}
+
+private struct CottageStainedGlassArchOverlay: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let archBottom = h * 0.38
+            let cx = w * 0.465
+            let cy = h * 0.24
+            let leadColor = Color(red: 0.28, green: 0.21, blue: 0.17).opacity(0.76)
+
+            let panels: [(Color, CGPoint, CGPoint, CGPoint)] = [
+                (Palette.polar.opacity(0.54), CGPoint(x: cx, y: cy), CGPoint(x: w * 0.10, y: archBottom), CGPoint(x: w * 0.16, y: h * 0.16)),
+                (Palette.cottageGlow.opacity(0.56), CGPoint(x: cx, y: cy), CGPoint(x: w * 0.16, y: h * 0.16), CGPoint(x: w * 0.45, y: h * 0.05)),
+                (Palette.lavender.opacity(0.54), CGPoint(x: cx, y: cy), CGPoint(x: w * 0.45, y: h * 0.05), CGPoint(x: w * 0.68, y: h * 0.14)),
+                (Palette.coral.opacity(0.50), CGPoint(x: cx, y: cy), CGPoint(x: w * 0.68, y: h * 0.14), CGPoint(x: w * 0.83, y: archBottom))
+            ]
+
+            for (tint, p0, p1, p2) in panels {
+                var tri = Path()
+                tri.move(to: p0)
+                tri.addLine(to: p1)
+                tri.addLine(to: p2)
+                tri.closeSubpath()
+                context.fill(tri, with: .color(tint))
+                context.stroke(tri, with: .color(leadColor), lineWidth: 1.3)
+            }
+
+            let lowerPanes: [(Color, CGRect)] = [
+                (Palette.lavender.opacity(0.28), CGRect(x: w * 0.11, y: archBottom, width: w * 0.18, height: h * 0.22)),
+                (Palette.cottageGlow.opacity(0.24), CGRect(x: w * 0.29, y: archBottom, width: w * 0.18, height: h * 0.22)),
+                (Palette.sage.opacity(0.26), CGRect(x: w * 0.11, y: archBottom + h * 0.22, width: w * 0.18, height: h * 0.24)),
+                (Palette.polar.opacity(0.26), CGRect(x: w * 0.47, y: archBottom + h * 0.18, width: w * 0.34, height: h * 0.24)),
+                (Palette.coral.opacity(0.24), CGRect(x: w * 0.63, y: archBottom, width: w * 0.20, height: h * 0.20))
+            ]
+            for (tint, rect) in lowerPanes {
+                let p = Path(rect)
+                context.fill(p, with: .color(tint))
+                context.stroke(p, with: .color(leadColor.opacity(0.55)), lineWidth: 1.0)
+            }
+
+            var bar = Path()
+            bar.move(to: CGPoint(x: w * 0.10, y: archBottom))
+            bar.addQuadCurve(to: CGPoint(x: w * 0.83, y: archBottom - h * 0.03), control: CGPoint(x: cx, y: archBottom - h * 0.04))
+            context.stroke(bar, with: .color(leadColor), lineWidth: 1.6)
+
+            let moonRect = CGRect(x: cx - w * 0.085, y: cy - w * 0.085, width: w * 0.17, height: w * 0.17)
+            context.fill(Path(ellipseIn: moonRect), with: .color(Palette.cottageGlow.opacity(0.88)))
+            context.stroke(Path(ellipseIn: moonRect), with: .color(leadColor), lineWidth: 1.4)
+        }
     }
 }
 

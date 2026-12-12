@@ -20,14 +20,14 @@ world.decor.applySet	Apply Set	セット適用	세트 적용	Set anwenden	Appliq
 world.decor.equipped	Equipped	配置中	장착됨	Ausgerüstet	Équipé	Equipado	已摆放
 world.decor.equip	Place	配置する	배치하기	Platzieren	Placer	Colocar	摆放
 world.decor.remove	Remove	はずす	해제	Entfernen	Retirer	Quitar	收起
-world.decor.buy	Buy %d Fish	%d 魚で購入	%d 물고기 구매	%d Fisch kaufen	Acheter %d	Comprar %d	%d 小鱼干购买
+world.decor.buy	Buy (%d fish)	%d 小魚で購入	%d 물고기 구매	Für %d Fische kaufen	Acheter (%d poissons)	Comprar (%d peces)	%d 小鱼干购买
 world.decor.previewStageTitle	Live Cottage Preview	小屋ライブプレビュー	오두막 실시간 미리보기	Live-Hüttenvorschau	Aperçu du chalet	Vista previa en vivo	小屋实景试装台
 world.decor.previewBadge	Previewing	試着プレビュー中	미리보기 중	Vorschau aktiv	Aperçu en cours	Vista previa	预览中
 world.decor.currentBadge	Current Cottage	現在の小屋	현재 오두막	Aktuelle Hütte	Chalet actuel	Cabaña actual	当前实景
 world.decor.tryPreview	Preview	試着する	미리보기	Vorschau	Aperçu	Probar	预览
 world.decor.previewingBtn	Previewing	試着中	미리보기 중	Aktiv	En aperçu	Viendo	预览中
 world.decor.resetPreview	Reset	元に戻す	원래대로	Zurücksetzen	Réinitialiser	Restaurar	还原
-world.decor.previewHint	Tap Preview to try items	タップで家具を試着できます	미리보기로 바로 확인하세요	Tippe zum Live-Testen	Touche Aperçu pour essayer	Toca Probar para ver	点按预览实时试装小屋
+world.decor.previewHint	Tap Preview to try items	タップで家具を試着	미리보기로 바로 확인	Tippe zum Live-Testen	Touche Aperçu pour tester	Toca Probar para ver	点按预览实时试装小屋
 world.decor.previewSpeech	Ooh, this looks so cozy!	わあ、すごく素敵なお部屋だね！	와, 방이 정말 포근해졌어요!	Oh, wie gemütlich das aussieht!	Oh, comme c'est douillet !	¡Qué acogedor queda así!	哇，这样布置好温馨呀！
 world.decor.slot.wallpaper	Wallpaper	壁紙	벽지	Tapete	Papier peint	Papel tapiz	壁纸
 world.decor.slot.floor	Floor	床	바닥	Boden	Sol	Suelo	地板
@@ -69,11 +69,11 @@ world.event.freeTrack	Free Track	無料トラック	무료 트랙	Gratis-Pfad	Vo
 world.event.proTrack	Pro Track	Pro トラック	Pro 트랙	Pro-Pfad	Voie Pro	Vía Pro	Pro 专属轨
 world.event.claim	Claim	受け取る	받기	Einlösen	Réclamer	Reclamar	领取
 world.event.claimed	Claimed	受取済	수령 완료	Eingelöst	Réclamé	Reclamado	已领取
-world.event.hint	Journal daily for festival points	日記を書いてポイント獲得	일기를 써서 포인트 획득	Schreibe für Festival-Punkte	Écris pour des points	Escribe para ganar puntos	写手账即可攒活动积分
+world.event.hint	Journal daily for points	日記を書いてポイント獲得	일기 쓰고 포인트 모으기	Täglich schreiben für Punkte	Écris pour des points	Escribe para ganar puntos	写手账攒活动积分
 world.mailbox.title	Cottage Mailbox	小屋の郵便受け	오두막 우체통	Hütten-Briefkasten	Boîte aux lettres	Buzón de la cabaña	小屋信箱
 world.mailbox.empty	No new letters right now.	新しいお手紙はありません。	새 편지가 없습니다.	Keine neuen Briefe.	Aucune nouvelle lettre.	No hay cartas nuevas.	信箱暂时空空的。
 world.mailbox.markRead	Mark Read	既読にする	읽음 표시	Als gelesen	Marquer lu	Marcar leído	标为已读
-world.mailbox.claimGift	Claim +%d Fish	+%d 魚を受け取る	+%d 물고기 받기	+%d Fisch erhalten	Réclamer +%d	Reclamar +%d	收下 +%d 小鱼干
+world.mailbox.claimGift	Claim +%d fish	+%d 小魚を受け取る	+%d 물고기 받기	+%d Fische erhalten	Réclamer +%d poissons	Reclamar +%d peces	收下 +%d 小鱼干
 world.mailbox.welcomeTitle	Welcome to Your Polar Cottage	極地の小さなコテージへようこそ	북극 오두막에 오신 걸 환영해요	Willkommen in deiner Polarhütte	Bienvenue dans ton chalet polaire	Bienvenido a tu cabaña polar	欢迎来到你的极地木屋
 world.mailbox.welcomeBody	Your penguin fluffed the sage rug, lit the mushroom lamp, and tucked a little pouch of dried fish inside this envelope for your first week!	ラグをふかふかにして、きのこランプを灯しておいたよ。最初の1週間のおやつに小魚をどうぞ！	세이지 러그를 폭신하게 정리하고 버섯 램프를 켜 두었어요. 환영 선물로 말린 물고기를 동봉했답니다!	Der Teppich ist aufgeschüttelt und die Pilzlampe leuchtet. Hier sind ein paar Fische zur Begrüßung!	Le tapis est prêt et la lampe champignon brille doucement. Voici quelques poissons de bienvenue !	La alfombra está lista y la lámpara brilla suave. ¡Aquí tienes unos peces de bienvenida!	小企鹅已经把鼠尾草地毯拍得松松软软，点亮了角落的蘑菇小灯，还在信封里塞了一小包欢迎小鱼干送给你！
 world.mailbox.festivalTitle	Aurora Lanterns Are Glowing	オーロラランタン祭りが開催中	오로라 등불 축제가 열렸어요	Die Polarlicht-Laternen leuchten	Les lanternes d'aurore brillent	Los faroles de aurora brillan	极光纸灯节正在闪耀
@@ -84,4 +84,4 @@ world.event.tier	Tier %d	ステップ %d	단계 %d	Stufe %d	Palier %d	Nivel %d	�
 world.event.fishReward	+%d Dried Fish	+%d 小魚	+%d 물고기	+%d Fisch	+%d poissons	+%d peces	+%d 小鱼干
 world.event.empty	No Active Festival Right Now	現在開催中のイベントはありません	현재 진행 중인 축제가 없어요	Derzeit kein Festival aktiv	Aucun festival en cours	No hay festivales activos ahora	暂无进行中的季节活动
 world.decor.slot.keepsake	Keepsakes	記念品	기념품	Andenken	Souvenirs	Recuerdos	纪念摆件
-world.decor.keepsakeEmpty	Spin Mystery Gacha for keepsakes	ガチャで記念品を集めよう	가챠에서 기념품을 뽑아보세요	Ziehe Andenken im Gacha	Tire des souvenirs au Gacha	Consigue recuerdos en Gacha	在神秘扭蛋抽取纪念摆件
+world.decor.keepsakeEmpty	Win keepsakes in Mystery Gacha	ガチャで記念品を集めよう	가챠에서 기념품을 뽑아보세요	Ziehe Andenken im Gacha	Gagne des souvenirs au Gacha	Gana recuerdos en el Gacha	去神秘扭蛋抽取纪念摆件

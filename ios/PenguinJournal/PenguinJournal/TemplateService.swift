@@ -19,32 +19,69 @@ final class TemplateService {
         loadCachedOrBundled()
     }
 
-    func refreshRemote(accessToken: String? = nil) async {
-        guard let endpoint = RemoteEndpoint.load() else { return }
+    func refreshRemote(commerce: CommerceService? = nil, accessToken: String? = nil) async {
         isLoading = true
         defer { isLoading = false }
 
-        let url = endpoint.baseURL.appendingPathComponent("rest/v1/templates")
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.queryItems = [
-            URLQueryItem(name: "select", value: "*"),
-            URLQueryItem(name: "is_active", value: "eq.true"),
-            URLQueryItem(name: "order", value: "sort_order.asc")
-        ]
-        guard let finalURL = components?.url else { return }
-        var request = URLRequest(url: finalURL)
-        request.setValue(endpoint.anonKey, forHTTPHeaderField: "apikey")
-        let bearer = (accessToken?.isEmpty == false) ? accessToken! : endpoint.anonKey
-        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
-            let rows = try JSONDecoder().decode([RemoteTemplateRow].self, from: data)
-            let mapped = rows.map { $0.toTemplate() }
+            let data: Data
+            if let commerce, commerce.remote != nil {
+                let (respData, http) = try await commerce.sendAuthorizedRequest(
+                    path: "rest/v1/templates?select=*&is_active=eq.true&order=sort_order.asc",
+                    method: "GET",
+                    idempotent: true
+                )
+                guard (200..<300).contains(http.statusCode) else { return }
+                data = respData
+            } else {
+                guard let endpoint = RemoteEndpoint.load() else { return }
+                let url = endpoint.baseURL.appendingPathComponent("rest/v1/templates")
+                var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                components?.queryItems = [
+                    URLQueryItem(name: "select", value: "*"),
+                    URLQueryItem(name: "is_active", value: "eq.true"),
+                    URLQueryItem(name: "order", value: "sort_order.asc")
+                ]
+                guard let finalURL = components?.url else { return }
+                var request = URLRequest(url: finalURL)
+                request.timeoutInterval = 12
+                request.assumesHTTP3Capable = false
+                request.setValue(endpoint.anonKey, forHTTPHeaderField: "apikey")
+                let bearer = (accessToken?.isEmpty == false) ? accessToken! : endpoint.anonKey
+                request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+
+                let (respData, response) = try await CommerceService.performNetworkData(for: request, idempotent: true)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
+                data = respData
+            }
+
+            guard let rawArray = try JSONSerialization.jsonObject(with: data) as? [Any] else {
+                return
+            }
+
+            if rawArray.isEmpty {
+                templates = JournalTemplate.bundledPresets
+                clearCache()
+                return
+            }
+
+            let decoder = JSONDecoder()
+            var mapped: [JournalTemplate] = []
+            for rawElement in rawArray {
+                guard JSONSerialization.isValidJSONObject(rawElement),
+                      let rowData = try? JSONSerialization.data(withJSONObject: rawElement),
+                      let row = try? decoder.decode(RemoteTemplateRow.self, from: rowData) else {
+                    continue
+                }
+                mapped.append(row.toTemplate())
+            }
+
             if !mapped.isEmpty {
                 templates = merge(bundled: JournalTemplate.bundledPresets, remote: mapped)
                 saveCache(templates)
+            } else {
+                templates = JournalTemplate.bundledPresets
+                clearCache()
             }
         } catch {
             // Keep bundled / cached templates silently when offline or table not yet deployed.
@@ -62,9 +99,15 @@ final class TemplateService {
     }
 
     private func saveCache(_ list: [JournalTemplate]) {
+        let folder = cacheURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(list) {
             try? data.write(to: cacheURL, options: .atomic)
         }
+    }
+
+    private func clearCache() {
+        try? FileManager.default.removeItem(at: cacheURL)
     }
 
     private func merge(bundled: [JournalTemplate], remote: [JournalTemplate]) -> [JournalTemplate] {

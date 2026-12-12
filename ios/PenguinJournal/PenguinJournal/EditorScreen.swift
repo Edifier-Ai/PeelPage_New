@@ -51,9 +51,11 @@ struct EditorScreen: View {
     @State private var ceremonyIsPending = false
     @State private var companionActivity: PenguinCompanionActivity = .idle
     @State private var companionResetTask: Task<Void, Never>?
-    @State private var showQuickStickerTray = true
+    @State private var showQuickStickerTray = false
     @State private var isKeyboardVisible = false
     @State private var isBodyFocused = false
+    @FocusState private var isTitleFocused: Bool
+    @State private var textUndoRevision = 0
     @State private var isBoldActive = false
     @State private var isItalicActive = false
     @State private var activePeelDrag: ActiveStickerPeelDrag?
@@ -64,10 +66,13 @@ struct EditorScreen: View {
     @State private var editingTextBoxID: String?
     @State private var showTextBoxFontSheet = false
 
-    // Non-inverting stationery tokens for elements sitting directly on static bright `obj_pencil_pouch`
+    // Non-inverting stationery tokens for elements sitting directly on `obj_pencil_pouch`
     private static let pouchDarkInk = Color(red: 0.17, green: 0.14, blue: 0.12)
     private static let pouchLightPaper = Color(red: 0.985, green: 0.968, blue: 0.928)
     private static let pouchStitchTan = Color(red: 0.66, green: 0.56, blue: 0.45)
+    private static let pouchWalnutDarkFill = Color(red: 0.245, green: 0.192, blue: 0.153)
+    private static let pouchWalnutDarkInk = Color(red: 0.957, green: 0.922, blue: 0.855)
+    private static let pouchWalnutDarkStitch = Color(red: 0.725, green: 0.608, blue: 0.482)
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
@@ -84,7 +89,7 @@ struct EditorScreen: View {
     }
 
     private var isFormatBarVisible: Bool {
-        isKeyboardVisible || isBodyFocused || editingTextBoxID != nil
+        isKeyboardVisible || isBodyFocused || isTitleFocused || editingTextBoxID != nil
     }
 
     private var bottomCanvasOverlayInset: CGFloat {
@@ -144,8 +149,13 @@ struct EditorScreen: View {
 
                             TextField(app.text("editor.titleField"), text: Binding(
                                 get: { entry.title },
-                                set: { entry.title = $0; scheduleSave() }
+                                set: {
+                                    entry.title = $0
+                                    textUndoRevision &+= 1
+                                    scheduleSave()
+                                }
                             ))
+                            .focused($isTitleFocused)
                             .font(PeelTypography.pageTitle)
                             .foregroundStyle(Palette.ink)
                             .multilineTextAlignment(.center)
@@ -266,10 +276,14 @@ struct EditorScreen: View {
         }
         .onDisappear {
             app.editorOpen = false
-            dictation.stop()
             soundPlayer.stopAmbient()
+            dictation.stop()
             saveTask?.cancel()
-            persistNow()
+            _ = persistNow()
+            pruneOrphanedAttachments()
+            if context.hasChanges {
+                try? context.save()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
@@ -283,9 +297,24 @@ struct EditorScreen: View {
                 isKeyboardVisible = false
             }
         }
-        .onChange(of: dictation.state) { _, newState in
-            if case .unavailable(let key) = newState {
-                app.showToast(app.text(key))
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidCloseUndoGroup)) { _ in
+            textUndoRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in
+            textUndoRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in
+            textUndoRevision &+= 1
+        }
+        .onChange(of: isTitleFocused) { _, focused in
+            if focused {
+                bridge.selectPiece(id: nil)
+            }
+            textUndoRevision &+= 1
+        }
+        .onChange(of: dictation.errorNoticeCount) { _, _ in
+            if let key = dictation.lastErrorKey {
+                app.showToast(localizedDictationError(for: key))
             }
         }
         .onChange(of: app.penguin.state.quietMode) { _, quiet in
@@ -410,9 +439,12 @@ struct EditorScreen: View {
             }
         }
         .sheet(isPresented: $showPaper) {
-            EditorPaperSheet(entry: entry, showPaywall: $showEditorPaywall) {
-                scheduleSave()
-            }
+            EditorPaperSheet(
+                entry: entry,
+                showPaywall: $showEditorPaywall,
+                onBeforeSelectPaper: { recordUndoSnapshot() },
+                onSelectPaper: { scheduleSave() }
+            )
             .sheet(isPresented: $showEditorPaywall) { PaywallView() }
         }
         .sheet(isPresented: $showPrompts) {
@@ -426,6 +458,7 @@ struct EditorScreen: View {
             EditorMoodSheet(
                 isPresented: $showMood,
                 entry: entry,
+                onBeforeSelectOwnedMood: { recordUndoSnapshot() },
                 onSelectOwnedMood: {
                     PeelHaptics.selection(quietMode: quietMode)
                     soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
@@ -442,7 +475,7 @@ struct EditorScreen: View {
                 needed: packsNeedingPurchase(),
                 onUnlocked: unlock,
                 onRemoveLockedAndClose: {
-                    undoStack.record(previous: canvas)
+                    recordUndoSnapshot()
                     canvas = canvas.removingLockedItems()
                     bridge.replace(canvas: canvas)
                     showCheckout = false
@@ -573,6 +606,58 @@ struct EditorScreen: View {
         return val == "editor.format.italic" ? "Italic" : val
     }
 
+    private var canPerformCompactToolbarUndo: Bool {
+        _ = textUndoRevision
+        if isTitleFocused {
+            return activeFirstResponderUndoManager()?.canUndo == true
+        }
+        if isBodyFocused || (bridge.view?.textView.isFirstResponder == true) {
+            return bridge.canUndoBodyText
+        }
+        return undoStack.canUndo
+    }
+
+    private func performCompactToolbarUndo() {
+        if isTitleFocused {
+            activeFirstResponderUndoManager()?.undo()
+            textUndoRevision &+= 1
+            scheduleSave()
+            return
+        }
+        if isBodyFocused || (bridge.view?.textView.isFirstResponder == true) {
+            _ = bridge.undoBodyText()
+            textUndoRevision &+= 1
+            scheduleSave()
+            return
+        }
+        performUndo()
+    }
+
+    private func activeFirstResponderUndoManager() -> UndoManager? {
+        if let root = bridge.view?.window, let responder = Self.findFirstResponder(in: root) {
+            return responder.undoManager
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows where window.isKeyWindow {
+                if let responder = Self.findFirstResponder(in: window) {
+                    return responder.undoManager
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func findFirstResponder(in view: UIView) -> UIResponder? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews {
+            if let found = findFirstResponder(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
     private var compactKeyboardToolbar: some View {
         HStack(spacing: 4) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -582,17 +667,22 @@ struct EditorScreen: View {
                         showType = true
                     }
 
-                    compactBarButton(systemImage: "bold", label: boldLabel, isActive: isBoldActive) {
-                        bridge.toggleBold()
-                    }
+                    if !isTitleFocused {
+                        compactBarButton(systemImage: "bold", label: boldLabel, isActive: isBoldActive) {
+                            bridge.toggleBold()
+                            textUndoRevision &+= 1
+                        }
 
-                    compactBarButton(systemImage: "italic", label: italicLabel, isActive: isItalicActive) {
-                        bridge.toggleItalic()
-                    }
+                        compactBarButton(systemImage: "italic", label: italicLabel, isActive: isItalicActive) {
+                            bridge.toggleItalic()
+                            textUndoRevision &+= 1
+                        }
 
-                    compactBarButton(systemImage: "checklist", label: app.text("editor.checklist")) {
-                        bridge.toggleChecklist()
-                        scheduleSave()
+                        compactBarButton(systemImage: "checklist", label: app.text("editor.checklist")) {
+                            bridge.toggleChecklist()
+                            textUndoRevision &+= 1
+                            scheduleSave()
+                        }
                     }
 
                     compactBarButton(systemImage: "character.textbox", label: app.text("editor.textBox.add")) {
@@ -636,9 +726,9 @@ struct EditorScreen: View {
                 }
             }
 
-            if undoStack.canUndo {
+            if canPerformCompactToolbarUndo {
                 compactBarButton(systemImage: "arrow.uturn.backward", label: app.text("editor.undo")) {
-                    performUndo()
+                    performCompactToolbarUndo()
                 }
             }
 
@@ -960,6 +1050,7 @@ struct EditorScreen: View {
 
     private func dismissKeyboard() {
         bridge.endEditingTextBox()
+        isTitleFocused = false
         isBodyFocused = false
         isKeyboardVisible = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -986,7 +1077,7 @@ struct EditorScreen: View {
 
     private func placeFreeTextBox(at normalizedPoint: CGPoint) {
         setPlacingText(false)
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let tapX = Double(normalizedPoint.x)
         let tapY = Double(normalizedPoint.y)
         let edgeRoom = min(tapX, 1.0 - tapX)
@@ -1014,6 +1105,10 @@ struct EditorScreen: View {
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
         bridge.beginEditingTextBox(id: piece.id)
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [AnalyticsParamKey.toolType: "text_box"]
+        )
     }
 
     private func mutateTextBox(id: String, _ mutate: (inout CanvasItem) -> Void) {
@@ -1023,34 +1118,67 @@ struct EditorScreen: View {
     }
 
     private func toggleDictation() {
+        let starting = (dictation.state == .idle)
         PeelHaptics.soft(intensity: 0.65, quietMode: quietMode)
         dictation.toggle(languageCode: app.languageCode) { delta in
-            bridge.insert(delta)
+            if isTitleFocused, let entry {
+                entry.title += delta
+                textUndoRevision &+= 1
+            } else {
+                bridge.insert(delta)
+                textUndoRevision &+= 1
+            }
             scheduleSave()
         }
+        if starting {
+            AnalyticsService.shared.track(
+                AnalyticsEventName.editorToolUse,
+                properties: [AnalyticsParamKey.toolType: "dictation"]
+            )
+        }
+    }
+
+    private func localizedDictationError(for key: String) -> String {
+        let localized = app.text(key)
+        if localized != key { return localized }
+        if key == "editor.dictation.interrupted" {
+            switch app.languageCode {
+            case "zh": return "语音识别已中断，请重试"
+            case "ja": return "音声認識が中断されました"
+            case "ko": return "음성 인식이 중단되었습니다"
+            case "de": return "Spracherkennung unterbrochen"
+            case "fr": return "Reconnaissance vocale interrompue"
+            case "es": return "Reconocimiento de voz interrumpido"
+            default: return "Voice recognition interrupted"
+            }
+        }
+        return localized
     }
 
     // MARK: - Dictation Banner
 
     private var dictationBanner: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             Image(systemName: "waveform")
                 .foregroundStyle(Palette.coral)
             Text(dictation.liveTranscript.isEmpty ? app.text("editor.dictation.listening") : dictation.liveTranscript)
                 .font(PeelTypography.body(size: 13.5))
                 .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-            Spacer()
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
             Button(app.text("editor.dictation.stop")) {
                 PeelHaptics.soft(quietMode: quietMode)
                 dictation.stop()
             }
             .font(PeelTypography.body(size: 13.5, weight: .semibold))
             .foregroundStyle(Palette.coral)
+            .fixedSize(horizontal: true, vertical: false)
             .frame(minHeight: 36)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(Palette.paperCream.opacity(0.95))
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -1126,11 +1254,11 @@ struct EditorScreen: View {
                     .accessibilityLabel(app.text("editor.photo"))
                     .disabled(importingPhoto)
 
-                    pouchToolSticker(.toolPaper, tilt: 7, labelKey: "editor.paper", badgeSymbol: "doc.text") {
+                    pouchToolSticker(.toolPaper, tilt: 7, labelKey: "editor.paper") {
                         showPaper = true
                     }
 
-                    pouchToolSticker(.toolPrompt, tilt: -5, labelKey: "editor.prompt", badgeSymbol: "questionmark.bubble.fill") {
+                    pouchToolSticker(.toolPrompt, tilt: -5, labelKey: "editor.prompt") {
                         showPrompts = true
                     }
 
@@ -1251,7 +1379,7 @@ struct EditorScreen: View {
     private var quickPeelEntries: [QuickPeelPayload] {
         let owned = app.commerce.ownedStickerIDs()
         let quantities = app.commerce.ownedItemQuantities()
-        let localGachaOwned = Set(UserDefaults.standard.stringArray(forKey: "peel.progress.gacha.owned") ?? [])
+        let localGachaOwned = GachaLocalStore.ownedIDs(userID: app.commerce.currentUserId)
         var entries: [QuickPeelPayload] = customStickers.map { .custom($0) }
         let gachaStickers: [StickerItem] = app.commerce.items.compactMap { item in
             guard item.id.hasPrefix("gacha_"),
@@ -1289,19 +1417,28 @@ struct EditorScreen: View {
                     PeelHaptics.selection(quietMode: quietMode)
                     showStickers = true
                 } label: {
+                    let expandInk = colorScheme == .dark
+                        ? Palette.waxSage
+                        : Color(red: 0.19, green: 0.37, blue: 0.22)
                     HStack(spacing: 4) {
                         Text(app.text("editor.peelTray.all"))
                             .font(PeelTypography.body(size: 12, weight: .semibold))
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(Palette.waxSage)
+                    .foregroundStyle(expandInk)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Palette.sageSoft.opacity(0.65), in: Capsule())
+                    .background(
+                        Palette.sageSoft.opacity(colorScheme == .dark ? 0.94 : 0.78),
+                        in: Capsule()
+                    )
                     .overlay(
                         Capsule()
-                            .strokeBorder(Palette.waxSage.opacity(0.45), lineWidth: 0.8)
+                            .strokeBorder(
+                                expandInk.opacity(colorScheme == .dark ? 0.58 : 0.42),
+                                lineWidth: 0.9
+                            )
                     )
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -1519,40 +1656,144 @@ struct EditorScreen: View {
     }
 
     private var pouchAddTextPill: some View {
-        let pillFill = isPlacingText
-            ? Palette.lavender
-            : (colorScheme == .dark ? Color(red: 0.84, green: 0.78, blue: 0.70) : Self.pouchLightPaper)
-        let inkColor: Color = isPlacingText ? Palette.stickerWhite : Self.pouchDarkInk
+        let isDark = colorScheme == .dark
+        let pillFill: Color = if isPlacingText {
+            Palette.lavender
+        } else {
+            isDark ? Self.pouchWalnutDarkFill : Self.pouchLightPaper
+        }
+        let inkColor: Color = if isPlacingText {
+            Palette.stickerWhite
+        } else {
+            isDark ? Self.pouchWalnutDarkInk : Self.pouchDarkInk
+        }
+        let stitchStroke: Color = if isPlacingText {
+            Palette.stickerWhite.opacity(0.72)
+        } else {
+            isDark ? Self.pouchWalnutDarkStitch.opacity(0.78) : Self.pouchStitchTan.opacity(0.88)
+        }
+        let outerStroke: Color = isDark
+            ? Color.black.opacity(0.45)
+            : Self.pouchDarkInk.opacity(0.24)
+
         return Button {
             startPlacingText()
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "character.textbox")
-                    .font(.system(size: 13.5, weight: .bold))
+                StickerImageView(
+                    asset: .toolFont,
+                    size: CGSize(width: 21, height: 21),
+                    tiltDegrees: -10
+                )
+                .environment(\.colorScheme, .light)
+                .shadow(color: Color.black.opacity(isDark ? 0.28 : 0.12), radius: 1.5, x: 0, y: 1)
+
                 Text(app.text("editor.textBox.add"))
                     .font(PeelTypography.body(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(inkColor)
-            .padding(.horizontal, 12)
+            .padding(.leading, 9)
+            .padding(.trailing, 13)
             .frame(minHeight: 36)
             .background(pillFill, in: Capsule())
             .overlay(
                 Capsule()
                     .inset(by: 2.5)
-                    .strokeBorder(
-                        isPlacingText ? Palette.stickerWhite.opacity(0.65) : Self.pouchStitchTan.opacity(0.88),
-                        style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5])
-                    )
+                    .strokeBorder(stitchStroke, style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]))
             )
-            .overlay(Capsule().strokeBorder(Self.pouchDarkInk.opacity(0.24), lineWidth: 0.85))
-            .shadow(color: Color.black.opacity(0.14), radius: 2.5, x: 0, y: 1.5)
+            .overlay(Capsule().strokeBorder(outerStroke, lineWidth: 0.9))
+            .shadow(color: Color.black.opacity(isDark ? 0.28 : 0.14), radius: 2.5, x: 0, y: 1.5)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle(selected: isPlacingText))
         .accessibilityLabel(app.text("editor.textBox.add"))
+    }
+
+    @ViewBuilder
+    private var handDrawnPouchDrawerButtonArt: some View {
+        let isDark = colorScheme == .dark
+        let woodTop = isDark
+            ? Color(red: 0.45, green: 0.34, blue: 0.25)
+            : Color(red: 0.87, green: 0.71, blue: 0.51)
+        let woodBottom = isDark
+            ? Color(red: 0.30, green: 0.22, blue: 0.16)
+            : Color(red: 0.75, green: 0.56, blue: 0.37)
+        let rimInk = isDark
+            ? Color(red: 0.16, green: 0.11, blue: 0.08)
+            : Color(red: 0.37, green: 0.25, blue: 0.16)
+        let threadColor = isDark
+            ? Self.pouchWalnutDarkInk
+            : Color(red: 0.99, green: 0.97, blue: 0.92)
+        let dieCutBorder = isDark
+            ? Color(red: 0.86, green: 0.80, blue: 0.71)
+            : Color(red: 0.99, green: 0.98, blue: 0.95)
+
+        ZStack(alignment: .topTrailing) {
+            ZStack {
+                Circle()
+                    .fill(dieCutBorder)
+                    .frame(width: 38, height: 38)
+
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [woodTop, woodBottom],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(rimInk, lineWidth: 1.3)
+                    )
+                    .overlay(
+                        Circle()
+                            .inset(by: 3.6)
+                            .strokeBorder(rimInk.opacity(0.55), lineWidth: 0.9)
+                    )
+
+                // Hand-stitched four-hole wooden stationery button threads
+                Canvas { ctx, size in
+                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                    let d: CGFloat = 4.2
+                    let holes = [
+                        CGPoint(x: c.x - d, y: c.y - d),
+                        CGPoint(x: c.x + d, y: c.y - d),
+                        CGPoint(x: c.x - d, y: c.y + d),
+                        CGPoint(x: c.x + d, y: c.y + d)
+                    ]
+                    for pt in holes {
+                        let holeRect = CGRect(x: pt.x - 1.9, y: pt.y - 1.9, width: 3.8, height: 3.8)
+                        ctx.fill(Path(ellipseIn: holeRect), with: .color(rimInk.opacity(0.85)))
+                    }
+                    var stitchA = Path()
+                    stitchA.move(to: holes[0])
+                    stitchA.addLine(to: holes[3])
+                    var stitchB = Path()
+                    stitchB.move(to: holes[1])
+                    stitchB.addLine(to: holes[2])
+                    let stroke = StrokeStyle(lineWidth: 1.85, lineCap: .round)
+                    ctx.stroke(stitchA, with: .color(threadColor), style: stroke)
+                    ctx.stroke(stitchB, with: .color(threadColor), style: stroke)
+                }
+                .frame(width: 24, height: 24)
+            }
+            .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.18), radius: 2.5, x: 0, y: 1.5)
+
+            if soundPlayer.activeAmbient != nil {
+                Circle()
+                    .fill(Palette.waxSage)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(dieCutBorder, lineWidth: 1.2))
+                    .offset(x: 1, y: -1)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
 
     private var pouchMoreMenu: some View {
@@ -1591,40 +1832,50 @@ struct EditorScreen: View {
 
             Button(app.text("editor.delete"), systemImage: "trash", role: .destructive) { confirmDelete = true }
         } label: {
-            let pillFill = colorScheme == .dark
-                ? Color(red: 0.84, green: 0.78, blue: 0.70)
-                : Self.pouchLightPaper
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Circle()
-                        .fill(Self.pouchDarkInk)
-                        .frame(width: 5, height: 5)
-                }
-                if soundPlayer.activeAmbient != nil {
-                    Circle()
-                        .fill(Palette.waxSage)
-                        .frame(width: 7, height: 7)
-                        .padding(.leading, 2)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(minWidth: 48, minHeight: 36)
-            .background(pillFill, in: Capsule())
-            .overlay(
-                Capsule()
-                    .inset(by: 2.5)
-                    .strokeBorder(Self.pouchStitchTan.opacity(0.88), style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5]))
-            )
-            .overlay(Capsule().strokeBorder(Self.pouchDarkInk.opacity(0.24), lineWidth: 0.85))
-            .shadow(color: Color.black.opacity(0.14), radius: 2.5, x: 0, y: 1.5)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            handDrawnPouchDrawerButtonArt
         }
         .menuOrder(.fixed)
         .accessibilityLabel(app.text("editor.more"))
     }
 
     // MARK: - Canvas & Persistence Logic
+
+    private func allOwnedStickerKeys() -> Set<String> {
+        var owned = app.commerce.ownedStickerIDs()
+        let quantities = app.commerce.ownedItemQuantities()
+        let gachaOwned = GachaLocalStore.ownedIDs(userID: app.commerce.currentUserId)
+        for item in app.commerce.items where item.id.hasPrefix("gacha_") && item.id != "gacha_antarctic_box" {
+            if (quantities[item.id] ?? 0) > 0 || gachaOwned.contains(item.id) {
+                owned.insert(EditorStickersSheet.resolvedGachaAssetKey(for: item))
+            }
+        }
+        for custom in customStickers {
+            owned.insert("custom_\(custom.id)")
+        }
+        return owned
+    }
+
+    private func currentUndoSnapshot(using overrideCanvas: CanvasDocument? = nil) -> EditorUndoSnapshot {
+        EditorUndoSnapshot(
+            canvas: overrideCanvas ?? canvas,
+            paperThemeId: entry?.paperThemeId ?? PaperPolicy.freeThemeID,
+            moodStickerId: entry?.moodStickerId ?? "stk_mood_calm"
+        )
+    }
+
+    private func recordUndoSnapshot(using overrideCanvas: CanvasDocument? = nil) {
+        undoStack.record(previous: currentUndoSnapshot(using: overrideCanvas))
+    }
+
+    private func applyUndoSnapshot(_ snapshot: EditorUndoSnapshot) {
+        canvas = snapshot.canvas
+        if let entry {
+            entry.paperThemeId = snapshot.paperThemeId
+            entry.moodStickerId = snapshot.moodStickerId
+        }
+        bridge.replace(canvas: canvas)
+        scheduleSave()
+    }
 
     private func packsNeedingPurchase() -> [StickerPack] {
         let lockedKeys = Set(canvas.items.filter { $0.isPreviewLocked == true }.compactMap(\.stickerId))
@@ -1634,7 +1885,7 @@ struct EditorScreen: View {
     }
 
     private func unlock(_ pack: StickerPack) {
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let keys = Set(pack.items.map(\.itemKey))
         canvas = canvas.clearingLocks(for: keys)
         bridge.replace(canvas: canvas)
@@ -1649,17 +1900,21 @@ struct EditorScreen: View {
         let descriptor = FetchDescriptor<JournalEntry>(predicate: #Predicate { $0.id == id })
         entry = try? context.fetch(descriptor).first
         guard let entry else { return }
+        let isExistingEntry = entry.isRecorded || (entry.hasContent && initialStickerKey == nil)
+        showQuickStickerTray = !isExistingEntry
         attachmentImages = photoImages(entry)
         canvas = CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON)
-            .clearingLocks(for: app.commerce.ownedStickerIDs())
+            .clearingLocks(for: allOwnedStickerKeys())
         undoStack.reset()
         bridge.onBeforeCanvasMutation = {
-            undoStack.record(previous: bridge.currentCanvas())
+            recordUndoSnapshot(using: bridge.currentCanvas())
         }
-        bridge.onDeletePiece = { removed in
-            cleanupAttachmentIfOrphaned(removed)
+        bridge.onDeletePiece = { _ in
+            // Keep attachment bytes alive during the session so Undo restores Polaroid photos intact;
+            // truly orphaned attachments are pruned only on final editor close/disappear.
         }
         bridge.onTextActivity = {
+            textUndoRevision &+= 1
             setCompanion(.typing, revertTo: .paused, after: .seconds(3))
         }
         bridge.onPieceDropped = {
@@ -1667,6 +1922,10 @@ struct EditorScreen: View {
             setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(1.8))
         }
         bridge.onEditingChanged = { focused in
+            if focused {
+                isTitleFocused = false
+            }
+            textUndoRevision &+= 1
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
                 isBodyFocused = focused
             }
@@ -1681,6 +1940,9 @@ struct EditorScreen: View {
             }
         }
         bridge.onFreeTextEditingChanged = { editingID in
+            if editingID != nil {
+                isTitleFocused = false
+            }
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode, subtleFadeInQuietMode: true) {
                 editingTextBoxID = editingID
             }
@@ -1690,6 +1952,7 @@ struct EditorScreen: View {
         }
         bridge.onChange = {
             canvas = bridge.currentCanvas()
+            textUndoRevision &+= 1
             scheduleSave()
         }
         if let promptText = initialPromptText?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1700,39 +1963,35 @@ struct EditorScreen: View {
         }
         if let key = initialStickerKey {
             addSticker(StickerItem(itemKey: key, isMoodEligible: false, sortOrder: 0, imageURL: nil),
-                       locked: !app.commerce.ownedStickerIDs().contains(key))
+                       locked: !allOwnedStickerKeys().contains(key))
         }
     }
 
-    private func cleanupAttachmentIfOrphaned(_ removed: CanvasItem) {
-        guard let attachmentID = removed.attachmentId,
-              let attachment = entry?.attachments?.first(where: { $0.id.uuidString == attachmentID }),
-              !bridge.currentCanvas().items.contains(where: { $0.attachmentId == attachmentID }) else {
-            return
+    private func pruneOrphanedAttachments() {
+        guard let entry else { return }
+        let activeCanvas = bridge.view != nil ? bridge.currentCanvas() : canvas
+        let referencedIDs = Set(activeCanvas.items.compactMap(\.attachmentId))
+        for attachment in entry.attachments ?? [] where !referencedIDs.contains(attachment.id.uuidString) {
+            attachmentImages[attachment.id.uuidString] = nil
+            context.delete(attachment)
         }
-        attachmentImages[attachment.id.uuidString] = nil
-        context.delete(attachment)
     }
 
     private func performUndo() {
         bridge.endEditingTextBox(removeIfEmpty: false)
-        guard let restored = undoStack.undo(current: canvas) else { return }
-        canvas = restored
-        bridge.replace(canvas: canvas)
-        scheduleSave()
+        guard let restored = undoStack.undo(current: currentUndoSnapshot()) else { return }
+        applyUndoSnapshot(restored)
     }
 
     private func performRedo() {
         bridge.endEditingTextBox(removeIfEmpty: false)
-        guard let restored = undoStack.redo(current: canvas) else { return }
-        canvas = restored
-        bridge.replace(canvas: canvas)
-        scheduleSave()
+        guard let restored = undoStack.redo(current: currentUndoSnapshot()) else { return }
+        applyUndoSnapshot(restored)
     }
 
     private func applyTemplate(_ template: JournalTemplate) {
         guard let entry else { return }
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         if !PaperPolicy.isLocked(themeID: template.paperThemeId, isPro: app.commerce.isPro) {
             entry.paperThemeId = template.paperThemeId
         }
@@ -1742,7 +2001,7 @@ struct EditorScreen: View {
             let prefix = bridge.plain().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "\n\n"
             bridge.insert(prefix + prompt)
         }
-        let owned = app.commerce.ownedStickerIDs()
+        let owned = allOwnedStickerKeys()
         let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
         let pageOffsetY = floor(max(0, bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset) - 0.55))
         for (offset, item) in template.canvas.items.enumerated() {
@@ -1758,11 +2017,18 @@ struct EditorScreen: View {
         updateCanvas()
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [
+                AnalyticsParamKey.toolType: "template",
+                AnalyticsParamKey.templateID: template.id
+            ]
+        )
     }
 
     private func applyCombo(_ combo: SavedCollageCombo) {
-        undoStack.record(previous: canvas)
-        let owned = app.commerce.ownedStickerIDs()
+        recordUndoSnapshot()
+        let owned = allOwnedStickerKeys()
         let baseZ = (canvas.items.map(\.zIndex).max() ?? 0) + 1
         let pageOffsetY = floor(max(0, bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset) - 0.55))
         var addedIDs: [String] = []
@@ -1790,7 +2056,7 @@ struct EditorScreen: View {
         let caption = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
         noteText = ""
         guard !caption.isEmpty else { return }
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
         let spot = nextJitteredPlacement(baseX: 0.58, baseY: viewportY, baseRotation: -4)
         let piece = CanvasItem.longStrip(
@@ -1809,23 +2075,25 @@ struct EditorScreen: View {
         bridge.bouncePiece(id: piece.id)
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [AnalyticsParamKey.toolType: "sticky_card"]
+        )
     }
 
     private func moveLayer(_ id: String, front: Bool) {
         guard let index = canvas.items.firstIndex(where: { $0.id == id }) else { return }
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let depths = canvas.items.map(\.zIndex)
         canvas.items[index].zIndex = front ? (depths.max() ?? 0) + 1 : (depths.min() ?? 0) - 1
         updateCanvas()
     }
 
     private func removeLayer(_ item: CanvasItem) {
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         canvas.items.removeAll { $0.id == item.id }
-        if let attachment = entry?.attachments?.first(where: { $0.id.uuidString == item.attachmentId }),
-           !canvas.items.contains(where: { $0.attachmentId == item.attachmentId }) {
-            attachmentImages[attachment.id.uuidString] = nil
-            context.delete(attachment)
+        if selectedPieceID == item.id {
+            bridge.selectPiece(id: nil)
         }
         updateCanvas()
     }
@@ -1851,7 +2119,7 @@ struct EditorScreen: View {
     }
 
     private func addSticker(_ item: StickerItem, locked: Bool, at dropPoint: CGPoint? = nil) {
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let kind = item.itemKey.hasPrefix("tape_") ? "washi_tape" : "sticker"
         let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
         let defaultSpot = nextJitteredPlacement(baseX: 0.62, baseY: viewportY, baseRotation: -6)
@@ -1878,10 +2146,17 @@ struct EditorScreen: View {
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
         setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(2))
         scheduleSave()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [
+                AnalyticsParamKey.toolType: kind,
+                AnalyticsParamKey.lockedPreview: locked ? "true" : "false"
+            ]
+        )
     }
 
     private func addCustomSticker(_ custom: CustomStickerEntry, at dropPoint: CGPoint? = nil) {
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let viewportY = bridge.suggestedViewportY(visibleBottomInset: bottomCanvasOverlayInset)
         let defaultSpot = nextJitteredPlacement(baseX: 0.56, baseY: viewportY, baseRotation: -4)
         let targetX = dropPoint.map { Double($0.x) } ?? defaultSpot.x
@@ -1912,6 +2187,10 @@ struct EditorScreen: View {
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
         setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(2))
         scheduleSave()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [AnalyticsParamKey.toolType: "custom_sticker"]
+        )
     }
 
     private func importCustomPNG(_ item: PhotosPickerItem) async {
@@ -1928,7 +2207,10 @@ struct EditorScreen: View {
         guard let entry, !importingPhoto else { return }
         importingPhoto = true
         defer { importingPhoto = false; photoItem = nil }
-        let photos = (entry.attachments ?? []).filter { $0.mediaType == "photo" }.count
+        let activeAttachmentIDs = Set(canvas.items.compactMap(\.attachmentId))
+        let photos = (entry.attachments ?? []).filter {
+            $0.mediaType == "photo" && activeAttachmentIDs.contains($0.id.uuidString)
+        }.count
         guard PhotoPolicy.canAddPhoto(existingPhotoCount: photos, isPro: app.commerce.isPro) else {
             photoNote = true
             return
@@ -1938,7 +2220,7 @@ struct EditorScreen: View {
               let thumb = ImageSizing.thumbnail(image) else {
             return
         }
-        undoStack.record(previous: canvas)
+        recordUndoSnapshot()
         let attachment = JournalMediaAttachment()
         attachment.originalData = image.jpegData(compressionQuality: 0.86)
         attachment.thumbnailData = thumb
@@ -1968,6 +2250,10 @@ struct EditorScreen: View {
         PeelHaptics.soft(quietMode: quietMode)
         soundPlayer.playSFX(.stickerDrop, quietMode: quietMode)
         setCompanion(.stickerAdded, revertTo: .idle, after: .seconds(2))
+        AnalyticsService.shared.track(
+            AnalyticsEventName.editorToolUse,
+            properties: [AnalyticsParamKey.toolType: "image"]
+        )
     }
 
     private func photoImages(_ entry: JournalEntry) -> [String: UIImage] {
@@ -2016,11 +2302,29 @@ struct EditorScreen: View {
         }
     }
 
+    private func hasSubstantiveDraftContent(_ entry: JournalEntry, activeCanvas: CanvasDocument) -> Bool {
+        let referencedAttachmentIDs = Set(activeCanvas.items.compactMap(\.attachmentId))
+        let hasActiveAttachment = (entry.attachments ?? []).contains {
+            referencedAttachmentIDs.contains($0.id.uuidString)
+        }
+        return !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !bridge.plain().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || entry.moodStickerId != "stk_mood_calm"
+            || !entry.activities.isEmpty
+            || !entry.tags.isEmpty
+            || hasActiveAttachment
+            || !activeCanvas.removingLockedItems().items.isEmpty
+            || entry.rewardClaimed
+    }
+
     @discardableResult
     private func persistNow() -> Bool {
         guard !closing, let entry, bridge.view != nil else { return false }
         bridge.syncActiveFreeTextIfNeeded()
         canvas = bridge.currentCanvas()
+        if entry.isDraft && !hasSubstantiveDraftContent(entry, activeCanvas: canvas) {
+            return true
+        }
         let encodedCanvas = CanvasDocument.encodeLongStrip(canvas)
         let preview = String(bridge.plain().prefix(180))
         if context.hasChanges || entry.canvasLayoutJSON != encodedCanvas || entry.plainTextPreview != preview || bridge.isDirty {
@@ -2048,7 +2352,7 @@ struct EditorScreen: View {
     private func attemptSave() {
         dismissKeyboard()
         bridge.selectPiece(id: nil)
-        canvas = canvas.clearingLocks(for: app.commerce.ownedStickerIDs())
+        canvas = canvas.clearingLocks(for: allOwnedStickerKeys())
         bridge.replace(canvas: canvas)
         if canvas.lockedItemIDs.isEmpty {
             close(reward: true)
@@ -2059,10 +2363,14 @@ struct EditorScreen: View {
 
     private func close(reward: Bool) {
         guard let entry else { return }
-        if !reward && !entry.isDraft {
-            canvas = canvas.removingLockedItems()
+        if !reward {
+            // Strip unpurchased preview stickers on Close for both drafts and recorded entries so blank pages
+            // where the user merely tried a locked sticker never persist as leftover locked drafts.
+            canvas = canvas.clearingLocks(for: allOwnedStickerKeys()).removingLockedItems()
             bridge.replace(canvas: canvas)
+            entry.canvasLayoutJSON = CanvasDocument.encodeLongStrip(canvas)
         }
+        pruneOrphanedAttachments()
         guard persistNow() else { return }
         let seededPrompt = initialPromptText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let isUnmodifiedSeededDraft = !seededPrompt.isEmpty
@@ -2073,13 +2381,16 @@ struct EditorScreen: View {
             && entry.activities.isEmpty
             && entry.tags.isEmpty
             && (entry.attachments ?? []).isEmpty
-            && CanvasDocument.decodeLongStrip(entry.canvasLayoutJSON).items.isEmpty
+            && canvas.items.isEmpty
             && !entry.rewardClaimed
-        if entry.isDraft && (!entry.hasContent || (!reward && isUnmodifiedSeededDraft)) {
+        if entry.isDraft && (!hasSubstantiveDraftContent(entry, activeCanvas: canvas) || (!reward && isUnmodifiedSeededDraft)) {
             context.delete(entry)
             guard saveContext() else { return }
             finishDismiss()
             return
+        }
+        if context.hasChanges {
+            guard saveContext() else { return }
         }
         if reward && entry.hasContent {
             if entry.isDraft {
@@ -2090,10 +2401,15 @@ struct EditorScreen: View {
             let today = DateKeys.day(Date(), timeZone: .current)
             if !entry.rewardClaimed, entry.entryDateKey == today {
                 let entries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                let jarRecords = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
                 let decision = app.commerce.reward(
                     entryID: entry.id.uuidString,
                     dateKey: entry.entryDateKey,
-                    streakDays: JournalStore.streak(entries: entries),
+                    streakDays: JournalStore.streak(
+                        entries: entries,
+                        jarRecords: jarRecords,
+                        userID: app.commerce.currentUserId
+                    ),
                     alreadyClaimed: false
                 )
                 entry.rewardClaimed = true
@@ -2107,6 +2423,15 @@ struct EditorScreen: View {
             ceremonyIsPending = false
             companionActivity = .saved
             ceremonyFishEarned = fishEarned
+            AnalyticsService.shared.track(
+                AnalyticsEventName.journalSave,
+                properties: [
+                    AnalyticsParamKey.elementCount: "\(canvas.items.count)",
+                    AnalyticsParamKey.fishEarned: "\(fishEarned)",
+                    AnalyticsParamKey.isPro: app.commerce.isPro ? "true" : "false",
+                    AnalyticsParamKey.paperID: entry.paperThemeId
+                ]
+            )
             if fishEarned > 0 {
                 Task { @MainActor in
                     await app.commerce.flushRewards()
@@ -2147,8 +2472,8 @@ struct EditorScreen: View {
         closing = true
         companionResetTask?.cancel()
         saveTask?.cancel()
-        dictation.stop()
         soundPlayer.stopAmbient()
+        dictation.stop()
         dismiss()
     }
 

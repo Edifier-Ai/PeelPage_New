@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "stk_item_adventure_compass.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

@@ -1,8 +1,8 @@
 key	en	ja	ko	de	fr	es	zh
 journal.checkin.cta	10s Check-in	10秒記録	10초 체크인	10s Check-in	Check-in 10s	Check-in 10s	10秒打卡
 journal.checkin.title	Quick Check-in	クイック記録	빠른 체크인	Schnell-Check-in	Check-in rapide	Check-in rápido	快速心情打卡
-journal.checkin.moodPrompt	Today's moods (pick 1+)	今の気分は？（複数選択可）	지금 기분은? (복수 선택)	Deine Stimmung (Mehrfachwahl)	Tes humeurs (choix multiple)	Tus ánimos (opción múltiple)	今天感觉怎么样？（可多选）
-journal.checkin.activityPrompt	Activities (up to 3)	何をした？（3つまで）	활동 선택 (최대 3개)	Aktivitäten (max. 3)	Activités (max 3)	Actividades (máx. 3)	做了什么（最多3项）
+journal.checkin.moodPrompt	Today's mood (multi-select)	今の気分は？（複数可）	오늘 기분은? (복수 선택)	Stimmung wählen (Mehrfach)	Tes humeurs (multi-choix)	Tu ánimo (opción múltiple)	今天心情如何？（可多选）
+journal.checkin.activityPrompt	Activities (up to 3)	何をした？（3つまで）	오늘 한 일 (최대 3개)	Aktivitäten (max. 3)	Activités (3 max)	Actividades (máx. 3)	做了什么（最多3项）
 journal.checkin.save	Drop into Jar	瓶に落とす	병에 담기	Ins Glas legen	Déposer	Guardar en frasco	投入心情罐
 journal.checkin.saveCount	Drop into Jar (%d)	瓶に落とす (%d)	병에 담기 (%d)	Ins Glas legen (%d)	Déposer (%d)	Guardar en frasco (%d)	投入心情罐 (%d)
 journal.checkin.saved	Checked in! +%d fish	記録完了！+%d 小魚	체크인 완료! +%d 물고기	Eingecheckt! +%d Fisch	Enregistré ! +%d poisson	¡Listo! +%d pez	打卡成功！+%d 小鱼干
@@ -52,8 +52,8 @@ journal.report.words	Words	文字数	글자 수	Wörter	Mots	Palabras	字数
 journal.report.moodMix	Mood Breakdown	気分の内訳	기분 분포	Stimmungsmix	Répartition	Resumen de ánimo	心情分布
 journal.report.topStickers	Top Stickers	よく使うシール	자주 쓴 스티커	Top-Sticker	Stickers favoris	Stickers más usados	常用贴纸
 journal.report.empty	Write notes to unlock report	書くとレポートが開きます	기록하면 리포트가 열려요	Schreibe für deinen Bericht	Écris pour voir le bilan	Escribe para ver el informe	写几篇即可解锁报告
-journal.report.pixelsHint	One square per daily mood	1マスが1日の気分	한 칸은 하루의 기분	Ein Feld pro Tagesstimmung	Un carré par humeur	Un cuadro por día	每格代表一天心情
-journal.jar.tapHint	Tap a sticker to peek	シールをタップして見る	스티커를 눌러 확인하기	Sticker zum Ansehen tippen	Touche un sticker pour voir	Toca un sticker para ver	轻点贴纸查看心情
+journal.report.pixelsHint	One square per daily mood	1マスが1日の気分	한 칸은 하루의 기분	Ein Feld pro Tag	Un carré par humeur	Un cuadro por día	每格代表一天心情
+journal.jar.tapHint	Tap a sticker to peek	シールをタップして見る	스티커를 눌러 보기	Sticker zum Ansehen tippen	Touche un sticker	Toca un sticker	轻点贴纸查看心情
 journal.jar.dropMood	Drop Mood	気分を入れる	기분 담기	Stimmung einwerfen	Ajouter humeur	Añadir ánimo	投颗心情
 journal.jar.removeDrop	Remove	取り出す	꺼내기	Entfernen	Retirer	Quitar	取出
 cal.daySheet.moodDrops	Moods in Jar	瓶に入れた気分	병에 담은 기분	Stimmungen im Glas	Humeurs du bocal	Ánimos en el frasco	当日投入心情

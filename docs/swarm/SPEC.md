@@ -1,15 +1,16 @@
 # PeelPage Optimization & Gamification — Swarm Specification
 
-Repo: `/Users/summer2077/Desktop/T5/AI_Projects/PeelPage` (remote `Edifier-Ai/PeelPage_New`, current release **`v2.1.0` / iOS Build `3`**)
+Repo: `/Users/summer2077/Desktop/T5/AI_Projects/PeelPage` (remote `Edifier-Ai/PeelPage_New`, current release **`v2.2.0` / Build & `versionCode` `4`**)
 Historical P1 Baseline: `main` @ `bda29a4`
 
-> **Production Implementation Delta (`v2.0.0` – `v2.1.0`)**:
-> This document records the P1 Swarm specification and has been updated below to reflect the actual shipped `v2.1.0` architecture:
-> - **Dock & Navigation**: The 4th Dock tab is now **Market (`市集`)** (`ShopView(isRootTab: true)`), while Settings lives in a dedicated modal **`SettingsSheet`** (`ShelfView.swift`, `peelpage://settings`, `peelpage://market`). The center `+` button opens a dual-action compose menu (`Write Journal` / `Log Mood`).
-> - **Rewarded Placements & Pro Ad-Free Perks**: Still **zero banner/interstitial ads & zero fish IAP packs**; `v2.1.0` introduces strictly opt-in rewarded placements (`RewardedAdService.swift`: Daily Hearty Treat `2/day`, Fish Shortfall `+20` Top-Up `3/day`, Bond Level-Up `2x` Gift), while **Pro subscribers skip all ads and claim rewards instantly (`Ad-free rewards / 免广告直领奖励`)**.
-> - **Free-Text Canvas & Crash-Safe Dictation**: `CanvasItem` supports rich free-text boxes (`text_box` / `FreeTextPieceView` with `fontID`, `fontSize` `10–48`, `textColorToken`, `textAlignment`, `isBold`, `isItalic`, and 4 backdrop styles), and on-device dictation is protected by Obj-C `AudioTapGuard` (`AudioTapGuard.h/.m`).
-> - **Multi-Mood Jar & 4-Tier Penguin Care**: `QuickCheckInSheet` supports multi-mood standalone Mood Jar drops (`StickerJarRecord.entryId == nil`) with contoured SpriteKit/`CoreMotion` shake & tilt physics; Penguin care adds 4 fullness tiers (`hungry` / `peckish` / `cozy` / `energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), and Bond Level-Up `+15/+30 Fish` gifts.
-> - **Production Hardening**: `DemoSeeder.swift` was removed in `v2.0.0`; Supabase migrations now span `0001_init.sql` – `0010_audit_fixes_and_sync.sql` plus `supabase/bootstrap.sql`; Xcode project config is managed via `ios/PenguinJournal/project.yml`.
+> **Production Implementation Delta (`v2.0.0` – `v2.2.0`)**:
+> This document records the P1 Swarm specification and summarizes the current `v2.2.0` production architecture:
+> - **Dual-Platform Native Clients & Shared Assets**: Added native Android Jetpack Compose client (`android/`, 11 Gradle modules + `build-logic` `PeelSharedAssetsPlugin`) alongside universal iPhone + iPad iOS client (`TARGETED_DEVICE_FAMILY = "1,2"`), sharing `shared/` artwork, 7-locale TSV copy, fonts, SFX, color tokens, and seed catalogs.
+> - **Dock & Navigation**: The 4th Dock tab is **Market (`市集`)** (`ShopView(isRootTab: true)` / `ShopScreen.kt`), while Settings lives in a modal **`SettingsSheet`** (`ShelfView.swift` / `SettingsSheet.kt`, `peelpage://settings`, `peelpage://market`). The center `+` button opens a dual-action compose menu (`Write Journal` / `Log Mood`).
+> - **Rewarded Placements & Pro Ad-Free Perks**: Zero banner/interstitial ads and zero fish IAP packs; `RewardedAdService` provides opt-in rewarded placements (Daily Hearty Treat `2/day`, Fish Shortfall `+20` Top-Up `3/day`, Bond Level-Up `2x` Gift), while Pro subscribers claim rewards directly without video playback (`Ad-free rewards / 免广告直领`).
+> - **Free-Text Canvas & Crash-Safe Dictation**: `CanvasItem` supports free-text boxes (`text_box` with `fontID`, `fontSize` `10–48`, `textColorToken`, `textAlignment`, `isBold`, `isItalic`, and 4 backdrop styles), full-body RTF + canvas text search indexing, and Obj-C `AudioTapGuard` (`AudioTapGuard.h/.m`) on iOS / `DictationController.kt` on Android.
+> - **Multi-Mood Jar & 4-Tier Penguin Care**: `QuickCheckInSheet` supports multi-mood standalone Mood Jar drops (`entryId == nil`) with contoured SpriteKit/`CoreMotion` (iOS) and JBox2D/accelerometer (Android) physics; Penguin care implements 4 fullness tiers (`hungry` / `peckish` / `cozy` / `energized` `85+`), Energized buffs (`+8 XP` pet, `+5 Fish` journal bonus), and Bond Level-Up `+15/+30 Fish` gifts.
+> - **Catalog Expansion, Analytics & Security Hardening**: Migrations `0001`–`0012` consolidated into `supabase/bootstrap.sql` (15 sticker/washi/frame packs, +44 shop/gacha items, 10 illustrated paper themes, `sync_client_pro_status` RPC with lifetime/`admin_grant` protection, bundle unpacking, idempotent consumption & announcement claims, time-window RLS); dual-platform privacy-safe Firebase Analytics (`FirebaseAnalyticsCore` / `firebase-analytics`); constant-time `revenuecat-webhook`; Next.js 15 Admin (`v2.2.0`) login rate-limiting, action idempotency, binary upload MIME validation, and HTTP security headers.
 
 ---
 
@@ -182,8 +183,8 @@ Historical P1 Baseline: `main` @ `bda29a4`
 - `RootView` handles `.onOpenURL`; `AppModel` exposes `showShop`, `showSettings`, `deepLinkItemID`, `deepLinkSheet`.
 - Note: `DemoSeeder.swift` was removed in `v2.0.0` (`011e948`) to guarantee zero synthetic data injection in production builds.
 
-### Supabase Migrations (`supabase/migrations/0001_init.sql` – `0010_audit_fixes_and_sync.sql` & `supabase/bootstrap.sql`)
-- Tables `shop_items` and `user_items` with RLS (`select` for `authenticated`), plus `0003`–`0010` tables/RPCs for progress, world/events, friends/gifts, templates/announcements/analytics, admin operations, and 7-locale production catalog sync (`supabase/bootstrap.sql` provides one-shot full initialization).
+### Supabase Migrations (`supabase/migrations/0001_init.sql` – `0012_expand_market_catalog.sql` & `supabase/bootstrap.sql`)
+- Tables `shop_items`, `user_items`, `item_consumption_log`, and `announcement_gift_claims` with RLS (`select` for `authenticated`), plus `0003`–`0012` tables/RPCs for progress, world/events, friends/gifts, templates/announcements/analytics, StoreKit/Play Billing `sync_client_pro_status`, admin operations, and 15-pack / expanded 7-locale production catalog (`supabase/bootstrap.sql` provides one-shot full initialization).
 - Column `user_profiles.penguin_state jsonb not null default '{}'::jsonb`.
 - `app_remote_config` row `reward_rules` + updated `config_read` policy.
 - RPCs: `purchase_item(p_item_id, p_quantity, p_idempotency_key)`, `consume_item(p_item_id, p_quantity, p_idempotency_key, p_ref_id)`, `claim_reward(p_reason, p_ref_id, p_idempotency_key)`, `save_penguin_state(p_state)` (size-limited 32KB). All revoked from `public, anon, authenticated` then granted to `authenticated`.

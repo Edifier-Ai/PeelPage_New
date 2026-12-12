@@ -10,6 +10,67 @@ export interface AdminSessionPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+type RateLimitBucket = {
+  count: number;
+  resetAt: number;
+};
+
+const loginBuckets = new Map<string, RateLimitBucket>();
+const actionNonceCache = new Map<string, number>();
+
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 5;
+const NONCE_TTL_MS = 10 * 60 * 1000;
+const MAX_TRACKED_KEYS = 2048;
+
+function pruneLoginBuckets(nowMs: number) {
+  if (loginBuckets.size <= MAX_TRACKED_KEYS) return;
+  for (const [key, bucket] of loginBuckets) {
+    if (bucket.resetAt <= nowMs) loginBuckets.delete(key);
+  }
+}
+
+export function isLoginRateLimited(clientKey: string, nowMs: number): boolean {
+  const bucket = loginBuckets.get(clientKey);
+  if (!bucket) return false;
+  if (bucket.resetAt <= nowMs) {
+    loginBuckets.delete(clientKey);
+    return false;
+  }
+  return bucket.count >= LOGIN_MAX_ATTEMPTS;
+}
+
+export function recordLoginFailure(clientKey: string, nowMs: number): void {
+  pruneLoginBuckets(nowMs);
+  const existing = loginBuckets.get(clientKey);
+  if (!existing || existing.resetAt <= nowMs) {
+    loginBuckets.set(clientKey, { count: 1, resetAt: nowMs + LOGIN_WINDOW_MS });
+    return;
+  }
+  existing.count += 1;
+}
+
+export function clearLoginFailures(clientKey: string): void {
+  loginBuckets.delete(clientKey);
+}
+
+export function claimActionIdempotencyKey(scope: string, nonce: string, nowMs: number): boolean {
+  const trimmed = nonce.trim();
+  if (!trimmed) return true;
+  if (actionNonceCache.size > MAX_TRACKED_KEYS) {
+    for (const [key, expiresAt] of actionNonceCache) {
+      if (expiresAt <= nowMs) actionNonceCache.delete(key);
+    }
+  }
+  const composite = `${scope}:${trimmed}`;
+  const expiresAt = actionNonceCache.get(composite);
+  if (expiresAt && expiresAt > nowMs) {
+    return false;
+  }
+  actionNonceCache.set(composite, nowMs + NONCE_TTL_MS);
+  return true;
+}
+
 function resolveSessionSecret(): string {
   const configured = (process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD || "").trim();
   if (configured) return configured;

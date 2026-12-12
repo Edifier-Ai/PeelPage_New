@@ -22,6 +22,10 @@ penguin.feed.line.dried_fish	Crunch crunch! My favorite quick snack!	カリカ�
 penguin.feed.line.cocoa	So warm and marshmallow-sweet!	ぽかぽかで甘いココアだね！	따뜻하고 달콤한 코코아예요!	So warm und süß!	Si chaud et doux !	¡Qué calentito y dulce!	暖呼呼又甜甜的！
 penguin.feed.line.berry_tart	Ooh, polar berries! Best treat ever!	わあ、ベリータルト最高！	우와, 베리 타르트 최고예요!	Oh, Beerentarte! Wie fein!	Oh, une tarte aux baies !	¡Tarta de bayas! Qué delicia.	哇，浆果挞太棒了！
 penguin.feed.line.salmon	A whole salmon feast! Happy waddles!	サーモンごちそうだ！うれしいな！	연어 특식이다! 신나요!	Ein Lachs-Festmahl!	Un festin de saumon !	¡Un festín de salmón!	三文鱼大餐！开心转圈圈！
+penguin.feed.line.tempura	Crispy golden shrimp! Crunch crunch!	サクサクの海老天だ！おいしい！	바삭바삭 새우튀김! 최고예요!	Knusprige Tempura-Garnele!	Tempura croustillant !	¡Tempura crujiente!	金黄酥脆炸大虾！咔嚓咔嚓！
+penguin.feed.line.matcha	Earthy, creamy matcha warms my flippers!	ほろ苦クリーミーな抹茶ラテ、ほっとする〜	부드러운 말차 라떼, 마음이 포근해져요!	Cremiger Matcha-Latte, so wohlig!	Matcha crémeux, quel bonheur !	¡Matcha cremoso y calentito!	浓郁抹茶奶泡，翅膀都暖和啦！
+penguin.feed.line.pancake	Fluffy honey pancakes! Sweet bliss!	ふわふわハニーパンケーキ！幸せ〜！	폭신폭신 꿀 팬케이크! 너무 행복해요!	Fluffige Honig-Pfannkuchen!	Pancakes au miel tout doux !	¡Tortitas con miel esponjosas!	松软蜂蜜松饼！甜到心里啦！
+penguin.feed.line.chowder	Creamy bread-bowl chowder! Cozy tummy!	パン器のクラムチャウダー、ぽかぽか！	빵 속 클램차우더, 배가 든든해요!	Cremige Suppe im Brotlaib!	Soupe crémeuse bien chaude !	¡Sopa cremosa y calentita!	浓郁蛤蜊面包汤，肚肚暖洋洋！
 penguin.slot.head	Head	あたま	머리	Kopf	Tête	Cabeza	头饰
 penguin.slot.neck	Neck	くび	목	Hals	Cou	Cuello	颈饰
 penguin.slot.body	Body	からだ	몸통	Körper	Corps	Cuerpo	服饰
@@ -29,7 +33,7 @@ penguin.slot.hand	Hand	もちもの	손	Hand	Main	Mano	手持
 penguin.slot.aura	Aura	オーラ	아우라	Aura	Aura	Aura	光环
 penguin.wardrobe.unequip	Remove item	はずす	벗기기	Ablegen	Retirer	Quitar	卸下当前装扮
 penguin.rename.title	Rename penguin	なまえ変更	이름 바꾸기	Umbenennen	Renommer	Renombrar	修改名字
-penguin.rename.prompt	Choose a cozy new name	あたたかい新しい名前をどうぞ	포근한 새 이름을 지어주세요	Wähle einen neuen Namen	Choisis un doux prénom	Elige un nuevo nombre	起一个温暖的新名字
+penguin.rename.prompt	Pick a cozy new name	あたたかい新しい名前	포근한 새 이름 짓기	Wähle einen neuen Namen	Choisis un doux prénom	Elige un nuevo nombre	起一个温暖的新名字
 penguin.rename.save	Save	保存	저장	Speichern	Enregistrer	Guardar	保存
 penguin.companion.idle	Right beside you	そばにいるよ	바로 옆에 있어요	Direkt neben dir	Tout près de toi	Justo a tu lado	就在你身边
 penguin.companion.typing	Taking notes too…	いっしょにメモ中…	함께 적는 중…	Schreibt mit…	Prend des notes…	Tomando notas…	也在认真记笔记…
@@ -41,7 +45,7 @@ penguin.onboarding.adoptBody	Your cozy journaling companion	毎日そっと寄�
 penguin.onboarding.namePlaceholder	Penguin name	ペンギンの名前	펭귄 이름	Name des Pinguins	Nom du pingouin	Nombre del pingüino	小企鹅的名字
 penguin.onboarding.next	Continue	つぎへ	다음	Weiter	Continuer	Continuar	继续
 penguin.onboarding.giftTitle	%@ brought you a welcome gift!	%@ からのウェルカムギフト！	%@의 환영 선물!	%@ hat ein Willkommensgeschenk!	%@ t'offre un cadeau de bienvenue !	¡%@ te trajo un regalo!	%@ 给你带来了见面礼！
-penguin.onboarding.giftBody	First sticker & 50 fish	最初のシールと小魚50匹	첫 스티커와 생선 50마리	Erster Sticker & 50 Fische	Premier sticker et 50 poissons	Primer sticker y 50 peces	获赠首张贴纸与50小鱼
+penguin.onboarding.giftBody	First sticker & 50 fish	最初のシールと小魚50匹	첫 스티커와 생선 50마리	Erster Sticker & 50 Fische	Premier sticker et 50 poissons	Primer sticker y 50 peces	获赠首张贴纸与50小鱼干
 penguin.onboarding.writeTitle	Write your first page	最初の1ページを書こう	첫 페이지를 써보세요	Schreib deine erste Seite	Écris ta première page	Escribe tu primera página	写下第一页手账
 penguin.onboarding.writeBody	%@ sits right beside you	%@が机のそばで見守るよ	%@가 책상 곁을 지켜줘요	%@ sitzt direkt neben dir	%@ reste près de toi	%@ te acompaña al lado	%@ 会在桌旁陪你写
 penguin.onboarding.writeButton	Write first page	最初のページを書く	첫 페이지 쓰기	Erste Seite schreiben	Écrire la première page	Escribir primera página	开始写第一页
@@ -56,9 +60,9 @@ penguin.tier.cozy	Cozy	ごきげん	포근해요	Gemütlich	Douillet	A gusto	惬
 penguin.tier.energized	Energized	元気いっぱい	활력 만땅	Voller Energie	Plein d'énergie	Radiante	元气满满
 penguin.hunger.short	Full	満腹	포만	Satt	Faim	Lleno	饱腹
 penguin.bond.nearNextShort	%d XP to Lv.%d	あと%dXPでLv.%d	Lv.%2$d까지 %1$dXP	Noch %d XP bis Lv.%d	%d XP → Niv.%d	%d XP a Nv.%d	差%dXP升Lv.%d
-penguin.bond.nearNextTiny	%d XP left	あと%dXP	%dXP 남음	Noch %d XP	-%d XP	Faltan %d XP	差%dXP升级
-penguin.bond.nextGiftShort	Lv.%d +%d fish	Lv.%dで+%d小魚	Lv.%d +%d생선	Lv.%d +%d Fische	Niv.%d +%d poissons	Nv.%d +%d peces	Lv.%d赠+%d鱼干
-penguin.tier.energizedBuffShort	Pet +8 XP · Page +5 fish	なでる+8XP・日記+5小魚	쓰다듬기+8XP · 일기+5생선	Streicheln +8 XP · Seite +5	Caresse +8 XP · Page +5	Caricia +8 XP · Página +5	抚摸+8XP · 手账+5鱼干
+penguin.bond.nearNextTiny	%d XP left	あと %d XP	%d XP 남음	Noch %d XP	-%d XP	Faltan %d XP	差 %d XP 升级
+penguin.bond.nextGiftShort	Lv.%d +%d fish	Lv.%dで+%d小魚	Lv.%d +%d생선	Lv.%d +%d Fische	Niv.%d +%d poissons	Nv.%d +%d peces	Lv.%d赠+%d小鱼干
+penguin.tier.energizedBuffShort	Pet +8 XP · Page +5 fish	なで+8XP・日記+5小魚	쓰다듬기+8XP·일기+5생선	Streicheln +8 · Seite +5	Caresse +8 · Page +5	Mimo +8 · Página +5	摸摸+8XP·手账+5小鱼干
 penguin.tier.energizedActiveShort	Bonus active	元気ボーナス中	활력 보너스 중	Bonus aktiv	Bonus actif	Bono activo	元气加成中
 penguin.tier.feedToEnergizeShort	85+ unlocks bonus	85以上で元気ボーナス	85+ 활력 보너스	85+ aktiviert Bonus	85+ active le bonus	85+ activa bono	喂至85+享元气加成
 penguin.feed.line.full_belly	Tummy's round and full, yet there's always room for your treat ♡	おなかぽんぽんだけど、あなたのおやつは別腹だよ ♡	배가 볼록하지만 네가 주는 간식은 언제나 환영이야 ♡	Kugelrund satt, aber für deinen Snack ist immer Platz ♡	Tout rassasié, mais j'ai toujours une place pour ta douceur ♡	Barriguita llena, ¡pero siempre cabe tu premio! ♡	肚肚圆滚滚啦，不过你给的点心永远吃得下 ♡
@@ -68,7 +72,7 @@ penguin.feed.dailyDone	Done today	本日受取済	오늘 완료	Heute erledigt	P
 penguin.feed.directLevelUpTag	Lv.%d Up ✨	Lv.%d UP ✨	Lv.%d 달성 ✨	Lv.%d Up ✨	Niv.%d ✨	Nv.%d ✨	直升 Lv.%d ✨
 penguin.pet.gainNormal	+%d Bond XP (%d/%d)	+%d なかよしXP (%d/%d)	+%d 친밀XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d 亲密 XP (%d/%d)
 penguin.pet.gainEnergized	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ 元気加算 (%d/%d)	+%d XP ✨ 활력 (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bono (%d/%d)	+%d XP ✨ 元气加成 (%d/%d)
-penguin.pet.capFeedNudge	Pets full (%d/%d) · Feed for +XP	なで上限(%d/%d)・おやつで+XP	쓰다듬기 완료(%d/%d) · 간식으로 +XP	Limit (%d/%d) · Snack gibt +XP	Caresses max (%d/%d) · Goûter +XP	Caricias máx (%d/%d) · Alimenta +XP	今日抚摸已满(%d/%d) · 喂零食+XP
+penguin.pet.capFeedNudge	Pets full · Feed for +XP	なで満タン・おやつで+XP	쓰다듬기 완료·간식으로 +XP	Limit voll · Snack gibt +XP	Caresses max · Goûter +XP	Mimos llenos · Snack +XP	今日摸满啦，喂零食加亲密
 penguin.levelUp.unlockedOutfit	Unlocked: %@	解放：%@	해금: %@	Freigeschaltet: %@	Débloqué : %@	Desbloqueado: %@	已解锁装扮：%@
 penguin.levelUp.giftBadge	Bond gift +%d fish	なかよし礼 +%d 小魚	레벨업 선물 +%d 생선	Geschenk +%d Fische	Cadeau +%d poissons	Regalo +%d peces	亲密升级谢礼 +%d 小鱼干
 penguin.levelUp.proDouble	Pro Instant 2x (+%d)	Pro 広告なしで2倍 (+%d)	Pro 광고 없이 2배 (+%d)	Pro Sofort 2x (+%d)	Pro 2x sans pub (+%d)	Pro 2x sin anuncio (+%d)	Pro 免广告双倍领 (+%d)
@@ -76,7 +80,7 @@ penguin.levelUp.watchDouble	Watch video for 2x (+%d)	動画で2倍受け取る (
 penguin.levelUp.claimBase	Claim gift (+%d)	ギフトを受け取る (+%d)	선물 받기 (+%d)	Abholen (+%d)	Recevoir (+%d)	Recibir (+%d)	收下谢礼 (+%d)
 ad.proDailyQuota	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d	Pro %d/%d
 ad.freeDailyQuota	Free %d/%d	無料 %d/%d	무료 %d/%d	Gratis %d/%d	Gratuit %d/%d	Gratis %d/%d	免费 %d/%d
-ad.watchingShort	Loading…	準備中…	로딩 중…	Lädt…	Chargement…	Cargando…	加载中…
+ad.watchingShort	Preparing…	準備中…	준비 중…	Bereit…	Préparation…	Preparando…	准备中…
 ad.proFreeFeedShort	Free Feed	広告なし	무광고 급여	Gratis	Sans pub	Sin anuncio	免广告喂
 ad.watchFreeFeedShort	Watch & Feed	動画であげる	영상 보고 주기	Video	Vidéo	Ver video	看短片喂
 fish.shortfall.title	Need %d more fish	あと %d 小魚たりないよ	생선이 %d마리 부족해요	Noch %d Fische nötig	Il manque %d poissons	Faltan %d peces	还差 %d 小鱼干
@@ -85,7 +89,7 @@ fish.shortfall.adExhausted	Daily bonus claimed (%d/%d)	本日の無料補給は�
 fish.shortfall.proClaim	Pro Instant +%d fish (%d/%d)	Pro 広告なしで+%d小魚 (%d/%d)	Pro 광고 없이 +%d생선 (%d/%d)	Pro Sofort +%d Fische (%d/%d)	Pro +%d poissons sans pub (%d/%d)	Pro +%d peces sin anuncio (%d/%d)	Pro 免广告领 +%d 小鱼干 (%d/%d)
 fish.shortfall.watchAd	Watch video for +%d fish (%d/%d)	動画を見て +%d 小魚 (%d/%d)	영상 보고 +%d 생선 (%d/%d)	Video für +%d Fische (%d/%d)	Vidéo pour +%d poissons (%d/%d)	Ver video por +%d peces (%d/%d)	看短片领 +%d 小鱼干 (%d/%d)
 fish.shortfall.writeJournal	Write today's page (+%d fish)	今日の手帳を書いて +%d 小魚	오늘 일기 쓰고 +%d 생선	Heutige Seite schreiben (+%d)	Écrire aujourd'hui (+%d poissons)	Escribir hoy (+%d peces)	写今日手账赚 +%d 小鱼干
-fish.shortfall.openPro	Unlock Pro · 1.5x fish & discounts	Pro解放 · 小魚1.5倍＆おやつ割引	Pro 해금 · 생선 1.5배 & 간식 할인	Pro · 1,5x Fische & Rabatte	Pro · Poissons 1,5x & remises	Pro · Peces 1.5x y descuentos	开通 Pro · 1.5x 鱼干与零食折扣
+fish.shortfall.openPro	Unlock Pro · 1.5x fish & perks	Pro解放 · 小魚1.5倍＆おやつ割引	Pro 해금 · 생선 1.5배 & 간식 할인	Pro · 1,5x Fische & Rabatte	Pro · Poissons 1,5x & remises	Pro · Peces 1.5x y descuentos	开通 Pro · 1.5x 小鱼干与零食折扣
 ledgerv2.reason.penguin_energized	Energized companion bonus	元気いっぱい相棒ボーナス	활력 만땅 동반 보너스	Energie-Begleiterbonus	Bonus compagnon énergisé	Bono compañero radiante	企鹅元气伴写回礼
 ledgerv2.reason.penguin_level_gift	Bond level-up gift	なかよしレベルアップ礼	친밀도 레벨업 선물	Level-Up-Geschenk	Cadeau de niveau	Regalo por subir nivel	亲密度升级谢礼
 ledgerv2.reason.ad_fish_topup	Cottage fish top-up	小屋のおやつ補給	오두막 생선 보급	Hütten-Fischbonus	Ravitaillement cabane	Recarga de peces	小屋爱心补给

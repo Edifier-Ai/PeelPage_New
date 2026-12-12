@@ -18,9 +18,15 @@ public enum PromptPolicy {
 
 public enum PaperPolicy {
     public static let freeThemeID = "paper_cream_default"
+    public static let freeThemeIDs: Set<String> = [
+        "paper_cream_default",
+        "paper_oat_ruled",
+        "paper_blush_floral",
+        "paper_glacier_lined"
+    ]
 
     public static func isLocked(themeID: String, isPro: Bool) -> Bool {
-        themeID != freeThemeID && !isPro
+        !isPro && !freeThemeIDs.contains(themeID)
     }
 }
 

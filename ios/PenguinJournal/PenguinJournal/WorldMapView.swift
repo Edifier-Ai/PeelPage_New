@@ -360,15 +360,13 @@ struct WorldMapSheet: View {
                         Text(app.text(landmark.titleKey))
                             .font(PeelTypography.sectionTitle)
                             .foregroundStyle(Palette.ink)
-
-                        Text(app.text(landmark.subtitleKey))
-                            .font(PeelTypography.body(size: 13.5, weight: .regular))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
 
                         Text("\(app.format("world.map.visits", visits)) · \(formatDurationHours(duration))")
-                            .font(PeelTypography.fishDigits(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.inkTertiary)
+                            .font(PeelTypography.fishDigits(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                 }

@@ -7,27 +7,62 @@ private enum SeasonalTrackTab: Hashable {
     case pro
 }
 
+private struct ClaimEventTierResponse: Decodable {
+    let status: String?
+    let delta: Int?
+    let itemID: String?
+    let fishBalance: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case status, delta
+        case itemID = "item_id"
+        case fishBalance = "fish_balance"
+    }
+}
+
+private struct RemoteUserEventProgressRow: Decodable {
+    let points: Int?
+    let claimedFreeTiers: [Int]?
+    let claimedProTiers: [Int]?
+
+    enum CodingKeys: String, CodingKey {
+        case points
+        case claimedFreeTiers = "claimed_free_tiers"
+        case claimedProTiers = "claimed_pro_tiers"
+    }
+}
+
 struct SeasonalEventSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \JournalEntry.entryDateKey, order: .reverse) private var entries: [JournalEntry]
+    @Query(sort: \StickerJarRecord.createdAt, order: .reverse) private var jarRecords: [StickerJarRecord]
     @State private var selectedTrack: SeasonalTrackTab = .free
     @State private var remoteEvent: SeasonalEvent?
+    @State private var remotePoints: Int = 0
     @State private var isLoading = true
     @State private var claimedFree: Set<Int> = []
     @State private var claimedPro: Set<Int> = []
     @State private var busyKey: String?
     @State private var showLedger = false
+    @State private var showMembership = false
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
     }
 
     private func earnedPoints(for event: SeasonalEvent) -> Int {
-        let count = entries.filter { entry in
+        let recordedInWindow = entries.filter { entry in
             entry.isRecorded && entry.updatedAt >= event.availableFrom && entry.updatedAt <= event.availableUntil
-        }.count
-        return count * SeasonalEventEngine.pointsPerJournalEntry
+        }
+        let recordedDays = Set(recordedInWindow.map(\.entryDateKey))
+        let standaloneDays = Set(
+            jarRecords
+                .filter { $0.entryId == nil && $0.createdAt >= event.availableFrom && $0.createdAt <= event.availableUntil }
+                .map(\.dayKey)
+        ).subtracting(recordedDays)
+        let localPoints = (recordedInWindow.count + standaloneDays.count) * SeasonalEventEngine.pointsPerJournalEntry
+        return max(remotePoints, localPoints)
     }
 
     private func progress(for event: SeasonalEvent) -> SeasonalEventProgress {
@@ -105,6 +140,9 @@ struct SeasonalEventSheet: View {
             .sheet(isPresented: $showLedger) {
                 FishLedgerView()
             }
+            .sheet(isPresented: $showMembership) {
+                PaywallView()
+            }
             .task {
                 await fetchRemoteActiveEventIfConfigured()
             }
@@ -152,11 +190,6 @@ struct SeasonalEventSheet: View {
                     .fixedSize()
                 }
 
-                Text(event.detail(language: app.languageCode))
-                    .font(PeelTypography.body(size: 14.5, weight: .regular))
-                    .foregroundStyle(Palette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -172,6 +205,7 @@ struct SeasonalEventSheet: View {
                 Text(app.text("world.event.hint"))
                     .font(PeelTypography.body(size: 12.5, weight: .medium))
                     .foregroundStyle(Palette.inkTertiary)
+                    .lineLimit(1)
             }
         }
         .overlay(alignment: .top) {
@@ -276,7 +310,7 @@ struct SeasonalEventSheet: View {
                         trailingSticker: UIStickerAsset.badgeProCrown.rawValue
                     ) {
                         PeelHaptics.soft(quietMode: quietMode)
-                        app.showPaywall = true
+                        showMembership = true
                     }
                 } else {
                     StitchedPillButton(
@@ -300,36 +334,90 @@ struct SeasonalEventSheet: View {
         busyKey = key
 
         Task {
+            defer { busyKey = nil }
             let rewardFish = isProTrack ? tier.proRewardFish : tier.freeRewardFish
+            let expectedItemID: String? = {
+                if isProTrack, app.commerce.isPro, let proID = tier.proRewardItemID, !proID.isEmpty {
+                    return proID
+                }
+                if !isProTrack, let freeID = tier.freeRewardItemID, !freeID.isEmpty {
+                    return freeID
+                }
+                return nil
+            }()
+
+            if let remote = app.commerce.remote {
+                try? await app.commerce.ensureAuthenticatedSession()
+                let root = remote.baseURL.absoluteString.hasSuffix("/")
+                    ? remote.baseURL.absoluteString
+                    : remote.baseURL.absoluteString + "/"
+                guard let rpcURL = URL(string: root + "rest/v1/rpc/claim_event_tier"),
+                      let body = try? JSONSerialization.data(withJSONObject: [
+                          "p_event_id": event.id,
+                          "p_tier": tier.tier,
+                          "p_track": track,
+                          "p_idempotency_key": "event:\(key)"
+                      ]) else {
+                    return
+                }
+                var req = URLRequest(url: rpcURL)
+                req.timeoutInterval = 12
+                req.assumesHTTP3Capable = false
+                req.httpMethod = "POST"
+                req.httpBody = body
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+                let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
+                req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+
+                do {
+                    let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: false)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        let rawMsg = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String) ?? ""
+                        if rawMsg.uppercased().contains("PRO_REQUIRED") {
+                            showMembership = true
+                        } else if !rawMsg.isEmpty {
+                            app.showToast(rawMsg)
+                        } else {
+                            app.showToast(app.text("shop.offline"))
+                        }
+                        return
+                    }
+                    let decoded = try? JSONDecoder().decode(ClaimEventTierResponse.self, from: data)
+                    let grantedItemID = decoded?.itemID ?? expectedItemID
+                    app.commerce.applyAnnouncementGiftResult(
+                        fishBalance: decoded?.fishBalance,
+                        giftItemID: grantedItemID
+                    )
+                    PeelHaptics.celebrate(quietMode: quietMode)
+                    if isProTrack {
+                        claimedPro.insert(tier.tier)
+                    } else {
+                        claimedFree.insert(tier.tier)
+                    }
+                    saveClaimed(for: event)
+                    if let firstID = grantedItemID,
+                       let item = app.commerce.items.first(where: { $0.id == firstID }) {
+                        app.showToast(item.title(language: app.languageCode))
+                    } else if let delta = decoded?.delta ?? (rewardFish > 0 ? rewardFish : nil), delta > 0 {
+                        app.showToast(app.format("fish.shortfall.claimedToast", delta))
+                    }
+                } catch {
+                    app.showToast(app.text("shop.offline"))
+                }
+                return
+            }
+
             if rewardFish > 0 {
-                let granted = await app.commerce.claimReward(
+                _ = await app.commerce.claimReward(
                     reason: "seasonal_event",
                     ref: key,
                     customAmount: rewardFish
                 )
-                if granted == nil {
-                    ProgressLocalStore.grantLocalFallback(
-                        commerce: app.commerce,
-                        amount: rewardFish,
-                        reason: "seasonal_event",
-                        idempotencyKey: "reward:seasonal_event:\(key)",
-                        refID: key
-                    )
-                }
             }
-
-            // Grant real OwnedItemRecord rewards into commerce context!
-            var grantedItemIDs: [String] = []
-            if !isProTrack, let freeItemID = tier.freeRewardItemID, !freeItemID.isEmpty {
-                grantedItemIDs.append(freeItemID)
+            if let expectedItemID {
+                upsertOwnedRewardItems([expectedItemID])
             }
-            if isProTrack, app.commerce.isPro, let proItemID = tier.proRewardItemID, !proItemID.isEmpty {
-                grantedItemIDs.append(proItemID)
-            }
-            if !grantedItemIDs.isEmpty {
-                upsertOwnedRewardItems(grantedItemIDs)
-            }
-
             PeelHaptics.celebrate(quietMode: quietMode)
             if isProTrack {
                 claimedPro.insert(tier.tier)
@@ -337,13 +425,11 @@ struct SeasonalEventSheet: View {
                 claimedFree.insert(tier.tier)
             }
             saveClaimed(for: event)
-            busyKey = nil
-
-            if let firstID = grantedItemIDs.first,
+            if let firstID = expectedItemID,
                let item = app.commerce.items.first(where: { $0.id == firstID }) {
                 app.showToast(item.title(language: app.languageCode))
             } else if rewardFish > 0 {
-                app.showToast("+\(rewardFish)")
+                app.showToast(app.format("fish.shortfall.claimedToast", rewardFish))
             }
         }
     }
@@ -363,9 +449,7 @@ struct SeasonalEventSheet: View {
         isLoading = true
         defer { isLoading = false }
         guard let remote = app.commerce.remote else { return }
-        if app.commerce.accessToken.isEmpty {
-            try? await app.commerce.ensureAuthenticatedSession()
-        }
+        try? await app.commerce.ensureAuthenticatedSession()
         let baseStr = remote.baseURL.absoluteString.hasSuffix("/")
             ? remote.baseURL.absoluteString
             : remote.baseURL.absoluteString + "/"
@@ -378,12 +462,14 @@ struct SeasonalEventSheet: View {
         ]
         guard let url = components.url else { return }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        req.assumesHTTP3Capable = false
         req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
         let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: true)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom { dec in
@@ -399,6 +485,7 @@ struct SeasonalEventSheet: View {
             if let active = events.first(where: { $0.isActive() }) {
                 remoteEvent = active
                 loadClaimed(for: active)
+                await fetchRemoteUserProgress(for: active, remote: remote, baseStr: baseStr)
             } else {
                 remoteEvent = nil
             }
@@ -407,8 +494,47 @@ struct SeasonalEventSheet: View {
         }
     }
 
-    private func freeDefaultsKey(for event: SeasonalEvent) -> String { "peel.world.event.free.\(event.id)" }
-    private func proDefaultsKey(for event: SeasonalEvent) -> String { "peel.world.event.pro.\(event.id)" }
+    private func fetchRemoteUserProgress(for event: SeasonalEvent, remote: RemoteEndpoint, baseStr: String) async {
+        guard var components = URLComponents(string: baseStr + "rest/v1/user_event_progress") else { return }
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "points,claimed_free_tiers,claimed_pro_tiers"),
+            URLQueryItem(name: "event_id", value: "eq.\(event.id)"),
+            URLQueryItem(name: "limit", value: "1")
+        ]
+        guard let url = components.url else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        req.assumesHTTP3Capable = false
+        req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+        let bearer = app.commerce.accessToken.isEmpty ? remote.anonKey : app.commerce.accessToken
+        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+
+        guard let (data, response) = try? await CommerceService.performNetworkData(for: req, idempotent: true),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let rows = try? JSONDecoder().decode([RemoteUserEventProgressRow].self, from: data),
+              let row = rows.first else {
+            return
+        }
+        remotePoints = max(0, row.points ?? 0)
+        if let free = row.claimedFreeTiers {
+            claimedFree.formUnion(free)
+        }
+        if let pro = row.claimedProTiers {
+            claimedPro.formUnion(pro)
+        }
+        saveClaimed(for: event)
+    }
+
+    private func freeDefaultsKey(for event: SeasonalEvent) -> String {
+        let uid = app.commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return uid.isEmpty ? "peel.world.event.free.\(event.id)" : "peel.world.event.free.\(uid).\(event.id)"
+    }
+
+    private func proDefaultsKey(for event: SeasonalEvent) -> String {
+        let uid = app.commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return uid.isEmpty ? "peel.world.event.pro.\(event.id)" : "peel.world.event.pro.\(uid).\(event.id)"
+    }
 
     private func loadClaimed(for event: SeasonalEvent) {
         let free = UserDefaults.standard.array(forKey: freeDefaultsKey(for: event)) as? [Int] ?? []

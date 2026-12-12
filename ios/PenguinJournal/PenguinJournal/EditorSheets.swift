@@ -18,7 +18,7 @@ struct EditorStickersSheet: View {
 
     private var ownedGachaShopItems: [ShopItem] {
         let quantities = app.commerce.ownedItemQuantities()
-        let localOwned = Set(UserDefaults.standard.stringArray(forKey: "peel.progress.gacha.owned") ?? [])
+        let localOwned = GachaLocalStore.ownedIDs(userID: app.commerce.currentUserId)
         return app.commerce.items.filter { item in
             item.id.hasPrefix("gacha_")
                 && item.id != "gacha_antarctic_box"
@@ -39,6 +39,14 @@ struct EditorStickersSheet: View {
         case "gacha_star_lantern": return "stk_decor_slot_lantern"
         case "gacha_knit_hat": return "stk_outfit_head_knit"
         case "gacha_crystal_igloo": return "stk_decor_slot_aurora_charm"
+        case "gacha_igloo_teapot": return "stk_item_gacha_teapot"
+        case "gacha_aurora_muffin": return "stk_item_gacha_muffin"
+        case "gacha_wooden_sled": return "stk_item_gacha_sled"
+        case "gacha_message_bottle": return "stk_item_gacha_bottle"
+        case "gacha_sailor_collar": return "stk_outfit_neck_sailor"
+        case "gacha_music_carousel": return "stk_item_gacha_carousel"
+        case "gacha_celestial_orrery": return "stk_item_gacha_orrery"
+        case "gacha_aurora_wings": return "stk_outfit_aura_aurora"
         default: return item.assetKey.isEmpty ? item.id : item.assetKey
         }
     }
@@ -413,9 +421,15 @@ struct EditorPaperSheet: View {
     @Environment(AppModel.self) private var app
     let entry: JournalEntry?
     @Binding var showPaywall: Bool
+    let onBeforeSelectPaper: () -> Void
     let onSelectPaper: () -> Void
 
     private var quietMode: Bool { app.penguin.state.quietMode }
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
 
     var body: some View {
         ZStack {
@@ -424,72 +438,97 @@ struct EditorPaperSheet: View {
                 .ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     Text(app.text("editor.paper"))
                         .font(PeelTypography.sectionTitle)
                         .foregroundStyle(Palette.ink)
 
-                    ForEach(PaperTheme.allCases) { paper in
-                        let locked = PaperPolicy.isLocked(themeID: paper.rawValue, isPro: app.commerce.isPro)
-                        let selected = (entry?.paperThemeId ?? PaperPolicy.freeThemeID) == paper.rawValue
-                        Button {
-                            PeelHaptics.selection(quietMode: quietMode)
-                            guard !locked else {
-                                app.showToast(app.text("editor.paperLocked"))
-                                showPaywall = true
-                                return
-                            }
-                            entry?.paperThemeId = paper.rawValue
-                            SoundPlayer.shared.playSFX(.pagePeel, quietMode: quietMode)
-                            onSelectPaper()
-                        } label: {
-                            HStack(spacing: 12) {
-                                PaperBackground(themeID: paper.rawValue)
-                                    .frame(width: 46, height: 46)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1)
-                                    )
-                                Text(app.text(paper.nameKey))
-                                    .font(PeelTypography.body(size: 16, weight: selected ? .semibold : .regular))
-                                    .foregroundStyle(Palette.ink)
-                                Spacer()
-                                if locked {
-                                    Text("Pro")
-                                        .font(PeelTypography.body(size: 12, weight: .bold))
-                                        .foregroundStyle(Palette.lavender)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Palette.lavenderSoft, in: Capsule())
-                                } else if selected {
-                                    Circle()
-                                        .fill(Palette.waxSage)
-                                        .frame(width: 9, height: 9)
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(PaperTheme.allCases) { paper in
+                            let isFree = PaperPolicy.freeThemeIDs.contains(paper.rawValue)
+                            let locked = PaperPolicy.isLocked(themeID: paper.rawValue, isPro: app.commerce.isPro)
+                            let selected = (entry?.paperThemeId ?? PaperPolicy.freeThemeID) == paper.rawValue
+                            Button {
+                                PeelHaptics.selection(quietMode: quietMode)
+                                guard !locked else {
+                                    app.showToast(app.text("editor.paperLocked"))
+                                    showPaywall = true
+                                    return
                                 }
+                                if entry?.paperThemeId != paper.rawValue {
+                                    onBeforeSelectPaper()
+                                }
+                                entry?.paperThemeId = paper.rawValue
+                                SoundPlayer.shared.playSFX(.pagePeel, quietMode: quietMode)
+                                onSelectPaper()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ZStack(alignment: .topTrailing) {
+                                        PaperBackground(themeID: paper.rawValue)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 88)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .strokeBorder(Palette.stitchLine.opacity(0.72), lineWidth: 1)
+                                            )
+
+                                        if locked {
+                                            Text("Pro")
+                                                .font(PeelTypography.body(size: 11, weight: .bold))
+                                                .foregroundStyle(Palette.lavender)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2.5)
+                                                .background(Palette.lavenderSoft.opacity(0.95), in: Capsule())
+                                                .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.55), lineWidth: 0.8))
+                                                .padding(6)
+                                        } else if isFree && !app.commerce.isPro {
+                                            Text(app.text("shop.free"))
+                                                .font(PeelTypography.body(size: 10.5, weight: .bold))
+                                                .foregroundStyle(Palette.waxSage)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2.5)
+                                                .background(Palette.sageSoft.opacity(0.94), in: Capsule())
+                                                .overlay(Capsule().strokeBorder(Palette.waxSage.opacity(0.45), lineWidth: 0.8))
+                                                .padding(6)
+                                        }
+                                    }
+
+                                    HStack(spacing: 6) {
+                                        Text(app.text(paper.nameKey))
+                                            .font(PeelTypography.body(size: 14, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(Palette.ink)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                        Spacer(minLength: 2)
+                                        if selected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 14, weight: .bold))
+                                                .foregroundStyle(Palette.waxSage)
+                                        }
+                                    }
+                                }
+                                .padding(10)
+                                .background(
+                                    selected ? Palette.sageSoft.opacity(0.42) : Palette.paperCream,
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(
+                                            selected ? Palette.waxSage.opacity(0.85) : Palette.stitchLine.opacity(0.55),
+                                            lineWidth: selected ? 1.5 : 1
+                                        )
+                                )
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 58)
-                            .background(
-                                selected ? Palette.sageSoft.opacity(0.42) : Palette.paperCream,
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(
-                                        selected ? Palette.waxSage.opacity(0.75) : Palette.stitchLine.opacity(0.55),
-                                        lineWidth: selected ? 1.4 : 1
-                                    )
-                            )
+                            .buttonStyle(StickerPressStyle(selected: selected))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                .padding(20)
+                .padding(18)
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -569,6 +608,7 @@ struct EditorMoodSheet: View {
     @Environment(AppModel.self) private var app
     @Binding var isPresented: Bool
     let entry: JournalEntry?
+    let onBeforeSelectOwnedMood: () -> Void
     let onSelectOwnedMood: () -> Void
     let onSelectLockedMood: (StickerItem) -> Void
 
@@ -587,12 +627,16 @@ struct EditorMoodSheet: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 12)], spacing: 12) {
                         ForEach(moods) { item in
                             let selected = entry?.moodStickerId == item.itemKey
+                            let isOwned = owned.contains(item.itemKey)
                             Button {
                                 PeelHaptics.selection(quietMode: quietMode)
-                                guard owned.contains(item.itemKey) else {
+                                guard isOwned else {
                                     onSelectLockedMood(item)
                                     isPresented = false
                                     return
+                                }
+                                if entry?.moodStickerId != item.itemKey {
+                                    onBeforeSelectOwnedMood()
                                 }
                                 entry?.moodStickerId = item.itemKey
                                 isPresented = false
@@ -605,11 +649,12 @@ struct EditorMoodSheet: View {
                                         tint: Color(MoodCatalog.colorName(for: item.itemKey))
                                     )
                                     .frame(width: 66, height: 66)
+                                    .opacity(isOwned ? 1.0 : 0.78)
                                     .shadow(color: Palette.shadow.opacity(0.12), radius: 2, x: 0, y: 1.5)
 
                                     Text(app.text(MoodLibrary.nameKey(for: item.itemKey)))
                                         .font(PeelTypography.body(size: 12.5, weight: .semibold))
-                                        .foregroundStyle(Palette.ink)
+                                        .foregroundStyle(isOwned ? Palette.ink : Palette.inkSecondary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                 }
@@ -627,8 +672,33 @@ struct EditorMoodSheet: View {
                                             lineWidth: selected ? 1.6 : 1
                                         )
                                 )
+                                .overlay(alignment: .topTrailing) {
+                                    if !isOwned {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "lock.fill")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                            Text(app.text("editor.preview"))
+                                                .font(PeelTypography.body(size: 10, weight: .semibold))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(Palette.lavender)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(Palette.lavenderSoft.opacity(0.92), in: Capsule())
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(Palette.lavender.opacity(0.45), lineWidth: 0.8)
+                                        )
+                                        .padding(6)
+                                    }
+                                }
                             }
                             .buttonStyle(StickerPressStyle(selected: selected))
+                            .accessibilityLabel(
+                                isOwned
+                                    ? app.text(MoodLibrary.nameKey(for: item.itemKey))
+                                    : "\(app.text(MoodLibrary.nameKey(for: item.itemKey))), \(app.text("editor.preview"))"
+                            )
                         }
                     }
                     .padding(16)

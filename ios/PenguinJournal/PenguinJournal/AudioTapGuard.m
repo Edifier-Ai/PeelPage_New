@@ -12,8 +12,7 @@ BOOL PJPrepareAndStartInputTapSafely(
         AVAudioFormat *hwFormat = [inputNode inputFormatForBus:0];
         AVAudioFormat *outFormat = [inputNode outputFormatForBus:0];
 
-        if (hwFormat.sampleRate <= 0 || hwFormat.channelCount == 0 ||
-            outFormat.sampleRate <= 0 || outFormat.channelCount == 0) {
+        if (hwFormat.sampleRate <= 0 || hwFormat.channelCount == 0) {
             if (outError != NULL) {
                 *outError = [NSError errorWithDomain:@"com.peelpage.dictation"
                                                 code:-2
@@ -22,14 +21,31 @@ BOOL PJPrepareAndStartInputTapSafely(
             return NO;
         }
 
-        AVAudioFormat * _Nullable tapFormat = nil;
-        if (fabs(outFormat.sampleRate - hwFormat.sampleRate) < 1.0 &&
+        // Passing nil when Bluetooth HFP hardware sampleRate differs from bus outputFormat triggers
+        // an AUGraphNodeBaseV3::CreateRecordingTap sampleRate assertion failure. Always bind an explicit
+        // format whose sampleRate matches the active hardware input route.
+        AVAudioFormat *tapFormat = nil;
+        if (outFormat.sampleRate > 0 &&
+            outFormat.channelCount > 0 &&
+            fabs(outFormat.sampleRate - hwFormat.sampleRate) < 1.0 &&
             outFormat.channelCount == hwFormat.channelCount) {
             tapFormat = outFormat;
+        } else {
+            tapFormat = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:hwFormat.sampleRate
+                                                                       channels:hwFormat.channelCount] ?: hwFormat;
         }
 
         [inputNode removeTapOnBus:0];
-        [inputNode installTapOnBus:0 bufferSize:bufferSize format:tapFormat block:tapBlock];
+        @try {
+            [inputNode installTapOnBus:0 bufferSize:bufferSize format:tapFormat block:tapBlock];
+        } @catch (NSException *tapException) {
+            [inputNode removeTapOnBus:0];
+            if (tapFormat != hwFormat) {
+                [inputNode installTapOnBus:0 bufferSize:bufferSize format:hwFormat block:tapBlock];
+            } else {
+                @throw tapException;
+            }
+        }
         [engine prepare];
 
         NSError *startError = nil;

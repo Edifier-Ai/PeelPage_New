@@ -97,6 +97,7 @@ final class SoundPlayer {
     @ObservationIgnored private var cachedSoundData: [String: Data] = [:]
     @ObservationIgnored private var cachedAmbientBuffers: [AmbientTrack: AVAudioPCMBuffer] = [:]
     @ObservationIgnored private var activeSFXPlayers: [AVAudioPlayer] = []
+    @ObservationIgnored private var ambientBeforeDictation: AmbientTrack?
     @ObservationIgnored private let sampleRate: Double = 22050
     @ObservationIgnored private let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 1)!
     @ObservationIgnored private let ambientFormat = AVAudioFormat(standardFormatWithSampleRate: 22050, channels: 2)!
@@ -116,6 +117,7 @@ final class SoundPlayer {
     }
 
     func stopAmbient() {
+        ambientBeforeDictation = nil
         ambientNode.stop()
         activeAmbient = nil
     }
@@ -131,7 +133,11 @@ final class SoundPlayer {
     }
 
     func pauseForDictation() {
-        stopAmbient()
+        if let current = activeAmbient {
+            ambientBeforeDictation = current
+        }
+        ambientNode.stop()
+        activeAmbient = nil
         for player in activeSFXPlayers {
             player.stop()
         }
@@ -140,6 +146,21 @@ final class SoundPlayer {
             engine.stop()
         }
         isAudioSessionConfigured = false
+    }
+
+    func resumeAfterDictation(quietMode: Bool? = nil) {
+        let trackToResume = ambientBeforeDictation
+        ambientBeforeDictation = nil
+        isAudioSessionConfigured = false
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        let effectiveQuiet = quietMode ?? PeelHaptics.isQuietMode
+        guard !effectiveQuiet else { return }
+        if let track = trackToResume {
+            startAmbient(track)
+        } else {
+            configureAudioSessionIfNeeded()
+        }
     }
 
     func playSFX(_ sfx: EditorSFX, quietMode: Bool? = nil) {

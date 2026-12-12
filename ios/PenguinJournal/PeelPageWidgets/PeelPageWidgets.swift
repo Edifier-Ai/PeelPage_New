@@ -528,7 +528,7 @@ private struct WidgetMoodStamp: View {
     let theme: WidgetStationeryTheme
 
     private enum MoodFaceKind {
-        case none, happy, cozy, coffee, rainy, star, sleepy, writing, calm
+        case none, happy, cozy, coffee, rainy, star, cheer, sleepy, shy, fish, writing, calm
     }
 
     private var kind: MoodFaceKind {
@@ -539,7 +539,10 @@ private struct WidgetMoodStamp: View {
         if lower.contains("coffee") { return .coffee }
         if lower.contains("rain") { return .rainy }
         if lower.contains("star") { return .star }
+        if lower.contains("cheer") { return .cheer }
         if lower.contains("sleep") { return .sleepy }
+        if lower.contains("shy") { return .shy }
+        if lower.contains("fish") { return .fish }
         if lower.contains("writ") { return .writing }
         return .calm
     }
@@ -552,7 +555,10 @@ private struct WidgetMoodStamp: View {
         case .coffee: return Color(.sRGB, red: 0.95, green: 0.86, blue: 0.76, opacity: 1.0)
         case .rainy: return Color(.sRGB, red: 0.84, green: 0.89, blue: 0.96, opacity: 1.0)
         case .star: return Color(.sRGB, red: 0.89, green: 0.86, blue: 0.97, opacity: 1.0)
+        case .cheer: return Color(.sRGB, red: 0.86, green: 0.95, blue: 0.87, opacity: 1.0)
         case .sleepy: return Color(.sRGB, red: 0.87, green: 0.85, blue: 0.95, opacity: 1.0)
+        case .shy: return Color(.sRGB, red: 0.99, green: 0.86, blue: 0.88, opacity: 1.0)
+        case .fish: return Color(.sRGB, red: 0.98, green: 0.92, blue: 0.76, opacity: 1.0)
         case .writing: return Color(.sRGB, red: 0.85, green: 0.92, blue: 0.85, opacity: 1.0)
         case .calm: return Color(.sRGB, red: 0.88, green: 0.93, blue: 0.86, opacity: 1.0)
         }
@@ -561,10 +567,10 @@ private struct WidgetMoodStamp: View {
     private var accentColor: Color {
         switch kind {
         case .none: return theme.stitch
-        case .happy, .coffee, .star: return theme.fishGold
-        case .cozy: return theme.coral
+        case .happy, .coffee, .star, .fish: return theme.fishGold
+        case .cozy, .shy: return theme.coral
         case .rainy, .sleepy: return theme.lavender
-        case .writing, .calm: return theme.sage
+        case .writing, .calm, .cheer: return theme.sage
         }
     }
 
@@ -619,12 +625,12 @@ private struct WidgetMoodStamp: View {
                 for sgn: CGFloat in [-1.0, 1.0] {
                     let ex = cx + sgn * r * 0.38
                     switch currentKind {
-                    case .happy, .cozy, .star:
+                    case .happy, .cozy, .star, .cheer, .fish:
                         var arc = Path()
                         arc.move(to: CGPoint(x: ex - 2.1, y: eyeY + 0.8))
                         arc.addQuadCurve(to: CGPoint(x: ex + 2.1, y: eyeY + 0.8), control: CGPoint(x: ex, y: eyeY - 2.2))
                         context.stroke(arc, with: .color(WidgetMochiPalette.outlineInk), style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
-                    case .sleepy, .rainy:
+                    case .sleepy, .rainy, .shy:
                         var lid = Path()
                         lid.move(to: CGPoint(x: ex - 2.0, y: eyeY))
                         lid.addQuadCurve(to: CGPoint(x: ex + 2.0, y: eyeY), control: CGPoint(x: ex, y: eyeY + 1.8))
@@ -648,14 +654,14 @@ private struct WidgetMoodStamp: View {
 
                 // Hand-drawn miniature corner charm per mood
                 switch currentKind {
-                case .cozy:
+                case .cozy, .shy:
                     var heart = Path()
                     let hx = w * 0.78, hy = h * 0.23
                     heart.move(to: CGPoint(x: hx, y: hy + 2.6))
                     heart.addCurve(to: CGPoint(x: hx, y: hy - 1.2), control1: CGPoint(x: hx - 3.4, y: hy + 0.4), control2: CGPoint(x: hx - 1.8, y: hy - 2.6))
                     heart.addCurve(to: CGPoint(x: hx, y: hy + 2.6), control1: CGPoint(x: hx + 1.8, y: hy - 2.6), control2: CGPoint(x: hx + 3.4, y: hy + 0.4))
                     context.fill(heart, with: .color(WidgetMochiPalette.scarfCoral))
-                case .star, .happy:
+                case .star, .happy, .cheer:
                     var sp = Path()
                     let sx = w * 0.78, sy = h * 0.22, sr: CGFloat = 3.2
                     sp.move(to: CGPoint(x: sx, y: sy - sr))
@@ -663,7 +669,17 @@ private struct WidgetMoodStamp: View {
                     sp.addQuadCurve(to: CGPoint(x: sx, y: sy + sr), control: CGPoint(x: sx + 0.8, y: sy + 0.8))
                     sp.addQuadCurve(to: CGPoint(x: sx - sr, y: sy), control: CGPoint(x: sx - 0.8, y: sy + 0.8))
                     sp.addQuadCurve(to: CGPoint(x: sx, y: sy - sr), control: CGPoint(x: sx - 0.8, y: sy - 0.8))
-                    context.fill(sp, with: .color(WidgetMochiPalette.beakGold))
+                    context.fill(sp, with: .color(currentKind == .cheer ? WidgetMochiPalette.scarfSage : WidgetMochiPalette.beakGold))
+                case .fish:
+                    let fx = w * 0.76, fy = h * 0.23
+                    let bodyRect = CGRect(x: fx - 3.2, y: fy - 1.8, width: 5.2, height: 3.6)
+                    context.fill(Path(ellipseIn: bodyRect), with: .color(WidgetMochiPalette.beakGold))
+                    var tail = Path()
+                    tail.move(to: CGPoint(x: fx + 1.6, y: fy))
+                    tail.addLine(to: CGPoint(x: fx + 3.6, y: fy - 1.8))
+                    tail.addLine(to: CGPoint(x: fx + 3.6, y: fy + 1.8))
+                    tail.closeSubpath()
+                    context.fill(tail, with: .color(WidgetMochiPalette.beakGold))
                 case .rainy:
                     var drop = Path()
                     let dx = w * 0.78, dy = h * 0.22

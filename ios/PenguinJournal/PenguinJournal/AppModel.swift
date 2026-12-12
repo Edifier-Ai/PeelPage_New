@@ -2,6 +2,7 @@ import PenguinCore
 import Security
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct AppToast: Equatable {
     let id: UUID
@@ -20,6 +21,12 @@ struct AppToast: Equatable {
         self.stickerAsset = stickerAsset
         self.actionLabel = actionLabel
     }
+}
+
+private struct QueuedPassiveToast {
+    let message: String
+    let stickerAsset: String?
+    let duration: Double?
 }
 
 @MainActor
@@ -54,6 +61,7 @@ final class AppModel {
     }
     private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var toastAction: (@MainActor () -> Void)?
+    @ObservationIgnored private var queuedPassiveToast: QueuedPassiveToast?
 
     init() {
         let journalOpen = Self.makeContainer(sync: false, journal: true)
@@ -139,20 +147,68 @@ final class AppModel {
         duration: Double? = nil,
         action: (@MainActor () -> Void)? = nil
     ) {
-        toast = AppToast(message: message, stickerAsset: stickerAsset, actionLabel: actionLabel)
+        guard !isLocked else { return }
+        let isIncomingInteractive = (action != nil && actionLabel != nil)
+        let isCurrentInteractive = (toast?.actionLabel != nil && toastAction != nil)
+
+        // Protect active interactive toasts from being overwritten by passive informational toasts.
+        if isCurrentInteractive && !isIncomingInteractive {
+            queuedPassiveToast = QueuedPassiveToast(
+                message: message,
+                stickerAsset: stickerAsset,
+                duration: duration
+            )
+            return
+        }
+
+        if isIncomingInteractive {
+            queuedPassiveToast = nil
+        }
+
+        presentToastImmediately(
+            message: message,
+            stickerAsset: stickerAsset,
+            actionLabel: actionLabel,
+            duration: duration,
+            action: action
+        )
+    }
+
+    private func presentToastImmediately(
+        message: String,
+        stickerAsset: String?,
+        actionLabel: String?,
+        duration: Double?,
+        action: (@MainActor () -> Void)?
+    ) {
+        let currentToast = AppToast(message: message, stickerAsset: stickerAsset, actionLabel: actionLabel)
+        toast = currentToast
         toastAction = action
+        AppToastWindowPresenter.shared.attachIfNeeded(app: self)
         toastTask?.cancel()
         let staySeconds = duration ?? (action != nil ? 3.8 : 2.2)
+        let expectedID = currentToast.id
         toastTask = Task {
             try? await Task.sleep(for: .seconds(staySeconds))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, toast?.id == expectedID else { return }
             toast = nil
             toastAction = nil
+            if let next = queuedPassiveToast, !isLocked {
+                queuedPassiveToast = nil
+                presentToastImmediately(
+                    message: next.message,
+                    stickerAsset: next.stickerAsset,
+                    actionLabel: nil,
+                    duration: next.duration,
+                    action: nil
+                )
+            }
         }
     }
 
     func triggerToastAction() {
         let handler = toastAction
+        queuedPassiveToast = nil
         dismissToast()
         handler?()
     }
@@ -161,6 +217,7 @@ final class AppModel {
         toastTask?.cancel()
         toast = nil
         toastAction = nil
+        queuedPassiveToast = nil
     }
 
     func refreshWidgetSnapshot() {
@@ -172,7 +229,11 @@ final class AppModel {
         let recorded = allEntries.filter(\.isRecorded)
         let wroteToday = recorded.contains { $0.entryDateKey == todayKey }
             || standaloneDrops.contains { $0.dayKey == todayKey }
-        let streakDays = JournalStore.streak(entries: recorded)
+        let streakDays = JournalStore.streak(
+            entries: recorded,
+            jarRecords: allJarRecords,
+            userID: commerce.currentUserId
+        )
 
         let weekMoods: [WidgetDayMood] = (0..<7).reversed().compactMap { offset in
             guard let dayKey = DateKeys.addingDays(todayKey, -offset) else { return nil }
@@ -498,5 +559,189 @@ enum PrivacyPIN {
         let fallback = memoryPIN
         lock.unlock()
         return fallback
+    }
+}
+
+// MARK: - Top-Level Pass-Through Overlay Window for AppToast
+
+private final class PassThroughToastWindow: UIWindow {
+    var activeToastHitFrame: CGRect = .zero
+
+    override var canBecomeKey: Bool { false }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard activeToastHitFrame.width > 1, activeToastHitFrame.height > 1 else {
+            return false
+        }
+        return activeToastHitFrame.insetBy(dx: -8, dy: -8).contains(point)
+    }
+}
+
+private struct ToastHitFramePreferenceKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0 && next.height > 0 {
+            value = next
+        }
+    }
+}
+
+@MainActor
+final class AppToastWindowPresenter {
+    static let shared = AppToastWindowPresenter()
+
+    private var overlayWindow: PassThroughToastWindow?
+    private weak var attachedApp: AppModel?
+
+    private init() {}
+
+    func attachIfNeeded(app: AppModel) {
+        let activeScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+
+        guard let scene = activeScene else { return }
+
+        if let existing = overlayWindow, existing.windowScene === scene, attachedApp === app {
+            if existing.isHidden {
+                existing.isHidden = false
+            }
+            return
+        }
+
+        overlayWindow?.isHidden = true
+        overlayWindow = nil
+        attachedApp = app
+
+        let window = PassThroughToastWindow(windowScene: scene)
+        window.windowLevel = .alert + 20
+        window.backgroundColor = .clear
+        window.isOpaque = false
+
+        let rootView = AppToastOverlayRootView { [weak window] rect in
+            window?.activeToastHitFrame = rect
+        }
+        .environment(app)
+
+        let hosting = UIHostingController(rootView: rootView)
+        hosting.view.backgroundColor = .clear
+        hosting.view.isOpaque = false
+        window.rootViewController = hosting
+        window.isHidden = false
+        overlayWindow = window
+    }
+}
+
+private struct AppToastOverlayRootView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var onHitFrameChange: (CGRect) -> Void
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.clear
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+            if let toast = app.toast, !app.isLocked {
+                toastBanner(toast)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: ToastHitFramePreferenceKey.self,
+                                value: proxy.frame(in: .global)
+                            )
+                        }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.locale, Locale(identifier: app.systemLocaleIdentifier))
+        .animation(
+            PeelMotion.animation(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode),
+            value: app.toast
+        )
+        .onPreferenceChange(ToastHitFramePreferenceKey.self) { frame in
+            onHitFrameChange((app.toast == nil || app.isLocked) ? .zero : frame)
+        }
+        .onChange(of: app.toast) { _, current in
+            if current == nil {
+                onHitFrameChange(.zero)
+            }
+        }
+        .onChange(of: app.isLocked) { _, locked in
+            if locked {
+                onHitFrameChange(.zero)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func toastBanner(_ toast: AppToast) -> some View {
+        let quiet = app.penguin.state.quietMode
+        let content = HStack(spacing: 8) {
+            if let sticker = toast.stickerAsset {
+                StickerArtwork(
+                    name: sticker,
+                    label: "",
+                    tint: Color(MoodCatalog.colorName(for: sticker))
+                )
+                .frame(width: 26, height: 26)
+                .rotationEffect(.degrees(-4))
+            }
+
+            Text(toast.message)
+                .font(PeelTypography.body(size: 14.5, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+
+            if let actionLabel = toast.actionLabel {
+                Rectangle()
+                    .fill(Palette.stitchLine.opacity(0.6))
+                    .frame(width: 1, height: 16)
+
+                HStack(spacing: 3) {
+                    Text(actionLabel)
+                        .font(PeelTypography.body(size: 14, weight: .bold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundStyle(Palette.lavender)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .padding(.leading, toast.stickerAsset == nil ? 16 : 11)
+        .padding(.trailing, 15)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .background(Palette.paperCream, in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
+        .shadow(color: Palette.shadow.opacity(0.18), radius: 10, y: 4)
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    if value.translation.height < -10 {
+                        app.dismissToast()
+                    }
+                }
+        )
+
+        if toast.actionLabel != nil {
+            Button {
+                PeelHaptics.selection(quietMode: quiet)
+                app.triggerToastAction()
+            } label: {
+                content
+            }
+            .buttonStyle(StickerPressStyle())
+        } else {
+            content
+        }
     }
 }

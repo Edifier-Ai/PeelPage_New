@@ -69,14 +69,15 @@ enum GachaLocalStore {
     }
 
     static func ownedIDs(userID: String = "") -> Set<String> {
-        let primary = UserDefaults.standard.stringArray(forKey: scopedKey(userID: userID)) ?? []
-        let legacy = userID.isEmpty ? [] : (UserDefaults.standard.stringArray(forKey: ownedKeyPrefix) ?? [])
-        return Set((primary + legacy).map(GachaEngine.canonicalPrizeID))
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = UserDefaults.standard.stringArray(forKey: scopedKey(userID: trimmed)) ?? []
+        return Set(primary.map(GachaEngine.canonicalPrizeID))
     }
 
     static func markOwned(_ id: String, userID: String = "") {
         let canonical = GachaEngine.canonicalPrizeID(id)
-        let key = scopedKey(userID: userID)
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = scopedKey(userID: trimmed)
         var set = Set((UserDefaults.standard.stringArray(forKey: key) ?? []).map(GachaEngine.canonicalPrizeID))
         set.insert(canonical)
         UserDefaults.standard.set(Array(set), forKey: key)
@@ -91,39 +92,10 @@ enum GachaLocalStore {
     static func unlockSpec(for gachaID: String) -> InventoryUnlockSpec {
         let canonical = GachaEngine.canonicalPrizeID(gachaID)
         switch canonical {
-        case "gacha_knit_hat":
+        case "gacha_ice_tea", "gacha_aurora_muffin":
             return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_knit_hat", "outfit_head_beanie"]
-            )
-        case "gacha_star_lantern":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_star_lantern", "decor_lamp_warm", "outfit_hand_lantern"]
-            )
-        case "gacha_crystal_igloo":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_crystal_igloo", "decor_window_arch"]
-            )
-        case "gacha_ice_tea":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_ice_tea"],
-                consumableItemIDs: ["food_cocoa"]
-            )
-        case "gacha_aurora_seal":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_aurora_seal"]
-            )
-        case "gacha_snow_globe":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_snow_globe", "item_aurora_snow_charm"]
-            )
-        case "gacha_polaroid_aurora":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_polaroid_aurora"],
-                packIDs: ["a1000000-0000-4000-8000-000000000006"]
-            )
-        case "gacha_crown_penguin":
-            return InventoryUnlockSpec(
-                nonConsumableItemIDs: ["gacha_crown_penguin", "outfit_aura_star"]
+                nonConsumableItemIDs: [],
+                consumableItemIDs: [canonical]
             )
         default:
             return InventoryUnlockSpec(nonConsumableItemIDs: [canonical])
@@ -213,17 +185,26 @@ struct GachaView: View {
             }
         }
         .onAppear {
-            let persistedGacha = GachaLocalStore.ownedIDs(userID: app.commerce.currentUserId)
+            let uid = app.commerce.currentUserId
+            var persistedGacha = GachaLocalStore.ownedIDs(userID: uid)
             let ownedQuantities = app.commerce.ownedItemQuantities()
-            // Backfill any previously drawn Gacha prizes into SwiftData OwnedItemRecord so Wardrobe & Decor stay unlocked
-            for oldID in persistedGacha {
-                let primaryIDs = GachaLocalStore.unlockSpec(for: oldID).nonConsumableItemIDs
-                if primaryIDs.contains(where: { (ownedQuantities[$0] ?? 0) == 0 }) {
-                    GachaLocalStore.grantRealInventory(for: oldID, commerce: app.commerce, includeConsumables: false)
+            for (itemID, qty) in ownedQuantities where qty > 0 && itemID.hasPrefix("gacha_") {
+                let canonical = GachaEngine.canonicalPrizeID(itemID)
+                if !persistedGacha.contains(canonical) {
+                    GachaLocalStore.markOwned(canonical, userID: uid)
+                    persistedGacha.insert(canonical)
+                }
+            }
+            if app.commerce.remote == nil {
+                for oldID in persistedGacha {
+                    let primaryIDs = GachaLocalStore.unlockSpec(for: oldID).nonConsumableItemIDs
+                    if primaryIDs.contains(where: { (ownedQuantities[$0] ?? 0) == 0 }) {
+                        GachaLocalStore.grantRealInventory(for: oldID, commerce: app.commerce, includeConsumables: false)
+                    }
                 }
             }
             ownedIDs = persistedGacha
-                .union(Set(app.commerce.ownedItemQuantities().keys))
+                .union(Set(app.commerce.ownedItemQuantities().filter { $0.value > 0 }.map(\.key)))
             if allowMotion {
                 withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                     hintPulse = true
@@ -313,13 +294,14 @@ struct GachaView: View {
                 Text(statusPromptText)
                     .font(PeelTypography.body(size: 13, weight: .medium))
                     .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
 
-            // Accessibility & single-tap fallback button
+            // Accessibility & single-tap fallback button (uses Golden Gacha Token first when owned)
+            let voucherCount = app.commerce.quantity(of: "item_gacha_voucher")
             StitchedPillButton(
-                app.text("gachav2.tapSpin"),
+                voucherCount > 0 ? "\(app.text("shopv2.item.useVoucher")) (×\(voucherCount))" : app.text("gachav2.tapSpin"),
                 role: .primary,
                 fullWidth: true,
                 action: { triggerTapSpin() }
@@ -591,7 +573,7 @@ struct GachaView: View {
                                 .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Palette.waxSage, in: Capsule())
+                                .background(Color(red: 0.310, green: 0.416, blue: 0.318), in: Capsule())
                         }
                     }
 
@@ -607,6 +589,7 @@ struct GachaView: View {
                         Text(app.text("gachav2.unlockedInventory"))
                             .font(PeelTypography.caption)
                             .foregroundStyle(Palette.waxSage)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -654,10 +637,10 @@ struct GachaView: View {
                             .font(PeelTypography.body(size: 10, weight: .bold))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(Palette.paperCream)
+                    .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Palette.waxSage, in: Capsule())
+                    .background(Color(red: 0.310, green: 0.416, blue: 0.318), in: Capsule())
                 }
             }
 
@@ -764,7 +747,8 @@ struct GachaView: View {
 
     private func triggerTapSpin() {
         guard !pulling else { return }
-        guard app.commerce.balance >= GachaEngine.pullPriceFish else {
+        let hasVoucher = app.commerce.quantity(of: "item_gacha_voucher") > 0
+        guard hasVoucher || app.commerce.balance >= GachaEngine.pullPriceFish else {
             app.showToast(app.text("shop.notEnoughFish"))
             PeelHaptics.soft(quietMode: quietMode)
             return
@@ -793,7 +777,8 @@ struct GachaView: View {
 
     private func executeCrankDraw() {
         guard !pulling else { return }
-        guard app.commerce.balance >= GachaEngine.pullPriceFish else {
+        let hasVoucher = app.commerce.quantity(of: "item_gacha_voucher") > 0
+        guard hasVoucher || app.commerce.balance >= GachaEngine.pullPriceFish else {
             app.showToast(app.text("shop.notEnoughFish"))
             PeelHaptics.soft(quietMode: quietMode)
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
@@ -810,7 +795,12 @@ struct GachaView: View {
 
     @MainActor
     private func performDrawAndReveal() async {
-        let outcome = await app.commerce.pullGacha(ownedFallbackIDs: ownedIDs)
+        let outcome: GachaPullResponseOutcome
+        if app.commerce.quantity(of: "item_gacha_voucher") > 0 {
+            outcome = await app.commerce.pullGachaUsingVoucher(ownedFallbackIDs: ownedIDs)
+        } else {
+            outcome = await app.commerce.pullGacha(ownedFallbackIDs: ownedIDs)
+        }
         guard let draw = outcome.draw else {
             pulling = false
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {

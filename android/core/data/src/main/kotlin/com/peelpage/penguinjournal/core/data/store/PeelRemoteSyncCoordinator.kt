@@ -1,0 +1,464 @@
+package com.peelpage.penguinjournal.core.data.store
+
+import com.peelpage.penguinjournal.core.data.db.CommerceDao
+import com.peelpage.penguinjournal.core.data.db.CommerceProfileEntity
+import com.peelpage.penguinjournal.core.data.db.FishLedgerEntity
+import com.peelpage.penguinjournal.core.data.db.OwnedItemEntity
+import com.peelpage.penguinjournal.core.data.db.OwnedPackEntity
+import com.peelpage.penguinjournal.core.data.supabase.AnnouncementLetter
+import com.peelpage.penguinjournal.core.data.supabase.GachaPullRpcResponseDto
+import com.peelpage.penguinjournal.core.data.supabase.RemoteAnnouncementDto
+import com.peelpage.penguinjournal.core.data.supabase.RemoteFishLedgerDto
+import com.peelpage.penguinjournal.core.data.supabase.RemoteInventoryPackDto
+import com.peelpage.penguinjournal.core.data.supabase.RemoteTimestamps
+import com.peelpage.penguinjournal.core.data.supabase.RemoteUserItemDto
+import com.peelpage.penguinjournal.core.data.supabase.RemoteUserProfileDto
+import com.peelpage.penguinjournal.core.data.supabase.RewardRpcResponseDto
+import com.peelpage.penguinjournal.core.data.supabase.SupabaseRemoteClient
+import com.peelpage.penguinjournal.core.domain.economy.RewardCalculator
+import com.peelpage.penguinjournal.core.domain.items.ShopItem
+import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
+import com.peelpage.penguinjournal.core.domain.penguin.PenguinState
+import com.peelpage.penguinjournal.core.domain.pricing.DualPrice
+import com.peelpage.penguinjournal.core.domain.progress.GachaEngine
+import com.peelpage.penguinjournal.core.domain.world.RoomBundleMetadata
+import kotlin.math.max
+
+internal class PeelRemoteSyncCoordinator(
+    private val commerceDao: CommerceDao,
+    private val remoteClient: SupabaseRemoteClient
+) {
+    suspend fun alignLocalUserWithSession(sessionUserId: String): CommerceProfileEntity? {
+        val profile = commerceDao.getProfile() ?: return null
+        val previousRemoteUid = remoteClient.lastRemoteUserId()
+        val oldLocalUid = profile.revenuecatAppUserId
+
+        if (previousRemoteUid.isNotBlank() && previousRemoteUid != sessionUserId) {
+            commerceDao.purgeLedgerNotMatchingUser(sessionUserId)
+            commerceDao.purgeOwnedPacksNotMatchingUser(sessionUserId)
+            commerceDao.purgeOwnedItemsNotMatchingUser(sessionUserId)
+        } else if (oldLocalUid != sessionUserId) {
+            migrateLocalRecordsToRemoteUser(oldLocalUid = oldLocalUid, newUserId = sessionUserId)
+        }
+
+        remoteClient.recordRemoteUserId(sessionUserId)
+        return if (profile.revenuecatAppUserId != sessionUserId) {
+            val updated = profile.copy(revenuecatAppUserId = sessionUserId)
+            commerceDao.upsertProfile(updated)
+            updated
+        } else {
+            profile
+        }
+    }
+
+    private suspend fun migrateLocalRecordsToRemoteUser(oldLocalUid: String, newUserId: String) {
+        val allLedger = commerceDao.getAllLedgerSnapshot()
+        for (row in allLedger) {
+            val isProvisionalWelcome = row.reasonType == RewardCalculator.WELCOME_REASON &&
+                row.idempotencyKey != "welcome:$newUserId"
+            if (isProvisionalWelcome) {
+                commerceDao.deleteLedgerByKey(row.idempotencyKey)
+            }
+        }
+        commerceDao.migrateLedgerUser(oldUserId = oldLocalUid, newUserId = newUserId)
+
+        val oldPacks = commerceDao.getOwnedPacksSnapshot().filter { it.userId == oldLocalUid }
+        for (pack in oldPacks) {
+            commerceDao.upsertOwnedPack(pack.copy(userId = newUserId))
+        }
+        commerceDao.purgeOwnedPacksNotMatchingUser(newUserId)
+
+        val oldItems = commerceDao.getOwnedItemsSnapshot().filter { it.userId == oldLocalUid }
+        for (item in oldItems) {
+            commerceDao.upsertOwnedItem(item.copy(userId = newUserId))
+        }
+        commerceDao.purgeOwnedItemsNotMatchingUser(newUserId)
+    }
+
+    suspend fun flushPendingLedger(
+        onGachaPrizeGranted: suspend (prizeId: String) -> Unit
+    ) {
+        if (!remoteClient.isConfigured) return
+        val profile = commerceDao.getProfile() ?: return
+        val currentUid = profile.revenuecatAppUserId
+        val unsynced = commerceDao.getUnsyncedLedger().filter {
+            it.userId.isBlank() || it.userId == currentUid
+        }
+        if (unsynced.isEmpty()) return
+
+        // Server handle_new_user already issues welcome_gift on signup; never replay via claim_reward.
+        for (welcomeRow in unsynced.filter { it.reasonType == RewardCalculator.WELCOME_REASON }) {
+            if (welcomeRow.idempotencyKey != "welcome:$currentUid") {
+                commerceDao.deleteLedgerByKey(welcomeRow.idempotencyKey)
+            } else {
+                commerceDao.upsertLedger(welcomeRow.copy(remoteSynced = true))
+            }
+        }
+
+        flushJournalAndStreakRows(unsynced)
+        flushOfflineGachaRows(unsynced, onGachaPrizeGranted)
+        flushGenericPositiveRewards(unsynced)
+    }
+
+    private suspend fun flushJournalAndStreakRows(unsynced: List<FishLedgerEntity>) {
+        val journalRows = unsynced.filter {
+            !it.remoteSynced && it.reasonType == RewardCalculator.JOURNAL_REASON
+        }
+        val streakRows = unsynced.filter {
+            !it.remoteSynced && it.reasonType == RewardCalculator.STREAK_REASON
+        }
+        val seenEntries = HashSet<String>()
+
+        for (row in journalRows) {
+            val parts = row.idempotencyKey.split(":", limit = 3)
+            if (parts.size != 3) continue
+            val dateKey = parts[1]
+            val entryId = parts[2]
+            if (!seenEntries.add(entryId)) continue
+
+            val pairedStreak = streakRows.firstOrNull {
+                it.idempotencyKey.startsWith("streak7:$dateKey:")
+            }
+            val streakDays = pairedStreak?.idempotencyKey?.substringAfterLast(":")?.toIntOrNull() ?: 0
+            val res = remoteClient.claimJournalReward(dateKey = dateKey, entryId = entryId, streakDays = streakDays)
+            if (!res.isSuccess) continue
+
+            commerceDao.upsertLedger(row.copy(remoteSynced = true))
+            if (pairedStreak != null) {
+                commerceDao.upsertLedger(pairedStreak.copy(remoteSynced = true))
+            }
+            val parsed = res.body?.let { decodeRewardResponse(it) }
+            if (parsed != null) {
+                updateReconciledBalance(parsed.fishBalance)
+            }
+        }
+    }
+
+    private suspend fun flushOfflineGachaRows(
+        unsynced: List<FishLedgerEntity>,
+        onGachaPrizeGranted: suspend (prizeId: String) -> Unit
+    ) {
+        val pulls = unsynced.filter { !it.remoteSynced && it.reasonType == "gacha_pull" && it.delta < 0 }
+        val refunds = unsynced.filter { !it.remoteSynced && it.reasonType == "gacha_refund" }
+
+        for (pullRow in pulls) {
+            val pairedRefund = refunds.firstOrNull { it.idempotencyKey == "${pullRow.idempotencyKey}:refund" }
+            val res = remoteClient.pullGacha(pullRow.idempotencyKey)
+            if (res.isSuccess && res.body != null) {
+                val dto = runCatching {
+                    remoteClient.json.decodeFromString<GachaPullRpcResponseDto>(res.body)
+                }.getOrNull() ?: continue
+
+                commerceDao.upsertLedger(pullRow.copy(remoteSynced = true))
+                handleReplayedGachaOutcome(dto, pairedRefund, onGachaPrizeGranted)
+                updateReconciledBalance(dto.fishBalance)
+            } else if (!res.networkFailed && res.body?.uppercase()?.contains("INSUFFICIENT_FISH") == true) {
+                commerceDao.deleteLedgerByKey(pullRow.idempotencyKey)
+                if (pairedRefund != null) {
+                    commerceDao.deleteLedgerByKey(pairedRefund.idempotencyKey)
+                }
+            }
+        }
+
+        val remainingUnsynced = commerceDao.getUnsyncedLedger()
+        val activePullKeys = remainingUnsynced
+            .filter { it.reasonType == "gacha_pull" }
+            .map { it.idempotencyKey }
+            .toSet()
+        for (orphan in remainingUnsynced.filter { it.reasonType == "gacha_refund" }) {
+            val parentKey = orphan.idempotencyKey.removeSuffix(":refund")
+            if (!activePullKeys.contains(parentKey)) {
+                commerceDao.deleteLedgerByKey(orphan.idempotencyKey)
+            }
+        }
+    }
+
+    private suspend fun handleReplayedGachaOutcome(
+        dto: GachaPullRpcResponseDto,
+        pairedRefund: FishLedgerEntity?,
+        onGachaPrizeGranted: suspend (prizeId: String) -> Unit
+    ) {
+        if (dto.status == "replay") {
+            if (pairedRefund != null) {
+                commerceDao.upsertLedger(pairedRefund.copy(remoteSynced = true))
+            }
+            return
+        }
+        if (dto.isDuplicate && dto.refundFish > 0) {
+            if (pairedRefund != null) {
+                commerceDao.upsertLedger(pairedRefund.copy(delta = dto.refundFish, remoteSynced = true))
+            }
+            return
+        }
+        if (pairedRefund != null) {
+            commerceDao.deleteLedgerByKey(pairedRefund.idempotencyKey)
+        }
+        val prizeId = GachaEngine.canonicalPrizeID(dto.itemId)
+        if (prizeId.isNotBlank()) {
+            onGachaPrizeGranted(prizeId)
+        }
+    }
+
+    private suspend fun flushGenericPositiveRewards(unsynced: List<FishLedgerEntity>) {
+        val excludedReasons = setOf(
+            RewardCalculator.JOURNAL_REASON,
+            RewardCalculator.STREAK_REASON,
+            RewardCalculator.WELCOME_REASON,
+            "gacha_pull",
+            "gacha_refund",
+            "announcement_gift"
+        )
+        val candidates = unsynced.filter {
+            !it.remoteSynced && it.delta > 0 && it.reasonType !in excludedReasons
+        }
+        for (row in candidates) {
+            val mappedReason = if (row.reasonType == "adventure_reward") "adventure_return" else row.reasonType
+            val effectiveKey = if (row.idempotencyKey.length >= 4) {
+                row.idempotencyKey
+            } else {
+                "reward:$mappedReason:${row.refID}"
+            }
+            val res = remoteClient.claimGenericReward(
+                reason = mappedReason,
+                refId = row.refID,
+                idempotencyKey = effectiveKey
+            )
+            if (!res.isSuccess) continue
+            commerceDao.upsertLedger(row.copy(remoteSynced = true))
+            val parsed = res.body?.let { decodeRewardResponse(it) }
+            if (parsed != null) {
+                updateReconciledBalance(parsed.fishBalance)
+            }
+        }
+    }
+
+    suspend fun applyRemoteProfile(
+        remote: RemoteUserProfileDto,
+        hasLocalSubscriptionEntitlement: Boolean,
+        nowEpochMillis: Long
+    ): Boolean {
+        val local = commerceDao.getProfile() ?: return false
+        val remoteExpiresMs = RemoteTimestamps.parseEpochMillis(remote.proExpiresAtIso)
+        val remoteIsLifetime = remote.isPro && (remote.proSource == "lifetime" || remoteExpiresMs == null)
+        val localIsLifetime = local.isProFlag && local.proSource == "lifetime" && local.proExpiresAtEpochMillis == null
+
+        val mergedIsPro: Boolean
+        val mergedSource: String
+        val mergedExpires: Long?
+
+        if (hasLocalSubscriptionEntitlement) {
+            mergedIsPro = true
+            if (remoteIsLifetime || localIsLifetime) {
+                mergedSource = "lifetime"
+                mergedExpires = null
+            } else {
+                val remoteActive = DualPrice.isProActive(remote.isPro, remoteExpiresMs, nowEpochMillis)
+                if (remoteActive && remoteExpiresMs != null &&
+                    (local.proExpiresAtEpochMillis == null || remoteExpiresMs > local.proExpiresAtEpochMillis)
+                ) {
+                    mergedSource = remote.proSource ?: "subscription"
+                    mergedExpires = remoteExpiresMs
+                } else {
+                    mergedSource = local.proSource.ifBlank { "subscription" }
+                    mergedExpires = local.proExpiresAtEpochMillis
+                }
+            }
+        } else {
+            mergedIsPro = remote.isPro
+            mergedSource = remote.proSource ?: "none"
+            mergedExpires = remoteExpiresMs
+        }
+
+        val localPenguin = PenguinState.decodeJSON(local.penguinStateJSON)
+        val remotePenguinRaw = remote.penguinStateJson?.toString()
+        val resolvedPenguinJson: String
+        var shouldPushLocalPenguin = false
+
+        if (!remotePenguinRaw.isNullOrBlank() && remotePenguinRaw != "{}") {
+            val remotePenguin = PenguinState.decodeJSON(remotePenguinRaw)
+            if (localPenguin.adoptedAt == null && remotePenguin.adoptedAt != null) {
+                resolvedPenguinJson = remotePenguin.encodeJSON()
+            } else if (localPenguin.adoptedAt != null &&
+                localPenguin.clampedAffectionXP > remotePenguin.clampedAffectionXP
+            ) {
+                resolvedPenguinJson = local.penguinStateJSON
+                shouldPushLocalPenguin = true
+            } else if (remotePenguin.adoptedAt != null) {
+                resolvedPenguinJson = remotePenguin.encodeJSON()
+            } else {
+                resolvedPenguinJson = local.penguinStateJSON
+                shouldPushLocalPenguin = localPenguin.adoptedAt != null
+            }
+        } else {
+            resolvedPenguinJson = local.penguinStateJSON
+            shouldPushLocalPenguin = localPenguin.adoptedAt != null
+        }
+
+        val reconciledFish = computeReconciledBalance(remote.fishBalance, local.revenuecatAppUserId)
+        val updated = local.copy(
+            displayCode = remote.displayCode.ifBlank { local.displayCode },
+            authSub = remote.appleSub?.takeIf { it.isNotBlank() } ?: local.authSub,
+            isProFlag = mergedIsPro,
+            proSource = mergedSource,
+            proExpiresAtEpochMillis = mergedExpires,
+            fishBalance = reconciledFish,
+            welcomeGranted = true,
+            penguinStateJSON = resolvedPenguinJson
+        )
+        commerceDao.upsertProfile(updated)
+        return shouldPushLocalPenguin
+    }
+
+    suspend fun applyRemoteInventory(
+        userId: String,
+        packs: List<RemoteInventoryPackDto>?,
+        items: List<RemoteUserItemDto>?,
+        shopCatalog: List<ShopItem>,
+        nowEpochMillis: Long,
+        onGachaOwnedDiscovered: (Set<String>) -> Unit
+    ) {
+        if (packs != null) {
+            for (pack in packs) {
+                commerceDao.upsertOwnedPack(
+                    OwnedPackEntity(
+                        userId = userId,
+                        packID = pack.packId.lowercase(),
+                        acquiredVia = pack.acquiredVia,
+                        paidFish = pack.paidFish
+                    )
+                )
+            }
+        }
+        if (items == null) return
+
+        val catalogById = shopCatalog.associateBy { it.id }
+        val discoveredGacha = HashSet<String>()
+        for (row in items) {
+            val canonicalId = GachaEngine.canonicalPrizeID(row.itemId)
+            if (row.quantity <= 0) {
+                commerceDao.deleteOwnedItem(userId, canonicalId)
+                continue
+            }
+            commerceDao.upsertOwnedItem(
+                OwnedItemEntity(
+                    userId = userId,
+                    itemID = canonicalId,
+                    quantity = row.quantity,
+                    updatedAtEpochMillis = nowEpochMillis
+                )
+            )
+            val bundleDef = catalogById[canonicalId]
+            if (bundleDef != null && (bundleDef.kind == ShopItemKind.BUNDLE || bundleDef.id.startsWith("bundle_"))) {
+                unpackBundleChildren(userId, bundleDef, catalogById, nowEpochMillis)
+            }
+            if (canonicalId.startsWith("gacha_") && canonicalId != GachaEngine.PULL_ITEM_ID) {
+                discoveredGacha += canonicalId
+            }
+        }
+        if (discoveredGacha.isNotEmpty()) {
+            onGachaOwnedDiscovered(discoveredGacha)
+        }
+    }
+
+    private suspend fun unpackBundleChildren(
+        userId: String,
+        bundle: ShopItem,
+        catalogById: Map<String, ShopItem>,
+        nowEpochMillis: Long
+    ) {
+        val meta = RoomBundleMetadata.parse(bundle.metadataJSON) ?: return
+        for (childId in meta.itemIDs) {
+            if (childId.isBlank()) continue
+            val childDef = catalogById[childId]
+            val cur = commerceDao.getOwnedItem(userId, childId)?.quantity ?: 0
+            val next = if (childDef?.stackable == true) max(1, cur) else max(1, cur)
+            commerceDao.upsertOwnedItem(
+                OwnedItemEntity(
+                    userId = userId,
+                    itemID = childId,
+                    quantity = next,
+                    updatedAtEpochMillis = nowEpochMillis
+                )
+            )
+        }
+    }
+
+    suspend fun applyRemoteLedger(userId: String, rows: List<RemoteFishLedgerDto>) {
+        val expectedWelcomeKey = "welcome:$userId"
+        val hasRemoteWelcome = rows.any {
+            it.idempotencyKey == expectedWelcomeKey || it.reasonType == RewardCalculator.WELCOME_REASON
+        }
+        if (hasRemoteWelcome) {
+            val allLocal = commerceDao.getAllLedgerSnapshot()
+            for (localRow in allLocal) {
+                if (localRow.reasonType == RewardCalculator.WELCOME_REASON &&
+                    localRow.idempotencyKey != expectedWelcomeKey
+                ) {
+                    commerceDao.deleteLedgerByKey(localRow.idempotencyKey)
+                }
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        for (row in rows) {
+            val createdMs = RemoteTimestamps.parseEpochMillis(row.createdAtIso) ?: now
+            commerceDao.upsertLedger(
+                FishLedgerEntity(
+                    idempotencyKey = row.idempotencyKey,
+                    userId = userId,
+                    delta = row.delta,
+                    balanceAfter = row.balanceAfter,
+                    reasonType = row.reasonType,
+                    refID = row.refId.orEmpty(),
+                    note = row.note.orEmpty(),
+                    createdAtEpochMillis = createdMs,
+                    remoteSynced = true
+                )
+            )
+        }
+    }
+
+    fun buildRemoteMailboxLetters(
+        remoteRows: List<RemoteAnnouncementDto>,
+        remoteClaimedIds: Set<String>,
+        localReadIds: Set<String>,
+        localClaimedIds: Set<String>,
+        nowEpochMillis: Long,
+        appVersion: String
+    ): List<AnnouncementLetter> {
+        val allClaimed = remoteClaimedIds.map { it.lowercase() }.toSet() +
+            localClaimedIds.map { it.lowercase() }.toSet()
+        val allRead = localReadIds.map { it.lowercase() }.toSet() + allClaimed
+        return remoteRows.mapNotNull { dto ->
+            val lowerId = dto.id.lowercase()
+            dto.toLetterIfEligible(
+                nowEpochMillis = nowEpochMillis,
+                appVersion = appVersion,
+                isRead = allRead.contains(lowerId),
+                giftClaimed = allClaimed.contains(lowerId)
+            )
+        }
+    }
+
+    suspend fun updateReconciledBalance(remoteBalance: Int): Int {
+        val profile = commerceDao.getProfile() ?: return remoteBalance
+        val reconciled = computeReconciledBalance(remoteBalance, profile.revenuecatAppUserId)
+        if (profile.fishBalance != reconciled) {
+            commerceDao.upsertProfile(profile.copy(fishBalance = reconciled))
+        }
+        return reconciled
+    }
+
+    suspend fun computeReconciledBalance(remoteBalance: Int, userId: String): Int {
+        val unsyncedDelta = commerceDao.getUnsyncedLedger()
+            .filter {
+                (it.userId.isBlank() || it.userId == userId) &&
+                    it.reasonType != RewardCalculator.WELCOME_REASON
+            }
+            .sumOf { it.delta }
+        return max(0, remoteBalance + unsyncedDelta)
+    }
+
+    private fun decodeRewardResponse(raw: String): RewardRpcResponseDto? =
+        runCatching { remoteClient.json.decodeFromString<RewardRpcResponseDto>(raw) }.getOrNull()
+}

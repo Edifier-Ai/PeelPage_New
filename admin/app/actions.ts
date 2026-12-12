@@ -1,12 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_SESSION_TTL_SECONDS,
+  claimActionIdempotencyKey,
+  clearLoginFailures,
   createAdminSessionToken,
+  isLoginRateLimited,
+  recordLoginFailure,
   requireAdminSession,
 } from "@/lib/auth";
 import {
@@ -17,7 +21,11 @@ import {
   deleteTemplate,
   grantPack,
   grantPro,
+  listAnnouncements,
+  listEvents,
   listPacks,
+  listShopItems,
+  listTemplates,
   loadAchievements,
   loadQuests,
   loadRewardRules,
@@ -32,10 +40,12 @@ import {
   upsertShopItem,
   upsertTemplate,
 } from "@/lib/backend";
-import { inferAchievementMetric } from "@/lib/store";
 import {
+  ACHIEVEMENT_METRICS,
   AdminError,
+  DEFAULT_CANVAS_DOCUMENT,
   LOCALES,
+  type AchievementMetric,
   type AnnouncementKind,
   type EconomyRules,
   type RewardRules,
@@ -43,20 +53,62 @@ import {
 } from "@/lib/types";
 
 function bounce(path: string, error: unknown): never {
-  const message = error instanceof AdminError ? error.message : "没有保存成功";
+  const message = error instanceof AdminError ? error.message : "保存失败，请稍后重试";
   redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(message)}`);
 }
 
-function readI18n(formData: FormData, prefix: string, existing: Record<string, string> = {}): Record<string, string> {
-  const result = { ...existing };
+function readI18n(
+  formData: FormData,
+  prefix: string,
+  existing: Record<string, string> = {}
+): Record<string, string> {
+  const result: Record<string, string> = { ...existing };
   for (const locale of LOCALES) {
-    const value = formData.get(`${prefix}_${locale}`);
-    if (value !== null) {
-      const str = String(value);
-      if (str.trim()) result[locale] = str;
+    const fieldName = `${prefix}_${locale}`;
+    if (!formData.has(fieldName)) continue;
+    const raw = String(formData.get(fieldName) ?? "").replace(/\r\n/g, "\n");
+    if (raw.trim().length > 0) {
+      result[locale] = raw.trim();
+    } else {
+      delete result[locale];
     }
   }
   return result;
+}
+
+function requireBilingualOnCreate(
+  i18n: Record<string, string>,
+  isNew: boolean,
+  label: string
+) {
+  if (isNew) {
+    if (!i18n.en?.trim() || !i18n.zh?.trim()) {
+      throw new AdminError(`新建记录请至少填写英文 (en) 与中文 (zh) ${label}`);
+    }
+    return;
+  }
+  const hasAny = Object.values(i18n).some((value) => Boolean(value?.trim()));
+  if (!hasAny) {
+    throw new AdminError(`请至少保留一个语种的${label}`);
+  }
+}
+
+function parseOptionalTimestamp(raw: FormDataEntryValue | null, label: string): string | null {
+  const str = String(raw ?? "").trim();
+  if (!str) return null;
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new AdminError(`${label}格式不合法`);
+  }
+  return parsed.toISOString();
+}
+
+function parseRequiredTimestamp(raw: FormDataEntryValue | null, label: string): string {
+  const iso = parseOptionalTimestamp(raw, label);
+  if (!iso) {
+    throw new AdminError(`请填写${label}`);
+  }
+  return iso;
 }
 
 function parseJSON<T>(raw: FormDataEntryValue | null, fallback: T, label: string): T {
@@ -66,6 +118,13 @@ function parseJSON<T>(raw: FormDataEntryValue | null, fallback: T, label: string
     return JSON.parse(str) as T;
   } catch {
     throw new AdminError(`${label} 必须是合法 JSON`);
+  }
+}
+
+function enforceIdempotency(scope: string, formData: FormData) {
+  const nonce = String(formData.get("idempotency_key") || "").trim();
+  if (nonce && !claimActionIdempotencyKey(scope, nonce, Date.now())) {
+    throw new AdminError("请勿重复提交同一笔操作");
   }
 }
 
@@ -81,20 +140,38 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
+async function resolveClientKey(): Promise<string> {
+  const reqHeaders = await headers();
+  const forwarded = reqHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = reqHeaders.get("x-real-ip")?.trim();
+  return forwarded || realIp || "local";
+}
+
 export async function login(formData: FormData) {
+  const nowMs = Date.now();
+  const clientKey = await resolveClientKey();
+  if (isLoginRateLimited(clientKey, nowMs)) {
+    redirect("/login?error=rate");
+  }
+
   const configuredPassword = (process.env.ADMIN_PASSWORD || "").trim();
   const allowDevDefault =
     process.env.ALLOW_DEV_DEFAULT_PASSWORD === "1" && process.env.NODE_ENV !== "production";
   if (!configuredPassword && !allowDevDefault) {
     redirect("/login?error=config");
   }
+
   const email = String(formData.get("email") || "").trim();
   const password = String(formData.get("password") || "");
   const expectedEmail = (process.env.ADMIN_EMAIL || "admin@peelpage.app").trim();
   const expectedPassword = configuredPassword || "peelpage-admin";
+
   if (!constantTimeEquals(email, expectedEmail) || !constantTimeEquals(password, expectedPassword)) {
+    recordLoginFailure(clientKey, nowMs);
     redirect("/login?error=1");
   }
+
+  clearLoginFailures(clientKey);
   const token = await createAdminSessionToken(email);
   const jar = await cookies();
   jar.set(ADMIN_COOKIE_NAME, token, {
@@ -114,19 +191,18 @@ export async function logout() {
 }
 
 // ============================================================
-// Packs (with E5 Creator fields)
+// Packs
 // ============================================================
 export async function savePack(formData: FormData) {
   await requireAdminSession();
-  const id = String(formData.get("id") || "");
+  const id = String(formData.get("id") || "").trim();
   try {
     const packs = await listPacks();
     const current = packs.find((pack) => pack.id === id);
-    if (!current) throw new AdminError("没有这个贴纸包");
+    if (!current) throw new AdminError("未找到该贴纸包");
     const title = readI18n(formData, "title", current.title_i18n);
     const description = readI18n(formData, "desc", current.description_i18n);
-    const from = String(formData.get("available_from") || "");
-    const until = String(formData.get("available_until") || "");
+    requireBilingualOnCreate(title, false, "标题");
     await updatePack({
       ...current,
       title_i18n: title,
@@ -136,8 +212,8 @@ export async function savePack(formData: FormData) {
       is_pro_exclusive: formData.get("exclusive") === "on",
       status: String(formData.get("status") || "draft"),
       sort_order: Number(formData.get("sort_order") || current.sort_order),
-      available_from: from ? new Date(from).toISOString() : null,
-      available_until: until ? new Date(until).toISOString() : null,
+      available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
+      available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
       author_name: String(formData.get("author_name") || "").trim(),
       author_url: String(formData.get("author_url") || "").trim(),
     });
@@ -150,10 +226,10 @@ export async function savePack(formData: FormData) {
 
 export async function uploadCover(formData: FormData) {
   await requireAdminSession();
-  const id = String(formData.get("id") || "");
+  const id = String(formData.get("id") || "").trim();
   const file = formData.get("file");
   try {
-    if (!(file instanceof File) || file.size === 0) throw new AdminError("请选择一张 PNG");
+    if (!(file instanceof File) || file.size === 0) throw new AdminError("请选择一张 PNG、JPEG 或 WebP 图片");
     const bytes = Buffer.from(await file.arrayBuffer());
     await saveUpload(id, bytes, file.name || "sticker.png");
   } catch (error) {
@@ -164,30 +240,37 @@ export async function uploadCover(formData: FormData) {
 }
 
 // ============================================================
-// Shop Items CRUD (E4)
+// Shop Items CRUD
 // ============================================================
 export async function saveShopItemAction(formData: FormData) {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
+    if (!id) throw new AdminError("商品 ID 不能为空");
+    const allItems = await listShopItems();
+    const existing = allItems.find((item) => item.id === id);
+    const isNew = !existing;
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const description = readI18n(formData, "desc", existing?.description_i18n);
+    requireBilingualOnCreate(title, isNew, "商品标题");
+
     const saleRaw = String(formData.get("sale_price_fish") || "").trim();
-    const saleUntilRaw = String(formData.get("sale_until") || "").trim();
     const maxOwnedRaw = String(formData.get("max_owned") || "").trim();
     await upsertShopItem({
       id,
       kind: String(formData.get("kind") || "food") as ShopItemKind,
-      title_i18n: readI18n(formData, "title"),
-      description_i18n: readI18n(formData, "desc"),
+      title_i18n: title,
+      description_i18n: description,
       asset_key: String(formData.get("asset_key") || "").trim(),
       regular_price_fish: Number(formData.get("regular_price_fish")),
       pro_price_fish: Number(formData.get("pro_price_fish")),
       sale_price_fish: saleRaw ? Number(saleRaw) : null,
-      sale_until: saleUntilRaw ? new Date(saleUntilRaw).toISOString() : null,
+      sale_until: parseOptionalTimestamp(formData.get("sale_until"), "促销截止时间"),
       is_pro_exclusive: formData.get("is_pro_exclusive") === "on",
       is_available: formData.get("is_available") === "on",
       stackable: formData.get("stackable") === "on",
       max_owned: maxOwnedRaw ? Number(maxOwnedRaw) : null,
-      sort_order: Number(formData.get("sort_order") || 100),
+      sort_order: Number(formData.get("sort_order") ?? 100),
       metadata_json: String(formData.get("metadata_json") || "{}").trim() || "{}",
     });
   } catch (error) {
@@ -212,11 +295,17 @@ export async function deleteShopItemAction(formData: FormData) {
 // Users & Support
 // ============================================================
 export async function adjustFishAction(formData: FormData) {
-  await requireAdminSession();
+  const session = await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    await adjustFish(String(formData.get("userId") || ""), Number(formData.get("delta")), String(formData.get("reason") || ""));
+    enforceIdempotency("adjust_fish", formData);
+    await adjustFish(
+      String(formData.get("userId") || ""),
+      Number(formData.get("delta")),
+      String(formData.get("reason") || ""),
+      session.sub
+    );
   } catch (error) {
     bounce(back, error);
   }
@@ -225,11 +314,17 @@ export async function adjustFishAction(formData: FormData) {
 }
 
 export async function grantPackAction(formData: FormData) {
-  await requireAdminSession();
+  const session = await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    await grantPack(String(formData.get("userId") || ""), String(formData.get("packId") || ""), String(formData.get("reason") || ""));
+    enforceIdempotency("grant_pack", formData);
+    await grantPack(
+      String(formData.get("userId") || ""),
+      String(formData.get("packId") || ""),
+      String(formData.get("reason") || ""),
+      session.sub
+    );
   } catch (error) {
     bounce(back, error);
   }
@@ -238,11 +333,17 @@ export async function grantPackAction(formData: FormData) {
 }
 
 export async function grantProAction(formData: FormData) {
-  await requireAdminSession();
+  const session = await requireAdminSession();
   const code = String(formData.get("code") || "");
   const back = `/users?q=${encodeURIComponent(code)}`;
   try {
-    await grantPro(String(formData.get("userId") || ""), Number(formData.get("days")), String(formData.get("reason") || ""));
+    enforceIdempotency("grant_pro", formData);
+    await grantPro(
+      String(formData.get("userId") || ""),
+      Number(formData.get("days")),
+      String(formData.get("reason") || ""),
+      session.sub
+    );
   } catch (error) {
     bounce(back, error);
   }
@@ -299,23 +400,29 @@ export async function saveRewardRulesAction(formData: FormData) {
 }
 
 // ============================================================
-// Quests & Achievements (E4)
+// Quests & Achievements
 // ============================================================
 export async function saveQuestAction(formData: FormData) {
   await requireAdminSession();
   try {
     const quests = await loadQuests();
     const id = String(formData.get("id") || "").trim();
+    if (!id) throw new AdminError("任务 ID 不能为空");
+    const idx = quests.findIndex((q) => q.id === id);
+    const existing = idx >= 0 ? quests[idx] : undefined;
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const description = readI18n(formData, "desc", existing?.description_i18n);
+    requireBilingualOnCreate(title, !existing, "任务标题");
+
     const entry = {
       id,
-      title_i18n: readI18n(formData, "title"),
-      description_i18n: readI18n(formData, "desc"),
-      trigger_type: String(formData.get("trigger_type") || "write_journal").trim(),
-      target_count: Number(formData.get("target_count") || 1),
-      reward_fish: Number(formData.get("reward_fish") || 10),
+      title_i18n: title,
+      description_i18n: description,
+      trigger_type: String(formData.get("trigger_type") || "").trim(),
+      target_count: Number(formData.get("target_count")),
+      reward_fish: Number(formData.get("reward_fish")),
       is_active: formData.get("is_active") === "on",
     };
-    const idx = quests.findIndex((q) => q.id === id);
     if (idx >= 0) quests[idx] = entry;
     else quests.push(entry);
     await saveQuests(quests);
@@ -344,18 +451,27 @@ export async function saveAchievementAction(formData: FormData) {
   try {
     const achievements = await loadAchievements();
     const id = String(formData.get("id") || "").trim();
+    if (!id) throw new AdminError("成就 ID 不能为空");
+    const idx = achievements.findIndex((a) => a.id === id);
+    const existing = idx >= 0 ? achievements[idx] : undefined;
     const metricRaw = String(formData.get("metric") || "").trim();
+    if (!ACHIEVEMENT_METRICS.includes(metricRaw as AchievementMetric)) {
+      throw new AdminError(`不支持的成就统计维度：${metricRaw}`);
+    }
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const description = readI18n(formData, "desc", existing?.description_i18n);
+    requireBilingualOnCreate(title, !existing, "成就标题");
+
     const entry = {
       id,
-      metric: inferAchievementMetric(id, metricRaw),
-      title_i18n: readI18n(formData, "title"),
-      description_i18n: readI18n(formData, "desc"),
+      metric: metricRaw as AchievementMetric,
+      title_i18n: title,
+      description_i18n: description,
       badge_asset_key: String(formData.get("badge_asset_key") || "").trim(),
-      threshold: Number(formData.get("threshold") || 1),
-      reward_fish: Number(formData.get("reward_fish") || 20),
+      threshold: Number(formData.get("threshold")),
+      reward_fish: Number(formData.get("reward_fish")),
       is_active: formData.get("is_active") === "on",
     };
-    const idx = achievements.findIndex((a) => a.id === id);
     if (idx >= 0) achievements[idx] = entry;
     else achievements.push(entry);
     await saveAchievements(achievements);
@@ -380,18 +496,27 @@ export async function deleteAchievementAction(formData: FormData) {
 }
 
 // ============================================================
-// Seasonal Events CRUD (E4)
+// Seasonal Events CRUD
 // ============================================================
 export async function saveEventAction(formData: FormData) {
   await requireAdminSession();
   try {
+    const id = String(formData.get("id") || "").trim();
+    const slug = String(formData.get("slug") || "").trim();
+    if (!id || !slug) throw new AdminError("活动 ID 和 Slug 不能为空");
+    const events = await listEvents();
+    const existing = events.find((ev) => ev.id === id);
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const description = readI18n(formData, "desc", existing?.description_i18n);
+    requireBilingualOnCreate(title, !existing, "活动标题");
+
     await upsertEvent({
-      id: String(formData.get("id") || "").trim(),
-      slug: String(formData.get("slug") || "").trim(),
-      title_i18n: readI18n(formData, "title"),
-      description_i18n: readI18n(formData, "desc"),
-      available_from: new Date(String(formData.get("available_from") || "")).toISOString(),
-      available_until: new Date(String(formData.get("available_until") || "")).toISOString(),
+      id,
+      slug,
+      title_i18n: title,
+      description_i18n: description,
+      available_from: parseRequiredTimestamp(formData.get("available_from"), "开始时间"),
+      available_until: parseRequiredTimestamp(formData.get("available_until"), "结束时间"),
       tiers: parseJSON<unknown[]>(formData.get("tiers"), [], "奖励阶梯 tiers"),
       badge_asset_key: String(formData.get("badge_asset_key") || "stk_ui_event_lantern").trim(),
       is_active: formData.get("is_active") === "on",
@@ -415,25 +540,38 @@ export async function deleteEventAction(formData: FormData) {
 }
 
 // ============================================================
-// Announcements & Penguin Letters CRUD (E4)
+// Announcements & Penguin Letters CRUD
 // ============================================================
 export async function saveAnnouncementAction(formData: FormData) {
   await requireAdminSession();
   try {
-    const startsRaw = String(formData.get("starts_at") || "").trim();
-    const endsRaw = String(formData.get("ends_at") || "").trim();
+    const id = String(formData.get("id") || "").trim();
+    const isNew = !id;
+    if (isNew) {
+      enforceIdempotency("create_announcement", formData);
+    }
+    const existingList = isNew ? [] : await listAnnouncements();
+    const existing = existingList.find((ann) => ann.id === id);
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const body = readI18n(formData, "body", existing?.body_i18n);
+    requireBilingualOnCreate(title, isNew, "公告标题");
+    requireBilingualOnCreate(body, isNew, "公告正文");
+
+    const startsIso = parseOptionalTimestamp(formData.get("starts_at"), "开始时间") ?? new Date().toISOString();
+    const endsIso = parseOptionalTimestamp(formData.get("ends_at"), "结束时间");
     const giftItemRaw = String(formData.get("gift_item_id") || "").trim();
     const minVerRaw = String(formData.get("min_app_version") || "").trim();
+
     await upsertAnnouncement({
-      id: String(formData.get("id") || "").trim(),
+      id,
       kind: String(formData.get("kind") || "announcement") as AnnouncementKind,
-      title_i18n: readI18n(formData, "title"),
-      body_i18n: readI18n(formData, "body"),
+      title_i18n: title,
+      body_i18n: body,
       gift_fish: Number(formData.get("gift_fish") || 0),
       gift_item_id: giftItemRaw || null,
       min_app_version: minVerRaw || null,
-      starts_at: startsRaw ? new Date(startsRaw).toISOString() : new Date().toISOString(),
-      ends_at: endsRaw ? new Date(endsRaw).toISOString() : null,
+      starts_at: startsIso,
+      ends_at: endsIso,
       is_active: formData.get("is_active") === "on",
     });
   } catch (error) {
@@ -455,22 +593,36 @@ export async function deleteAnnouncementAction(formData: FormData) {
 }
 
 // ============================================================
-// Curated Templates CRUD (E4)
+// Curated Templates CRUD
 // ============================================================
 export async function saveTemplateAction(formData: FormData) {
   await requireAdminSession();
   try {
+    const id = String(formData.get("id") || "").trim();
+    if (!id) throw new AdminError("模板 ID 不能为空");
+    const templates = await listTemplates();
+    const existing = templates.find((tpl) => tpl.id === id);
+    const isNew = !existing;
+    const title = readI18n(formData, "title", existing?.title_i18n);
+    const description = readI18n(formData, "desc", existing?.description_i18n);
+    const prompt = readI18n(formData, "prompt", existing?.prompt_i18n);
+    requireBilingualOnCreate(title, isNew, "模板标题");
+
     await upsertTemplate({
-      id: String(formData.get("id") || "").trim(),
+      id,
       category: String(formData.get("category") || "daily").trim(),
-      title_i18n: readI18n(formData, "title"),
-      description_i18n: readI18n(formData, "desc"),
+      title_i18n: title,
+      description_i18n: description,
       preview_asset_key: String(formData.get("preview_asset_key") || "").trim(),
-      prompt_i18n: readI18n(formData, "prompt"),
-      canvas_json: parseJSON<Record<string, unknown>>(formData.get("canvas_json"), { stickers: [] }, "canvas_json"),
+      prompt_i18n: prompt,
+      canvas_json: parseJSON<Record<string, unknown>>(
+        formData.get("canvas_json"),
+        { ...DEFAULT_CANVAS_DOCUMENT },
+        "canvas_json"
+      ),
       is_pro_only: formData.get("is_pro_only") === "on",
       is_active: formData.get("is_active") === "on",
-      sort_order: Number(formData.get("sort_order") || 100),
+      sort_order: Number(formData.get("sort_order") ?? 100),
     });
   } catch (error) {
     bounce("/templates", error);

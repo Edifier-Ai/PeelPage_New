@@ -112,6 +112,7 @@ struct StickerArtwork: View {
     let label: String
     let tint: Color
     var source: String? = nil
+    var assetVersion: Int? = nil
     @State private var downloaded: UIImage?
 
     private var remoteSource: String? {
@@ -154,9 +155,10 @@ struct StickerArtwork: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
         }
-        .task(id: remoteSource) {
+        .task(id: "\(remoteSource ?? "")#v=\(assetVersion ?? 0)#s=\(app.commerce.snapshot)") {
             downloaded = nil
-            guard let url = remoteSource, let data = await StickerImageCache.shared.data(for: url),
+            guard let url = remoteSource,
+                  let data = await StickerImageCache.shared.data(for: url, assetVersion: assetVersion),
                   !Task.isCancelled else { return }
             downloaded = UIImage(data: data)
         }
@@ -166,18 +168,156 @@ struct StickerArtwork: View {
 actor StickerImageCache {
     static let shared = StickerImageCache()
     private let folder = URL.cachesDirectory.appending(path: "PeelPage-Stickers", directoryHint: .isDirectory)
+    private let catalogCacheFile = URL.cachesDirectory.appending(path: "PeelPage-sticker-catalog.json")
+    private var cachedURLVersions: [String: Int] = [:]
+    private var lastCatalogModified: Date?
 
-    func data(for address: String) async -> Data? {
+    private struct RawCatalogVersionRow: Decodable {
+        struct RawItem: Decodable {
+            var image_url: String?
+            var thumbnail_url: String?
+        }
+        var asset_version: Int?
+        var cover_image_url: String?
+        var sticker_items: [RawItem]?
+    }
+
+    private func resolvedVersion(for address: String, explicitVersion: Int?) -> Int {
+        if let explicitVersion, explicitVersion > 0 {
+            return explicitVersion
+        }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: catalogCacheFile.path)
+        let modDate = attrs?[.modificationDate] as? Date
+        if modDate != lastCatalogModified {
+            lastCatalogModified = modDate
+            var nextMap: [String: Int] = [:]
+            if let data = try? Data(contentsOf: catalogCacheFile),
+               let rows = try? JSONDecoder().decode([RawCatalogVersionRow].self, from: data) {
+                for row in rows {
+                    let version = max(1, row.asset_version ?? 1)
+                    if let cover = row.cover_image_url, !cover.isEmpty {
+                        nextMap[cover] = version
+                    }
+                    for item in row.sticker_items ?? [] {
+                        if let img = item.image_url, !img.isEmpty {
+                            nextMap[img] = version
+                        }
+                        if let thumb = item.thumbnail_url, !thumb.isEmpty {
+                            nextMap[thumb] = version
+                        }
+                    }
+                }
+            }
+            cachedURLVersions = nextMap
+        }
+        return cachedURLVersions[address] ?? 1
+    }
+
+    func data(for address: String, assetVersion: Int? = nil) async -> Data? {
         guard let url = URL(string: address), url.scheme == "https", url.host != nil else { return nil }
-        let key = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+        let version = resolvedVersion(for: address, explicitVersion: assetVersion)
+        let cacheKeyInput = "\(address)#asset_version=\(version)"
+        let key = SHA256.hash(data: Data(cacheKeyInput.utf8)).map { String(format: "%02x", $0) }.joined()
         let file = folder.appending(path: key)
         if let cached = try? Data(contentsOf: file) { return cached }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        var req = URLRequest(url: url)
+        req.assumesHTTP3Capable = false
+        guard let (data, response) = try? await CommerceService.performNetworkData(for: req, idempotent: true),
               let response = response as? HTTPURLResponse, response.statusCode == 200,
               data.count <= 12_000_000, UIImage(data: data) != nil else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
         return data
+    }
+}
+
+struct StickerGearBadgeIcon: View {
+    var side: CGFloat = 22
+    var tiltDegrees: Double = -5
+
+    var body: some View {
+        Canvas { context, size in
+            let w = min(size.width, size.height)
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let teeth = 6
+            let outerR = w * 0.42
+            let valleyR = w * 0.30
+            let holeR = w * 0.13
+
+            func gearPath(scale: CGFloat) -> Path {
+                var path = Path()
+                let totalSteps = teeth * 4
+                let rOut = outerR * scale
+                let rIn = valleyR * scale
+                var pts: [CGPoint] = []
+                pts.reserveCapacity(totalSteps)
+                for step in 0..<totalSteps {
+                    let frac = Double(step) / Double(totalSteps)
+                    let angle = frac * .pi * 2.0 - .pi * 0.5
+                    let phase = step % 4
+                    let radius = (phase == 1 || phase == 2) ? rOut : rIn
+                    let angleJitter = (phase == 1 ? -0.05 : (phase == 2 ? 0.05 : 0.0))
+                    pts.append(CGPoint(
+                        x: center.x + CGFloat(cos(angle + angleJitter)) * radius,
+                        y: center.y + CGFloat(sin(angle + angleJitter)) * radius
+                    ))
+                }
+                guard let first = pts.first, let last = pts.last else { return path }
+                let startMid = CGPoint(x: (last.x + first.x) * 0.5, y: (last.y + first.y) * 0.5)
+                path.move(to: startMid)
+                for idx in 0..<pts.count {
+                    let curr = pts[idx]
+                    let next = pts[(idx + 1) % pts.count]
+                    let mid = CGPoint(x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5)
+                    path.addQuadCurve(to: mid, control: curr)
+                }
+                path.closeSubpath()
+                return path
+            }
+
+            let dieCut = gearPath(scale: 1.13)
+            context.fill(dieCut, with: .color(Palette.stickerWhite))
+
+            let bodyGear = gearPath(scale: 0.96)
+            context.fill(
+                bodyGear,
+                with: .linearGradient(
+                    Gradient(colors: [Palette.sageSoft, Palette.waxSage]),
+                    startPoint: CGPoint(x: center.x - outerR, y: center.y - outerR),
+                    endPoint: CGPoint(x: center.x + outerR, y: center.y + outerR)
+                )
+            )
+            context.stroke(
+                bodyGear,
+                with: .color(Palette.woodWalnut.opacity(0.88)),
+                style: StrokeStyle(lineWidth: max(1.15, w * 0.058), lineCap: .round, lineJoin: .round)
+            )
+
+            let innerRing = Path(ellipseIn: CGRect(
+                x: center.x - holeR * 1.65,
+                y: center.y - holeR * 1.65,
+                width: holeR * 3.3,
+                height: holeR * 3.3
+            ))
+            context.fill(innerRing, with: .color(Palette.butterSoft))
+            context.stroke(
+                innerRing,
+                with: .color(Palette.woodWalnut.opacity(0.75)),
+                lineWidth: max(0.9, w * 0.042)
+            )
+
+            let rivet = Path(ellipseIn: CGRect(
+                x: center.x - holeR * 0.78,
+                y: center.y - holeR * 0.78,
+                width: holeR * 1.56,
+                height: holeR * 1.56
+            ))
+            context.fill(rivet, with: .color(Palette.paperCream))
+        }
+        .frame(width: side, height: side)
+        .rotationEffect(.degrees(tiltDegrees))
+        .shadow(color: Palette.shadow.opacity(0.18), radius: 2, x: 0, y: 1.2)
+        .accessibilityHidden(true)
     }
 }
 
@@ -343,69 +483,248 @@ struct FishChip: View {
 }
 
 struct PaperBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
     let themeID: String
 
+    static func lightBaseRGB(for themeID: String) -> (Double, Double, Double) {
+        switch themeID {
+        case "paper_kraft": return (0.859, 0.761, 0.620)
+        case "paper_oat_ruled": return (0.973, 0.949, 0.902)
+        case "paper_blush_floral": return (0.992, 0.957, 0.957)
+        case "paper_glacier_lined": return (0.945, 0.969, 0.984)
+        case "paper_botanical_herb": return (0.969, 0.961, 0.925)
+        case "paper_lavender_dream": return (0.969, 0.953, 0.984)
+        case "paper_starry_parchment": return (0.980, 0.953, 0.894)
+        case "paper_honey_gingham": return (0.996, 0.984, 0.945)
+        case "paper_airmail_vintage": return (0.980, 0.961, 0.918)
+        case "paper_music_manuscript": return (0.980, 0.969, 0.941)
+        case "paper_matcha_washi": return (0.949, 0.965, 0.933)
+        default: return (0.980, 0.961, 0.918)
+        }
+    }
+
+    private var baseFillColor: Color {
+        if themeID == "paper_kraft" { return Palette.kraft }
+        if themeID == "paper_cream_default" || themeID == "paper_sage_grid" || themeID == "paper_polar_dots" {
+            return Palette.paperCream
+        }
+        if colorScheme == .dark {
+            switch themeID {
+            case "paper_oat_ruled": return Color(red: 0.149, green: 0.137, blue: 0.118)
+            case "paper_blush_floral": return Color(red: 0.165, green: 0.129, blue: 0.137)
+            case "paper_glacier_lined": return Color(red: 0.114, green: 0.145, blue: 0.169)
+            case "paper_botanical_herb": return Color(red: 0.125, green: 0.145, blue: 0.125)
+            case "paper_lavender_dream": return Color(red: 0.145, green: 0.129, blue: 0.169)
+            case "paper_starry_parchment": return Color(red: 0.153, green: 0.137, blue: 0.114)
+            case "paper_honey_gingham": return Color(red: 0.157, green: 0.145, blue: 0.118)
+            case "paper_airmail_vintage": return Color(red: 0.145, green: 0.133, blue: 0.122)
+            case "paper_music_manuscript": return Color(red: 0.141, green: 0.133, blue: 0.122)
+            case "paper_matcha_washi": return Color(red: 0.118, green: 0.149, blue: 0.122)
+            default: return Palette.paperCream
+            }
+        }
+        let (r, g, b) = Self.lightBaseRGB(for: themeID)
+        return Color(red: r, green: g, blue: b)
+    }
+
+    private var artAssetName: String? {
+        PaperTheme(rawValue: themeID)?.artAssetName
+    }
+
+    private struct PaperArtSlices {
+        let full: UIImage
+        let top: UIImage
+        let mid: UIImage
+        let bottom: UIImage
+        let aspect: CGFloat
+    }
+
+    @MainActor
+    private static var sliceCache: [String: PaperArtSlices] = [:]
+
+    @MainActor
+    private static func resolvedSlices(named assetName: String) -> PaperArtSlices? {
+        if let hit = sliceCache[assetName] { return hit }
+        guard let img = UIImage(named: assetName), let cg = img.cgImage else { return nil }
+        let pw = cg.width
+        let ph = cg.height
+        guard pw > 16, ph > 32 else { return nil }
+        let topH = max(1, Int(Double(ph) * 0.28))
+        let botH = max(1, Int(Double(ph) * 0.28))
+        let midY = topH
+        let midH = max(1, ph - topH - botH)
+        guard let topCG = cg.cropping(to: CGRect(x: 0, y: 0, width: pw, height: topH)),
+              let midCG = cg.cropping(to: CGRect(x: 0, y: midY, width: pw, height: midH)),
+              let botCG = cg.cropping(to: CGRect(x: 0, y: ph - botH, width: pw, height: botH)) else {
+            return nil
+        }
+        let slices = PaperArtSlices(
+            full: img,
+            top: UIImage(cgImage: topCG, scale: img.scale, orientation: img.imageOrientation),
+            mid: UIImage(cgImage: midCG, scale: img.scale, orientation: img.imageOrientation),
+            bottom: UIImage(cgImage: botCG, scale: img.scale, orientation: img.imageOrientation),
+            aspect: CGFloat(ph) / CGFloat(pw)
+        )
+        sliceCache[assetName] = slices
+        return slices
+    }
+
     var body: some View {
+        let isDark = (colorScheme == .dark)
+        let slices = artAssetName.flatMap { Self.resolvedSlices(named: $0) }
+
         ZStack {
             Canvas { context, size in
-                let base: Color = themeID == "paper_kraft" ? Palette.kraft : Palette.paperCream
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(baseFillColor))
 
-                if themeID == "paper_sage_grid" {
-                    var path = Path()
-                    let step: CGFloat = 28
-                    var x: CGFloat = 0
-                    while x <= size.width {
-                        path.move(to: CGPoint(x: x, y: 0))
-                        path.addLine(to: CGPoint(x: x, y: size.height))
-                        x += step
-                    }
-                    var y: CGFloat = 0
-                    while y <= size.height {
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: size.width, y: y))
-                        y += step
-                    }
-                    context.stroke(path, with: .color(Palette.waxSage.opacity(0.28)), lineWidth: 0.65)
-                } else if themeID == "paper_polar_dots" {
-                    let step: CGFloat = 22
-                    var y: CGFloat = 16
-                    while y < size.height {
-                        var x: CGFloat = 16
-                        while x < size.width {
-                            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.8, height: 2.8))
-                            context.fill(dot, with: .color(Palette.polar.opacity(0.42)))
-                            x += step
+                if let slices, size.width > 4, size.height > 4 {
+                    let fullPageH = size.width * slices.aspect
+                    context.drawLayer { layer in
+                        layer.opacity = isDark ? 0.36 : 0.96
+                        if size.height < size.width * 0.92 {
+                            // Thumbnail card: show top & bottom decorative corners together proportionally
+                            let resolvedFull = context.resolve(Image(uiImage: slices.full))
+                            let drawW = size.width
+                            let drawH = max(size.height, drawW * 0.85)
+                            layer.draw(resolvedFull, in: CGRect(x: 0, y: (size.height - drawH) * 0.5, width: drawW, height: drawH))
+                        } else if size.height <= fullPageH * 1.08 {
+                            let resolvedFull = context.resolve(Image(uiImage: slices.full))
+                            layer.draw(resolvedFull, in: CGRect(origin: .zero, size: size))
+                        } else {
+                            // 3-Slice vertical layout: anchor top header & bottom footer corners, tile seamless side/center band
+                            let capH = fullPageH * 0.28
+                            let midBandH = max(48, fullPageH * 0.44)
+                            let resolvedTop = context.resolve(Image(uiImage: slices.top))
+                            let resolvedMid = context.resolve(Image(uiImage: slices.mid))
+                            let resolvedBot = context.resolve(Image(uiImage: slices.bottom))
+
+                            let midStart = capH
+                            let midEnd = max(midStart, size.height - capH)
+                            if midEnd > midStart {
+                                layer.drawLayer { midLayer in
+                                    midLayer.clip(to: Path(CGRect(x: 0, y: midStart, width: size.width, height: midEnd - midStart)))
+                                    var y = midStart
+                                    while y < midEnd {
+                                        midLayer.draw(resolvedMid, in: CGRect(x: 0, y: y, width: size.width, height: midBandH))
+                                        y += midBandH
+                                    }
+                                }
+                            }
+                            layer.draw(resolvedTop, in: CGRect(x: 0, y: 0, width: size.width, height: capH))
+                            layer.draw(resolvedBot, in: CGRect(x: 0, y: size.height - capH, width: size.width, height: capH))
                         }
-                        y += step
-                    }
-                } else if themeID == "paper_kraft" {
-                    var lines = Path()
-                    let step: CGFloat = 30
-                    var y: CGFloat = 28
-                    while y < size.height {
-                        lines.move(to: CGPoint(x: 0, y: y))
-                        lines.addLine(to: CGPoint(x: size.width, y: y))
-                        y += step
-                    }
-                    context.stroke(lines, with: .color(Palette.woodDark.opacity(0.14)), lineWidth: 0.6)
-                } else {
-                    // Warm cotton cream default (`paper_cream_default`): gentle tactile dot grid
-                    let step: CGFloat = 22
-                    var y: CGFloat = 16
-                    while y < size.height {
-                        var x: CGFloat = 16
-                        while x < size.width {
-                            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.3, height: 2.3))
-                            context.fill(dot, with: .color(Palette.stitchLine.opacity(0.42)))
-                            x += step
-                        }
-                        y += step
                     }
                 }
+
+                drawRulingPattern(in: &context, size: size, isDark: isDark)
             }
 
-            PaperGrainOverlay(opacity: themeID == "paper_kraft" ? 0.08 : 0.055)
+            PaperGrainOverlay(opacity: themeID == "paper_kraft" ? 0.08 : 0.05)
+        }
+    }
+
+    private func drawRulingPattern(in context: inout GraphicsContext, size: CGSize, isDark: Bool) {
+        switch themeID {
+        case "paper_sage_grid", "paper_botanical_herb", "paper_matcha_washi":
+            var path = Path()
+            let step: CGFloat = themeID == "paper_sage_grid" ? 28 : 26
+            var x: CGFloat = 0
+            while x <= size.width {
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                x += step
+            }
+            var y: CGFloat = 0
+            while y <= size.height {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+                y += step
+            }
+            let strokeAlpha = themeID == "paper_sage_grid" ? 0.28 : (isDark ? 0.22 : 0.17)
+            context.stroke(path, with: .color(Palette.waxSage.opacity(strokeAlpha)), lineWidth: 0.65)
+
+        case "paper_polar_dots", "paper_blush_floral", "paper_starry_parchment":
+            let step: CGFloat = 22
+            let dotColor: Color = {
+                if themeID == "paper_polar_dots" { return Palette.polar.opacity(0.42) }
+                if themeID == "paper_blush_floral" { return Palette.coral.opacity(isDark ? 0.30 : 0.24) }
+                return Palette.fish.opacity(isDark ? 0.32 : 0.28)
+            }()
+            var y: CGFloat = 16
+            while y < size.height {
+                var x: CGFloat = 16
+                while x < size.width {
+                    let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.5, height: 2.5))
+                    context.fill(dot, with: .color(dotColor))
+                    x += step
+                }
+                y += step
+            }
+
+        case "paper_kraft", "paper_oat_ruled", "paper_glacier_lined", "paper_lavender_dream", "paper_airmail_vintage":
+            var lines = Path()
+            let step: CGFloat = 28
+            var y: CGFloat = 28
+            let insetX: CGFloat = themeID == "paper_airmail_vintage" ? min(22, size.width * 0.07) : 0
+            while y < size.height {
+                lines.move(to: CGPoint(x: insetX, y: y))
+                lines.addLine(to: CGPoint(x: size.width - insetX, y: y))
+                y += step
+            }
+            let lineColor: Color = {
+                switch themeID {
+                case "paper_kraft": return Palette.woodDark.opacity(0.14)
+                case "paper_glacier_lined": return Palette.polar.opacity(isDark ? 0.26 : 0.22)
+                case "paper_lavender_dream": return Palette.lavender.opacity(isDark ? 0.26 : 0.20)
+                case "paper_airmail_vintage": return Palette.polar.opacity(isDark ? 0.24 : 0.18)
+                default: return Palette.stitchLine.opacity(isDark ? 0.34 : 0.28)
+                }
+            }()
+            context.stroke(lines, with: .color(lineColor), lineWidth: 0.65)
+
+        case "paper_music_manuscript":
+            var staves = Path()
+            let staffGap: CGFloat = 5.5
+            let groupStep: CGFloat = 52
+            let marginX: CGFloat = min(20, size.width * 0.08)
+            var yGroup: CGFloat = 26
+            while yGroup + staffGap * 4 < size.height {
+                for lineIdx in 0..<5 {
+                    let ly = yGroup + CGFloat(lineIdx) * staffGap
+                    staves.move(to: CGPoint(x: marginX, y: ly))
+                    staves.addLine(to: CGPoint(x: size.width - marginX, y: ly))
+                }
+                yGroup += groupStep
+            }
+            context.stroke(staves, with: .color(Palette.stitchLine.opacity(isDark ? 0.26 : 0.22)), lineWidth: 0.55)
+
+        case "paper_honey_gingham":
+            let step: CGFloat = 24
+            let inset: CGFloat = min(20, size.width * 0.08)
+            var y: CGFloat = max(18, inset)
+            while y < size.height - inset * 0.5 {
+                var x: CGFloat = max(18, inset)
+                while x < size.width - inset * 0.5 {
+                    let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.1, height: 2.1))
+                    context.fill(dot, with: .color(Palette.stitchLine.opacity(isDark ? 0.28 : 0.26)))
+                    x += step
+                }
+                y += step
+            }
+
+        default:
+            // Warm cotton cream default (`paper_cream_default`): gentle tactile dot grid
+            let step: CGFloat = 22
+            var y: CGFloat = 16
+            while y < size.height {
+                var x: CGFloat = 16
+                while x < size.width {
+                    let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2.3, height: 2.3))
+                    context.fill(dot, with: .color(Palette.stitchLine.opacity(0.42)))
+                    x += step
+                }
+                y += step
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
--- PeelPage Complete Production Bootstrap (Migrations 0001..0010 + Catalog Seed)
--- Safe to run in Supabase SQL Editor on a fresh or existing project.
+-- PeelPage Complete Production Bootstrap (Migrations 0001..0011 + Catalog Seed)
+-- Safe to run in Supabase SQL Editor on a fresh or existing project (100% idempotent).
 
 -- ============================================================
 -- MIGRATION: 0001_init.sql
@@ -12,7 +12,7 @@ create extension if not exists pgcrypto;
 -- ============================================================
 -- 1. Profiles
 -- ============================================================
-create table public.user_profiles (
+create table if not exists public.user_profiles (
     id uuid primary key references auth.users(id) on delete cascade,
     revenuecat_app_user_id text unique not null,
     apple_sub text unique,
@@ -28,13 +28,13 @@ create table public.user_profiles (
     updated_at timestamptz not null default now()
 );
 
-create index idx_user_profiles_display_code on public.user_profiles(display_code);
-create index idx_user_profiles_rc_id on public.user_profiles(revenuecat_app_user_id);
+create index if not exists idx_user_profiles_display_code on public.user_profiles(display_code);
+create index if not exists idx_user_profiles_rc_id on public.user_profiles(revenuecat_app_user_id);
 
 -- ============================================================
 -- 2. Sticker packs and items
 -- ============================================================
-create table public.sticker_packs (
+create table if not exists public.sticker_packs (
     id uuid primary key default gen_random_uuid(),
     slug text unique not null,
     category text not null,
@@ -54,9 +54,9 @@ create table public.sticker_packs (
     updated_at timestamptz not null default now()
 );
 
-create index idx_sticker_packs_active on public.sticker_packs(status, category, sort_order);
+create index if not exists idx_sticker_packs_active on public.sticker_packs(status, category, sort_order);
 
-create table public.sticker_items (
+create table if not exists public.sticker_items (
     id uuid primary key default gen_random_uuid(),
     pack_id uuid not null references public.sticker_packs(id) on delete cascade,
     item_key text unique not null,
@@ -69,12 +69,12 @@ create table public.sticker_items (
     created_at timestamptz not null default now()
 );
 
-create index idx_sticker_items_pack on public.sticker_items(pack_id, sort_order);
+create index if not exists idx_sticker_items_pack on public.sticker_items(pack_id, sort_order);
 
 -- ============================================================
 -- 3. Inventory, ledger, config, audit
 -- ============================================================
-create table public.user_inventory (
+create table if not exists public.user_inventory (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references public.user_profiles(id) on delete cascade,
     pack_id uuid not null references public.sticker_packs(id) on delete restrict,
@@ -84,9 +84,9 @@ create table public.user_inventory (
     unique(user_id, pack_id)
 );
 
-create index idx_user_inventory_user on public.user_inventory(user_id);
+create index if not exists idx_user_inventory_user on public.user_inventory(user_id);
 
-create table public.fish_ledger (
+create table if not exists public.fish_ledger (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references public.user_profiles(id) on delete cascade,
     delta integer not null,
@@ -98,10 +98,10 @@ create table public.fish_ledger (
     created_at timestamptz not null default now()
 );
 
-create index idx_fish_ledger_user_time on public.fish_ledger(user_id, created_at desc);
-create index idx_fish_ledger_user_ref on public.fish_ledger(user_id, reason_type, ref_id);
+create index if not exists idx_fish_ledger_user_time on public.fish_ledger(user_id, created_at desc);
+create index if not exists idx_fish_ledger_user_ref on public.fish_ledger(user_id, reason_type, ref_id);
 
-create table public.app_remote_config (
+create table if not exists public.app_remote_config (
     config_key text primary key,
     config_value jsonb not null,
     description text,
@@ -125,9 +125,10 @@ insert into public.app_remote_config (config_key, config_value, description) val
   "monthly_display": "$4.99",
   "weekly_display": "$1.99",
   "lifetime_display": "$79.99"
-}'::jsonb, 'Paywall display when StoreKit products are unavailable');
+}'::jsonb, 'Paywall display when StoreKit products are unavailable')
+on conflict (config_key) do nothing;
 
-create table public.admin_audit_logs (
+create table if not exists public.admin_audit_logs (
     id uuid primary key default gen_random_uuid(),
     admin_email text not null,
     target_user_id uuid references public.user_profiles(id),
@@ -149,8 +150,10 @@ begin
 end;
 $$;
 
+drop trigger if exists user_profiles_touch on public.user_profiles;
 create trigger user_profiles_touch before update on public.user_profiles
 for each row execute function public.touch_updated_at();
+drop trigger if exists sticker_packs_touch on public.sticker_packs;
 create trigger sticker_packs_touch before update on public.sticker_packs
 for each row execute function public.touch_updated_at();
 
@@ -587,15 +590,18 @@ alter table public.fish_ledger enable row level security;
 alter table public.app_remote_config enable row level security;
 alter table public.admin_audit_logs enable row level security;
 
+drop policy if exists profile_select_own on public.user_profiles;
 create policy profile_select_own on public.user_profiles
 for select to authenticated using (id = auth.uid());
 
+drop policy if exists profile_update_own on public.user_profiles;
 create policy profile_update_own on public.user_profiles
 for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
 
 revoke update on public.user_profiles from authenticated;
-grant update (locale, app_mode, last_active_at, apple_sub) on public.user_profiles to authenticated;
+grant update (locale, last_active_at, apple_sub) on public.user_profiles to authenticated;
 
+drop policy if exists packs_read_published on public.sticker_packs;
 create policy packs_read_published on public.sticker_packs
 for select to authenticated
 using (
@@ -604,6 +610,7 @@ using (
     and (available_until is null or available_until >= now())
 );
 
+drop policy if exists items_read_published on public.sticker_items;
 create policy items_read_published on public.sticker_items
 for select to authenticated
 using (exists (
@@ -611,12 +618,15 @@ using (exists (
     where p.id = pack_id and p.status = 'published'
 ));
 
+drop policy if exists inventory_read_own on public.user_inventory;
 create policy inventory_read_own on public.user_inventory
 for select to authenticated using (user_id = auth.uid());
 
+drop policy if exists ledger_read_own on public.fish_ledger;
 create policy ledger_read_own on public.fish_ledger
 for select to authenticated using (user_id = auth.uid());
 
+drop policy if exists config_read on public.app_remote_config;
 create policy config_read on public.app_remote_config
 for select to authenticated using (config_key in ('economy_rules', 'paywall_config'));
 
@@ -649,7 +659,7 @@ grant execute on function public.service_apply_revenuecat(text, text, timestampt
 -- ============================================================
 -- 1. Shop items & user item inventory
 -- ============================================================
-create table public.shop_items (
+create table if not exists public.shop_items (
     id text primary key,
     kind text not null check (kind in ('food', 'consumable', 'decor', 'outfit', 'gacha', 'bundle')),
     title_i18n jsonb not null default '{}'::jsonb,
@@ -669,12 +679,13 @@ create table public.shop_items (
     updated_at timestamptz not null default now()
 );
 
-create index idx_shop_items_kind_active on public.shop_items(is_available, kind, sort_order);
+create index if not exists idx_shop_items_kind_active on public.shop_items(is_available, kind, sort_order);
 
+drop trigger if exists shop_items_touch on public.shop_items;
 create trigger shop_items_touch before update on public.shop_items
 for each row execute function public.touch_updated_at();
 
-create table public.user_items (
+create table if not exists public.user_items (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references public.user_profiles(id) on delete cascade,
     item_id text not null references public.shop_items(id) on delete restrict,
@@ -683,8 +694,9 @@ create table public.user_items (
     unique(user_id, item_id)
 );
 
-create index idx_user_items_user on public.user_items(user_id);
+create index if not exists idx_user_items_user on public.user_items(user_id);
 
+drop trigger if exists user_items_touch on public.user_items;
 create trigger user_items_touch before update on public.user_items
 for each row execute function public.touch_updated_at();
 
@@ -984,9 +996,11 @@ $$;
 alter table public.shop_items enable row level security;
 alter table public.user_items enable row level security;
 
+drop policy if exists shop_items_read_available on public.shop_items;
 create policy shop_items_read_available on public.shop_items
 for select to authenticated using (is_available = true);
 
+drop policy if exists user_items_select_own on public.user_items;
 create policy user_items_select_own on public.user_items
 for select to authenticated using (user_id = auth.uid());
 
@@ -1035,6 +1049,7 @@ create index if not exists idx_streak_freezes_user_day
 
 alter table public.streak_freezes enable row level security;
 
+drop policy if exists streak_freezes_read_own on public.streak_freezes;
 create policy streak_freezes_read_own on public.streak_freezes
     for select to authenticated using (user_id = auth.uid());
 
@@ -1249,6 +1264,7 @@ create table if not exists public.pro_monthly_claims (
 
 alter table public.pro_monthly_claims enable row level security;
 
+drop policy if exists pro_monthly_claims_read_own on public.pro_monthly_claims;
 create policy pro_monthly_claims_read_own on public.pro_monthly_claims
     for select to authenticated using (user_id = auth.uid());
 
@@ -1642,6 +1658,7 @@ create table if not exists public.seasonal_events (
 create index if not exists idx_seasonal_events_window
     on public.seasonal_events(is_active, available_from, available_until);
 
+drop trigger if exists seasonal_events_touch on public.seasonal_events;
 create trigger seasonal_events_touch before update on public.seasonal_events
 for each row execute function public.touch_updated_at();
 
@@ -1655,6 +1672,7 @@ create table if not exists public.user_event_progress (
     primary key (user_id, event_id)
 );
 
+drop trigger if exists user_event_progress_touch on public.user_event_progress;
 create trigger user_event_progress_touch before update on public.user_event_progress
 for each row execute function public.touch_updated_at();
 
@@ -1804,9 +1822,11 @@ $$;
 alter table public.seasonal_events enable row level security;
 alter table public.user_event_progress enable row level security;
 
+drop policy if exists seasonal_events_read_active on public.seasonal_events;
 create policy seasonal_events_read_active on public.seasonal_events
 for select to authenticated using (is_active = true);
 
+drop policy if exists user_event_progress_own on public.user_event_progress;
 create policy user_event_progress_own on public.user_event_progress
 for select to authenticated using (user_id = auth.uid());
 
@@ -3614,30 +3634,1522 @@ revoke all on function public.service_analytics_overview() from public, anon, au
 grant execute on function public.service_analytics_overview() to service_role;
 
 -- ============================================================
+-- MIGRATION: 0011_v21_full_audit_fixes.sql
+-- ============================================================
+-- PeelPage 0011: v2.1.0 Full Audit Fixes
+-- Covers:
+-- 1. v2.1.0 reward_rules (penguin_energized_bonus, ad_fish_topup, penguin_level_gift, penguin_level_gift_double)
+--    + 7-locale quest_definitions (journal_save / sticker_place / penguin_care) & achievement_definitions.
+-- 2. Full 6-pack / 26-item sticker catalog idempotent upsert matching shared/seed-catalog.json.
+-- 3. StoreKit 2 client Pro sync RPC (sync_client_pro_status) + lifetime/admin_grant protection in
+--    service_grant_pro and service_apply_revenuecat.
+-- 4. Bundle unpacking in purchase_item, idempotent consume_item (item_consumption_log),
+--    idempotent pure-item claim_announcement_gift (announcement_gift_claims),
+--    recipient row-locking in gift_sticker_pack, monthly mood_jar dedup in claim_reward.
+-- 5. assert_service_role() guard in service_analytics_overview() + time-window RLS on announcements & seasonal_events.
+
+-- ============================================================
+-- 1. Remote Config: v2.1.0 Reward Rules + 7-Locale Quests & Achievements
+-- ============================================================
+insert into public.app_remote_config (config_key, config_value, description) values
+(
+    'reward_rules',
+    '{
+      "quest": {"amount": 15, "daily_cap": 45},
+      "achievement": {"amount": 50, "daily_cap": 500},
+      "friend_greeting": {"amount": 5, "daily_cap": 15},
+      "adventure_return": {"amount": 20, "daily_cap": 60},
+      "adventure_reward": {"amount": 20, "daily_cap": 60},
+      "seasonal_event": {"amount": 20, "daily_cap": 100},
+      "gacha_refund": {"amount": 15, "daily_cap": 120},
+      "mood_jar": {"amount": 50, "daily_cap": 50},
+      "return_gift": {"amount": 30, "daily_cap": 30},
+      "penguin_energized_bonus": {"amount": 5, "daily_cap": 15},
+      "ad_fish_topup": {"amount": 20, "daily_cap": 60},
+      "penguin_level_gift": {"amount": 15, "daily_cap": 300},
+      "penguin_level_gift_double": {"amount": 30, "daily_cap": 300}
+    }'::jsonb,
+    'Generic reward amounts and daily caps by reason'
+)
+on conflict (config_key) do update set
+    config_value = excluded.config_value || coalesce(public.app_remote_config.config_value, '{}'::jsonb) || '{
+      "penguin_energized_bonus": {"amount": 5, "daily_cap": 15},
+      "ad_fish_topup": {"amount": 20, "daily_cap": 60},
+      "penguin_level_gift": {"amount": 15, "daily_cap": 300},
+      "penguin_level_gift_double": {"amount": 30, "daily_cap": 300}
+    }'::jsonb,
+    description = excluded.description,
+    updated_at = now();
+
+insert into public.app_remote_config (config_key, config_value, description) values
+(
+    'quest_definitions',
+    '[
+      {
+        "id": "q_write_today",
+        "title_i18n": {
+          "en": "Write today''s page",
+          "ja": "きょうの1ページを書く",
+          "ko": "오늘의 한 페이지 쓰기",
+          "de": "Heutige Seite schreiben",
+          "fr": "Écrire la page du jour",
+          "es": "Escribir la página de hoy",
+          "zh": "写下今天的一页"
+        },
+        "description_i18n": {
+          "en": "Save a journal entry or quick check-in",
+          "ja": "日記またはクイック気分チェックを保存しよう",
+          "ko": "일기 또는 빠른 기분 기록을 저장하세요",
+          "de": "Speichere einen Eintrag oder Stimmungs-Check-in",
+          "fr": "Enregistre une page ou une humeur rapide",
+          "es": "Guarda una entrada o registro rápido de ánimo",
+          "zh": "保存一篇手账或快速心情打卡"
+        },
+        "trigger_type": "journal_save",
+        "target_count": 1,
+        "reward_fish": 15,
+        "is_active": true
+      },
+      {
+        "id": "q_place_sticker",
+        "title_i18n": {
+          "en": "Peel & place a sticker",
+          "ja": "ステッカーを1枚貼る",
+          "ko": "스티커 한 장 붙이기",
+          "de": "Einen Sticker aufkleben",
+          "fr": "Coller un autocollant",
+          "es": "Colocar una pegatina",
+          "zh": "贴上一枚贴纸"
+        },
+        "description_i18n": {
+          "en": "Decorate any page with a sticker",
+          "ja": "ページにステッカーを貼って飾ろう",
+          "ko": "일기장 페이지에 스티커를 붙여 꾸며보세요",
+          "de": "Verziere eine Seite mit einem Sticker",
+          "fr": "Décore une page avec un autocollant",
+          "es": "Decora cualquier página con una pegatina",
+          "zh": "在手账页上贴一枚贴纸"
+        },
+        "trigger_type": "sticker_place",
+        "target_count": 1,
+        "reward_fish": 10,
+        "is_active": true
+      },
+      {
+        "id": "q_care_penguin",
+        "title_i18n": {
+          "en": "Care for your penguin",
+          "ja": "ペンギンのお世話をする",
+          "ko": "아기 펭귄 돌보기",
+          "de": "Kümmere dich um deinen Pinguin",
+          "fr": "Prendre soin du pingouin",
+          "es": "Cuidar a tu pingüino",
+          "zh": "照顾小企鹅"
+        },
+        "description_i18n": {
+          "en": "Pet or feed your penguin today",
+          "ja": "きょうペンギンをなでるかおやつをあげよう",
+          "ko": "오늘 펭귄을 쓰다듬거나 간식을 주세요",
+          "de": "Streichle oder füttere deinen Pinguin heute",
+          "fr": "Caresse ou nourris ton pingouin aujourd''hui",
+          "es": "Acaricia o alimenta a tu pingüino hoy",
+          "zh": "今天摸摸或喂食一次小企鹅"
+        },
+        "trigger_type": "penguin_care",
+        "target_count": 1,
+        "reward_fish": 10,
+        "is_active": true
+      }
+    ]'::jsonb,
+    'Daily quest definitions'
+),
+(
+    'achievement_definitions',
+    '[
+      {
+        "id": "first_page",
+        "metric": "total_entries",
+        "title_i18n": {
+          "en": "First Page",
+          "ja": "はじめの1ページ",
+          "ko": "첫 번째 페이지",
+          "de": "Erste Seite",
+          "fr": "Première page",
+          "es": "Primera página",
+          "zh": "第一页手账"
+        },
+        "description_i18n": {
+          "en": "Save your very first journal entry",
+          "ja": "はじめての日記を書いて保存する",
+          "ko": "첫 번째 일기를 작성하고 저장하세요",
+          "de": "Speichere deinen allerersten Tagebucheintrag",
+          "fr": "Enregistre ta toute première page de journal",
+          "es": "Guarda tu primera entrada de diario",
+          "zh": "写下并保存你的第一篇手账"
+        },
+        "badge_asset_key": "stk_ach_first_page",
+        "threshold": 1,
+        "reward_fish": 20,
+        "is_active": true
+      },
+      {
+        "id": "ten_pages",
+        "metric": "total_entries",
+        "title_i18n": {
+          "en": "First Ten Pages",
+          "ja": "最初の10ページ",
+          "ko": "처음 열 페이지",
+          "de": "Die ersten zehn Seiten",
+          "fr": "Dix premières pages",
+          "es": "Primeras diez páginas",
+          "zh": "最初的十页"
+        },
+        "description_i18n": {
+          "en": "Write 10 journal entries",
+          "ja": "日記を累計10件書く",
+          "ko": "일기를 누적 10편 작성하세요",
+          "de": "Schreibe insgesamt 10 Tagebucheinträge",
+          "fr": "Écris 10 pages de journal au total",
+          "es": "Escribe 10 entradas de diario",
+          "zh": "累计写下 10 篇手账"
+        },
+        "badge_asset_key": "stk_ach_ten_pages",
+        "threshold": 10,
+        "reward_fish": 50,
+        "is_active": true
+      },
+      {
+        "id": "fifty_pages",
+        "metric": "total_entries",
+        "title_i18n": {
+          "en": "Cozy Chronicler",
+          "ja": "ぬくもりの記録者",
+          "ko": "따스한 기록가",
+          "de": "Gemütlicher Chronist",
+          "fr": "Chroniqueur douillet",
+          "es": "Cronista acogedor",
+          "zh": "温暖记录者"
+        },
+        "description_i18n": {
+          "en": "Write 50 journal entries",
+          "ja": "日記を累計50件書く",
+          "ko": "일기를 누적 50편 작성하세요",
+          "de": "Schreibe insgesamt 50 Tagebucheinträge",
+          "fr": "Écris 50 pages de journal au total",
+          "es": "Escribe 50 entradas de diario",
+          "zh": "累计写下 50 篇手账"
+        },
+        "badge_asset_key": "stk_ach_fifty_pages",
+        "threshold": 50,
+        "reward_fish": 150,
+        "is_active": true
+      },
+      {
+        "id": "hundred_pages",
+        "metric": "total_entries",
+        "title_i18n": {
+          "en": "Hundred-Page Keeper",
+          "ja": "100ページの守り手",
+          "ko": "백 페이지 수집가",
+          "de": "Hundert-Seiten-Hüter",
+          "fr": "Gardien des cent pages",
+          "es": "Guardián de cien páginas",
+          "zh": "百页珍藏家"
+        },
+        "description_i18n": {
+          "en": "Write 100 journal entries",
+          "ja": "日記を累計100件書く",
+          "ko": "일기를 누적 100편 작성하세요",
+          "de": "Schreibe insgesamt 100 Tagebucheinträge",
+          "fr": "Écris 100 pages de journal au total",
+          "es": "Escribe 100 entradas de diario",
+          "zh": "累计写下 100 篇手账"
+        },
+        "badge_asset_key": "stk_ach_hundred_pages",
+        "threshold": 100,
+        "reward_fish": 300,
+        "is_active": true
+      },
+      {
+        "id": "five_moods",
+        "metric": "unique_moods",
+        "title_i18n": {
+          "en": "Mood Explorer",
+          "ja": "気分の探検家",
+          "ko": "감정 수집가",
+          "de": "Stimmungsentdecker",
+          "fr": "Explorateur d''humeurs",
+          "es": "Explorador de emociones",
+          "zh": "情绪收集家"
+        },
+        "description_i18n": {
+          "en": "Record 5 distinct mood stickers",
+          "ja": "5種類の気分ステッカーを記録する",
+          "ko": "서로 다른 5가지 기분 스티커를 기록하세요",
+          "de": "Halte 5 verschiedene Stimmungssticker fest",
+          "fr": "Enregistre 5 autocollants d''humeur différents",
+          "es": "Registra 5 pegatinas de ánimo distintas",
+          "zh": "记录 5 种不同的心情贴纸"
+        },
+        "badge_asset_key": "stk_ach_five_moods",
+        "threshold": 5,
+        "reward_fish": 30,
+        "is_active": true
+      },
+      {
+        "id": "streak_7",
+        "metric": "streak_days",
+        "title_i18n": {
+          "en": "7-Day Warm Streak",
+          "ja": "7日連続記録",
+          "ko": "7일 연속 기록",
+          "de": "7-Tage-Serie",
+          "fr": "Série de 7 jours",
+          "es": "Racha de 7 días",
+          "zh": "连续记录 7 天"
+        },
+        "description_i18n": {
+          "en": "Keep a 7-day journaling streak",
+          "ja": "7日間連続で手帳を記録する",
+          "ko": "7일 연속으로 일기를 기록하세요",
+          "de": "Halte eine 7-tägige Tagebuchserie",
+          "fr": "Maintiens une série de 7 jours d''écriture",
+          "es": "Mantén una racha de 7 días escribiendo",
+          "zh": "达成 7 天连续手账记录"
+        },
+        "badge_asset_key": "stk_ach_streak_7",
+        "threshold": 7,
+        "reward_fish": 50,
+        "is_active": true
+      },
+      {
+        "id": "streak_30",
+        "metric": "streak_days",
+        "title_i18n": {
+          "en": "30-Day Polar Companion",
+          "ja": "30日連続記録",
+          "ko": "30일 연속 기록",
+          "de": "30-Tage-Polarbegleiter",
+          "fr": "Compagnon polaire 30 jours",
+          "es": "Racha polar de 30 días",
+          "zh": "连续记录 30 天"
+        },
+        "description_i18n": {
+          "en": "Keep a 30-day journaling streak",
+          "ja": "30日間連続で手帳を記録する",
+          "ko": "30일 연속으로 일기를 기록하세요",
+          "de": "Halte eine 30-tägige Tagebuchserie",
+          "fr": "Maintiens une série de 30 jours d''écriture",
+          "es": "Mantén una racha de 30 días escribiendo",
+          "zh": "达成 30 天连续手账记录"
+        },
+        "badge_asset_key": "stk_ach_streak_30",
+        "threshold": 30,
+        "reward_fish": 150,
+        "is_active": true
+      },
+      {
+        "id": "night_owl",
+        "metric": "midnight_entry",
+        "title_i18n": {
+          "en": "Quiet Night Owl",
+          "ja": "深夜の静かな読書家",
+          "ko": "고즈넉한 밤올빼미",
+          "de": "Stille Nachteule",
+          "fr": "Oiseau de nuit paisible",
+          "es": "Búho nocturno sereno",
+          "zh": "深夜静思者"
+        },
+        "description_i18n": {
+          "en": "Write a late-night page after midnight",
+          "ja": "深夜0時過ぎに静かな1ページを書く",
+          "ko": "자정 이후 조용한 밤의 일기를 작성하세요",
+          "de": "Schreibe nach Mitternacht eine ruhige Seite",
+          "fr": "Écris une page paisible après minuit",
+          "es": "Escribe una página tranquila después de medianoche",
+          "zh": "在午夜后写下一篇安静的夜读手账"
+        },
+        "badge_asset_key": "stk_ach_night_owl",
+        "threshold": 1,
+        "reward_fish": 25,
+        "is_active": true
+      },
+      {
+        "id": "collector",
+        "metric": "owned_collection",
+        "title_i18n": {
+          "en": "Cottage Collector",
+          "ja": "南極コレクター",
+          "ko": "남극 수집가",
+          "de": "Hütten-Sammler",
+          "fr": "Collectionneur du chalet",
+          "es": "Coleccionista polar",
+          "zh": "南极收藏家"
+        },
+        "description_i18n": {
+          "en": "Own 5 sticker packs or cottage items",
+          "ja": "ステッカーパックまたは小屋アイテムを5つ集める",
+          "ko": "스티커 팩이나 오두막 아이템을 5개 모으세요",
+          "de": "Besitze 5 Stickerpakete oder Hütten-Items",
+          "fr": "Possède 5 packs d''autocollants ou objets du chalet",
+          "es": "Consigue 5 paquetes de pegatinas u objetos",
+          "zh": "拥有 5 件贴纸包或小屋好物"
+        },
+        "badge_asset_key": "stk_ach_collector",
+        "threshold": 5,
+        "reward_fish": 40,
+        "is_active": true
+      }
+    ]'::jsonb,
+    'Milestone achievement definitions'
+)
+on conflict (config_key) do update set
+    config_value = excluded.config_value,
+    description = excluded.description,
+    updated_at = now();
+
+-- ============================================================
+-- 2. Sync Full 6-Pack / 26-Item Bundled Sticker Catalog
+-- ============================================================
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values
+('a1000000-0000-4000-8000-000000000001'::uuid, 'mood_basics', 'mood_set', '{"en": "Daily Moods", "ja": "きょうの気分", "ko": "오늘의 기분", "de": "Tageslaune", "fr": "Humeurs du jour", "es": "Ánimos del día", "zh": "今日心情"}'::jsonb, '{"en": "Everyday penguins and peelable paper stickers for your page.", "ja": "気分ジャーとページを彩る、毎日のペンギンとシール。", "ko": "기분 항아리와 일기장을 꾸미는 데일리 펭귄 스티커.", "de": "Alltags-Pinguine und Papiersticker fürs Stimmungsglas.", "fr": "Pingouins du quotidien et autocollants pour vos pages.", "es": "Pingüinos de diario y pegatinas de papel para tu página.", "zh": "投进心情罐、装饰手账页的日常小企鹅与卷边贴纸。"}'::jsonb, 'free', 0, 0, false, 'published', 10),
+('a1000000-0000-4000-8000-000000000002'::uuid, 'cozy_winter', 'sticker_pack', '{"en": "Cozy Winter", "ja": "こたつ冬", "ko": "포근한 겨울", "de": "Warmer Winter", "fr": "Hiver douillet", "es": "Invierno cálido", "zh": "暖冬物语"}'::jsonb, '{"en": "Knitted mittens, marshmallow cocoa, snowflakes, and warm scarves.", "ja": "ミトンとマシュマロココア、雪の結晶とマフラー。", "ko": "손뜨개 벙어리장갑, 마시멜로 코코아, 눈꽃과 목도리.", "de": "Fäustlinge, Kakao, Schneeflocken und warme Schals.", "fr": "Moufles tricotées, cacao, flocons et écharpes douces.", "es": "Manoplas, cacao, copos de nieve y bufandas cálidas.", "zh": "毛线连指手套、棉花糖热可可、冰晶雪花与暖围巾企鹅。"}'::jsonb, 'hot', 300, 0, false, 'published', 20),
+('a1000000-0000-4000-8000-000000000003'::uuid, 'daily_life', 'sticker_pack', '{"en": "Daily Life", "ja": "日常カフェ", "ko": "일상 카페", "de": "Alltag & Café", "fr": "Quotidien", "es": "Día a día", "zh": "日常咖啡馆"}'::jsonb, '{"en": "Latte art, flaky croissants, pocket notebooks, and reading glasses.", "ja": "ラテアートとクロワッサン、革の手帳と丸メガネ。", "ko": "라떼 아트, 크루아상, 가죽 수첩과 안경.", "de": "Latte Art, Croissant, Notizbuch und Lesebrille.", "fr": "Latte art, croissant doré, carnet cuir et lunettes.", "es": "Café latte, croissant, libreta de cuero y gafas.", "zh": "拉花拿铁、酥脆牛角包、皮质随身本与复古圆框眼镜。"}'::jsonb, 'new', 300, 100, false, 'published', 30),
+('a1000000-0000-4000-8000-000000000004'::uuid, 'pro_scarf_club', 'sticker_pack', '{"en": "Scarf Club", "ja": "マフラー部", "ko": "목도리 클럽", "de": "Schalclub", "fr": "Club de l''écharpe", "es": "Club de la bufanda", "zh": "金围巾俱乐部"}'::jsonb, '{"en": "Members-only penguin in a butter-gold knitted scarf.", "ja": "会員だけの、金の編み込みマフラーペンギン。", "ko": "회원만 받는 버터골드 목도리 아기 펭귄.", "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.", "fr": "Un pingouin à l''écharpe dorée, réservé aux membres.", "es": "Un pingüino con bufanda dorada, solo para miembros.", "zh": "会员专属的奶油金星章针织围巾小企鹅。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 40),
+('a1000000-0000-4000-8000-000000000005'::uuid, 'sage_washi', 'washi_tape', '{"en": "Sage Tape", "ja": "セージのテープ", "ko": "세이지 테이프", "de": "Salbeiband", "fr": "Ruban sauge", "es": "Cinta salvia", "zh": "鼠尾草和纸胶带"}'::jsonb, '{"en": "Hand-torn plaid sage and lavender washi strips for photos.", "ja": "写真を留める、手ちぎりの格子柄マスキングテープ。", "ko": "사진과 메모를 붙이는 체크무늬 마스킹 테이프.", "de": "Handgerissene Washistreifen für Fotos und Notizen.", "fr": "Rubans washi quadrillés pour vos photos.", "es": "Tiras de cinta washi para tus fotos.", "zh": "手撕格纹鼠尾草绿与薰衣草紫和纸胶带。"}'::jsonb, null, 120, 0, false, 'published', 50),
+('a1000000-0000-4000-8000-000000000006'::uuid, 'cream_frames', 'polaroid_frame', '{"en": "Cream Frames", "ja": "クリームのフレーム", "ko": "크림 프레임", "de": "Rahmrahmen", "fr": "Cadres crème", "es": "Marcos crema", "zh": "奶油拍立得相框"}'::jsonb, '{"en": "Taped cream polaroid frames for treasured snapshots.", "ja": "大切な写真をページに留める、テープ付きフレーム。", "ko": "소중한 사진을 페이지에 붙이는 테이프 폴라로이드 프레임.", "de": "Abgeklebte Polaroid-Rahmen für Fotos auf der Seite.", "fr": "Cadres polaroid scotchés pour vos souvenirs.", "es": "Marcos polaroid con cinta para tus recuerdos.", "zh": "把珍藏照片贴在手账页上的奶油胶带拍立得相框。"}'::jsonb, null, 120, 40, false, 'published', 60)
+on conflict (id) do update set
+    slug = excluded.slug,
+    category = excluded.category,
+    title_i18n = excluded.title_i18n,
+    description_i18n = excluded.description_i18n,
+    badge_tag = excluded.badge_tag,
+    regular_price_fish = excluded.regular_price_fish,
+    pro_price_fish = excluded.pro_price_fish,
+    is_pro_exclusive = excluded.is_pro_exclusive,
+    status = excluded.status,
+    sort_order = excluded.sort_order;
+
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values
+('a2000000-0000-4000-8000-000000000001'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_calm', true, 0),
+('a2000000-0000-4000-8000-000000000002'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_happy', true, 1),
+('a2000000-0000-4000-8000-000000000003'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_sleepy', true, 2),
+('a2000000-0000-4000-8000-000000000004'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_writing', true, 3),
+('a2000000-0000-4000-8000-000000000005'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_fish', true, 4),
+('a2000000-0000-4000-8000-000000000006'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_rainy', true, 5),
+('a2000000-0000-4000-8000-000000000017'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_gold_star', false, 6),
+('a2000000-0000-4000-8000-000000000018'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_coral_heart', false, 7),
+('a2000000-0000-4000-8000-000000000007'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cozy', true, 0),
+('a2000000-0000-4000-8000-000000000008'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cocoa', true, 1),
+('a2000000-0000-4000-8000-000000000009'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_shy', true, 2),
+('a2000000-0000-4000-8000-000000000010'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_star', true, 3),
+('a2000000-0000-4000-8000-000000000019'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_cocoa_mug', false, 4),
+('a2000000-0000-4000-8000-000000000020'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_mittens', false, 5),
+('a2000000-0000-4000-8000-000000000021'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_snowflake', false, 6),
+('a2000000-0000-4000-8000-000000000011'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_coffee', true, 0),
+('a2000000-0000-4000-8000-000000000012'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_cheer', true, 1),
+('a2000000-0000-4000-8000-000000000022'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_latte', false, 2),
+('a2000000-0000-4000-8000-000000000023'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_croissant', false, 3),
+('a2000000-0000-4000-8000-000000000024'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_notebook', false, 4),
+('a2000000-0000-4000-8000-000000000025'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_glasses', false, 5),
+('a2000000-0000-4000-8000-000000000026'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_deco_compass', false, 6),
+('a2000000-0000-4000-8000-000000000013'::uuid, 'a1000000-0000-4000-8000-000000000004'::uuid, 'stk_pro_scarf', true, 0),
+('a2000000-0000-4000-8000-000000000014'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_sage_grid', false, 0),
+('a2000000-0000-4000-8000-000000000015'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_lavender', false, 1),
+('a2000000-0000-4000-8000-000000000016'::uuid, 'a1000000-0000-4000-8000-000000000006'::uuid, 'frame_cream_tape', false, 0)
+on conflict (item_key) do update set
+    pack_id = excluded.pack_id,
+    is_mood_eligible = excluded.is_mood_eligible,
+    sort_order = excluded.sort_order;
+
+-- ============================================================
+-- 3. StoreKit 2 Pro Sync & Lifetime Membership Protection
+-- ============================================================
+create or replace function public.sync_client_pro_status(
+    p_is_pro boolean,
+    p_is_lifetime boolean default false,
+    p_expires_at timestamptz default null,
+    p_product_id text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_profile public.user_profiles%rowtype;
+    v_is_lifetime_now boolean;
+    v_has_active_admin_grant boolean;
+    v_next_expires timestamptz;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    v_is_lifetime_now := coalesce(v_profile.pro_source, '') = 'lifetime'
+        or (v_profile.is_pro = true and v_profile.pro_expires_at is null);
+    v_has_active_admin_grant := coalesce(v_profile.pro_source, '') = 'admin_grant'
+        and v_profile.is_pro = true
+        and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+
+    if v_is_lifetime_now then
+        if v_profile.pro_source is distinct from 'lifetime' or v_profile.is_pro = false then
+            update public.user_profiles
+            set is_pro = true,
+                pro_source = 'lifetime',
+                pro_expires_at = null
+            where id = v_user_id
+            returning * into v_profile;
+        end if;
+        return jsonb_build_object(
+            'status', 'protected_lifetime',
+            'is_pro', true,
+            'pro_source', 'lifetime',
+            'pro_expires_at', null
+        );
+    end if;
+
+    if coalesce(p_is_pro, false) = true then
+        if coalesce(p_is_lifetime, false) = true or coalesce(p_product_id, '') = 'peelpage.pro.lifetime' then
+            update public.user_profiles
+            set is_pro = true,
+                pro_source = 'lifetime',
+                pro_expires_at = null
+            where id = v_user_id
+            returning * into v_profile;
+        else
+            if v_has_active_admin_grant and v_profile.pro_expires_at is not null and p_expires_at is not null then
+                v_next_expires := greatest(v_profile.pro_expires_at, p_expires_at);
+            else
+                v_next_expires := coalesce(p_expires_at, v_profile.pro_expires_at, now() + interval '31 days');
+            end if;
+            update public.user_profiles
+            set is_pro = true,
+                pro_source = 'subscription',
+                pro_expires_at = v_next_expires
+            where id = v_user_id
+            returning * into v_profile;
+        end if;
+    else
+        if not v_has_active_admin_grant then
+            update public.user_profiles
+            set is_pro = false,
+                pro_source = 'none'
+            where id = v_user_id
+            returning * into v_profile;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'synced',
+        'is_pro', v_profile.is_pro,
+        'pro_source', v_profile.pro_source,
+        'pro_expires_at', v_profile.pro_expires_at
+    );
+end;
+$$;
+
+revoke all on function public.sync_client_pro_status(boolean, boolean, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.sync_client_pro_status(boolean, boolean, timestamptz, text) to authenticated;
+
+create or replace function public.service_grant_pro(
+    p_user_id uuid,
+    p_days integer,
+    p_note text,
+    p_admin_email text
+) returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_profile public.user_profiles%rowtype;
+    v_expires timestamptz;
+begin
+    perform public.assert_service_role();
+    if p_note is null or length(trim(p_note)) < 2 then
+        raise exception 'REASON_REQUIRED';
+    end if;
+    if p_days is null or p_days < 1 or p_days > 366 then
+        raise exception 'BAD_DAYS';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = p_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if coalesce(v_profile.pro_source, '') = 'lifetime'
+       or (v_profile.is_pro = true and v_profile.pro_expires_at is null) then
+        update public.user_profiles
+        set is_pro = true,
+            pro_source = 'lifetime',
+            pro_expires_at = null
+        where id = p_user_id;
+
+        insert into public.admin_audit_logs (admin_email, target_user_id, action_type, payload)
+        values (
+            p_admin_email,
+            p_user_id,
+            'grant_pro_temp',
+            jsonb_build_object('days', p_days, 'note', p_note, 'expires', null, 'protected_lifetime', true)
+        );
+        return null;
+    end if;
+
+    update public.user_profiles
+    set is_pro = true,
+        pro_source = 'admin_grant',
+        pro_expires_at = greatest(coalesce(pro_expires_at, now()), now()) + make_interval(days => p_days)
+    where id = p_user_id
+    returning pro_expires_at into v_expires;
+
+    insert into public.admin_audit_logs (admin_email, target_user_id, action_type, payload)
+    values (p_admin_email, p_user_id, 'grant_pro_temp', jsonb_build_object('days', p_days, 'note', p_note, 'expires', v_expires));
+    return v_expires;
+end;
+$$;
+
+revoke all on function public.service_grant_pro(uuid, integer, text, text) from public, anon, authenticated;
+grant execute on function public.service_grant_pro(uuid, integer, text, text) to service_role;
+
+create or replace function public.service_apply_revenuecat(
+    p_app_user_id text,
+    p_event_type text,
+    p_expires_at timestamptz,
+    p_product_id text
+) returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_profile public.user_profiles%rowtype;
+    v_is_lifetime_now boolean;
+    v_incoming_lifetime boolean;
+begin
+    perform public.assert_service_role();
+    select * into v_profile
+    from public.user_profiles
+    where revenuecat_app_user_id = p_app_user_id
+    for update;
+
+    if not found then
+        return;
+    end if;
+
+    v_is_lifetime_now := coalesce(v_profile.pro_source, '') = 'lifetime'
+        or (v_profile.is_pro = true and v_profile.pro_expires_at is null);
+    if v_is_lifetime_now then
+        return;
+    end if;
+
+    v_incoming_lifetime := p_expires_at is null or coalesce(p_product_id, '') = 'peelpage.pro.lifetime';
+
+    if p_event_type in ('INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'NON_RENEWING_PURCHASE', 'PRODUCT_CHANGE') then
+        update public.user_profiles
+        set is_pro = true,
+            pro_source = case when v_incoming_lifetime then 'lifetime' else 'subscription' end,
+            pro_expires_at = case when v_incoming_lifetime then null else p_expires_at end
+        where id = v_profile.id;
+    elsif p_event_type = 'EXPIRATION' then
+        if coalesce(v_profile.pro_source, '') = 'admin_grant'
+           and v_profile.is_pro = true
+           and v_profile.pro_expires_at is not null
+           and v_profile.pro_expires_at > now() then
+            return;
+        end if;
+        update public.user_profiles
+        set is_pro = false,
+            pro_source = 'none',
+            pro_expires_at = p_expires_at
+        where id = v_profile.id;
+    end if;
+end;
+$$;
+
+revoke all on function public.service_apply_revenuecat(text, text, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.service_apply_revenuecat(text, text, timestamptz, text) to service_role;
+
+-- ============================================================
+-- 4. Bundle Unpacking in purchase_item + Idempotent consume_item
+-- ============================================================
+create or replace function public.purchase_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_profile public.user_profiles%rowtype;
+    v_item public.shop_items%rowtype;
+    v_owned integer := 0;
+    v_is_pro_active boolean;
+    v_base_unit integer;
+    v_unit_price integer;
+    v_total_price integer;
+    v_acquired_via text;
+    v_new_balance integer;
+    v_new_quantity integer;
+    v_meta jsonb;
+    v_child_id text;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if p_quantity is null or p_quantity < 1 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (select 1 from public.fish_ledger where idempotency_key = p_idempotency_key) then
+        select coalesce(quantity, 0) into v_owned
+        from public.user_items where user_id = v_user_id and item_id = p_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', coalesce(v_owned, 0)
+        );
+    end if;
+
+    select * into v_item from public.shop_items
+    where id = p_item_id and is_available = true;
+    if not found then
+        raise exception 'ITEM_UNAVAILABLE';
+    end if;
+
+    if not v_item.stackable and p_quantity > 1 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    select quantity into v_owned
+    from public.user_items
+    where user_id = v_user_id and item_id = p_item_id
+    for update;
+    v_owned := coalesce(v_owned, 0);
+
+    if not v_item.stackable and v_owned >= 1 then
+        if v_item.kind = 'bundle' then
+            begin
+                v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+            exception when others then
+                v_meta := '{}'::jsonb;
+            end;
+            if jsonb_typeof(v_meta->'item_ids') = 'array' then
+                for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                    if exists (select 1 from public.shop_items where id = v_child_id) then
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (v_user_id, v_child_id, 1)
+                        on conflict (user_id, item_id) do update
+                            set quantity = greatest(1, public.user_items.quantity);
+                    end if;
+                end loop;
+            end if;
+        end if;
+        return jsonb_build_object(
+            'status', 'already_owned',
+            'paid_fish', 0,
+            'acquired_via', 'already_owned',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', v_owned
+        );
+    end if;
+
+    if v_item.max_owned is not null and v_owned + p_quantity > v_item.max_owned then
+        raise exception 'MAX_OWNED_REACHED';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if v_item.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_base_unit := greatest(0, case when v_is_pro_active then v_item.pro_price_fish else v_item.regular_price_fish end);
+
+    if v_item.sale_price_fish is not null
+       and (v_item.sale_until is null or v_item.sale_until > now())
+       and v_item.sale_price_fish < v_base_unit then
+        v_unit_price := v_item.sale_price_fish;
+        v_acquired_via := case
+            when v_unit_price = 0 then (case when v_is_pro_active then 'pro_free' else 'free_claim' end)
+            else 'sale'
+        end;
+    else
+        v_unit_price := v_base_unit;
+        if v_is_pro_active then
+            v_acquired_via := case when v_unit_price = 0 then 'pro_free' else 'fish_pro_discount' end;
+        else
+            v_acquired_via := case when v_unit_price = 0 then 'free_claim' else 'fish_regular' end;
+        end if;
+    end if;
+
+    v_total_price := v_unit_price * p_quantity;
+    if v_total_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_user_id, -v_total_price, 'item_purchase', p_idempotency_key, p_item_id, v_acquired_via
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_user_id, p_item_id, p_quantity)
+    on conflict (user_id, item_id) do update
+        set quantity = public.user_items.quantity + excluded.quantity
+    returning quantity into v_new_quantity;
+
+    if v_item.kind = 'bundle' then
+        begin
+            v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+        exception when others then
+            v_meta := '{}'::jsonb;
+        end;
+        if jsonb_typeof(v_meta->'item_ids') = 'array' then
+            for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                if exists (select 1 from public.shop_items where id = v_child_id) then
+                    insert into public.user_items (user_id, item_id, quantity)
+                    values (v_user_id, v_child_id, 1)
+                    on conflict (user_id, item_id) do update
+                        set quantity = greatest(1, public.user_items.quantity);
+                end if;
+            end loop;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'purchased',
+        'paid_fish', v_total_price,
+        'acquired_via', v_acquired_via,
+        'fish_balance', v_new_balance,
+        'quantity', v_new_quantity
+    );
+end;
+$$;
+
+revoke all on function public.purchase_item(text, integer, text) from public, anon, authenticated;
+grant execute on function public.purchase_item(text, integer, text) to authenticated;
+
+create table if not exists public.item_consumption_log (
+    idempotency_key text primary key,
+    user_id uuid not null references public.user_profiles(id) on delete cascade,
+    item_id text not null,
+    quantity integer not null check (quantity >= 1),
+    remaining_quantity integer not null check (remaining_quantity >= 0),
+    ref_id text,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_item_consumption_log_user
+    on public.item_consumption_log(user_id, created_at desc);
+
+alter table public.item_consumption_log enable row level security;
+
+drop policy if exists item_consumption_log_select_own on public.item_consumption_log;
+create policy item_consumption_log_select_own on public.item_consumption_log
+    for select to authenticated using (user_id = auth.uid());
+
+grant select on public.item_consumption_log to authenticated;
+
+create or replace function public.consume_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text,
+    p_ref_id text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_existing public.item_consumption_log%rowtype;
+    v_remaining integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_quantity is null or p_quantity < 1 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+    if p_idempotency_key is null or length(trim(p_idempotency_key)) < 4 then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    perform 1 from public.user_profiles where id = v_user_id for update;
+
+    select * into v_existing
+    from public.item_consumption_log
+    where idempotency_key = p_idempotency_key;
+
+    if found then
+        if v_existing.user_id <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        select coalesce(quantity, v_existing.remaining_quantity) into v_remaining
+        from public.user_items
+        where user_id = v_user_id and item_id = p_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'item_id', p_item_id,
+            'quantity', coalesce(v_remaining, v_existing.remaining_quantity)
+        );
+    end if;
+
+    update public.user_items
+    set quantity = quantity - p_quantity
+    where user_id = v_user_id
+      and item_id = p_item_id
+      and quantity >= p_quantity
+    returning quantity into v_remaining;
+
+    if not found then
+        raise exception 'INSUFFICIENT_ITEMS';
+    end if;
+
+    insert into public.item_consumption_log (idempotency_key, user_id, item_id, quantity, remaining_quantity, ref_id)
+    values (p_idempotency_key, v_user_id, p_item_id, p_quantity, v_remaining, p_ref_id);
+
+    return jsonb_build_object(
+        'status', 'consumed',
+        'item_id', p_item_id,
+        'quantity', v_remaining
+    );
+end;
+$$;
+
+revoke all on function public.consume_item(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.consume_item(text, integer, text, text) to authenticated;
+
+-- ============================================================
+-- 5. Idempotent Announcements, Locked Gifting & Monthly Mood Jar Dedup
+-- ============================================================
+create table if not exists public.announcement_gift_claims (
+    user_id uuid not null references public.user_profiles(id) on delete cascade,
+    announcement_id uuid not null references public.announcements(id) on delete cascade,
+    idempotency_key text not null,
+    claimed_at timestamptz not null default now(),
+    primary key (user_id, announcement_id)
+);
+
+alter table public.announcement_gift_claims enable row level security;
+
+drop policy if exists announcement_gift_claims_select_own on public.announcement_gift_claims;
+create policy announcement_gift_claims_select_own on public.announcement_gift_claims
+    for select to authenticated using (user_id = auth.uid());
+
+grant select on public.announcement_gift_claims to authenticated;
+
+create or replace function public.claim_announcement_gift(
+    p_announcement_id uuid,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_profile public.user_profiles%rowtype;
+    v_ann public.announcements%rowtype;
+    v_balance integer;
+    v_key text;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_idempotency_key is null or length(trim(p_idempotency_key)) < 4 then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    v_key := 'ann:' || p_announcement_id::text || ':' || v_user_id::text;
+    if exists (
+        select 1 from public.announcement_gift_claims
+        where (user_id = v_user_id and announcement_id = p_announcement_id)
+           or idempotency_key = p_idempotency_key
+    ) or exists (
+        select 1 from public.fish_ledger
+        where idempotency_key = v_key or idempotency_key = p_idempotency_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select * into v_ann from public.announcements
+    where id = p_announcement_id
+      and is_active = true
+      and starts_at <= now()
+      and (ends_at is null or ends_at > now());
+    if not found then
+        raise exception 'ANNOUNCEMENT_UNAVAILABLE';
+    end if;
+
+    insert into public.announcement_gift_claims (user_id, announcement_id, idempotency_key)
+    values (v_user_id, p_announcement_id, p_idempotency_key);
+
+    v_balance := v_profile.fish_balance;
+    if v_ann.gift_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_ann.gift_fish, 'announcement_gift', v_key, p_announcement_id::text, v_ann.kind
+        );
+    end if;
+
+    if v_ann.gift_item_id is not null then
+        insert into public.user_items (user_id, item_id, quantity)
+        values (v_user_id, v_ann.gift_item_id, 1)
+        on conflict (user_id, item_id) do update
+            set quantity = case
+                when coalesce((select stackable from public.shop_items where id = v_ann.gift_item_id), true)
+                then public.user_items.quantity + 1
+                else greatest(1, public.user_items.quantity)
+            end;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'gift_fish', v_ann.gift_fish,
+        'gift_item_id', v_ann.gift_item_id,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.claim_announcement_gift(uuid, text) from public, anon, authenticated;
+grant execute on function public.claim_announcement_gift(uuid, text) to authenticated;
+
+create or replace function public.gift_sticker_pack(
+    p_friend_display_code text,
+    p_pack_id uuid,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_me uuid := auth.uid();
+    v_code text := upper(trim(coalesce(p_friend_display_code, '')));
+    v_recipient_id uuid;
+    v_profile public.user_profiles%rowtype;
+    v_recipient public.user_profiles%rowtype;
+    v_pack public.sticker_packs%rowtype;
+    v_low uuid;
+    v_high uuid;
+    v_is_pro_active boolean;
+    v_final_price integer;
+    v_new_balance integer;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if v_code = '' then
+        raise exception 'INVALID_DISPLAY_CODE';
+    end if;
+
+    select id into v_recipient_id
+    from public.user_profiles
+    where upper(display_code) = v_code;
+
+    if v_recipient_id is null then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+    if v_recipient_id = v_me then
+        raise exception 'CANNOT_GIFT_SELF';
+    end if;
+
+    v_low := least(v_me, v_recipient_id);
+    v_high := greatest(v_me, v_recipient_id);
+
+    -- Lock both sender and recipient rows in deterministic UUID order to prevent deadlocks
+    -- and serialize concurrent gifts targeting the same recipient.
+    perform 1 from public.user_profiles where id in (v_low, v_high) order by id for update;
+
+    select * into v_profile from public.user_profiles where id = v_me;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select * into v_recipient from public.user_profiles where id = v_recipient_id;
+    if not found then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+
+    if exists (select 1 from public.sticker_pack_gifts where idempotency_key = p_idempotency_key)
+       or exists (select 1 from public.fish_ledger where idempotency_key = p_idempotency_key) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    if not exists (
+        select 1 from public.friendships
+        where user_low = v_low and user_high = v_high and status = 'accepted'
+    ) then
+        raise exception 'NOT_FRIENDS';
+    end if;
+
+    select * into v_pack
+    from public.sticker_packs
+    where id = p_pack_id
+      and status = 'published'
+      and (available_from is null or available_from <= now())
+      and (available_until is null or available_until >= now());
+
+    if not found then
+        raise exception 'PACK_UNAVAILABLE';
+    end if;
+
+    if exists (
+        select 1 from public.user_inventory
+        where user_id = v_recipient.id and pack_id = p_pack_id
+    ) then
+        raise exception 'RECIPIENT_ALREADY_OWNS';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+
+    if v_pack.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_final_price := case when v_is_pro_active then v_pack.pro_price_fish else v_pack.regular_price_fish end;
+
+    insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish)
+    values (v_recipient.id, p_pack_id, 'friend_gift', v_final_price);
+
+    if v_final_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_me, -v_final_price, 'gift_sticker_pack', p_idempotency_key, p_pack_id::text, 'gift:' || v_recipient.display_code
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.sticker_pack_gifts (sender_id, recipient_id, pack_id, paid_fish, idempotency_key)
+    values (v_me, v_recipient.id, p_pack_id, v_final_price, p_idempotency_key);
+
+    return jsonb_build_object(
+        'status', 'gifted',
+        'paid_fish', v_final_price,
+        'fish_balance', v_new_balance,
+        'recipient_display_code', v_recipient.display_code
+    );
+end;
+$$;
+
+revoke all on function public.gift_sticker_pack(text, uuid, text) from public, anon, authenticated;
+grant execute on function public.gift_sticker_pack(text, uuid, text) to authenticated;
+
+create or replace function public.claim_reward(
+    p_reason text,
+    p_ref_id text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_profile public.user_profiles%rowtype;
+    v_rules jsonb;
+    v_rule jsonb;
+    v_defs jsonb;
+    v_quest_id text;
+    v_custom_fish integer;
+    v_amount integer;
+    v_cap integer;
+    v_earned integer;
+    v_room integer;
+    v_fish integer;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_reason is null or length(trim(p_reason)) < 2 or p_idempotency_key is null or length(trim(p_idempotency_key)) < 4 then
+        raise exception 'BAD_REWARD_INPUT';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (select 1 from public.fish_ledger where idempotency_key = p_idempotency_key) then
+        return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    -- Milestone achievements and monthly mood_jar bonuses are one-time per (user_id, reason_type, ref_id)
+    if p_reason in ('achievement', 'mood_jar') and p_ref_id is not null and length(trim(p_ref_id)) > 0 and exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and reason_type = p_reason and ref_id = p_ref_id
+    ) then
+        return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select config_value into v_rules
+    from public.app_remote_config
+    where config_key = 'reward_rules';
+
+    v_rule := coalesce(v_rules, '{}'::jsonb)->p_reason;
+    if v_rule is null then
+        raise exception 'UNKNOWN_REWARD_REASON';
+    end if;
+
+    v_amount := coalesce((v_rule->>'amount')::integer, 0);
+    v_cap := coalesce((v_rule->>'daily_cap')::integer, 0);
+
+    if p_reason = 'quest' and p_ref_id is not null then
+        v_quest_id := case
+            when position(':' in p_ref_id) > 0 then split_part(p_ref_id, ':', 2)
+            else p_ref_id
+        end;
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'quest_definitions';
+        select (elem->>'reward_fish')::integer into v_custom_fish
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = v_quest_id
+        limit 1;
+        if v_custom_fish is not null and v_custom_fish > 0 then
+            v_amount := v_custom_fish;
+        end if;
+    elsif p_reason = 'achievement' and p_ref_id is not null then
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'achievement_definitions';
+        select (elem->>'reward_fish')::integer into v_custom_fish
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = p_ref_id
+        limit 1;
+        if v_custom_fish is not null and v_custom_fish > 0 then
+            v_amount := v_custom_fish;
+        end if;
+    end if;
+
+    if v_amount <= 0 or v_cap <= 0 then
+        return jsonb_build_object('status', 'capped', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select coalesce(sum(delta), 0) into v_earned
+    from public.fish_ledger
+    where user_id = v_user_id
+      and reason_type = p_reason
+      and delta > 0
+      and created_at >= date_trunc('day', now() at time zone 'utc');
+
+    v_room := greatest(0, v_cap - v_earned);
+    v_fish := least(v_amount, v_room);
+
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_fish, p_reason, p_idempotency_key, p_ref_id, null
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    return jsonb_build_object('status', 'claimed', 'delta', v_fish, 'fish_balance', v_balance);
+end;
+$$;
+
+revoke all on function public.claim_reward(text, text, text) from public, anon, authenticated;
+grant execute on function public.claim_reward(text, text, text) to authenticated;
+
+-- ============================================================
+-- 6. Admin Analytics Service Role Guard & Time-Window RLS Hardening
+-- ============================================================
+create or replace function public.service_analytics_overview()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_total_users bigint := 0;
+    v_pro_users bigint := 0;
+    v_total_fish bigint := 0;
+    v_total_pack_purchases bigint := 0;
+    v_total_item_purchases bigint := 0;
+    v_total_gacha_pulls bigint := 0;
+    v_total_events_7d bigint := 0;
+    v_event_counts jsonb := '[]'::jsonb;
+    v_ledger_by_reason jsonb := '[]'::jsonb;
+    v_pack_sales jsonb := '[]'::jsonb;
+    v_item_sales jsonb := '[]'::jsonb;
+begin
+    perform public.assert_service_role();
+
+    select
+        count(*),
+        count(*) filter (where is_pro = true and (pro_expires_at is null or pro_expires_at > now())),
+        coalesce(sum(fish_balance), 0)
+    into v_total_users, v_pro_users, v_total_fish
+    from public.user_profiles;
+
+    select count(*)
+    into v_total_pack_purchases
+    from public.user_inventory;
+
+    select count(*)
+    into v_total_item_purchases
+    from public.fish_ledger
+    where reason_type = 'item_purchase';
+
+    select count(*)
+    into v_total_gacha_pulls
+    from public.fish_ledger
+    where reason_type = 'gacha_pull';
+
+    select count(*)
+    into v_total_events_7d
+    from public.analytics_events
+    where created_at >= now() - interval '7 days';
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'event_name', t.event_name,
+        'count', t.cnt
+    ) order by t.cnt desc), '[]'::jsonb)
+    into v_event_counts
+    from (
+        select event_name, count(*)::bigint as cnt
+        from public.analytics_events
+        where created_at >= now() - interval '7 days'
+        group by event_name
+    ) t;
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'reason_type', t.reason_type,
+        'total_delta', t.total_delta,
+        'tx_count', t.tx_count
+    ) order by abs(t.total_delta) desc), '[]'::jsonb)
+    into v_ledger_by_reason
+    from (
+        select
+            reason_type,
+            coalesce(sum(delta), 0)::bigint as total_delta,
+            count(*)::bigint as tx_count
+        from public.fish_ledger
+        group by reason_type
+    ) t;
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'pack_id', t.pack_id::text,
+        'count', t.cnt,
+        'total_fish', t.total_fish
+    ) order by t.cnt desc), '[]'::jsonb)
+    into v_pack_sales
+    from (
+        select
+            pack_id,
+            count(*)::bigint as cnt,
+            coalesce(sum(paid_fish), 0)::bigint as total_fish
+        from public.user_inventory
+        group by pack_id
+    ) t;
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'item_id', t.item_id,
+        'count', t.cnt,
+        'total_fish', t.total_fish
+    ) order by t.cnt desc), '[]'::jsonb)
+    into v_item_sales
+    from (
+        select
+            coalesce(ref_id, 'unknown') as item_id,
+            count(*)::bigint as cnt,
+            coalesce(sum(abs(delta)), 0)::bigint as total_fish
+        from public.fish_ledger
+        where reason_type = 'item_purchase'
+        group by coalesce(ref_id, 'unknown')
+    ) t;
+
+    return jsonb_build_object(
+        'total_users', v_total_users,
+        'pro_users', v_pro_users,
+        'total_fish_circulation', v_total_fish,
+        'total_pack_purchases', v_total_pack_purchases,
+        'total_item_purchases', v_total_item_purchases,
+        'total_gacha_pulls', v_total_gacha_pulls,
+        'total_events_7d', v_total_events_7d,
+        'event_counts', v_event_counts,
+        'ledger_by_reason', v_ledger_by_reason,
+        'pack_sales', v_pack_sales,
+        'item_sales', v_item_sales
+    );
+end;
+$$;
+
+revoke all on function public.service_analytics_overview() from public, anon, authenticated;
+grant execute on function public.service_analytics_overview() to service_role;
+
+drop policy if exists announcements_read on public.announcements;
+create policy announcements_read on public.announcements
+    for select to authenticated
+    using (
+        is_active = true
+        and starts_at <= now()
+        and (ends_at is null or ends_at > now())
+    );
+
+drop policy if exists seasonal_events_read_active on public.seasonal_events;
+create policy seasonal_events_read_active on public.seasonal_events
+    for select to authenticated
+    using (
+        is_active = true
+        and available_from <= now()
+        and available_until >= now()
+    );
+
+-- ============================================================
 -- SEED: sticker_packs & sticker_items (supabase/seed.sql)
 -- ============================================================
 -- Catalog seed. Source of truth: shared/seed-catalog.json
 begin;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000001'::uuid, 'mood_basics', 'mood_set', '{"en": "Daily Moods", "ja": "きょうの気分", "ko": "오늘의 기분", "de": "Tageslaune", "fr": "Humeurs du jour", "es": "Ánimos del día", "zh": "今日心情"}'::jsonb, '{"en": "Six everyday penguins for the mood jar.", "ja": "気分ジャーに入れる、ふだんのペンギン6枚。", "ko": "기분 항아리에 넣는 일상 펭귄 여섯 장.", "de": "Sechs Alltags-Pinguine fürs Stimmungsglas.", "fr": "Six pingouins du quotidien pour le bocal.", "es": "Seis pingüinos de diario para el frasco.", "zh": "六只日常小企鹅，用来投入心情罐。"}'::jsonb, 'free', 0, 0, false, 'published', 10) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000001'::uuid, 'mood_basics', 'mood_set', '{"en": "Daily Moods", "ja": "きょうの気分", "ko": "오늘의 기분", "de": "Tageslaune", "fr": "Humeurs du jour", "es": "Ánimos del día", "zh": "今日心情"}'::jsonb, '{"en": "Everyday penguins and peelable paper stickers for your page.", "ja": "気分ジャーとページを彩る、毎日のペンギンとシール。", "ko": "기분 항아리와 일기장을 꾸미는 데일리 펭귄 스티커.", "de": "Alltags-Pinguine und Papiersticker fürs Stimmungsglas.", "fr": "Pingouins du quotidien et autocollants pour vos pages.", "es": "Pingüinos de diario y pegatinas de papel para tu página.", "zh": "投进心情罐、装饰手账页的日常小企鹅与卷边贴纸。"}'::jsonb, 'free', 0, 0, false, 'published', 10) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000001'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_calm', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000002'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_happy', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000003'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_sleepy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000004'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_writing', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000005'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_fish', true, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000006'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_rainy', true, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000002'::uuid, 'cozy_winter', 'sticker_pack', '{"en": "Cozy Winter", "ja": "こたつ冬", "ko": "포근한 겨울", "de": "Warmer Winter", "fr": "Hiver douillet", "es": "Invierno cálido", "zh": "暖冬"}'::jsonb, '{"en": "Scarves, cocoa, and a quiet blanket.", "ja": "マフラーとココアと、静かな毛布。", "ko": "목도리, 코코아, 조용한 담요.", "de": "Schal, Kakao und eine ruhige Decke.", "fr": "Écharpe, cacao et couverture tranquille.", "es": "Bufanda, cacao y una manta quieta.", "zh": "围巾、可可，和一条安静的毯子。"}'::jsonb, 'hot', 300, 0, false, 'published', 20) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000017'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_gold_star', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000018'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_coral_heart', false, 7) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000002'::uuid, 'cozy_winter', 'sticker_pack', '{"en": "Cozy Winter", "ja": "こたつ冬", "ko": "포근한 겨울", "de": "Warmer Winter", "fr": "Hiver douillet", "es": "Invierno cálido", "zh": "暖冬物语"}'::jsonb, '{"en": "Knitted mittens, marshmallow cocoa, snowflakes, and warm scarves.", "ja": "ミトンとマシュマロココア、雪の結晶とマフラー。", "ko": "손뜨개 벙어리장갑, 마시멜로 코코아, 눈꽃과 목도리.", "de": "Fäustlinge, Kakao, Schneeflocken und warme Schals.", "fr": "Moufles tricotées, cacao, flocons et écharpes douces.", "es": "Manoplas, cacao, copos de nieve y bufandas cálidas.", "zh": "毛线连指手套、棉花糖热可可、冰晶雪花与暖围巾企鹅。"}'::jsonb, 'hot', 300, 0, false, 'published', 20) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000007'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cozy', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000008'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cocoa', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000009'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_shy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000010'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_star', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000003'::uuid, 'daily_life', 'sticker_pack', '{"en": "Daily Life", "ja": "日常", "ko": "일상", "de": "Alltag", "fr": "Quotidien", "es": "Día a día", "zh": "日常"}'::jsonb, '{"en": "Coffee and a lucky star.", "ja": "コーヒーと、ラッキーな星。", "ko": "커피와 행운의 별.", "de": "Kaffee und ein Glücksstern.", "fr": "Un café et une étoile porte-bonheur.", "es": "Café y una estrella de la suerte.", "zh": "一杯咖啡，和一颗幸运星。"}'::jsonb, 'new', 300, 100, false, 'published', 30) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000019'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_cocoa_mug', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000020'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_mittens', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000021'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_snowflake', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000003'::uuid, 'daily_life', 'sticker_pack', '{"en": "Daily Life", "ja": "日常カフェ", "ko": "일상 카페", "de": "Alltag & Café", "fr": "Quotidien", "es": "Día a día", "zh": "日常咖啡馆"}'::jsonb, '{"en": "Latte art, flaky croissants, pocket notebooks, and reading glasses.", "ja": "ラテアートとクロワッサン、革の手帳と丸メガネ。", "ko": "라떼 아트, 크루아상, 가죽 수첩과 안경.", "de": "Latte Art, Croissant, Notizbuch und Lesebrille.", "fr": "Latte art, croissant doré, carnet cuir et lunettes.", "es": "Café latte, croissant, libreta de cuero y gafas.", "zh": "拉花拿铁、酥脆牛角包、皮质随身本与复古圆框眼镜。"}'::jsonb, 'new', 300, 100, false, 'published', 30) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000011'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_coffee', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000012'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_cheer', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000004'::uuid, 'pro_scarf_club', 'sticker_pack', '{"en": "Scarf Club", "ja": "マフラー部", "ko": "목도리 클럽", "de": "Schalclub", "fr": "Club de l''écharpe", "es": "Club de la bufanda", "zh": "围巾俱乐部"}'::jsonb, '{"en": "A members-only penguin in a gold scarf.", "ja": "会員だけの、金のマフラーペンギン。", "ko": "회원만 받는 금색 목도리 펭귄.", "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.", "fr": "Un pingouin à l''écharpe dorée, réservé aux membres.", "es": "Un pingüino con bufanda dorada, solo para miembros.", "zh": "会员专属的金围巾企鹅。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 40) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000022'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_latte', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000023'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_croissant', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000024'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_notebook', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000025'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_glasses', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000026'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_deco_compass', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000004'::uuid, 'pro_scarf_club', 'sticker_pack', '{"en": "Scarf Club", "ja": "マフラー部", "ko": "목도리 클럽", "de": "Schalclub", "fr": "Club de l''écharpe", "es": "Club de la bufanda", "zh": "金围巾俱乐部"}'::jsonb, '{"en": "Members-only penguin in a butter-gold knitted scarf.", "ja": "会員だけの、金の編み込みマフラーペンギン。", "ko": "회원만 받는 버터골드 목도리 아기 펭귄.", "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.", "fr": "Un pingouin à l''écharpe dorée, réservé aux membres.", "es": "Un pingüino con bufanda dorada, solo para miembros.", "zh": "会员专属的奶油金星章针织围巾小企鹅。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 40) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000013'::uuid, 'a1000000-0000-4000-8000-000000000004'::uuid, 'stk_pro_scarf', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000005'::uuid, 'sage_washi', 'washi_tape', '{"en": "Sage Tape", "ja": "セージのテープ", "ko": "세이지 테이프", "de": "Salbeiband", "fr": "Ruban sauge", "es": "Cinta salvia", "zh": "鼠尾草胶带"}'::jsonb, '{"en": "Two short strips of washi for the page.", "ja": "ページに貼る短いマスキングテープ。", "ko": "페이지에 붙이는 짧은 마스킹 테이프.", "de": "Zwei kurze Washistreifen für die Seite.", "fr": "Deux courts rubans pour la page.", "es": "Dos tiras cortas para la página.", "zh": "贴在页面上的两段短胶带。"}'::jsonb, null, 80, 0, false, 'published', 50) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000005'::uuid, 'sage_washi', 'washi_tape', '{"en": "Sage Tape", "ja": "セージのテープ", "ko": "세이지 테이프", "de": "Salbeiband", "fr": "Ruban sauge", "es": "Cinta salvia", "zh": "鼠尾草和纸胶带"}'::jsonb, '{"en": "Hand-torn plaid sage and lavender washi strips for photos.", "ja": "写真を留める、手ちぎりの格子柄マスキングテープ。", "ko": "사진과 메모를 붙이는 체크무늬 마스킹 테이프.", "de": "Handgerissene Washistreifen für Fotos und Notizen.", "fr": "Rubans washi quadrillés pour vos photos.", "es": "Tiras de cinta washi para tus fotos.", "zh": "手撕格纹鼠尾草绿与薰衣草紫和纸胶带。"}'::jsonb, null, 120, 0, false, 'published', 50) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000014'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_sage_grid', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000015'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_lavender', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000006'::uuid, 'cream_frames', 'polaroid_frame', '{"en": "Cream Frames", "ja": "クリームのフレーム", "ko": "크림 프레임", "de": "Rahmrahmen", "fr": "Cadres crème", "es": "Marcos crema", "zh": "奶油相框"}'::jsonb, '{"en": "A taped polaroid frame for photos on the page.", "ja": "写真をページに留める、テープ付きフレーム。", "ko": "사진을 페이지에 붙이는 테이프 프레임.", "de": "Ein abgeklebter Rahmen für Fotos auf der Seite.", "fr": "Un cadre scotché pour les photos de la page.", "es": "Un marco con cinta para las fotos de la página.", "zh": "用来把照片固定在页面上的胶带相框。"}'::jsonb, null, 120, 40, false, 'published', 60) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000006'::uuid, 'cream_frames', 'polaroid_frame', '{"en": "Cream Frames", "ja": "クリームのフレーム", "ko": "크림 프레임", "de": "Rahmrahmen", "fr": "Cadres crème", "es": "Marcos crema", "zh": "奶油拍立得相框"}'::jsonb, '{"en": "Taped cream polaroid frames for treasured snapshots.", "ja": "大切な写真をページに留める、テープ付きフレーム。", "ko": "소중한 사진을 페이지에 붙이는 테이프 폴라로이드 프레임.", "de": "Abgeklebte Polaroid-Rahmen für Fotos auf der Seite.", "fr": "Cadres polaroid scotchés pour vos souvenirs.", "es": "Marcos polaroid con cinta para tus recuerdos.", "zh": "把珍藏照片贴在手账页上的奶油胶带拍立得相框。"}'::jsonb, null, 120, 40, false, 'published', 60) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
 insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000016'::uuid, 'a1000000-0000-4000-8000-000000000006'::uuid, 'frame_cream_tape', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
 commit;
+
+-- ============================================================
+-- MIGRATION: 0012_expand_market_catalog.sql
+-- ============================================================
+-- PeelPage 0012: Expanded Market Catalog (+9 Sticker Packs, +9 Treats, +9 Outfits, +9 Decor, +9 Items/Bundles, +8 Gacha Collectibles)
+
+-- 1. Upsert new Sticker Packs
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000007', 'polar_bakery', 'sticker_pack', '{"en": "Polar Bakery", "ja": "極地ベーカリー", "ko": "극지 베이커리", "de": "Polar-Bäckerei", "fr": "Boulangerie polaire", "es": "Panadería polar", "zh": "极地烘焙坊"}'::jsonb, '{"en": "Maple pancake penguin, strawberry shortcake, golden melonpan, and sea-salt pretzels.", "ja": "メープルパンケーキのペンギン、苺ショート、メロンパンとプレッツェル。", "ko": "메이플 팬케이크 펭귄, 딸기 케이크, 멜론빵과 프레첼.", "de": "Pfannkuchen-Pinguin, Erdbeerkuchen, Melonpan und Brezel.", "fr": "Pingouin aux pancakes, fraisier, melonpan doré et bretzel.", "es": "Pingüino con tortitas, pastel de fresa, melonpan y pretzel.", "zh": "捧着枫糖松饼的小企鹅、草莓奶油蛋糕、菠萝包与海盐碱水结。"}'::jsonb, 'free', 0, 0, false, 'published', 15) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000007', 'stk_mood_pancake', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000007', 'stk_bakery_shortcake', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000007', 'stk_bakery_melonpan', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000007', 'stk_bakery_pretzel', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000008', 'starry_camp', 'sticker_pack', '{"en": "Starry Camp", "ja": "星空キャンプ", "ko": "별밤 캠핑", "de": "Sternencamp", "fr": "Camp étoilé", "es": "Campamento estelar", "zh": "星夜露营"}'::jsonb, '{"en": "Roasted marshmallows, sage dome tents, speckled enamel mugs, and rolled trail maps.", "ja": "焼きマシュマロペンギン、ドームテント、ホーローマグと冒険地図。", "ko": "마시멜로 굽는 펭귄, 돔 텐트, 법랑 머그컵과 탐험 지도.", "de": "Geröstete Marshmallows, Kuppelzelt, Emaillebecher und Karte.", "fr": "Guimauves grillées, tente dôme, tasse émaillée et carte.", "es": "Malvaviscos asados, tienda, taza esmaltada y mapa.", "zh": "篝火烤棉花糖企鹅、鼠尾草圆顶帐篷、森林搪瓷杯与探险地图卷。"}'::jsonb, 'new', 240, 0, false, 'published', 32) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000008', 'stk_mood_campfire', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000008', 'stk_camp_tent', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000008', 'stk_camp_enamel_mug', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000008', 'stk_camp_compass_map', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000009', 'pressed_botanicals', 'sticker_pack', '{"en": "Pressed Botanicals", "ja": "押し花標本", "ko": "압화 보태니컬", "de": "Herbarium", "fr": "Herbier pressé", "es": "Herbario prensado", "zh": "植物标本夹"}'::jsonb, '{"en": "Silver-dollar eucalyptus, chamomile daisies, dried lavender bundles, and woodland acorns.", "ja": "ユーカリの枝、カモミール、ドライラベンダーと森のどんぐり。", "ko": "유칼립투스 잎, 카모마일 데이지, 말린 라벤더와 도토리.", "de": "Eukalyptus, Gänseblümchen, getrockneter Lavendel und Eicheln.", "fr": "Eucalyptus, marguerites, bouquet de lavande et glands.", "es": "Eucalipto, margaritas, lavanda seca y bellotas del bosque.", "zh": "圆叶尤加利、压花洋甘菊雏菊、麻绳干花薰衣草与森林橡果。"}'::jsonb, 'hot', 260, 80, false, 'published', 34) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000009', 'stk_botanical_eucalyptus', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000009', 'stk_botanical_daisy', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000009', 'stk_botanical_lavender', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000009', 'stk_botanical_acorn', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000010', 'rainy_window', 'sticker_pack', '{"en": "Rainy Window", "ja": "雨音と窓辺", "ko": "빗소리 창가", "de": "Regenfenster", "fr": "Fenêtre de pluie", "es": "Ventana de lluvia", "zh": "听雨窗台"}'::jsonb, '{"en": "Leaf-umbrella penguin, butter rain boots, dewy hydrangeas, and handmade weather dolls.", "ja": "葉っぱ傘のペンギン、黄色い長靴、紫陽花とてるてる坊主。", "ko": "연잎 우산 펭귄, 노란 장화, 수국과 테루테루보즈.", "de": "Blattschirm-Pinguin, Gummistiefel, Hortensie und Wetterpuppe.", "fr": "Pingouin sous feuille, bottes jaunes, hortensia et poupée météo.", "es": "Pingüino con hoja, botas de lluvia, hortensia y muñeco de sol.", "zh": "撑荷叶伞的小企鹅、奶油黄小雨靴、露水绣球花与手绘晴天娃娃。"}'::jsonb, null, 220, 60, false, 'published', 36) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000010', 'stk_mood_umbrella', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000010', 'stk_rain_boots', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000010', 'stk_rain_hydrangea', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000010', 'stk_rain_teru', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000011', 'glacier_post', 'sticker_pack', '{"en": "Glacier Post", "ja": "氷河郵便局", "ko": "빙하 우체국", "de": "Gletscherpost", "fr": "Poste du glacier", "es": "Correo glaciar", "zh": "极地邮局"}'::jsonb, '{"en": "Courier penguin, wax-sealed letters, feather quills, and perforated polar postage stamps.", "ja": "郵便屋さんペンギン、封蝋レター、羽根ペンと記念切手。", "ko": "우체부 펭귄, 실링왁스 편지, 깃털 펜과 극지 우표.", "de": "Post-Pinguin, Wachssiegel-Brief, Federkiel und Briefmarke.", "fr": "Pingouin facteur, lettre cachetée, plume d''oie et timbre.", "es": "Pingüino cartero, carta lacrada, pluma y sello polar.", "zh": "背邮差包送信的小企鹅、火漆封蜡信封、羽毛蘸水笔与南极邮票。"}'::jsonb, 'new', 280, 90, false, 'published', 38) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000011', 'stk_mood_airmail', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000011', 'stk_post_wax_letter', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000011', 'stk_post_quill_ink', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000011', 'stk_post_airmail_stamp', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000012', 'ocean_friends', 'sticker_pack', '{"en": "Ocean Friends", "ja": "南極のなかま", "ko": "남극 바다 친구들", "de": "Meeresfreunde", "fr": "Amis de l''océan", "es": "Amigos del mar", "zh": "南极伙伴"}'::jsonb, '{"en": "Fluffy baby harp seals, smiling belugas, shell-hugging otters, and coral starfish.", "ja": "ふわふわアザラシ、微笑むシロイルカ、ラッコとヒトデ貝殻。", "ko": "솜털 아기 물범, 미소 짓는 벨루가, 해달과 불가사리.", "de": "Flauschige Robbe, Belugawal, Seeotter und Seestern.", "fr": "Bébé phoque, béluga souriant, loutre de mer et étoile.", "es": "Foca bebé, beluga sonriente, nutria marina y estrella.", "zh": "圆滚滚竖琴小海豹、微笑小白鲸、抱贝壳小海獭与珊瑚海星。"}'::jsonb, null, 260, 80, false, 'published', 42) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000012', 'stk_ocean_harp_seal', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000012', 'stk_ocean_beluga', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000012', 'stk_ocean_otter', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000012', 'stk_ocean_starfish', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000013', 'cozy_craft_desk', 'sticker_pack', '{"en": "Craft Desk", "ja": "文具のアトリエ", "ko": "문구 아틀리에", "de": "Schreibstube", "fr": "Bureau d''atelier", "es": "Mesa de papelería", "zh": "手作书桌"}'::jsonb, '{"en": "Members-only brass fountain pens, melting wax spoons, crane scissors, and amber inkwells.", "ja": "会員限定の万年筆、封蝋スプーン、鶴のハサミと琥珀インク瓶。", "ko": "회원 전용 만년필, 실링 스푼, 황새 가위와 호박색 잉크병.", "de": "Exklusiv: Füllfederhalter, Wachslöffel,鶴-Schere und Tintenfass.", "fr": "Exclusif Pro : stylo-plume, cuillère à cire, ciseaux et encrier.", "es": "Exclusivo Pro: estilográfica, cuchara de lacre, tijeras y tintero.", "zh": "会员专属的金尖复古钢笔、黄铜熔蜡勺、仙鹤小剪刀与琥珀墨水瓶。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 45) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000013', 'stk_craft_fountain_pen', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000013', 'stk_craft_wax_spoon', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000013', 'stk_craft_scissors', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000013', 'stk_craft_inkwell', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000014', 'floral_washi_tapes', 'washi_tape', '{"en": "Floral Washi", "ja": "草花マステ帳", "ko": "꽃무늬 마스킹테이프", "de": "Blumen-Washi", "fr": "Washi fleuri", "es": "Cintas florales", "zh": "花草和纸胶带"}'::jsonb, '{"en": "Hand-torn sakura blossom, butter gingham, starry glacier, and botanical vine washi strips.", "ja": "桜の花びら、バターチェック、星空ブルーと草花ツル柄の手ちぎりテープ。", "ko": "벚꽃잎, 버터 체크, 별밤 블루와 보태니컬 덩굴 마스킹 테이프.", "de": "Handgerissene Washi-Streifen mit Kirschblüten, Karo, Sternen und Ranken.", "fr": "Rubans washi sakura, vichy beurre, étoiles polaires et feuillages.", "es": "Cintas washi de sakura, cuadros miel, estrellas y enredaderas.", "zh": "手撕樱粉碎花、奶油野餐格纹、冰川星月与鼠尾草藤蔓和纸胶带。"}'::jsonb, 'new', 160, 0, false, 'published', 55) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000014', 'tape_sakura_floral', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000014', 'tape_butter_plaid', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000014', 'tape_glacier_stars', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000014', 'tape_botanical_vine', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000015', 'vintage_photo_frames', 'polaroid_frame', '{"en": "Vintage Frames", "ja": "レトロ写真枠", "ko": "빈티지 포토 프레임", "de": "Vintage-Rahmen", "fr": "Cadres rétro", "es": "Marcos vintage", "zh": "复古手账相框"}'::jsonb, '{"en": "Kraft postage-stamp frames, pressed-leaf polaroids, starry borders, and lace doily frames.", "ja": "クラフト切手枠、押し花ポラロ이드、星空フレームとレース枠。", "ko": "크라프트 우표 프레임, 압화 폴라로이드, 별밤 프레임과 레이스 액자.", "de": "Briefmarken-Rahmen, Herbarium-Polaroid, Sternen- und Spitzenrahmen.", "fr": "Cadres timbre kraft, polaroid herbier, bordure étoilée et dentelle.", "es": "Marcos de sello kraft, polaroid botánico, estrellas y encaje.", "zh": "牛皮纸邮票齿孔框、鼠尾草压花拍立得、星夜相框与蕾丝花边相框。"}'::jsonb, null, 180, 50, false, 'published', 65) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000015', 'frame_kraft_stamp', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000015', 'frame_sage_botanical', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000015', 'frame_starry_polaroid', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (pack_id, item_key, is_mood_eligible, sort_order) values ('a1000000-0000-4000-8000-000000000015', 'frame_lace_doily', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+
+-- 2. Upsert new Shop Items (Treats, Outfits, Decor, Bundles, Consumables & Gacha Collectibles)
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_shrimp_tempura', 'food', '{"en": "Crisp Tempura Shrimp", "ja": "黄金えび天ぷら", "ko": "바삭 새우튀김", "de": "Knusprige Tempura", "fr": "Crevette tempura", "es": "Tempura crujiente", "zh": "黄金炸虾天妇罗"}'::jsonb, '{"en": "Golden crispy shrimp on a fresh shiso leaf. +30 hunger, +20 affection.", "ja": "大葉にのった揚げたてサクサク海老天。おなか+30、なかよし+20。", "ko": "시소잎 위 바삭하게 튀긴 황금 새우튀김. 배고픔+30, 애정+20.", "de": "Goldbraun gebackene Garnele auf Shisoblatt. +30 Hunger, +20 Zuneigung.", "fr": "Crevette dorée croustillante sur feuille de shiso. +30 faim, +20 affection.", "es": "Langostino dorado crujiente sobre hoja verde. +30 hambre, +20 cariño.", "zh": "紫苏叶衬着的金黄酥脆炸大虾。饱腹+30，亲密度+20。"}'::jsonb, 'stk_food_shrimp_tempura', 25, 18, false, true, true, null, 42, '{"hunger_gain":30,"affection_gain":20,"pose":"eating","line_key":"penguin.feed.line.tempura"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_matcha_latte', 'food', '{"en": "Matcha Cream Latte", "ja": "宇治抹茶ラテ", "ko": "우지 말차 라떼", "de": "Matcha-Cremelatte", "fr": "Matcha latte doux", "es": "Matcha latte cremoso", "zh": "宇治抹茶拿铁"}'::jsonb, '{"en": "Velvety green tea latte with milk foam heart. +24 hunger, +18 affection.", "ja": "ミルクフォームのハートが浮かぶ抹茶ラテ。おなか+24、なかよし+18。", "ko": "하트 밀크폼이 올라간 부드러운 말차 라떼. 배고픔+24, 애정+18.", "de": "Samtiger Grüntee-Latte mit Milchschaumherz. +24 Hunger, +18 Zuneigung.", "fr": "Thé vert matcha velouté avec cœur de mousse. +24 faim, +18 affection.", "es": "Té verde matcha suave con espuma de leche. +24 hambre, +18 cariño.", "zh": "拉着奶泡爱心微苦回甘的热抹茶拿铁。饱腹+24，亲密度+18。"}'::jsonb, 'stk_food_matcha_latte', 22, 16, false, true, true, null, 44, '{"hunger_gain":24,"affection_gain":18,"pose":"happy","line_key":"penguin.feed.line.matcha"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_honey_pancake', 'food', '{"en": "Honey Butter Pancakes", "ja": "はちみつパンケーキ", "ko": "허니 버터 팬케이크", "de": "Honig-Pfannkuchen", "fr": "Pancakes miel-beurre", "es": "Tortitas con miel", "zh": "黄油蜂蜜松饼"}'::jsonb, '{"en": "Fluffy double stack drizzled with golden honey. +38 hunger, +25 affection.", "ja": "バターがとろける二段重ねパンケーキ。おなか+38、なかよし+25。", "ko": "버터가 사르르 녹는 폭신한 두 겹 팬케이크. 배고픔+38, 애정+25.", "de": "Fluffiger Stapel mit Butter und Goldhonig. +38 Hunger, +25 Zuneigung.", "fr": "Pile moelleuse nappée de beurre et de miel. +38 faim, +25 affection.", "es": "Tortitas esponjosas con mantequilla y miel. +38 hambre, +25 cariño.", "zh": "融化着黄油方块的松软双层蜂蜜松饼。饱腹+38，亲密度+25。"}'::jsonb, 'stk_food_honey_pancake', 32, 22, false, true, true, null, 46, '{"hunger_gain":38,"affection_gain":25,"pose":"cheer","line_key":"penguin.feed.line.pancake"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_onigiri_salmon', 'food', '{"en": "Grilled Salmon Onigiri", "ja": "焼き鮭おにぎり", "ko": "구운 연어 주먹밥", "de": "Lachs-Onigiri", "fr": "Onigiri au saumon", "es": "Onigiri de salmón", "zh": "烤三文鱼饭团"}'::jsonb, '{"en": "Plump rice ball wrapped in crisp nori seaweed. +26 hunger, +16 affection.", "ja": "パリッと海苔で包んだふっくら鮭おにぎり。おなか+26、なかよし+16。", "ko": "바삭한 김으로 감싼 통통한 연어 주먹밥. 배고픔+26, 애정+16.", "de": "Reisbällchen im knusprigen Nori-Blatt. +26 Hunger, +16 Zuneigung.", "fr": "Boulette de riz garnie de saumon grillé. +26 faim, +16 affection.", "es": "Bola de arroz envuelta en alga nori crujiente. +26 hambre, +16 cariño.", "zh": "脆海苔裹着满满烤三文鱼肉的三角饭团。饱腹+26，亲密度+16。"}'::jsonb, 'stk_food_onigiri_salmon', 18, 12, false, true, true, null, 48, '{"hunger_gain":26,"affection_gain":16,"pose":"eating","line_key":"penguin.feed.line.salmon"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_strawberry_cake', 'food', '{"en": "Snowy Strawberry Cake", "ja": "粉雪いちごケーキ", "ko": "설원 딸기 케이크", "de": "Erdbeer-Sahnetorte", "fr": "Fraisier enneigé", "es": "Pastel de fresa", "zh": "雪顶草莓蛋糕"}'::jsonb, '{"en": "Whipped cream sponge crowned with sweet berries. +34 hunger, +26 affection.", "ja": "真っ白な生クリームと完熟いちごのご褒美。おなか+34、なかよし+26。", "ko": "새하얀 생크림과 잘 익은 딸기 케이크. 배고픔+34, 애정+26.", "de": "Biskuit mit Schlagsahne und reifen Erdbeeren. +34 Hunger, +26 Zuneigung.", "fr": "Génoise légère à la crème fouettée et fraises. +34 faim, +26 affection.", "es": "Bizcocho con nata montada y fresas dulces. +34 hambre, +26 cariño.", "zh": "绵密鲜奶油顶着三颗红润草莓的圆蛋糕。饱腹+34，亲密度+26。"}'::jsonb, 'stk_food_strawberry_cake', 35, 24, false, true, true, null, 50, '{"hunger_gain":34,"affection_gain":26,"pose":"cheer","line_key":"penguin.feed.line.berry_tart"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_clam_chowder', 'food', '{"en": "Bread Bowl Chowder", "ja": "パン器のチャウダー", "ko": "브레드볼 클램차우더", "de": "Suppe im Brotlaib", "fr": "Soupe en pain rond", "es": "Sopa en pan redondo", "zh": "面包盅蛤蜊浓汤"}'::jsonb, '{"en": "Rich creamy seafood chowder in toasted sourdough. +42 hunger, +28 affection.", "ja": "香ばしい丸パンに入った濃厚クラムチャウダー。おなか+42、なかよし+28。", "ko": "노릇한 사워도우 빵 속 진한 조개 크림수프. 배고픔+42, 애정+28.", "de": "Cremige Muschelsuppe im gerösteten Sauerteiglaib. +42 Hunger, +28 Zuneigung.", "fr": "Velouté marin crémeux dans une miche dorée. +42 faim, +28 affection.", "es": "Crema marinera caliente en pan artesanal. +42 hambre, +28 cariño.", "zh": "烤得酥香的圆面包盛满奶白海鲜浓汤。饱腹+42，亲密度+28。"}'::jsonb, 'stk_food_clam_chowder', 38, 26, false, true, true, null, 52, '{"hunger_gain":42,"affection_gain":28,"pose":"happy","line_key":"penguin.feed.line.chowder"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_taiyaki', 'food', '{"en": "Red Bean Taiyaki", "ja": "焼きたてたい焼き", "ko": "갓 구운 붕어빵", "de": "Süßes Taiyaki", "fr": "Taiyaki doré", "es": "Taiyaki dorado", "zh": "红豆鲷鱼烧"}'::jsonb, '{"en": "Warm fish-shaped waffle filled with sweet azuki. +22 hunger, +17 affection.", "ja": "しっぽまであんこが詰まった温かいたい焼き。おなか+22、なかよし+17。", "ko": "꼬리까지 팥앙금이 가득 찬 따끈한 붕어빵. 배고픔+22, 애정+17.", "de": "Warme Fischwaffel mit süßer Bohnenfüllung. +22 Hunger, +17 Zuneigung.", "fr": "Gaufre poisson fourrée aux haricots sucrés. +22 faim, +17 affection.", "es": "Gofre en forma de pez relleno de dulce. +22 hambre, +17 cariño.", "zh": "刚出炉热乎乎、连鱼尾都塞满红豆馅的鲷鱼烧。饱腹+22，亲密度+17。"}'::jsonb, 'stk_food_taiyaki', 16, 12, false, true, true, null, 54, '{"hunger_gain":22,"affection_gain":17,"pose":"happy","line_key":"penguin.feed.line.dried_fish"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_caramel_pudding', 'food', '{"en": "Caramel Custard Pudding", "ja": "喫茶店のプリン", "ko": "카라멜 커스터드 푸딩", "de": "Karamellpudding", "fr": "Flan au caramel", "es": "Flan de caramelo", "zh": "昭和焦糖布丁"}'::jsonb, '{"en": "Jiggly retro pudding topped with cream & cherry. +24 hunger, +19 affection.", "ja": "さくらんぼとクリームが乗った固めプリン。おなか+24、なかよし+19。", "ko": "체리와 생크림을 올린 탱글한 레트로 푸딩. 배고픔+24, 애정+19.", "de": "Klassischer Pudding mit Sahne und Kirsche. +24 Hunger, +19 Zuneigung.", "fr": "Crème renversée rétro avec chantilly et cerise. +24 faim, +19 affection.", "es": "Flan clásico con nata montada y cereza. +24 hambre, +19 cariño.", "zh": "银碟上晃动着奶油花与红樱桃的焦糖布丁。饱腹+24，亲密度+19。"}'::jsonb, 'stk_food_caramel_pudding', 20, 14, false, true, true, null, 56, '{"hunger_gain":24,"affection_gain":19,"pose":"cheer","line_key":"penguin.feed.line.pancake"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('food_sardine_toast', 'food', '{"en": "Sea-Salt Sardine Toast", "ja": "海塩サーディントースト", "ko": "바다소금 정어리 토스트", "de": "Sardinen-Röstbrot", "fr": " Tartine aux sardines", "es": "Tosta de sardinas", "zh": "海盐沙丁鱼吐司"}'::jsonb, '{"en": "Buttered artisan toast with lemon & silver sardines. +32 hunger, +22 affection.", "ja": "レモンを添えた香ばしいオイルサーディンパン。おなか+32、なかよし+22。", "ko": "레몬을 곁들인 고소한 버터 정어리 오픈토스트. 배고픔+32, 애정+22.", "de": "Knusperbrot mit Butter, Zitrone und Sardinen. +32 Hunger, +22 Zuneigung.", "fr": "Pain grillé beurré aux sardines et citron. +32 faim, +22 affection.", "es": "Pan tostado con mantequilla, limón y sardinas. +32 hambre, +22 cariño.", "zh": "抹满黄油、铺着银亮沙丁鱼与柠檬片的烤吐司。饱腹+32，亲密度+22。"}'::jsonb, 'stk_food_sardine_toast', 28, 20, false, true, true, null, 58, '{"hunger_gain":32,"affection_gain":22,"pose":"eating","line_key":"penguin.feed.line.salmon"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_head_beret', 'outfit', '{"en": "Caramel Artist Beret", "ja": "キャラメル画家ベレー", "ko": "카라멜 화가 베레모", "de": "Künstler-Baskenmütze", "fr": "Béret d''artiste", "es": "Boina de artista", "zh": "焦糖画家贝雷帽"}'::jsonb, '{"en": "Head slot · Soft wool beret for sketching snowy afternoons.", "ja": "あたま枠・スケッチ日和のやわらかウールベレー帽。", "ko": "머리 슬롯 · 그림 그리기 좋은 포근한 울 베레모.", "de": "Kopf-Slot · Weiche Woll-Baskenmütze zum Zeichnen.", "fr": "Tête · Béret en laine douce pour dessiner.", "es": "Cabeza · Boina de lana suave para dibujar.", "zh": "头饰 · 适合雪后写生的软糯焦糖色羊毛贝雷帽。"}'::jsonb, 'stk_outfit_head_beret', 130, 90, false, true, false, 1, 122, '{"slot":"head"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_head_earmuffs', 'outfit', '{"en": "Fluffy Cream Earmuffs", "ja": "もこもこ耳あて", "ko": "폭신 크림 귀마개", "de": "Flausch-Ohrenschützer", "fr": "Cache-oreilles doux", "es": "Orejeras esponjosas", "zh": "奶油羊羔绒耳罩"}'::jsonb, '{"en": "Head slot · Cloud-soft shearling puffs against polar breezes.", "ja": "あたま枠・冷たい風から守る雲みたいにふわふわの耳あて。", "ko": "머리 슬롯 · 찬 바람을 막아주는 구름처럼 폭신한 귀마개.", "de": "Kopf-Slot · Wolkenweiche Lammfell-Ohrenschützer.", "fr": "Tête · Cache-oreilles moelleux contre la brise.", "es": "Cabeza · Orejeras suaves contra la brisa polar.", "zh": "头饰 · 像云朵一样把小脑袋捂得暖呼呼的绒球耳罩。"}'::jsonb, 'stk_outfit_head_earmuffs', 120, 80, false, true, false, 1, 123, '{"slot":"head"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_head_flower_crown', 'outfit', '{"en": "Woodland Daisy Crown", "ja": "野花のデイジー冠", "ko": "들꽃 데이지 화관", "de": "Gänseblümchenkranz", "fr": "Couronne de pâquerettes", "es": "Corona de margaritas", "zh": "森林雏菊小花冠"}'::jsonb, '{"en": "Head slot · Hand-braided white chamomile daisies and sage leaves.", "ja": "あたま枠・白いデイジーとセージの葉を編んだ花かんむり。", "ko": "머리 슬롯 · 하얀 데이지와 세이지 잎으로 엮은 화관.", "de": "Kopf-Slot · Handgeflochtener Kranz aus Kamille und Salbei.", "fr": "Tête · Couronne tressée de marguerites et sauge.", "es": "Cabeza · Corona trenzada de margaritas blancas.", "zh": "头饰 · 用白色小雏菊与鼠尾草嫩叶手工编织的花环。"}'::jsonb, 'stk_outfit_head_flower_crown', 150, 100, false, true, false, 1, 124, '{"slot":"head"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_neck_bowtie', 'outfit', '{"en": "Tartan Plaid Bowtie", "ja": "タータン蝶ネクタイ", "ko": "타탄체크 보타이", "de": "Tartan-Fliege", "fr": "Nœud papillon tartan", "es": "Pajarita escocesa", "zh": "英伦格纹小领结"}'::jsonb, '{"en": "Neck slot · Dapper vintage red-and-pine plaid bow tie.", "ja": "くび枠・おめかし気分のクラシックなチェック蝶ネクタイ。", "ko": "목 슬롯 · 단정하고 귀여운 클래식 체크 나비넥타이.", "de": "Hals-Slot · Schicke karierte Vintage-Fliege.", "fr": "Cou · Élégant nœud papillon écossais rétro.", "es": "Cuello · Elegante pajarita clásica de cuadros.", "zh": "颈饰 · 绅士感十足的复古红绿格纹蝴蝶领结。"}'::jsonb, 'stk_outfit_neck_bowtie', 95, 65, false, true, false, 1, 142, '{"slot":"neck"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_neck_camera', 'outfit', '{"en": "Mini Vintage Camera", "ja": "ミニフィルムカメラ", "ko": "미니 필름 카메라", "de": "Mini-Retro-Kamera", "fr": "Mini appareil photo", "es": "Mini cámara retro", "zh": "复古胶片小相机"}'::jsonb, '{"en": "Neck slot · Ready to snap snowy memories on leather strap.", "ja": "くび枠・革ストラップで首から下げる小さなレトロカメラ。", "ko": "목 슬롯 · 가죽 스트랩으로 목에 거는 아담한 필름 카메라.", "de": "Hals-Slot · Kleine Retro-Kamera am Lederband.", "fr": "Cou · Petit appareil rétro en bandoulière cuir.", "es": "Cuello · Pequeña cámara clásica con correa.", "zh": "颈饰 · 挂在胸前随时咔嚓记录雪景的皮套胶片相机。"}'::jsonb, 'stk_outfit_neck_camera', 160, 110, false, true, false, 1, 144, '{"slot":"neck"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_body_cardigan', 'outfit', '{"en": "Toggle Knit Cardigan", "ja": "木ボタンのカーディガン", "ko": "떡볶이 단추 가디건", "de": "Strickjacke mit Knebeln", "fr": "Cardigan à brandebourgs", "es": "Cárdigan tejido", "zh": "牛角扣粗针开衫"}'::jsonb, '{"en": "Body slot · Cream cable-knit cardigan with wooden toggles.", "ja": "からだ枠・木のトグルボタンがついたクリーム色の編みカーディガン。", "ko": "몸통 슬롯 · 나무 토글 단추가 달린 포근한 크림색 가디건.", "de": "Körper-Slot · Cremefarbene Zopfstrickjacke mit Holzknöpfen.", "fr": "Corps · Cardigan torsadé crème à boutons bois.", "es": "Cuerpo · Cárdigan crema con botones de madera.", "zh": "服饰 · 缀着温润木质牛角扣的奶油色粗针麻花开衫。"}'::jsonb, 'stk_outfit_body_cardigan', 200, 140, false, true, false, 1, 162, '{"slot":"body"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_body_overalls', 'outfit', '{"en": "Corduroy Overalls", "ja": "どんぐりサロペット", "ko": "도토리 코듀로이 멜빵바지", "de": "Cord-Latzhose", "fr": "Salopette en velours", "es": "Peto de pana", "zh": "橡果灯芯绒背带裤"}'::jsonb, '{"en": "Body slot · Acorn-brown corduroy overalls with brass buttons.", "ja": "からだ枠・真鍮ボタンと前ポケットが可愛いコーデュロイつなぎ。", "ko": "몸통 슬롯 · 황동 단추와 앞주머니가 귀여운 코듀로이 멜빵.", "de": "Körper-Slot · Gemütliche Cord-Latzhose mit Messingknöpfen.", "fr": "Corps · Salopette côtelée marron à boutons laiton.", "es": "Cuerpo · Peto de pana marrón con bolsillo frontal.", "zh": "服饰 · 带黄铜纽扣与小肚兜口袋的橡果棕灯芯绒背带裤。"}'::jsonb, 'stk_outfit_body_overalls', 210, 145, false, true, false, 1, 164, '{"slot":"body"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_hand_teacup', 'outfit', '{"en": "Chamomile Teacup", "ja": "カモミールティーカップ", "ko": "카모마일 찻잔", "de": "Kamillentee-Tasse", "fr": "Tasse à la camomille", "es": "Taza de manzanilla", "zh": "洋甘菊热茶杯"}'::jsonb, '{"en": "Hand slot · Porcelain cup steaming with golden chamomile.", "ja": "もちもの枠・白い小花が浮かぶ温かいハーブティーカップ。", "ko": "손 슬롯 · 은은한 꽃향기가 피어오르는 따뜻한 허브 찻잔.", "de": "Hand-Slot · Porzellantasse mit duftendem Kamillentee.", "fr": "Main · Tasse en porcelaine de tisane chaude.", "es": "Mano · Taza de porcelana con manzanilla tibia.", "zh": "手持 · 飘着一朵小白花与袅袅热气的白瓷洋甘菊茶杯。"}'::jsonb, 'stk_outfit_hand_teacup', 125, 85, false, true, false, 1, 182, '{"slot":"hand"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('outfit_aura_petals', 'outfit', '{"en": "Blossom Petal Aura", "ja": "桜舞うオーラ", "ko": "흩날리는 벚꽃 아우라", "de": "Blütenblatt-Aura", "fr": "Aura pétales de fleurs", "es": "Aura de pétalos", "zh": "春风樱瓣光环"}'::jsonb, '{"en": "Aura slot · Soft sakura petals and spring leaves drifting around.", "ja": "オーラ枠・やさしい桜の花びらと若葉がふんわり舞うオーラ。", "ko": "아우라 슬롯 · 분홍빛 꽃잎과 새순이 살랑이며 감싸는 아우라.", "de": "Aura-Slot · Sanft schwebende Kirschblütenblätter.", "fr": "Aura · Pétales rosés tourbillonnant en douceur.", "es": "Aura · Suaves pétalos rosados flotando alrededor.", "zh": "光环 · 轻柔粉樱花瓣与嫩叶在身畔翩翩环绕。"}'::jsonb, 'stk_outfit_aura_petals', 230, 155, false, true, false, 1, 205, '{"slot":"aura"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_igloo_teapot', 'decor', '{"en": "Igloo Ceramic Teapot", "ja": "イグルー急須", "ko": "이글루 도자기 티포트", "de": "Iglu-Teekanne", "fr": "Théière igloo", "es": "Tetera iglú", "zh": "冰屋陶瓷茶壶"}'::jsonb, '{"en": "Keepsake · Gacha dome-igloo teapot for your cottage & journal.", "ja": "記念品・氷の家のかたちをしたガチャ限定ティーポット。", "ko": "기념품 · 얼음집 모양의 귀여운 가챠 한정 도자기 티포트.", "de": "Andenken · Niedliche Iglu-Keramikteekanne fürs Regal.", "fr": "Souvenir · Théière en céramique forme igloo.", "es": "Recuerdo · Tetera cerámica con forma de iglú.", "zh": "纪念摆件 · 圆顶冰屋造型的扭蛋限定白瓷小茶壶。"}'::jsonb, 'stk_item_gacha_teapot', 0, 0, false, false, false, 1, 909, '{"slot":"keepsake","theme_tag":"aurora"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_aurora_muffin', 'food', '{"en": "Aurora Blueberry Muffin", "ja": "オーロラマフィン", "ko": "오로라 블루베리 머핀", "de": "Polarlicht-Muffin", "fr": "Muffin aurore", "es": "Muffin aurora", "zh": "极光蓝莓麦芬"}'::jsonb, '{"en": "Sparkling berry muffin treat (+28 hunger) & journal sticker.", "ja": "きらめくブルーベリーマフィン。おなか+28＆シール対応。", "ko": "반짝이는 블루베리 머핀 간식(+28) 겸 다이어리 스티커.", "de": "Funkelnder Blaubeermuffin (+28 Hunger) & Sticker.", "fr": "Muffin aux myrtilles scintillant (+28 faim) & sticker.", "es": "Muffin de arándanos brillante (+28 hambre) y sticker.", "zh": "缀满糖晶的极光蓝莓麦芬，可投喂企鹅也可贴入手账。"}'::jsonb, 'stk_item_gacha_muffin', 0, 0, false, false, true, null, 910, '{"hunger_gain":28,"affection_gain":22,"pose":"cheer","line_key":"penguin.feed.line.berry_tart"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_wooden_sled', 'decor', '{"en": "Mini Pine Toboggan", "ja": "ミニ木製そり", "ko": "미니 소나무 썰매", "de": "Mini-Holzschlitten", "fr": "Luge en pin", "es": "Trineo de pino", "zh": "迷你松木雪橇"}'::jsonb, '{"en": "Keepsake · Vintage pine snow sled miniature for cottage & pages.", "ja": "記念品・縞模様クッションつきの小さな木製そり。", "ko": "기념품 · 줄무늬 방석이 놓인 아담한 소나무 눈썰매.", "de": "Andenken · Kleiner Kiefernholz-Schlitten mit Kissen.", "fr": "Souvenir · Petite luge en pin avec coussin rayé.", "es": "Recuerdo · Pequeño trineo de madera con cojín.", "zh": "纪念摆件 · 配有条纹小坐垫的复古松木微缩雪橇。"}'::jsonb, 'stk_item_gacha_sled', 0, 0, false, false, false, 1, 911, '{"slot":"keepsake","theme_tag":"hygge"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_message_bottle', 'decor', '{"en": "Starlight Drift Bottle", "ja": "星砂のボトルメール", "ko": "별모래 유리병 편지", "de": "Sternen-Flaschenpost", "fr": "Bouteille étoilée", "es": "Botella estelar", "zh": "星砂漂流许愿瓶"}'::jsonb, '{"en": "Keepsake · Rare corked glass bottle glowing with star-sand.", "ja": "記念品・光る星砂と小さな手紙が入ったガラスの小瓶。", "ko": "기념품 · 반짝이는 별모래와 편지가 담긴 코르크 유리병.", "de": "Andenken · Glasflasche mit leuchtendem Sternensand.", "fr": "Souvenir · Flacon en verre rempli de sable étoilé.", "es": "Recuerdo · Botella de cristal con arena estelar.", "zh": "纪念摆件 · 装满微光星砂与小信卷的软木塞许愿瓶。"}'::jsonb, 'stk_item_gacha_bottle', 0, 0, false, false, false, 1, 912, '{"slot":"keepsake","theme_tag":"aurora"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_sailor_collar', 'outfit', '{"en": "Polar Sailor Collar", "ja": "南極セーラー襟", "ko": "남극 세일러 카라", "de": "Polar-Matrosenkragen", "fr": "Col marin polaire", "es": "Cuello marinero", "zh": "南极水手领巾"}'::jsonb, '{"en": "Neck slot · Rare gacha striped navy sailor neckerchief.", "ja": "くび枠・ガチャ限定の赤いリボン付きマリンセーラー襟。", "ko": "목 슬롯 · 가챠 한정 빨간 리본 마린 세일러 카라.", "de": "Hals-Slot · Seltener gestreifter Gacha-Matrosenkragen.", "fr": "Cou · Col marin rayé rare à ruban rouge.", "es": "Cuello · Cuello marinero a rayas raro de Gacha.", "zh": "颈饰 · 扭蛋限定的海魂条纹红领结水手领巾。"}'::jsonb, 'stk_outfit_neck_sailor', 0, 0, false, false, false, 1, 913, '{"slot":"neck"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_music_carousel', 'decor', '{"en": "Penguin Carousel Box", "ja": "ペンギン回転木馬", "ko": "펭귄 회전목마", "de": "Pinguin-Karussell", "fr": "Carrousel pingouin", "es": "Carrusel pingüino", "zh": "企鹅旋转木马"}'::jsonb, '{"en": "Keepsake · Rare pastel wooden carousel music-box keepsake.", "ja": "記念品・パステル色の木馬がまわるオルゴール飾り。", "ko": "기념품 · 파스텔 목마가 돌아가는 오르골 장식.", "de": "Andenken · Pastellfarbenes Holzkarussell fürs Zimmer.", "fr": "Souvenir · Manège musical pastel en bois peint.", "es": "Recuerdo · Carrusel musical de madera pastel.", "zh": "纪念摆件 · 梦幻马卡龙配色的木雕旋转木马摆件。"}'::jsonb, 'stk_item_gacha_carousel', 0, 0, false, false, false, 1, 914, '{"slot":"keepsake","theme_tag":"hygge"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_celestial_orrery', 'decor', '{"en": "Brass Celestial Globe", "ja": "真鍮の天球儀", "ko": "황동 천구의", "de": "Messing-Himmelsglobus", "fr": "Sphère céleste", "es": "Esfera celeste", "zh": "黄铜星象仪"}'::jsonb, '{"en": "Keepsake · Epic antique brass armillary sphere on walnut stand.", "ja": "記念品・南極の星座を刻んだエピック真鍮天球儀。", "ko": "기념품 · 남극 별자리를 새긴 에픽 황동 천구의.", "de": "Andenken · Epische antike Messing-Armillarsphäre.", "fr": "Souvenir · Sphère armillaire épique en laiton.", "es": "Recuerdo · Esfera armilar épica de latón antiguo.", "zh": "纪念摆件 · 镌刻南极星轨的史诗级古董黄铜星象仪。"}'::jsonb, 'stk_item_gacha_orrery', 0, 0, false, false, false, 1, 915, '{"slot":"keepsake","theme_tag":"aurora"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('gacha_aurora_wings', 'outfit', '{"en": "Aurora Ribbon Aura", "ja": "オーロラリボンオーラ", "ko": "오로라 리본 아우라", "de": "Polarlicht-Aura", "fr": "Aura ruban aurore", "es": "Aura cinta aurora", "zh": "极光流彩光环"}'::jsonb, '{"en": "Aura slot · Epic shimmering mint-and-lilac aurora light halo.", "ja": "オーラ枠・ミントと藤色の極光が揺らめくエピックオーラ。", "ko": "아우라 슬롯 · 민트와 연보라 오로라 빛이 일렁이는 에픽 아우라.", "de": "Aura-Slot · Epischer schimmernder Polarlicht-Kranz.", "fr": "Aura · Halo épique de rubans d''aurore boréale.", "es": "Aura · Halo épico de cintas de aurora polar.", "zh": "光环 · 薄荷绿与丁香紫极光丝带交织闪耀的史诗光环。"}'::jsonb, 'stk_outfit_aura_aurora', 0, 0, false, false, false, 1, 916, '{"slot":"aura"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_wallpaper_sage', 'decor', '{"en": "Sage Botanical Wall", "ja": "ボタニカル草花壁紙", "ko": "세이지 보태니컬 벽지", "de": "Salbei-Blumentapete", "fr": "Papier peint botanique", "es": "Papel tapiz botánico", "zh": "鼠尾草花草壁纸"}'::jsonb, '{"en": "Cream cottage wallpaper printed with eucalyptus and wild daisies.", "ja": "ユーカリと白い小花が描かれた爽やかなナチュラル壁紙。", "ko": "유칼립투스와 들꽃이 그려진 싱그러운 크림 벽지.", "de": "Cremetapete mit Eukalyptus- und Kamillenmotiven.", "fr": "Papier peint crème à motifs d''eucalyptus et fleurs.", "es": "Papel crema estampado con eucalipto y margaritas.", "zh": "印着清雅尤加利叶与白雏菊的田园木护墙壁纸。"}'::jsonb, 'stk_decor_wallpaper_sage', 220, 150, false, true, false, 1, 312, '{"slot":"wallpaper","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_floor_terracotta', 'decor', '{"en": "Warm Terracotta Floor", "ja": "テラコッタ素焼き床", "ko": "따스한 테라코타 바닥", "de": "Terrakotta-Fliesen", "fr": "Sol en terre cuite", "es": "Suelo de terracota", "zh": "暖陶方砖地板"}'::jsonb, '{"en": "Handmade apricot-clay floor tiles baking the room in warmth.", "ja": "素朴であたたかみのある手作りの素焼きタイル床。", "ko": "햇살을 머금은 듯 포근한 수제 테라코타 타일 바닥.", "de": "Handgefertigte warme Terrakotta-Bodenfliesen.", "fr": "Carreaux artisanaux en terre cuite chaleureuse.", "es": "Baldosas artesanales de arcilla cálida.", "zh": "如同午后阳光烘烤般温润的手工赤陶方砖地面。"}'::jsonb, 'stk_decor_floor_terracotta', 170, 115, false, true, false, 1, 313, '{"slot":"floor","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_window_stained', 'decor', '{"en": "Stained Glass Window", "ja": "星月ステンドグラス窓", "ko": "별달 스테인드글라스 창", "de": "Buntglas-Bogenfenster", "fr": "Vitrail étoilé", "es": "Vitral estelar", "zh": "星月彩绘玻璃窗"}'::jsonb, '{"en": "Arched timber window crowned with pastel stained-glass panes.", "ja": "上部にパステル色のステンドグラスが輝くアーチ木窓。", "ko": "파스텔 스테인드글라스 아치가 빛나는 원목 창문.", "de": "Holzbogenfenster mit pastellfarbenem Buntglas.", "fr": "Fenêtre cintrée ornée de vitraux pastel.", "es": "Ventana en arco con vitrales pastel luminosos.", "zh": "拱顶镶嵌着梦幻几何彩绘玻璃的观景木窗。"}'::jsonb, 'stk_decor_window_stained', 250, 170, false, true, false, 1, 314, '{"slot":"window","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_rug_starry', 'decor', '{"en": "Starry Woven Rug", "ja": "星夜の織りラグ", "ko": "별밤 직조 러그", "de": "Sternennacht-Teppich", "fr": "Tapis tissé étoilé", "es": "Alfombra noche estelar", "zh": "星月夜色编织毯"}'::jsonb, '{"en": "Twilight indigo oval rug embroidered with moons and stardust.", "ja": "三日月と星くずを織り込んだ宵色のオーバルラグ。", "ko": "초승달과 별빛을 수놓은 밤하늘빛 타원형 러그.", "de": "Abendblauer Teppich mit eingewebten Monden und Sternen.", "fr": "Tapis ovale indigo brodé de lunes et d''étoiles.", "es": "Alfombra ovalada índigo tejida con lunas y estrellas.", "zh": "织入弦月与点点星尘的暮夜靛蓝椭圆编织地毯。"}'::jsonb, 'stk_decor_rug_starry', 130, 90, false, true, false, 1, 315, '{"slot":"rug","theme_tag":"starlight"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_desk_walnut', 'decor', '{"en": "Vintage Walnut Desk", "ja": "胡桃のアンティーク机", "ko": "월넛 앤티크 책상", "de": "Walnuss-Schreibtisch", "fr": "Bureau en noyer ancien", "es": "Escritorio de nogal", "zh": "胡桃木古董书桌"}'::jsonb, '{"en": "Rich walnut writing table with brass pulls and leather journal.", "ja": "真鍮の取っ手と革手帳が似合う深みのあるウォールナット机。", "ko": "황동 손잡이와 가죽 노트가 놓인 클래식 월넛 책상.", "de": "Edler Walnusstisch mit Messinggriffen und Lederbuch.", "fr": "Table d''écriture en noyer avec poignées en laiton.", "es": "Mesa clásica de nogal con tiradores de latón.", "zh": "配有黄铜抽屉拉手与皮质手账本的沉稳胡桃木书桌。"}'::jsonb, 'stk_decor_desk_walnut', 230, 160, false, true, false, 1, 316, '{"slot":"desk","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_lamp_lantern', 'decor', '{"en": "Brass Oil Lantern", "ja": "真鍮オイルランプ", "ko": "황동 오일 램프", "de": "Messing-Öllaterne", "fr": "Lampe à huile laiton", "es": "Farol de latón", "zh": "黄铜极光煤油灯"}'::jsonb, '{"en": "Antique glass-chimney brass lamp glowing like hearth fire.", "ja": "暖炉の火のようにやさしく揺れる真鍮ガラスランプ。", "ko": "벽난로 불빛처럼 아늑하게 타오르는 황동 유리 램프.", "de": "Antike Messinglampe mit sanftem Bernsteinglanz.", "fr": "Lampe ancienne en laiton à douce lueur ambrée.", "es": "Lámpara antigua de latón con brillo ámbar.", "zh": "玻璃灯罩内跃动着琥珀暖光的复古黄铜煤油台灯。"}'::jsonb, 'stk_decor_lamp_lantern', 150, 100, false, true, false, 1, 317, '{"slot":"lamp","theme_tag":"starlight"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_plant_lavender', 'decor', '{"en": "Potted Lavender", "ja": "ラベンダーの素焼き鉢", "ko": "라벤더 토분 화분", "de": "Lavendel im Tontopf", "fr": "Lavande en pot d''argile", "es": "Lavanda en maceta", "zh": "陶罐薰衣草盆栽"}'::jsonb, '{"en": "Fragrant purple lavender blooms in a weathered clay pot.", "ja": "やさしい香りが漂うテラコッタ鉢のラベンダー。", "ko": "은은한 향기가 퍼지는 토분 속 보랏빛 라벤더.", "de": "Duftender Lavendel im rustikalen Terrakottatopf.", "fr": "Brins de lavande parfumée en pot de terre cuite.", "es": "Lavanda aromática en maceta rústica de barro.", "zh": "栽在粗陶花盆里静静散发安神清香的紫薰衣草。"}'::jsonb, 'stk_decor_plant_lavender', 100, 70, false, true, false, 1, 318, '{"slot":"plant","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_shelf_books', 'decor', '{"en": "Storybook Wood Shelf", "ja": "絵本の木製ウォール棚", "ko": "동화책 원목 벽선반", "de": "Bilderbuch-Wandregal", "fr": "Étagère à livres", "es": "Estante de cuentos", "zh": "绘本藏书木壁架"}'::jsonb, '{"en": "Lined with pastel storybooks and a tiny ceramic teacup.", "ja": "パステル色の背表紙の絵本と小カップが並ぶ壁掛け棚。", "ko": "파스텔 표지의 동화책과 작은 찻잔이 놓인 벽선반.", "de": "Wandregal voller Pastell-Bücher und kleiner Teetasse.", "fr": "Étagère murale garnie de carnets pastel et tasse.", "es": "Estante de madera con libros pastel y tacita.", "zh": "整齐码放着马卡龙色绘本与小瓷杯的木质壁挂书架。"}'::jsonb, 'stk_decor_shelf_books', 280, 190, false, true, false, 1, 319, '{"slot":"shelf","theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('decor_keepsake_gramophone', 'decor', '{"en": "Mini Brass Gramophone", "ja": "ミニ蓄音機", "ko": "미니 황동 축음기", "de": "Mini-Grammophon", "fr": "Mini gramophone laiton", "es": "Mini gramófono", "zh": "黄铜小留声机"}'::jsonb, '{"en": "Keepsake · Morning-glory horn phonograph humming vinyl warmth.", "ja": "記念品・朝顔型の真鍮ホーンがレトロな小さな蓄音機。", "ko": "기념품 · 나팔꽃 모양 황동 혼이 멋스러운 미니 축음기.", "de": "Andenken · Kleines Holz-Grammophon mit Messingtrichter.", "fr": "Souvenir · Petit phonographe à pavillon en laiton.", "es": "Recuerdo · Pequeño gramófono con bocina de latón.", "zh": "纪念摆件 · 喇叭花黄铜号角流淌着黑胶暖音的小留声机。"}'::jsonb, 'stk_decor_keepsake_gramophone', 210, 145, false, true, false, 1, 319, '{"slot":"keepsake","theme_tag":"starlight"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_sage_conservatory', 'bundle', '{"en": "Botanical Study Set", "ja": "草花書斎フルセット", "ko": "보태니컬 서재 세트", "de": "Botanik-Studierzimmer", "fr": "Pack Atelier Botanique", "es": "Set Estudio Botánico", "zh": "花草阳光房套装"}'::jsonb, '{"en": "Complete set: Sage Wall, Terracotta Floor, Stained Glass, Walnut Desk, Lavender & Book Shelf.", "ja": "草花壁紙・素焼き床・ステンド窓・胡桃机・ラベンダー・絵本棚の6点セット。", "ko": "보태니컬 벽지·테라코타 바닥·스테인드 창·월넛 책상·라벤더·책선반 풀세트.", "de": "6-teiliges Set: Tapete, Terrakotta, Buntglas, Tisch, Lavendel & Regal.", "fr": "Ensemble 6 pièces : mur botanique, terre cuite, vitrail, bureau, lavande, étagère.", "es": "Set completo de 6 piezas botánicas para la cabaña.", "zh": "整套含鼠尾草壁纸、暖陶地板、彩绘玻璃窗、胡桃木桌、薰衣草与绘本架。"}'::jsonb, 'stk_bundle_sage_conservatory', 860, 620, false, true, false, 1, 325, '{"item_ids":["decor_wallpaper_sage","decor_floor_terracotta","decor_window_stained","decor_desk_walnut","decor_plant_lavender","decor_shelf_books"],"theme_tag":"botanical"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_starlight_nook', 'bundle', '{"en": "Starlight Nook Set", "ja": "星夜レコード隅セット", "ko": "별밤 음악 코너 세트", "de": "Sternennacht-Ecke", "fr": "Pack Coin Étoilé", "es": "Set Rincón Estelar", "zh": "星夜留声角落套装"}'::jsonb, '{"en": "Cozy trio: Starry Woven Rug, Brass Oil Lantern & Mini Brass Gramophone.", "ja": "星夜ラグ・真鍮オイルランプ・ミニ蓄音機のくつろぎ3点セット。", "ko": "별밤 직조 러그·황동 오일 램프·미니 축음기 감성 3종 세트.", "de": "Gemütliches Trio: Sternenteppich, Öllaterne & Mini-Grammophon.", "fr": "Trio cosy : tapis étoilé, lampe à huile et mini gramophone.", "es": "Trío acogedor: alfombra estelar, farol de latón y gramófono.", "zh": "整套含星月夜色编织毯、黄铜极光煤油灯与黄铜小留声机。"}'::jsonb, 'stk_bundle_starlight_nook', 420, 295, false, true, false, 1, 328, '{"item_ids":["decor_rug_starry","decor_lamp_lantern","decor_keepsake_gramophone"],"theme_tag":"starlight"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('item_adventure_compass', 'consumable', '{"en": "Tailwind Pocket Compass", "ja": "追い風の懐中コンパス", "ko": "순풍의 회중 나침반", "de": "Rückenwind-Kompass", "fr": "Boussole vent arrière", "es": "Brújula viento a favor", "zh": "极地顺风怀表"}'::jsonb, '{"en": "Use while your penguin is exploring Antarctica to bring them home immediately with their postcard!", "ja": "南極探検中に使うと、すぐに絵葉書を持って小屋へ帰ってきます。", "ko": "남극 탐험 중 사용하면 엽서를 들고 즉시 오두막으로 돌아옵니다.", "de": "Bringt deinen Pinguin sofort mit Postkarte vom Abenteuer zurück.", "fr": "Fait revenir immédiatement ton pingouin d''aventure avec sa carte.", "es": "Trae de vuelta al instante a tu pingüino de su aventura polar.", "zh": "企鹅外出探险时使用，可借顺风立即带回明信片与奖励归家。"}'::jsonb, 'stk_item_adventure_compass', 45, 30, false, true, true, 5, 12, '{}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('item_energy_bento', 'consumable', '{"en": "Energizing Bento Box", "ja": "元気満タン二段弁当", "ko": "활력 만땅 2단 도시락", "de": "Energie-Bentobox", "fr": "Bento d''énergie", "es": "Bento revitalizante", "zh": "企鹅元气便当盒"}'::jsonb, '{"en": "Two-tier wooden feast! Instantly restores fullness to 100 (Energized buff) and grants +35 Bond XP.", "ja": "豪華な二段木箱弁当！すぐにおなか100（元気ボーナス）＆なかよし+35。", "ko": "푸짐한 2단 목제 도시락! 즉시 포만감 100(활력 버프) 회복 및 애정 +35.", "de": "Füllt Sättigung sofort auf 100 (Energie-Bonus) und gibt +35 XP.", "fr": "Restaure la satiété à 100 (bonus actif) et offre +35 XP d''affection.", "es": "Llena la saciedad a 100 al instante y otorga +35 XP de cariño.", "zh": "丰盛双层木盒便当！使用后饱腹直满 100（开启元气加成）并 +35 亲密经验。"}'::jsonb, 'stk_item_energy_bento', 55, 38, false, true, true, 5, 14, '{}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('item_gacha_voucher', 'consumable', '{"en": "Golden Gacha Token", "ja": "黄金ガチャコイン", "ko": "황금 가챠 코인", "de": "Goldene Gacha-Münze", "fr": "Jeton Gacha doré", "es": "Ficha Gacha dorada", "zh": "黄金扭蛋纪念币"}'::jsonb, '{"en": "Discounted brass capsule token good for 1 free spin at the Mystery Capsule machine.", "ja": "ひみつのカプセルマシンをお得に1回まわせる記念コイン。", "ko": "신비한 캡슐 머신을 할인된 가격으로 1회 무료로 돌리는 기념 코인.", "de": "Vergünstigte Münze für 1 Gratis-Dreh am Gacha-Automaten.", "fr": "Jeton doré offrant 1 tirage gratuit sur la machine Gacha.", "es": "Ficha dorada válida por 1 tirada gratis en la máquina Gacha.", "zh": "比直抽更划算的黄铜企鹅纪念币，可在扭蛋机免费抽取 1 次盲盒。"}'::jsonb, 'stk_item_gacha_voucher', 48, 36, false, true, true, 5, 16, '{}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('item_affection_musicbox', 'consumable', '{"en": "Starlight Music Box", "ja": "星あかりのオルゴール", "ko": "별빛 태엽 오르골", "de": "Sternen-Spieluhr", "fr": "Boîte à musique étoilée", "es": "Caja musical estelar", "zh": "星光八音盒"}'::jsonb, '{"en": "Wind up a gentle lullaby chime for your penguin to instantly earn +45 Bond XP.", "ja": "やさしい子守唄を奏でて、ペンギンとのなかよしXPをすぐに+45。", "ko": "다정한 자장가 멜로디를 들려주고 즉시 친밀도 XP를 +45 높입니다.", "de": "Spielt eine sanfte Melodie und schenkt sofort +45 Vertrauens-XP.", "fr": "Joue une douce mélodie pour gagner instantanément +45 XP.", "es": "Toca una dulce melodía para ganar +45 XP de cariño al instante.", "zh": "拧动发条为小企鹅奏响温柔星夜曲，立即增加 +45 亲密经验。"}'::jsonb, 'stk_item_affection_musicbox', 65, 45, false, true, true, 3, 18, '{}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_artist_pip', 'bundle', '{"en": "Little Artist Outfit Set", "ja": "ちいさな画家コーデ箱", "ko": "꼬마 화가 코디 세트", "de": "Kleiner-Künstler-Set", "fr": "Coffret Petit Artiste", "es": "Set Pequeño Artista", "zh": "小画家装扮礼盒"}'::jsonb, '{"en": "3-piece wardrobe bundle: Caramel Artist Beret, Toggle Knit Cardigan & Tiny Sketch Pencil.", "ja": "画家ベレー帽・木ボタンカーディガン・ミニ色鉛筆のきせかえ3点箱。", "ko": "화가 베레모·떡볶이 단추 가디건·미니 색연필 의상 3종 선물상자.", "de": "3-teiliges Outfit: Baskenmütze, Knebel-Strickjacke & Zeichenstift.", "fr": "3 tenues : béret caramel, cardigan torsadé et petit crayon.", "es": "Conjunto de 3 prendas: boina, cárdigan tejido y lápiz.", "zh": "一次集齐焦糖画家贝雷帽、牛角扣粗针开衫与迷你小铅笔 3 件套。"}'::jsonb, 'stk_bundle_artist_pip', 360, 250, false, true, false, 1, 330, '{"item_ids":["outfit_head_beret","outfit_body_cardigan","outfit_hand_pencil"],"theme_tag":"artist"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_explorer_pip', 'bundle', '{"en": "Polar Photographer Set", "ja": "極地カメラマン袋", "ko": "극지 사진가 세트", "de": "Polar-Fotografen-Set", "fr": "Pack Photographe Polaire", "es": "Set Fotógrafo Polar", "zh": "极地摄影师礼盒"}'::jsonb, '{"en": "3-piece wardrobe bundle: Fluffy Cream Earmuffs, Mini Vintage Camera & Corduroy Overalls.", "ja": "もこもこ耳あて・ミニフィルムカメラ・コーデュロイつなぎの3点セット。", "ko": "폭신 귀마개·미니 필름 카메라·코듀로이 멜빵바지 의상 3종 세트.", "de": "3-teiliges Outfit: Ohrenschützer, Retro-Kamera & Cord-Latzhose.", "fr": "3 tenues : cache-oreilles, mini appareil photo et salopette.", "es": "Conjunto de 3 prendas: orejeras, cámara retro y peto.", "zh": "一次集齐奶油羊羔绒耳罩、复古胶片小相机与橡果灯芯绒背带裤。"}'::jsonb, 'stk_bundle_explorer_pip', 390, 275, false, true, false, 1, 332, '{"item_ids":["outfit_head_earmuffs","outfit_neck_camera","outfit_body_overalls"],"theme_tag":"explorer"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_afternoon_tea', 'bundle', '{"en": "Cozy Tea Picnic Basket", "ja": "午後のお茶ピクニック籠", "ko": "오후의 티타임 바구니", "de": "Teepicknick-Korb", "fr": "Panier Goûter Cosy", "es": "Cesta de Merienda", "zh": "冬日下午茶礼篮"}'::jsonb, '{"en": "Treats basket: Matcha Latte, Snowy Strawberry Cake, Honey Pancakes & Caramel Pudding!", "ja": "抹茶ラテ・粉雪いちごケーキ・パンケーキ・プリンの贅沢おやつ4点籠。", "ko": "말차 라떼·딸기 케이크·허니 팬케이크·카라멜 푸딩 간식 4종 바구니!", "de": " Leckerli-Korb mit Matcha, Erdbeerkuchen, Pfannkuchen & Pudding!", "fr": "Panier gourmand : matcha, fraisier, pancakes au miel et flan !", "es": "Cesta con matcha latte, pastel de fresa, tortitas y flan.", "zh": "装满宇治抹茶拿铁、雪顶草莓蛋糕、蜂蜜松饼与昭和布丁 4 款点心！"}'::jsonb, 'stk_bundle_afternoon_tea', 85, 58, false, true, true, 10, 335, '{"item_ids":["food_matcha_latte","food_strawberry_cake","food_honey_pancake","food_caramel_pudding"],"theme_tag":"tea"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;

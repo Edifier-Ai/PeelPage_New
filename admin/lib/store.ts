@@ -1,14 +1,15 @@
 import fs from "fs";
 import path from "path";
-import type {
-  AchievementDef,
-  AchievementMetric,
-  EconomyRules,
-  Pack,
-  QuestDef,
-  RewardRules,
-  ShopItem,
-  Store,
+import {
+  AdminError,
+  type AchievementDef,
+  type AchievementMetric,
+  type EconomyRules,
+  type Pack,
+  type QuestDef,
+  type RewardRules,
+  type ShopItem,
+  type Store,
 } from "./types";
 
 const file = path.join(process.cwd(), "data", "store.json");
@@ -40,6 +41,10 @@ export const defaultRewardRules: RewardRules = {
   gacha_refund: { amount: 15, daily_cap: 120 },
   mood_jar: { amount: 50, daily_cap: 50 },
   return_gift: { amount: 30, daily_cap: 30 },
+  penguin_energized_bonus: { amount: 5, daily_cap: 15 },
+  ad_fish_topup: { amount: 20, daily_cap: 60 },
+  penguin_level_gift: { amount: 15, daily_cap: 300 },
+  penguin_level_gift_double: { amount: 30, daily_cap: 300 },
 };
 
 export function inferAchievementMetric(id: string, explicit?: string): AchievementMetric {
@@ -502,7 +507,7 @@ export function loadStore(): Store {
     return base;
   }
   const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
-  const rawAchievements = parsed.achievements && parsed.achievements.length > 0 ? parsed.achievements : base.achievements;
+  const rawAchievements = Array.isArray(parsed.achievements) ? parsed.achievements : base.achievements;
   return {
     packs: (parsed.packs ?? base.packs).map((p) => ({
       ...p,
@@ -511,11 +516,12 @@ export function loadStore(): Store {
     })),
     shopItems: parsed.shopItems ?? base.shopItems,
     users: parsed.users ?? [],
+    userItems: parsed.userItems ?? {},
     ledger: parsed.ledger ?? [],
     audit: parsed.audit ?? [],
     rules: parsed.rules ?? base.rules,
-    rewardRules: parsed.rewardRules ?? base.rewardRules,
-    quests: parsed.quests && parsed.quests.length > 0 ? parsed.quests : base.quests,
+    rewardRules: { ...base.rewardRules, ...(parsed.rewardRules ?? {}) },
+    quests: Array.isArray(parsed.quests) ? parsed.quests : base.quests,
     achievements: rawAchievements.map((a) => ({
       ...a,
       metric: inferAchievementMetric(a.id, a.metric),
@@ -532,8 +538,18 @@ export function saveStore(store: Store) {
   fs.writeFileSync(file, JSON.stringify(store, null, 2));
 }
 
-export function usingRemote() {
-  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+export function hasRemoteConfig(): boolean {
+  return Boolean(
+    process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  );
+}
+
+export function usingRemote(): boolean {
+  const remote = hasRemoteConfig();
+  if (!remote && process.env.NODE_ENV === "production") {
+    throw new AdminError("生产环境缺少 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY，已阻断本地文件读写");
+  }
+  return remote;
 }
 
 export function adminEmail() {

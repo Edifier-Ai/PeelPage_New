@@ -17,9 +17,9 @@ home.action.shareCard	Share Card	シェアカード	공유 카드	Teilen-Karte	C
 home.action.exportPage	Export Page	ページ書き出し	페이지 내보내기	Seite exportieren	Exporter la page	Exportar página	导出单页
 calendar.futureDayNotice	Come back when this day arrives	その日が来たら書きましょう	그날이 오면 기록해 보세요	Komm an diesem Tag wieder	Reviens quand ce jour arrive	Vuelve cuando llegue el día	等这一天到来再记录吧
 calendar.jar.share	Share Mood Jar	気分瓶をシェア	기분 병 공유	Stimmungsglas teilen	Partager le bocal	Compartir frasco	分享心情罐
-calendar.jar.rewardProgress	%d/%d days · +50 Fish	今月 %d/%d 日で +50 小魚	%d/%d일 기록 · +50 물고기	%d/%d Tage · +50 Fisch	%d/%d jours · +50 poissons	%d/%d días · +50 peces	记录满%d/%d天领50鱼
-report.pixels.tapMonthHint	Tap a month for daily moods	月をタップして日別表示	월을 탭해 일별 기분 보기	Monat für Tagesansicht tippen	Touche un mois pour le détail	Toca un mes para ver días	轻点月份查看每日心情
-report.pixels.monthSheetHint	Tap a colored day to read	色つきの日付で記録を表示	색칠된 날짜를 눌러 읽기	Farbigen Tag zum Lesen tippen	Touche un jour coloré	Toca un día con color	轻点彩色日期查看手账
+calendar.jar.rewardProgress	%d/%d days · +50 fish	今月 %d/%d 日で +50 小魚	%d/%d일 기록 · +50 물고기	%d/%d Tage · +50 Fische	%d/%d jours · +50 poissons	%d/%d días · +50 peces	满%d/%d天领50小鱼干
+report.pixels.tapMonthHint	Tap a month for moods	月をタップして日別表示	월을 눌러 일별 기분 보기	Monat für Details tippen	Touche un mois	Toca un mes para ver	轻点月份看每日心情
+report.pixels.monthSheetHint	Tap a colored day	色つきの日付で記録表示	색칠된 날짜 눌러 읽기	Farbigen Tag antippen	Touche un jour coloré	Toca un día con color	轻点彩色日期看手账
 home.todayBadge	%d today	今日 %d頁	오늘 %d편	Heute %d	%d auj.	%d hoy	今日 %d 篇
 home.promptWrite	Write	書く	쓰기	Schreiben	Écrire	Escribir	写一页
 home.promptWriteAnother	New page	もう1頁	한 편 더	Neue Seite	Autre page	Otra pág.	再记一页

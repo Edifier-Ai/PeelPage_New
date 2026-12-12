@@ -1,0 +1,350 @@
+package com.peelpage.penguinjournal.core.designsystem.feedback
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.SoundPool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.random.Random
+
+enum class EditorSFX(val assetFile: String?, val defaultVolume: Float) {
+    PAGE_PEEL("sfx_page_peel.wav", 0.62f),
+    STICKER_PEEL(null, 0.54f),
+    STICKER_DROP("sfx_sticker_drop.wav", 0.68f),
+    GACHA_TICK("sfx_gacha_tick.wav", 0.58f),
+    STAMP("sfx_stamp.wav", 0.78f),
+    FISH_MUNCH("sfx_fish_munch.wav", 0.72f),
+    SNACK_CRUNCH(null, 0.68f),
+    PENGUIN_CHIRP(null, 0.56f),
+    CHIME("sfx_chime.wav", 0.70f),
+    FISH_CHIME("sfx_chime.wav", 0.70f)
+}
+
+enum class AmbientTrack(val id: String, val titleKey: String) {
+    FIREPLACE("fireplace", "editor.sound.fireplace"),
+    SNOWFALL("snowfall", "editor.sound.snowfall"),
+    PENCIL("pencil", "editor.sound.pencil"),
+    GLACIER_WIND("glacierWind", "editor.sound.glacier"),
+    CAFE("cafe", "editor.sound.cafe")
+}
+
+object SoundPlayer {
+    private const val PREFS_NAME = "peel.audio.prefs"
+    private const val KEY_SFX_ENABLED = "peel.sfx.enabled"
+    private const val SAMPLE_RATE = 22050
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var initialized = false
+    private var soundPool: SoundPool? = null
+    private val soundIds = HashMap<EditorSFX, Int>()
+
+    private val _sfxEnabled = MutableStateFlow(true)
+    val sfxEnabled: StateFlow<Boolean> = _sfxEnabled.asStateFlow()
+
+    private val _activeAmbient = MutableStateFlow<AmbientTrack?>(null)
+    val activeAmbient: StateFlow<AmbientTrack?> = _activeAmbient.asStateFlow()
+
+    @Volatile
+    var isQuietMode: Boolean = false
+        set(value) {
+            field = value
+            if (value) stopAmbient()
+        }
+
+    private var ambientAudioTrack: AudioTrack? = null
+    private var pausedAmbientForDictation: AmbientTrack? = null
+
+    fun initialize(context: Context) {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            _sfxEnabled.value = prefs.getBoolean(KEY_SFX_ENABLED, true)
+
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(8)
+                .setAudioAttributes(attrs)
+                .build()
+            soundPool = pool
+            initialized = true
+
+            scope.launch {
+                preloadSounds(appCtx, pool)
+            }
+        }
+    }
+
+    fun setSfxEnabled(context: Context, enabled: Boolean) {
+        _sfxEnabled.value = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SFX_ENABLED, enabled)
+            .apply()
+    }
+
+    fun play(sfx: EditorSFX) {
+        if (isQuietMode || !_sfxEnabled.value) return
+        val pool = soundPool ?: return
+        val id = soundIds[sfx] ?: return
+        val vol = sfx.defaultVolume
+        pool.play(id, vol, vol, 1, 0, 1.0f)
+    }
+
+    fun toggleAmbient(track: AmbientTrack) {
+        if (isQuietMode) return
+        if (_activeAmbient.value == track) {
+            stopAmbient()
+        } else {
+            startAmbient(track)
+        }
+    }
+
+    fun stopAmbient() {
+        _activeAmbient.value = null
+        runCatching {
+            ambientAudioTrack?.stop()
+            ambientAudioTrack?.release()
+        }
+        ambientAudioTrack = null
+    }
+
+    fun pauseForDictation() {
+        val current = _activeAmbient.value ?: return
+        pausedAmbientForDictation = current
+        stopAmbient()
+    }
+
+    fun resumeAfterDictation() {
+        val track = pausedAmbientForDictation ?: return
+        pausedAmbientForDictation = null
+        if (!isQuietMode) {
+            startAmbient(track)
+        }
+    }
+
+    private fun startAmbient(track: AmbientTrack) {
+        stopAmbient()
+        _activeAmbient.value = track
+        scope.launch {
+            val pcm = synthesizeAmbientLoop(track)
+            if (_activeAmbient.value != track || isQuietMode) return@launch
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(SAMPLE_RATE)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                .build()
+            val byteBuffer = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in pcm) byteBuffer.putShort(s)
+            val bytes = byteBuffer.array()
+            val totalFrames = pcm.size / 2
+            val audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(bytes.size)
+                .build()
+            audioTrack.write(bytes, 0, bytes.size)
+            audioTrack.setLoopPoints(0, totalFrames, -1)
+            audioTrack.setVolume(0.34f)
+            if (_activeAmbient.value == track && !isQuietMode) {
+                ambientAudioTrack = audioTrack
+                audioTrack.play()
+            } else {
+                audioTrack.release()
+            }
+        }
+    }
+
+    private fun preloadSounds(context: Context, pool: SoundPool) {
+        val procDir = File(context.cacheDir, "procedural_sfx").apply { mkdirs() }
+        for (sfx in EditorSFX.entries) {
+            val assetName = sfx.assetFile
+            if (assetName != null) {
+                runCatching {
+                    context.assets.openFd("sounds/$assetName").use { afd ->
+                        soundIds[sfx] = pool.load(afd, 1)
+                    }
+                }
+            } else {
+                val outFile = File(procDir, "${sfx.name.lowercase()}.wav")
+                if (!outFile.exists()) {
+                    val samples = synthesizeProceduralSfx(sfx)
+                    outFile.writeBytes(encodeMonoWav(samples, SAMPLE_RATE))
+                }
+                runCatching {
+                    soundIds[sfx] = pool.load(outFile.absolutePath, 1)
+                }
+            }
+        }
+    }
+
+    private fun synthesizeProceduralSfx(sfx: EditorSFX): ShortArray {
+        val rng = Random(0x5045454C)
+        return when (sfx) {
+            EditorSFX.STICKER_PEEL -> {
+                val count = (0.135 * SAMPLE_RATE).toInt()
+                ShortArray(count) { i ->
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val p = i.toDouble() / count
+                    val env = sin(p * PI)
+                    val freq = 340.0 + 240.0 * p
+                    val tone = sin(2.0 * PI * freq * t) * 0.22
+                    val noise = (rng.nextDouble(-1.0, 1.0)) * 0.28
+                    ((tone + noise) * env * Short.MAX_VALUE * 0.6).toInt()
+                        .coerceIn(-32767, 32767).toShort()
+                }
+            }
+            EditorSFX.SNACK_CRUNCH -> {
+                val count = (0.270 * SAMPLE_RATE).toInt()
+                val bursts = listOf(0.004, 0.094, 0.182)
+                ShortArray(count) { i ->
+                    val t = i.toDouble() / SAMPLE_RATE
+                    var amp = 0.0
+                    for (b in bursts) {
+                        val dt = t - b
+                        if (dt in 0.0..0.068) {
+                            amp += exp(-dt * 42.0) * rng.nextDouble(-1.0, 1.0)
+                        }
+                    }
+                    (amp * 0.65 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            EditorSFX.PENGUIN_CHIRP -> {
+                val count = (0.210 * SAMPLE_RATE).toInt()
+                var phase = 0.0
+                ShortArray(count) { i ->
+                    val p = i.toDouble() / count
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val baseFreq = if (p < 0.55) {
+                        510.0 + (735.0 - 510.0) * (p / 0.55)
+                    } else {
+                        735.0 + (645.0 - 735.0) * ((p - 0.55) / 0.45)
+                    }
+                    val vibrato = sin(2.0 * PI * 27.0 * t) * 16.0
+                    phase += 2.0 * PI * (baseFreq + vibrato) / SAMPLE_RATE
+                    val env = sin(p * PI)
+                    (sin(phase) * env * 0.48 * Short.MAX_VALUE).toInt()
+                        .coerceIn(-32767, 32767).toShort()
+                }
+            }
+            else -> ShortArray(256)
+        }
+    }
+
+    private fun synthesizeAmbientLoop(track: AmbientTrack): ShortArray {
+        val mainFrames = SAMPLE_RATE * 6
+        val crossFrames = (SAMPLE_RATE * 0.8).toInt()
+        val rawFrames = mainFrames + crossFrames
+        val left = DoubleArray(rawFrames)
+        val right = DoubleArray(rawFrames)
+        val rng = Random(track.ordinal * 997 + 42)
+        var lpL = 0.0
+        var lpR = 0.0
+
+        for (i in 0 until rawFrames) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val nL = rng.nextDouble(-1.0, 1.0)
+            val nR = rng.nextDouble(-1.0, 1.0)
+            when (track) {
+                AmbientTrack.FIREPLACE -> {
+                    lpL = lpL * 0.94 + nL * 0.06
+                    lpR = lpR * 0.94 + nR * 0.06
+                    val crackle = if (rng.nextDouble() < 0.0018) rng.nextDouble(0.2, 0.5) else 0.0
+                    left[i] = lpL * 0.65 + crackle
+                    right[i] = lpR * 0.65 + crackle * 0.8
+                }
+                AmbientTrack.SNOWFALL -> {
+                    lpL = lpL * 0.90 + nL * 0.10
+                    lpR = lpR * 0.90 + nR * 0.10
+                    val chime = sin(2.0 * PI * 1760.0 * t) * exp(-((t % 2.0) * 6.0)) * 0.03
+                    left[i] = lpL * 0.45 + chime
+                    right[i] = lpR * 0.45 + chime
+                }
+                AmbientTrack.PENCIL -> {
+                    val strokeEnv = (sin(2.0 * PI * t / 0.85) + 0.4).coerceIn(0.0, 1.0)
+                    lpL = lpL * 0.65 + nL * 0.35
+                    left[i] = (nL - lpL) * strokeEnv * 0.22
+                    right[i] = (nR - lpL) * strokeEnv * 0.20
+                }
+                AmbientTrack.GLACIER_WIND -> {
+                    val swell = 0.5 + 0.5 * sin(2.0 * PI * t / 6.0)
+                    lpL = lpL * 0.96 + nL * 0.04
+                    lpR = lpR * 0.96 + nR * 0.04
+                    left[i] = lpL * (0.4 + 0.5 * swell)
+                    right[i] = lpR * (0.4 + 0.5 * (1.0 - swell * 0.5))
+                }
+                AmbientTrack.CAFE -> {
+                    lpL = lpL * 0.92 + nL * 0.08
+                    lpR = lpR * 0.92 + nR * 0.08
+                    val cup = sin(2.0 * PI * 1046.5 * t) * exp(-((t % 3.0) * 9.0)) * 0.04
+                    left[i] = lpL * 0.50 + cup
+                    right[i] = lpR * 0.50 + cup
+                }
+            }
+        }
+
+        val stereo = ShortArray(mainFrames * 2)
+        for (i in 0 until mainFrames) {
+            var l = left[i]
+            var r = right[i]
+            if (i < crossFrames) {
+                val w = 0.5 - 0.5 * cos(PI * i.toDouble() / crossFrames)
+                l = l * w + left[mainFrames + i] * (1.0 - w)
+                r = r * w + right[mainFrames + i] * (1.0 - w)
+            }
+            stereo[i * 2] = (l * 0.55 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            stereo[i * 2 + 1] = (r * 0.55 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return stereo
+    }
+
+    private fun encodeMonoWav(samples: ShortArray, sampleRate: Int): ByteArray {
+        val dataSize = samples.size * 2
+        val bos = ByteArrayOutputStream(44 + dataSize)
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + dataSize)
+            put("WAVE".toByteArray())
+            put("fmt ".toByteArray())
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray())
+            putInt(dataSize)
+        }
+        bos.write(header.array())
+        val body = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) body.putShort(s)
+        bos.write(body.array())
+        return bos.toByteArray()
+    }
+}

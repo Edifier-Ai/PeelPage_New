@@ -33,6 +33,8 @@ struct StickerPack: Codable, Identifiable, Equatable {
     var sortOrder: Int
     var items: [StickerItem]
     var coverImageURL: String? = nil
+    var authorName: String? = nil
+    var authorURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, slug, category, status, items
@@ -44,14 +46,28 @@ struct StickerPack: Codable, Identifiable, Equatable {
         case isProExclusive = "is_pro_exclusive"
         case sortOrder = "sort_order"
         case coverImageURL = "cover_image_url"
+        case authorName = "author_name"
+        case authorURL = "author_url"
     }
 
     func title(language: String) -> String {
-        titleI18n[language] ?? titleI18n["en"] ?? slug
+        Self.localizedValue(in: titleI18n, language: language) ?? slug
     }
 
     func detail(language: String) -> String {
-        descriptionI18n[language] ?? descriptionI18n["en"] ?? ""
+        Self.localizedValue(in: descriptionI18n, language: language) ?? ""
+    }
+
+    private static func localizedValue(in map: [String: String], language: String) -> String? {
+        let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        let prefix = String(lower.prefix(2))
+        for candidate in [trimmed, lower, prefix, "en", "zh"] where !candidate.isEmpty {
+            if let value = map[candidate]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 
     var price: PackPrice {
@@ -151,6 +167,55 @@ enum CatalogLoader {
         try? data.write(to: cacheURL, options: .atomic)
     }
 
+    static func mergePacks(bundled: [StickerPack], remote: [StickerPack]?) -> [StickerPack] {
+        guard let remote, !remote.isEmpty else { return bundled }
+        let bundledByID = Dictionary(uniqueKeysWithValues: bundled.map { ($0.id.lowercased(), $0) })
+        let bundledBySlug = Dictionary(uniqueKeysWithValues: bundled.map { ($0.slug, $0) })
+
+        var merged = remote.map { remotePack -> StickerPack in
+            guard let localPack = bundledByID[remotePack.id.lowercased()] ?? bundledBySlug[remotePack.slug] else {
+                return remotePack
+            }
+            var pack = remotePack
+            var mergedTitles = localPack.titleI18n
+            for (k, v) in remotePack.titleI18n where !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mergedTitles[k] = v
+            }
+            var mergedDescriptions = localPack.descriptionI18n
+            for (k, v) in remotePack.descriptionI18n where !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                mergedDescriptions[k] = v
+            }
+            pack.titleI18n = mergedTitles
+            pack.descriptionI18n = mergedDescriptions
+
+            var itemsByKey: [String: StickerItem] = [:]
+            for item in remotePack.items {
+                itemsByKey[item.itemKey] = item
+            }
+            if remotePack.items.count < localPack.items.count || localPack.items.contains(where: { itemsByKey[$0.itemKey] == nil }) {
+                for localItem in localPack.items where itemsByKey[localItem.itemKey] == nil {
+                    itemsByKey[localItem.itemKey] = localItem
+                }
+            }
+            pack.items = itemsByKey.values.sorted {
+                if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                return $0.itemKey < $1.itemKey
+            }
+            return pack
+        }
+
+        let existingIDs = Set(merged.map { $0.id.lowercased() })
+        let existingSlugs = Set(merged.map(\.slug))
+        for localPack in bundled where !existingIDs.contains(localPack.id.lowercased()) && !existingSlugs.contains(localPack.slug) {
+            merged.append(localPack)
+        }
+
+        return merged.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.id < $1.id
+        }
+    }
+
     static func decodeRemote(_ data: Data) -> [StickerPack]? {
         struct RemotePack: Decodable {
             var id: UUID
@@ -166,6 +231,8 @@ enum CatalogLoader {
             var sortOrder: Int
             var stickerItems: [StickerItem]?
             var coverImageURL: String?
+            var authorName: String?
+            var authorURL: String?
 
             enum CodingKeys: String, CodingKey {
                 case id, slug, category, status
@@ -178,6 +245,8 @@ enum CatalogLoader {
                 case sortOrder = "sort_order"
                 case stickerItems = "sticker_items"
                 case coverImageURL = "cover_image_url"
+                case authorName = "author_name"
+                case authorURL = "author_url"
             }
         }
         let decoder = JSONDecoder()
@@ -196,7 +265,9 @@ enum CatalogLoader {
                 status: row.status,
                 sortOrder: row.sortOrder,
                 items: (row.stickerItems ?? []).sorted { $0.sortOrder < $1.sortOrder },
-                coverImageURL: row.coverImageURL
+                coverImageURL: row.coverImageURL,
+                authorName: row.authorName,
+                authorURL: row.authorURL
             )
         }.sorted { $0.sortOrder < $1.sortOrder }
     }
@@ -229,17 +300,54 @@ enum JournalTypeface: String, CaseIterable, Identifiable {
 
 enum PaperTheme: String, CaseIterable, Identifiable {
     case cream = "paper_cream_default"
+    case oatRuled = "paper_oat_ruled"
+    case blushFloral = "paper_blush_floral"
+    case glacierLined = "paper_glacier_lined"
     case grid = "paper_sage_grid"
     case dots = "paper_polar_dots"
     case kraft = "paper_kraft"
+    case botanicalHerb = "paper_botanical_herb"
+    case lavenderDream = "paper_lavender_dream"
+    case starryParchment = "paper_starry_parchment"
+    case honeyGingham = "paper_honey_gingham"
+    case airmailVintage = "paper_airmail_vintage"
+    case musicManuscript = "paper_music_manuscript"
+    case matchaWashi = "paper_matcha_washi"
 
     var id: String { rawValue }
     var nameKey: String {
         switch self {
         case .cream: return "paper.cream"
+        case .oatRuled: return "paper.oat_ruled"
+        case .blushFloral: return "paper.blush_floral"
+        case .glacierLined: return "paper.glacier_lined"
         case .grid: return "paper.grid"
         case .dots: return "paper.dots"
         case .kraft: return "paper.kraft"
+        case .botanicalHerb: return "paper.botanical_herb"
+        case .lavenderDream: return "paper.lavender_dream"
+        case .starryParchment: return "paper.starry_parchment"
+        case .honeyGingham: return "paper.honey_gingham"
+        case .airmailVintage: return "paper.airmail_vintage"
+        case .musicManuscript: return "paper.music_manuscript"
+        case .matchaWashi: return "paper.matcha_washi"
+        }
+    }
+
+    var artAssetName: String? {
+        switch self {
+        case .cream, .grid, .dots, .kraft:
+            return nil
+        case .oatRuled: return "paper_art_oat_ruled"
+        case .blushFloral: return "paper_art_blush_floral"
+        case .glacierLined: return "paper_art_glacier_lined"
+        case .botanicalHerb: return "paper_art_botanical_herb"
+        case .lavenderDream: return "paper_art_lavender_dream"
+        case .starryParchment: return "paper_art_starry_parchment"
+        case .honeyGingham: return "paper_art_honey_gingham"
+        case .airmailVintage: return "paper_art_airmail_vintage"
+        case .musicManuscript: return "paper_art_music_manuscript"
+        case .matchaWashi: return "paper_art_matcha_washi"
         }
     }
 }

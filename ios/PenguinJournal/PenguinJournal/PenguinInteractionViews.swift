@@ -803,6 +803,8 @@ struct PenguinRenameSheet: View {
                     Text(app.text("penguin.rename.prompt"))
                         .font(PeelTypography.body)
                         .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
 
                 TextField(app.text("penguin.onboarding.namePlaceholder"), text: $draft)
@@ -867,10 +869,12 @@ struct PenguinFeedSheet: View {
     @State private var feedParticles: [FeedCelebrationParticle] = []
     @State private var floatingGainToast: FeedFloatingGainToast?
     @State private var showLedger = false
+    @State private var showMembership = false
+    @State private var levelUpGiftContext: LevelUpGiftContext?
 
     private var foods: [ShopItem] {
         app.commerce.items
-            .filter { $0.kind == .food && $0.isAvailable }
+            .filter { $0.kind == .food && ($0.isAvailable || app.commerce.quantity(of: $0.id) > 0) }
             .sorted { $0.sortOrder < $1.sortOrder }
     }
 
@@ -916,6 +920,19 @@ struct PenguinFeedSheet: View {
             }
             .sheet(isPresented: $showLedger) {
                 FishLedgerView()
+            }
+            .sheet(isPresented: $showMembership) {
+                PaywallView()
+            }
+            .sheet(item: $levelUpGiftContext, onDismiss: {
+                if let nextLv = app.penguin.nextPendingGiftLevel {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        levelUpGiftContext = LevelUpGiftContext(level: nextLv)
+                    }
+                }
+            }) { ctx in
+                PenguinLevelUpGiftSheet(context: ctx)
             }
             .onAppear {
                 activeAnimState = PenguinAnimState.from(mood: app.penguin.currentMood)
@@ -1034,17 +1051,11 @@ struct PenguinFeedSheet: View {
                 Text(item.title(language: app.languageCode))
                     .font(PeelTypography.cardTitle)
                     .foregroundStyle(Palette.ink)
-                let detail = item.detail(language: app.languageCode)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(PeelTypography.caption)
-                        .foregroundStyle(Palette.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("+\(meta.hungerGain) \(app.text("penguin.hunger.label")) · +\(meta.affectionGain) XP")
-                        .font(PeelTypography.body(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Palette.waxSage)
-                }
+                    .lineLimit(1)
+                Text("+\(meta.hungerGain) \(app.text("penguin.hunger.short")) · +\(meta.affectionGain) XP")
+                    .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Palette.waxSage)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 8)
@@ -1079,7 +1090,7 @@ struct PenguinFeedSheet: View {
         if owned <= 0 {
             if quote.block == .proRequired {
                 PeelHaptics.soft(quietMode: quietMode)
-                app.showPaywall = true
+                showMembership = true
                 return
             }
             if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
@@ -1113,7 +1124,11 @@ struct PenguinFeedSheet: View {
 
                     if let level = result.leveledUpTo {
                         SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
-                        app.showToast(app.format("penguin.levelUp", level))
+                        let targetLv = app.penguin.nextPendingGiftLevel ?? level
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(850))
+                            levelUpGiftContext = LevelUpGiftContext(level: targetLv)
+                        }
                     }
 
                     toastResetTask?.cancel()
@@ -1293,6 +1308,7 @@ struct PenguinWardrobeSheet: View {
     @State private var previewAnimTask: Task<Void, Never>?
     @State private var showLedger = false
     @State private var showShareOutfit = false
+    @State private var showMembership = false
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
@@ -1306,7 +1322,7 @@ struct PenguinWardrobeSheet: View {
         app.commerce.items
             .filter { item in
                 item.kind == .outfit &&
-                item.isAvailable &&
+                (item.isAvailable || app.commerce.quantity(of: item.id) > 0) &&
                 PenguinOutfitMetadata.parse(from: item.metadataJSON)?.slot == selectedSlot
             }
             .sorted { $0.sortOrder < $1.sortOrder }
@@ -1379,6 +1395,9 @@ struct PenguinWardrobeSheet: View {
             }
             .sheet(isPresented: $showShareOutfit) {
                 ShareCardSheet(initialKind: .weekOutfit)
+            }
+            .sheet(isPresented: $showMembership) {
+                PaywallView()
             }
         }
     }
@@ -1600,22 +1619,12 @@ struct PenguinWardrobeSheet: View {
                     StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.lavenderSoft)
                         .frame(width: 54, height: 54)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.title(language: app.languageCode))
-                            .font(PeelTypography.cardTitle)
-                            .foregroundStyle(Palette.ink)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        let cleanedDetail = stripRedundantSlotPrefix(item.detail(language: app.languageCode))
-                        if !cleanedDetail.isEmpty {
-                            Text(cleanedDetail)
-                                .font(PeelTypography.caption)
-                                .foregroundStyle(Palette.inkSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.84)
-                        }
-                    }
+                    Text(item.title(language: app.languageCode))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1686,7 +1695,7 @@ struct PenguinWardrobeSheet: View {
         guard !isBuying else { return }
         if quote.block == .proRequired {
             PeelHaptics.soft(quietMode: quietMode)
-            app.showPaywall = true
+            showMembership = true
             return
         }
         if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
@@ -1703,7 +1712,7 @@ struct PenguinWardrobeSheet: View {
                 PeelHaptics.celebrate(quietMode: quietMode)
                 triggerWardrobeReaction()
             } else if result.block == .proRequired {
-                app.showPaywall = true
+                showMembership = true
             } else if result.block == .insufficientFish {
                 app.showToast(app.text("shop.notEnoughFish"))
             }
@@ -1816,7 +1825,7 @@ struct CottageInlineFeedDrawer: View {
 
     private var foods: [ShopItem] {
         app.commerce.items
-            .filter { $0.kind == .food && $0.isAvailable }
+            .filter { $0.kind == .food && ($0.isAvailable || app.commerce.quantity(of: $0.id) > 0) }
             .sorted { $0.sortOrder < $1.sortOrder }
     }
 
@@ -1879,13 +1888,13 @@ struct CottageInlineFeedDrawer: View {
 
             // Horizontal tactile snack cards shelf
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     dailyFreeTreatCard
                     ForEach(foods) { item in
                         snackCard(item)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 4)
             }
         }
@@ -1932,13 +1941,14 @@ struct CottageInlineFeedDrawer: View {
     }
 
     private var dailyFreeTreatCard: some View {
-        let remaining = RewardedAdService.shared.remainingToday(for: .dailyFreeTreat) ?? 0
+        let uid = app.commerce.currentUserId
+        let remaining = RewardedAdService.shared.remainingToday(for: .dailyFreeTreat, userID: uid) ?? 0
         let isClaiming = RewardedAdService.shared.activePlacement == .dailyFreeTreat
         let canClaim = remaining > 0 && !isFeeding && !RewardedAdService.shared.isPresenting
         let willLevel = remaining > 0 && progress.willLevelUp(addingXP: RewardedAdPlacement.freeTreatAffectionGain)
         let anchorID = FlightAnchorID.custom("cottage.feed.freeTreat")
 
-        return VStack(spacing: 6) {
+        return VStack(spacing: 5) {
             // Top micro badge
             HStack {
                 if willLevel {
@@ -1950,7 +1960,7 @@ struct CottageInlineFeedDrawer: View {
                         .font(PeelTypography.body(size: 10, weight: .bold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                        .padding(.horizontal, 6.5)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Palette.butterSoft, in: Capsule())
                 }
@@ -1958,18 +1968,18 @@ struct CottageInlineFeedDrawer: View {
             }
             .frame(height: 18)
 
-            StickerArtwork(name: "stk_food_cocoa", label: app.text("penguin.feed.dailyTreatTitle"), tint: Palette.butterSoft)
-                .frame(width: 46, height: 46)
+            HeartyTreatStickerIcon()
+                .frame(width: 44, height: 44)
                 .flightAnchor(anchorID)
 
             Text(app.text("penguin.feed.dailyTreatTitle"))
-                .font(PeelTypography.body(size: 13, weight: .bold))
+                .font(PeelTypography.body(size: 12.5, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
 
             Text("+\(RewardedAdPlacement.freeTreatHungerGain) \(app.text("penguin.hunger.short")) · +\(RewardedAdPlacement.freeTreatAffectionGain) XP")
-                .font(PeelTypography.body(size: 10.5, weight: .semibold))
+                .font(PeelTypography.body(size: 10, weight: .semibold))
                 .foregroundStyle(Palette.inkSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
@@ -1979,46 +1989,47 @@ struct CottageInlineFeedDrawer: View {
                 PeelHaptics.soft(intensity: 0.7, quietMode: quietMode)
                 onClaimFreeTreat(anchorID)
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 3.5) {
                     if isClaiming {
                         ProgressView()
                             .controlSize(.mini)
                     } else if remaining > 0 {
-                        Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
-                            .font(.system(size: 10.5, weight: .bold))
+                        Image(systemName: app.commerce.isPro ? "crown.fill" : "heart.fill")
+                            .font(.system(size: 10, weight: .bold))
                     }
                     Text(remaining <= 0
                          ? app.text("penguin.feed.dailyDone")
                          : (isClaiming
                             ? app.text("ad.watchingShort")
                             : (app.commerce.isPro ? app.text("ad.proFreeFeedShort") : app.text("ad.watchFreeFeedShort"))))
-                        .font(PeelTypography.body(size: 11.5, weight: .bold))
+                        .font(PeelTypography.body(size: 11, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                 }
-                .foregroundStyle(remaining > 0 ? Palette.stickerWhite : Palette.inkSecondary)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .foregroundStyle(remaining > 0 ? Color(red: 0.99, green: 0.97, blue: 0.93) : Palette.inkSecondary)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 31)
                 .background(
-                    remaining > 0 ? Palette.waxSage : Palette.ink.opacity(0.08),
+                    remaining > 0 ? Color(red: 0.310, green: 0.416, blue: 0.318) : Palette.ink.opacity(0.08),
                     in: Capsule()
                 )
             }
             .buttonStyle(StickerPressStyle())
             .disabled(!canClaim)
         }
-        .padding(10)
-        .frame(width: 132)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9)
+        .frame(width: 110)
         .background(
             ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
                     .fill(Palette.paperCream)
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
                     .fill(Palette.butterSoft.opacity(0.32))
             }
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .strokeBorder(Palette.fish.opacity(0.65), lineWidth: 1.1)
         )
         .shadow(color: Palette.shadow.opacity(0.10), radius: 5, y: 2)
@@ -2032,7 +2043,7 @@ struct CottageInlineFeedDrawer: View {
         let anchorID = FlightAnchorID.custom("cottage.feed.\(item.id)")
         let lacksFish = owned <= 0 && (app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish)
 
-        return VStack(spacing: 6) {
+        return VStack(spacing: 5) {
             HStack {
                 if willLevel {
                     levelUpTag(targetLevel: progress.level + 1)
@@ -2040,7 +2051,7 @@ struct CottageInlineFeedDrawer: View {
                     Text("×\(owned)")
                         .font(PeelTypography.fishDigits(size: 10.5, weight: .bold))
                         .foregroundStyle(Palette.waxSage)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
                         .background(Palette.sageSoft, in: Capsule())
                 }
@@ -2049,17 +2060,17 @@ struct CottageInlineFeedDrawer: View {
             .frame(height: 18)
 
             StickerArtwork(name: item.assetKey, label: item.title(language: app.languageCode), tint: Palette.butterSoft)
-                .frame(width: 46, height: 46)
+                .frame(width: 44, height: 44)
                 .flightAnchor(anchorID)
 
             Text(item.title(language: app.languageCode))
-                .font(PeelTypography.body(size: 13, weight: .bold))
+                .font(PeelTypography.body(size: 12.5, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
 
             Text("+\(meta.hungerGain) \(app.text("penguin.hunger.short")) · +\(meta.affectionGain) XP")
-                .font(PeelTypography.body(size: 10.5, weight: .semibold))
+                .font(PeelTypography.body(size: 10, weight: .semibold))
                 .foregroundStyle(Palette.inkSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
@@ -2087,18 +2098,18 @@ struct CottageInlineFeedDrawer: View {
                 Group {
                     if owned > 0 {
                         Text(app.text("penguin.feed.open"))
-                            .font(PeelTypography.body(size: 12, weight: .bold))
+                            .font(PeelTypography.body(size: 11.5, weight: .bold))
                     } else {
-                        HStack(spacing: 4) {
-                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 14, height: 14))
+                        HStack(spacing: 3.5) {
+                            StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 13.5, height: 13.5))
                             Text("\(quote.totalPrice)")
-                                .font(PeelTypography.fishDigits(size: 13, weight: .bold))
+                                .font(PeelTypography.fishDigits(size: 12.5, weight: .bold))
                         }
                     }
                 }
                 .foregroundStyle(lacksFish ? Palette.coral : (owned > 0 ? Palette.stickerWhite : Palette.ink))
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 31)
                 .background(
                     owned > 0
                         ? Palette.coral
@@ -2115,11 +2126,12 @@ struct CottageInlineFeedDrawer: View {
             .buttonStyle(StickerPressStyle())
             .disabled(isFeeding)
         }
-        .padding(10)
-        .frame(width: 126)
-        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9)
+        .frame(width: 110)
+        .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .strokeBorder(
                     willLevel ? Palette.lavender.opacity(0.85) : Palette.stitchLine.opacity(0.6),
                     lineWidth: willLevel ? 1.3 : 1.0
@@ -2141,6 +2153,61 @@ struct CottageInlineFeedDrawer: View {
     }
 }
 
+private struct HeartyTreatStickerIcon: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(red: 0.99, green: 0.96, blue: 0.90))
+                .overlay(
+                    Circle()
+                        .inset(by: 2.2)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.99, green: 0.91, blue: 0.74),
+                                    Color(red: 0.95, green: 0.80, blue: 0.58)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                )
+                .overlay(
+                    Circle()
+                        .inset(by: 2.2)
+                        .strokeBorder(
+                            Color(red: 0.52, green: 0.34, blue: 0.20).opacity(0.68),
+                            style: StrokeStyle(lineWidth: 1.15, lineCap: .round, dash: [3.2, 2.4])
+                        )
+                )
+                .shadow(color: Palette.shadow.opacity(0.18), radius: 2.5, x: 0, y: 1.5)
+
+            if let heartImg = UIImage(named: "stk_deco_coral_heart") {
+                Image(uiImage: heartImg)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 27, height: 27)
+                    .rotationEffect(.degrees(-6))
+                    .offset(x: -1, y: 1)
+            } else {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Palette.coral)
+            }
+
+            if let starImg = UIImage(named: "stk_deco_gold_star") {
+                Image(uiImage: starImg)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .rotationEffect(.degrees(12))
+                    .offset(x: 11, y: -11)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - FishShortfallReplenishSheet (Gentle 3-Path Top-Up When Fish Balance Is Low)
 
 struct FishShortfallReplenishSheet: View {
@@ -2150,12 +2217,14 @@ struct FishShortfallReplenishSheet: View {
     let context: FishShortfallContext
     var onWriteJournal: () -> Void
 
+    @State private var showMembership = false
     private var quietMode: Bool { app.penguin.state.quietMode }
 
     var body: some View {
         let _ = app.commerce.snapshot
         let _ = RewardedAdService.shared.snapshot
-        let remaining = RewardedAdService.shared.remainingToday(for: .fishShortfallTopUp) ?? 0
+        let uid = app.commerce.currentUserId
+        let remaining = RewardedAdService.shared.remainingToday(for: .fishShortfallTopUp, userID: uid) ?? 0
         let limit = RewardedAdPlacement.fishShortfallTopUp.dailyLimit ?? 3
         let isWatching = RewardedAdService.shared.activePlacement == .fishShortfallTopUp
 
@@ -2191,10 +2260,11 @@ struct FishShortfallReplenishSheet: View {
                         ) {
                             guard remaining > 0, !RewardedAdService.shared.isPresenting else { return }
                             Task {
-                                let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp) + 1
+                                let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp, userID: uid) + 1
                                 let outcome = await RewardedAdService.shared.requestReward(
                                     for: .fishShortfallTopUp,
-                                    isPro: app.commerce.isPro
+                                    isPro: app.commerce.isPro,
+                                    userID: uid
                                 )
                                 if case .rewarded = outcome {
                                     let granted = await app.penguin.grantShortfallAdFish(slotIndex: slotIdx)
@@ -2252,8 +2322,7 @@ struct FishShortfallReplenishSheet: View {
                                 compact: true,
                                 trailingSticker: UIStickerAsset.badgeProCrown.rawValue
                             ) {
-                                dismiss()
-                                app.showPaywall = true
+                                showMembership = true
                             }
                         }
                     }
@@ -2276,6 +2345,9 @@ struct FishShortfallReplenishSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(app.text("common.close")) { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showMembership) {
+                PaywallView()
             }
         }
         .presentationDetents([.height(app.commerce.isPro ? 335 : 395)])
@@ -2359,7 +2431,8 @@ struct PenguinLevelUpGiftSheet: View {
                             Task {
                                 let outcome = await RewardedAdService.shared.requestReward(
                                     for: .levelUpDoubleGift,
-                                    isPro: app.commerce.isPro
+                                    isPro: app.commerce.isPro,
+                                    userID: app.commerce.currentUserId
                                 )
                                 if case .rewarded = outcome {
                                     hasClaimed = true

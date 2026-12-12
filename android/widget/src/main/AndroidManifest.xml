@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name="com.peelpage.penguinjournal.widget.PenguinStatusWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_penguin_status_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.peelpage.penguinjournal.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/penguin_status_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.peelpage.penguinjournal.widget.WeekMoodWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_week_mood_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.peelpage.penguinjournal.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/week_mood_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.peelpage.penguinjournal.widget.MemoryLineWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_memory_line_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.peelpage.penguinjournal.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/memory_line_widget_info" />
+        </receiver>
+    </application>
+
+</manifest>

@@ -14,13 +14,20 @@ struct RoomDecorSheet: View {
     @State private var previewSpeech: String?
     @State private var previewAnimTask: Task<Void, Never>?
     @State private var showLedger = false
+    @State private var showMembership = false
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
     }
 
     private var bundles: [ShopItem] {
-        app.commerce.items.filter { $0.kind == .bundle && $0.isAvailable }
+        app.commerce.items.filter { item in
+            guard item.kind == .bundle && item.isAvailable,
+                  let meta = RoomBundleMetadata.decode(item.metadataJSON) else {
+                return false
+            }
+            return meta.itemIDs.contains { $0.hasPrefix("decor_") }
+        }
     }
 
     private var decorItems: [ShopItem] {
@@ -75,6 +82,9 @@ struct RoomDecorSheet: View {
             }
             .sheet(isPresented: $showLedger) {
                 FishLedgerView()
+            }
+            .sheet(isPresented: $showMembership) {
+                PaywallView()
             }
             .onAppear {
                 previewLayout = app.penguin.state.room
@@ -234,15 +244,9 @@ struct RoomDecorSheet: View {
                     )
                     .frame(width: 58, height: 58)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(bundle.title(language: app.languageCode))
-                            .font(PeelTypography.cardTitle)
-                            .foregroundStyle(Palette.ink)
-                        Text(bundle.detail(language: app.languageCode))
-                            .font(PeelTypography.caption)
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(2)
-                    }
+                    Text(bundle.title(language: app.languageCode))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -323,7 +327,8 @@ struct RoomDecorSheet: View {
                         Text(app.text("world.decor.keepsakeEmpty"))
                             .font(PeelTypography.body(size: 14, weight: .medium))
                             .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -401,6 +406,13 @@ struct RoomDecorSheet: View {
                         app.penguin.save()
                         PeelHaptics.soft(quietMode: quietMode)
                         triggerPipPreviewReaction()
+                        AnalyticsService.shared.track(
+                            AnalyticsEventName.penguinInteract,
+                            properties: [
+                                AnalyticsParamKey.action: "equip_decor",
+                                AnalyticsParamKey.slot: selectedSlot.rawValue
+                            ]
+                        )
                     }
                 } else {
                     StitchedPillButton(
@@ -507,7 +519,7 @@ struct RoomDecorSheet: View {
         guard busyID == nil else { return }
         if quote.block == .proRequired {
             PeelHaptics.soft(quietMode: quietMode)
-            app.showPaywall = true
+            showMembership = true
             return
         }
         if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
@@ -526,6 +538,8 @@ struct RoomDecorSheet: View {
                 app.penguin.save()
                 PeelHaptics.celebrate(quietMode: quietMode)
                 triggerPipPreviewReaction()
+            } else if result.block == .proRequired {
+                showMembership = true
             } else if result.block == .insufficientFish {
                 app.showToast(app.text("shop.notEnoughFish"))
             } else if let error = app.commerce.shopError {
@@ -538,7 +552,7 @@ struct RoomDecorSheet: View {
         guard busyID == nil else { return }
         if quote.block == .proRequired {
             PeelHaptics.soft(quietMode: quietMode)
-            app.showPaywall = true
+            showMembership = true
             return
         }
         if app.commerce.balance < quote.totalPrice || quote.block == .insufficientFish {
@@ -552,6 +566,8 @@ struct RoomDecorSheet: View {
             busyID = nil
             if result.status == "purchased" || result.status == "already_owned" {
                 applyBundle(bundle)
+            } else if result.block == .proRequired {
+                showMembership = true
             } else if result.block == .insufficientFish {
                 app.showToast(app.text("shop.notEnoughFish"))
             } else if let error = app.commerce.shopError {
@@ -573,6 +589,13 @@ struct RoomDecorSheet: View {
             PeelHaptics.celebrate(quietMode: quietMode)
             triggerPipPreviewReaction()
             app.showToast(bundle.title(language: app.languageCode))
+            AnalyticsService.shared.track(
+                AnalyticsEventName.penguinInteract,
+                properties: [
+                    AnalyticsParamKey.action: "equip_decor_bundle",
+                    AnalyticsParamKey.itemID: bundle.id
+                ]
+            )
         }
     }
 }

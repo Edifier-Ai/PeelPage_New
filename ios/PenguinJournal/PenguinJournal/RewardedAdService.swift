@@ -42,8 +42,10 @@ enum RewardedAdOutcome: Equatable, Sendable {
 @Observable
 final class RewardedAdService {
     static let shared = RewardedAdService()
+    static let isAdSDKIntegrated = false
 
     private(set) var activePlacement: RewardedAdPlacement?
+    private(set) var preparationProgress: Double = 0
     private(set) var snapshot: Int = 0
 
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -55,19 +57,31 @@ final class RewardedAdService {
         activePlacement != nil
     }
 
-    func usedCountToday(for placement: RewardedAdPlacement, now: Date = Date()) -> Int {
+    func usedCountToday(
+        for placement: RewardedAdPlacement,
+        userID: String = "",
+        now: Date = Date()
+    ) -> Int {
         let _ = snapshot
         let dayKey = DateKeys.day(now, timeZone: .current)
-        return max(0, defaults.integer(forKey: storageKey(for: placement, dayKey: dayKey)))
+        return max(0, defaults.integer(forKey: storageKey(for: placement, dayKey: dayKey, userID: userID)))
     }
 
-    func remainingToday(for placement: RewardedAdPlacement, now: Date = Date()) -> Int? {
+    func remainingToday(
+        for placement: RewardedAdPlacement,
+        userID: String = "",
+        now: Date = Date()
+    ) -> Int? {
         guard let limit = placement.dailyLimit else { return nil }
-        return max(0, limit - usedCountToday(for: placement, now: now))
+        return max(0, limit - usedCountToday(for: placement, userID: userID, now: now))
     }
 
-    func canClaimToday(for placement: RewardedAdPlacement, now: Date = Date()) -> Bool {
-        guard let remaining = remainingToday(for: placement, now: now) else { return true }
+    func canClaimToday(
+        for placement: RewardedAdPlacement,
+        userID: String = "",
+        now: Date = Date()
+    ) -> Bool {
+        guard let remaining = remainingToday(for: placement, userID: userID, now: now) else { return true }
         return remaining > 0
     }
 
@@ -75,50 +89,76 @@ final class RewardedAdService {
     func requestReward(
         for placement: RewardedAdPlacement,
         isPro: Bool,
+        userID: String = "",
         now: Date = Date()
     ) async -> RewardedAdOutcome {
         guard activePlacement == nil else { return .dismissedOrFailed }
-        guard canClaimToday(for: placement, now: now) else { return .dailyLimitReached }
+        guard canClaimToday(for: placement, userID: userID, now: now) else { return .dailyLimitReached }
 
         if isPro {
-            incrementCountToday(for: placement, now: now)
+            incrementCountToday(for: placement, userID: userID, now: now)
+            AnalyticsService.shared.track(
+                AnalyticsEventName.rewardedBenefitClaim,
+                properties: [
+                    AnalyticsParamKey.placement: placement.rawValue,
+                    AnalyticsParamKey.viaProBypass: "true"
+                ]
+            )
             return .rewarded(viaProBypass: true)
         }
 
         activePlacement = placement
-        defer { activePlacement = nil }
+        preparationProgress = 0.25
+        snapshot += 1
+        PeelHaptics.selection()
+        defer {
+            activePlacement = nil
+            preparationProgress = 0
+            snapshot += 1
+        }
 
         let completed = await presentPlatformRewardedAd(for: placement)
         guard completed else {
             return .dismissedOrFailed
         }
 
-        incrementCountToday(for: placement, now: now)
+        incrementCountToday(for: placement, userID: userID, now: now)
+        AnalyticsService.shared.track(
+            AnalyticsEventName.rewardedBenefitClaim,
+            properties: [
+                AnalyticsParamKey.placement: placement.rawValue,
+                AnalyticsParamKey.viaProBypass: "false"
+            ]
+        )
         return .rewarded(viaProBypass: false)
     }
 
     // MARK: - Ad SDK Integration Hook (Placeholder)
 
-    /// TODO: Replace this placeholder with real Rewarded Video SDK presentation when SDK is provided.
-    /// Map `placement` to its ad unit ID:
-    /// - `.dailyFreeTreat`     -> Rewarded Ad Unit for Daily Free Penguin Snack
-    /// - `.fishShortfallTopUp` -> Rewarded Ad Unit for +20 Fish Shortfall Top-Up
-    /// - `.levelUpDoubleGift`  -> Rewarded Ad Unit for 2x Level-Up Fish Gift
-    /// Return `true` only inside the SDK's `userDidEarnReward` completion callback.
     private func presentPlatformRewardedAd(for placement: RewardedAdPlacement) async -> Bool {
-        try? await Task.sleep(for: .milliseconds(850))
-        return !Task.isCancelled
+        try? await Task.sleep(for: .milliseconds(160))
+        guard !Task.isCancelled else { return false }
+        preparationProgress = 0.75
+        snapshot += 1
+        try? await Task.sleep(for: .milliseconds(160))
+        guard !Task.isCancelled else { return false }
+        preparationProgress = 1.0
+        return true
     }
 
-    private func incrementCountToday(for placement: RewardedAdPlacement, now: Date) {
+    private func incrementCountToday(for placement: RewardedAdPlacement, userID: String, now: Date) {
         let dayKey = DateKeys.day(now, timeZone: .current)
-        let key = storageKey(for: placement, dayKey: dayKey)
+        let key = storageKey(for: placement, dayKey: dayKey, userID: userID)
         let next = max(0, defaults.integer(forKey: key)) + 1
         defaults.set(next, forKey: key)
         snapshot += 1
     }
 
-    private func storageKey(for placement: RewardedAdPlacement, dayKey: String) -> String {
-        "\(keyPrefix)\(placement.rawValue).\(dayKey)"
+    private func storageKey(for placement: RewardedAdPlacement, dayKey: String, userID: String) -> String {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return "\(keyPrefix)\(placement.rawValue).\(dayKey)"
+        }
+        return "\(keyPrefix)\(trimmed).\(placement.rawValue).\(dayKey)"
     }
 }

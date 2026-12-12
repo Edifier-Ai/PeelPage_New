@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MailboxLetter: Identifiable, Codable, Equatable {
     let id: String
+    var kind: String = "announcement"
     let title: String
     let body: String
     let giftFish: Int
@@ -11,7 +12,7 @@ struct MailboxLetter: Identifiable, Codable, Equatable {
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, title, body
+        case id, kind, title, body
         case giftFish = "gift_fish"
         case giftItemID = "gift_item_id"
         case createdAt = "created_at"
@@ -20,6 +21,8 @@ struct MailboxLetter: Identifiable, Codable, Equatable {
 
 private struct RemoteAnnouncementRow: Decodable {
     let id: String
+    let kind: String?
+    let minAppVersion: String?
     let titleI18n: [String: String]?
     let bodyI18n: [String: String]?
     let giftFish: Int?
@@ -29,7 +32,8 @@ private struct RemoteAnnouncementRow: Decodable {
     let createdAt: Date?
 
     enum CodingKeys: String, CodingKey {
-        case id
+        case id, kind
+        case minAppVersion = "min_app_version"
         case titleI18n = "title_i18n"
         case bodyI18n = "body_i18n"
         case giftFish = "gift_fish"
@@ -57,15 +61,44 @@ private struct ClaimAnnouncementGiftResponse: Decodable {
 @MainActor
 enum MailboxService {
     private static let readKey = "peel.world.mailbox.readIDs"
+    private static let allowedKinds: Set<String> = ["announcement", "penguin_letter", "compensation"]
+    static var lastClaimError: String?
 
-    static func readIDs() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: readKey) ?? [])
+    private static func scopedReadKey(userID: String) -> String {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? readKey : "\(readKey).\(trimmed)"
     }
 
-    static func markRead(_ id: String) {
-        var ids = readIDs()
+    static func readIDs(userID: String = "") -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: scopedReadKey(userID: userID)) ?? [])
+    }
+
+    static func markRead(_ id: String, userID: String = "") {
+        let key = scopedReadKey(userID: userID)
+        var ids = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         ids.insert(id)
-        UserDefaults.standard.set(Array(ids), forKey: readKey)
+        UserDefaults.standard.set(Array(ids), forKey: key)
+    }
+
+    private static var currentAppVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "2.2.0"
+    }
+
+    static func isVersionSatisfied(current: String, minimum: String?) -> Bool {
+        guard let minimum = minimum?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !minimum.isEmpty else {
+            return true
+        }
+        let currentParts = current.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let minParts = minimum.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let count = max(currentParts.count, minParts.count)
+        for idx in 0..<count {
+            let c = idx < currentParts.count ? currentParts[idx] : 0
+            let m = idx < minParts.count ? minParts[idx] : 0
+            if c != m { return c > m }
+        }
+        return true
     }
 
     static func fetchLetters(
@@ -77,32 +110,40 @@ enum MailboxService {
         let url = remote.baseURL.appending(path: "rest/v1/announcements")
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.queryItems = [
-            URLQueryItem(name: "select", value: "id,title_i18n,body_i18n,gift_fish,gift_item_id,starts_at,ends_at,created_at"),
+            URLQueryItem(name: "select", value: "id,kind,min_app_version,title_i18n,body_i18n,gift_fish,gift_item_id,starts_at,ends_at,created_at"),
             URLQueryItem(name: "is_active", value: "eq.true"),
             URLQueryItem(name: "order", value: "created_at.desc"),
             URLQueryItem(name: "limit", value: "20")
         ]
         guard let requestURL = components?.url else { return [] }
         var req = URLRequest(url: requestURL)
+        req.timeoutInterval = 12
+        req.assumesHTTP3Capable = false
         req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
         let bearer = accessToken.isEmpty ? remote.anonKey : accessToken
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: true)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 return []
             }
             let rows = try announcementDecoder().decode([RemoteAnnouncementRow].self, from: data)
             let now = Date()
+            let appVer = currentAppVersion
             return rows.compactMap { row in
                 if let startsAt = row.startsAt, startsAt > now { return nil }
                 if let endsAt = row.endsAt, endsAt <= now { return nil }
+                let resolvedKind = (row.kind ?? "announcement").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !resolvedKind.isEmpty && !allowedKinds.contains(resolvedKind) { return nil }
+                guard isVersionSatisfied(current: appVer, minimum: row.minAppVersion) else { return nil }
+
                 let title = resolveLocalizedText(row.titleI18n ?? [:], language: language)
                 let body = resolveLocalizedText(row.bodyI18n ?? [:], language: language)
                 guard !title.isEmpty || !body.isEmpty else { return nil }
                 return MailboxLetter(
                     id: row.id,
+                    kind: resolvedKind.isEmpty ? "announcement" : resolvedKind,
                     title: title.isEmpty ? L10n.text("world.mailbox.title", language: language) : title,
                     body: body,
                     giftFish: max(0, row.giftFish ?? 0),
@@ -115,39 +156,53 @@ enum MailboxService {
         }
     }
 
-    static func claimGift(letter: MailboxLetter, commerce: CommerceService) async {
+    @discardableResult
+    static func claimGift(letter: MailboxLetter, commerce: CommerceService) async -> Bool {
+        lastClaimError = nil
         let idempotencyKey = "mail:gift:\(letter.id)"
-        if let remote = commerce.remote, UUID(uuidString: letter.id) != nil {
+        if let remote = commerce.remote {
+            guard UUID(uuidString: letter.id) != nil else { return false }
             do {
                 try await commerce.ensureAuthenticatedSession()
                 let root = remote.baseURL.absoluteString.hasSuffix("/")
                     ? remote.baseURL.absoluteString
                     : remote.baseURL.absoluteString + "/"
-                if let rpcURL = URL(string: root + "rest/v1/rpc/claim_announcement_gift") {
-                    let body = try JSONSerialization.data(withJSONObject: [
-                        "p_announcement_id": letter.id,
-                        "p_idempotency_key": idempotencyKey
-                    ])
-                    var req = URLRequest(url: rpcURL)
-                    req.httpMethod = "POST"
-                    req.httpBody = body
-                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
-                    let bearer = commerce.accessToken.isEmpty ? remote.anonKey : commerce.accessToken
-                    req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-
-                    let (data, response) = try await URLSession.shared.data(for: req)
-                    if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                        let decoded = try? JSONDecoder().decode(ClaimAnnouncementGiftResponse.self, from: data)
-                        commerce.applyAnnouncementGiftResult(
-                            fishBalance: decoded?.fishBalance,
-                            giftItemID: decoded?.giftItemID ?? letter.giftItemID
-                        )
-                        return
-                    }
+                guard let rpcURL = URL(string: root + "rest/v1/rpc/claim_announcement_gift") else {
+                    return false
                 }
+                let body = try JSONSerialization.data(withJSONObject: [
+                    "p_announcement_id": letter.id,
+                    "p_idempotency_key": idempotencyKey
+                ])
+                var req = URLRequest(url: rpcURL)
+                req.timeoutInterval = 12
+                req.assumesHTTP3Capable = false
+                req.httpMethod = "POST"
+                req.httpBody = body
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+                let bearer = commerce.accessToken.isEmpty ? remote.anonKey : commerce.accessToken
+                req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+
+                let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: false)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    if let errObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let msg = errObj["message"] as? String, !msg.isEmpty {
+                        lastClaimError = msg
+                    } else {
+                        lastClaimError = L10n.text("shop.offline", language: commerce.profile.locale)
+                    }
+                    return false
+                }
+                let decoded = try? JSONDecoder().decode(ClaimAnnouncementGiftResponse.self, from: data)
+                commerce.applyAnnouncementGiftResult(
+                    fishBalance: decoded?.fishBalance,
+                    giftItemID: decoded?.giftItemID ?? letter.giftItemID
+                )
+                return true
             } catch {
-                // Fall back to local grant only when offline or unconfigured
+                lastClaimError = error.localizedDescription
+                return false
             }
         }
 
@@ -163,6 +218,7 @@ enum MailboxService {
         if let itemID = letter.giftItemID, !itemID.isEmpty {
             commerce.applyAnnouncementGiftResult(fishBalance: nil, giftItemID: itemID)
         }
+        return true
     }
 
     private static func resolveLocalizedText(_ map: [String: String], language: String) -> String {
@@ -254,9 +310,10 @@ struct MailboxSheet: View {
                 }
             }
             .task {
-                readIDs = MailboxService.readIDs()
+                let uid = app.commerce.currentUserId
+                readIDs = MailboxService.readIDs(userID: uid)
                 loading = true
-                if app.commerce.remote != nil && app.commerce.accessToken.isEmpty {
+                if app.commerce.remote != nil {
                     try? await app.commerce.ensureAuthenticatedSession()
                 }
                 letters = await MailboxService.fetchLetters(
@@ -321,17 +378,23 @@ struct MailboxSheet: View {
                                 trailingSticker: letter.giftFish > 0 ? UIStickerAsset.badgeFishCoin.rawValue : nil
                             ) {
                                 Task {
-                                    await MailboxService.claimGift(letter: letter, commerce: app.commerce)
-                                    PeelHaptics.celebrate(quietMode: quietMode)
-                                    MailboxService.markRead(letter.id)
-                                    readIDs = MailboxService.readIDs()
+                                    let uid = app.commerce.currentUserId
+                                    let claimed = await MailboxService.claimGift(letter: letter, commerce: app.commerce)
+                                    if claimed {
+                                        PeelHaptics.celebrate(quietMode: quietMode)
+                                        MailboxService.markRead(letter.id, userID: uid)
+                                        readIDs = MailboxService.readIDs(userID: uid)
+                                    } else if let err = MailboxService.lastClaimError ?? app.commerce.shopError {
+                                        app.showToast(err)
+                                    }
                                 }
                             }
                         } else {
                             StitchedPillButton(app.text("world.mailbox.markRead"), role: .cream, compact: true) {
+                                let uid = app.commerce.currentUserId
                                 PeelHaptics.soft(quietMode: quietMode)
-                                MailboxService.markRead(letter.id)
-                                readIDs = MailboxService.readIDs()
+                                MailboxService.markRead(letter.id, userID: uid)
+                                readIDs = MailboxService.readIDs(userID: uid)
                             }
                         }
                     }

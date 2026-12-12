@@ -146,11 +146,46 @@ final class CommerceService {
         "achievement": RewardRule(amount: 50, dailyCap: 500),
         "friend_greeting": RewardRule(amount: 5, dailyCap: 15),
         "adventure_return": RewardRule(amount: 20, dailyCap: 60),
+        "adventure_reward": RewardRule(amount: 20, dailyCap: 60),
         "seasonal_event": RewardRule(amount: 20, dailyCap: 100),
         "gacha_refund": RewardRule(amount: 15, dailyCap: 120),
         "mood_jar": RewardRule(amount: 50, dailyCap: 50),
-        "return_gift": RewardRule(amount: 30, dailyCap: 30)
+        "return_gift": RewardRule(amount: 30, dailyCap: 30),
+        "penguin_energized_bonus": RewardRule(amount: 5, dailyCap: 15),
+        "ad_fish_topup": RewardRule(amount: 20, dailyCap: 60),
+        "penguin_level_gift": RewardRule(amount: 15, dailyCap: 300),
+        "penguin_level_gift_double": RewardRule(amount: 30, dailyCap: 300)
     ])
+
+    nonisolated static let networkSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
+    nonisolated static func performNetworkData(
+        for request: URLRequest,
+        idempotent: Bool = true
+    ) async throws -> (Data, URLResponse) {
+        var req = request
+        req.assumesHTTP3Capable = false
+        if req.timeoutInterval <= 0 || req.timeoutInterval > 12 {
+            req.timeoutInterval = 12
+        }
+        do {
+            return try await networkSession.data(for: req)
+        } catch {
+            guard idempotent, isTransientRetryableError(error) else {
+                throw error
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            return try await networkSession.data(for: req)
+        }
+    }
 
     let context: ModelContext
     private(set) var profile: CommerceProfile
@@ -162,11 +197,15 @@ final class CommerceService {
     private(set) var remoteAchievements: [RemoteAchievementDefinition] = []
     private(set) var shopError: String?
     private(set) var isLoadingShop = false
+    var hasActiveStoreKitEntitlement = false
     var snapshot = 0
     let remote: RemoteEndpoint?
     @ObservationIgnored var onSnapshotChange: (() -> Void)?
     @ObservationIgnored private var sessionTask: Task<Void, Error>?
     @ObservationIgnored private var activeFlushTask: Task<Void, Never>?
+    @ObservationIgnored private var storeKitIsLifetime = false
+    @ObservationIgnored private var storeKitExpiresAt: Date?
+    @ObservationIgnored private var storeKitProductID: String?
 
     var accessToken: String {
         get { KeychainTokenStore.accessToken }
@@ -196,8 +235,12 @@ final class CommerceService {
             context.insert(created)
             profile = created
         }
+        let bundledPacks = CatalogLoader.bundled()
         let bundledItems = CatalogLoader.bundledItems()
-        catalog = (remote == nil ? nil : CatalogLoader.cachedRemote()) ?? CatalogLoader.bundled()
+        catalog = CatalogLoader.mergePacks(
+            bundled: bundledPacks,
+            remote: remote == nil ? nil : CatalogLoader.cachedRemote()
+        )
         items = Self.mergeItems(
             bundled: bundledItems,
             remote: remote == nil ? nil : CatalogLoader.cachedRemoteItems()
@@ -370,12 +413,25 @@ final class CommerceService {
                 profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
                 if result.status == "purchased" {
                     setOwnedItemQuantity(item.id, quantity: result.quantity ?? (self.quantity(of: item.id) + quantity))
+                    unpackBundleItemsIfNeeded(for: item)
                 } else if result.status == "already_owned" {
                     setOwnedItemQuantity(item.id, quantity: max(1, self.quantity(of: item.id)))
+                    unpackBundleItemsIfNeeded(for: item)
                 }
                 try? context.save()
                 try? await pullLedger()
                 note()
+                if result.status == "purchased" {
+                    AnalyticsService.shared.track(
+                        AnalyticsEventName.marketPurchaseItem,
+                        properties: [
+                            AnalyticsParamKey.itemID: item.id,
+                            AnalyticsParamKey.itemKind: item.kind.rawValue,
+                            AnalyticsParamKey.quantity: "\(quantity)",
+                            AnalyticsParamKey.fishSpent: "\(result.paid ?? quote.totalPrice)"
+                        ]
+                    )
+                }
                 return ItemPurchaseQuote(
                     status: result.status,
                     unitPrice: quote.unitPrice,
@@ -385,17 +441,21 @@ final class CommerceService {
                     block: nil
                 )
             } catch {
-                shopError = error.localizedDescription
-                return ItemPurchaseQuote(
-                    status: "blocked",
-                    unitPrice: quote.unitPrice,
-                    totalPrice: quote.totalPrice,
-                    quantity: quantity,
-                    acquiredVia: quote.acquiredVia,
-                    block: .unavailable
-                )
+                let msg = error.localizedDescription.uppercased()
+                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                    shopError = error.localizedDescription
+                    return ItemPurchaseQuote(
+                        status: "blocked",
+                        unitPrice: quote.unitPrice,
+                        totalPrice: quote.totalPrice,
+                        quantity: quantity,
+                        acquiredVia: quote.acquiredVia,
+                        block: .unavailable
+                    )
+                }
             }
         }
+        let synced = (remote == nil)
         let grant = FishGrant(
             delta: -quote.totalPrice,
             reasonType: "item_purchase",
@@ -403,12 +463,37 @@ final class CommerceService {
             refID: item.id
         )
         if quote.totalPrice > 0 {
-            applyLocal(grant, remoteSynced: true)
+            applyLocal(grant, remoteSynced: synced)
         }
         setOwnedItemQuantity(item.id, quantity: self.quantity(of: item.id) + quantity)
+        unpackBundleItemsIfNeeded(for: item)
         try? context.save()
         note()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.marketPurchaseItem,
+            properties: [
+                AnalyticsParamKey.itemID: item.id,
+                AnalyticsParamKey.itemKind: item.kind.rawValue,
+                AnalyticsParamKey.quantity: "\(quantity)",
+                AnalyticsParamKey.fishSpent: "\(quote.totalPrice)"
+            ]
+        )
         return quote
+    }
+
+    private func unpackBundleItemsIfNeeded(for item: ShopItem) {
+        guard item.kind == .bundle || item.id.hasPrefix("bundle_"),
+              let meta = RoomBundleMetadata.decode(item.metadataJSON) else {
+            return
+        }
+        for childID in meta.itemIDs where !childID.isEmpty {
+            let childDef = items.first(where: { $0.id == childID })
+            if childDef?.stackable == true {
+                setOwnedItemQuantity(childID, quantity: self.quantity(of: childID) + 1)
+            } else {
+                setOwnedItemQuantity(childID, quantity: max(1, self.quantity(of: childID)))
+            }
+        }
     }
 
     func pullGacha(ownedFallbackIDs: Set<String> = []) async -> GachaPullResponseOutcome {
@@ -444,6 +529,15 @@ final class CommerceService {
                 try? context.save()
                 try? await pullLedger()
                 note()
+                AnalyticsService.shared.track(
+                    AnalyticsEventName.gachaPull,
+                    properties: [
+                        AnalyticsParamKey.prizeID: draw.entry.id,
+                        AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
+                        AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
+                        AnalyticsParamKey.viaVoucher: "false"
+                    ]
+                )
                 return GachaPullResponseOutcome(draw: draw)
             } catch {
                 if !Self.isNetworkUnreachableError(error) {
@@ -487,6 +581,55 @@ final class CommerceService {
         }
         try? context.save()
         note()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.gachaPull,
+            properties: [
+                AnalyticsParamKey.prizeID: draw.entry.id,
+                AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
+                AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
+                AnalyticsParamKey.viaVoucher: "false"
+            ]
+        )
+        return GachaPullResponseOutcome(draw: draw)
+    }
+
+    func pullGachaUsingVoucher(ownedFallbackIDs: Set<String> = []) async -> GachaPullResponseOutcome {
+        guard let voucher = items.first(where: { $0.id == "item_gacha_voucher" }),
+              quantity(of: voucher.id) >= 1 else {
+            return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
+        }
+        let ok = await consume(item: voucher, quantity: 1, context: "gacha_voucher_spin")
+        guard ok else {
+            return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
+        }
+        let canonicalOwned = Set(ownedFallbackIDs.map(GachaEngine.canonicalPrizeID))
+            .union(Set(ownedItemQuantities().keys))
+        guard let draw = GachaEngine.draw(ownedIDs: canonicalOwned, seed: UInt64.random(in: 1...UInt64.max)) else {
+            return GachaPullResponseOutcome(draw: nil)
+        }
+        if draw.isDuplicate && draw.refundFish > 0 {
+            let refundGrant = FishGrant(
+                delta: draw.refundFish,
+                reasonType: "gacha_refund",
+                idempotencyKey: "gacha_voucher:\(UUID().uuidString):refund",
+                refID: draw.entry.id
+            )
+            applyLocal(refundGrant, remoteSynced: remote == nil)
+        } else {
+            GachaLocalStore.markOwned(draw.entry.id)
+            GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: self, includeConsumables: true)
+        }
+        try? context.save()
+        note()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.gachaPull,
+            properties: [
+                AnalyticsParamKey.prizeID: draw.entry.id,
+                AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
+                AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
+                AnalyticsParamKey.viaVoucher: "true"
+            ]
+        )
         return GachaPullResponseOutcome(draw: draw)
     }
 
@@ -541,7 +684,49 @@ final class CommerceService {
                 try? context.save()
                 note()
             } catch {
-                shopError = error.localizedDescription
+                let msg = error.localizedDescription.uppercased()
+                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                    shopError = error.localizedDescription
+                }
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func applyStreakFreeze(forDateKey dateKey: String) async -> Bool {
+        let trimmed = dateKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let current = self.quantity(of: StreakCalculator.freezeItemID)
+        guard current >= 1 else { return false }
+
+        setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: current - 1)
+        try? context.save()
+        note()
+
+        if remote != nil {
+            do {
+                let remaining = try await remoteApplyStreakFreeze(
+                    dayKey: trimmed,
+                    idempotencyKey: "freeze:\(currentUserId):\(trimmed)"
+                )
+                setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: remaining)
+                try? context.save()
+                note()
+            } catch {
+                if Self.isNetworkUnreachableError(error) {
+                    return true
+                }
+                let message = error.localizedDescription
+                shopError = message
+                if message.uppercased().contains("INSUFFICIENT_ITEMS") {
+                    setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: 0)
+                } else {
+                    setOwnedItemQuantity(StreakCalculator.freezeItemID, quantity: current)
+                }
+                try? context.save()
+                note()
+                return false
             }
         }
         return true
@@ -557,11 +742,17 @@ final class CommerceService {
         let earnedToday = userRows
             .filter { DateKeys.day($0.createdAt, timeZone: .current) == today }
             .reduce(0) { $0 + max(0, $1.delta) }
-        let key = reason == "achievement"
-            ? "reward:achievement:\(ref)"
-            : "reward:\(reason):\(today):\(ref)"
+        let isOneTimePerRef = (reason == "achievement" || reason == "mood_jar")
+        let key: String
+        if reason == "achievement" {
+            key = "reward:achievement:\(ref)"
+        } else if reason == "mood_jar" {
+            key = "reward:mood_jar:\(ref)"
+        } else {
+            key = "reward:\(reason):\(today):\(ref)"
+        }
         let alreadyClaimed = ledgerRow(key) != nil
-            || (reason == "achievement" && userRows.contains { $0.refID == ref && $0.delta > 0 })
+            || (isOneTimePerRef && !ref.isEmpty && userRows.contains { $0.refID == ref && $0.delta > 0 })
 
         let effectiveRules: RewardRules
         if let customAmount, customAmount > 0 {
@@ -647,10 +838,23 @@ final class CommerceService {
                 try? context.save()
                 try? await pullLedger()
                 note()
+                if result.status == "purchased" {
+                    AnalyticsService.shared.track(
+                        AnalyticsEventName.marketPurchasePack,
+                        properties: [
+                            AnalyticsParamKey.packID: pack.id,
+                            AnalyticsParamKey.fishSpent: "\(result.paid ?? 0)",
+                            AnalyticsParamKey.isPro: isPro ? "true" : "false"
+                        ]
+                    )
+                }
                 return PurchaseQuote(status: result.status, finalPrice: result.paid ?? 0, acquiredVia: result.acquiredVia ?? result.status, block: nil)
             } catch {
-                shopError = error.localizedDescription
-                return PurchaseQuote(status: "blocked", finalPrice: quote.finalPrice, acquiredVia: quote.acquiredVia, block: .unavailable)
+                let msg = error.localizedDescription.uppercased()
+                if !Self.isNetworkUnreachableError(error) && !msg.contains("PACK_NOT_FOUND") {
+                    shopError = error.localizedDescription
+                    return PurchaseQuote(status: "blocked", finalPrice: quote.finalPrice, acquiredVia: quote.acquiredVia, block: .unavailable)
+                }
             }
         }
         let grant = FishGrant(
@@ -660,11 +864,19 @@ final class CommerceService {
             refID: pack.id
         )
         if quote.finalPrice > 0 {
-            applyLocal(grant, remoteSynced: true)
+            applyLocal(grant, remoteSynced: remote == nil)
         }
         rememberOwned(packID: pack.id, via: quote.acquiredVia, paid: quote.finalPrice)
         try? context.save()
         note()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.marketPurchasePack,
+            properties: [
+                AnalyticsParamKey.packID: pack.id,
+                AnalyticsParamKey.fishSpent: "\(quote.finalPrice)",
+                AnalyticsParamKey.isPro: isPro ? "true" : "false"
+            ]
+        )
         return quote
     }
 
@@ -681,41 +893,186 @@ final class CommerceService {
     }
 
     func linkApple(sub: String, identityToken: String?, nonce: String?) async {
-        guard remote != nil, let identityToken else {
+        guard let remote, let identityToken, !identityToken.isEmpty else {
             shopError = "Sign in with Apple requires a configured service."
             return
         }
+        shopError = nil
         do {
-            try await ensureSession()
-            do {
-                var payload: [String: String] = ["provider": "apple", "id_token": identityToken]
-                if let nonce { payload["nonce"] = nonce }
-                let body = try JSONSerialization.data(withJSONObject: payload)
-                let request = try authorizedRequest(path: "auth/v1/user", method: "PUT", body: body)
-                let (data, response) = try await URLSession.shared.data(for: request)
-                try throwIfNeeded(data: data, response: response)
+            var payload: [String: String] = [
+                "provider": "apple",
+                "id_token": identityToken
+            ]
+            if let nonce, !nonce.isEmpty {
+                payload["nonce"] = nonce
             }
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            guard let tokenURL = resolved("auth/v1/token?grant_type=id_token") else {
+                throw URLError(.badURL)
+            }
+            var authRequest = URLRequest(url: tokenURL)
+            authRequest.httpMethod = "POST"
+            authRequest.httpBody = body
+            authRequest.timeoutInterval = 12
+            authRequest.assumesHTTP3Capable = false
+            authRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            authRequest.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+            authRequest.setValue("Bearer \(remote.anonKey)", forHTTPHeaderField: "Authorization")
+
+            let (authData, authResp) = try await Self.performNetworkData(for: authRequest, idempotent: false)
+            try throwIfNeeded(data: authData, response: authResp)
+            let session = try JSONDecoder().decode(AuthSession.self, from: authData)
+
+            let wasAnonymousSession = profile.appleSub.isEmpty
+            let previousUID = currentUserId
+            if wasAnonymousSession && !previousUID.isEmpty && previousUID != session.user.id {
+                migrateUnsyncedPositiveGrants(from: previousUID, to: session.user.id)
+                UserDefaults.standard.set(session.user.id, forKey: Self.lastRemoteUserDefaultsKey)
+            }
+            saveSession(session)
+
             let patch = try JSONSerialization.data(withJSONObject: ["apple_sub": sub])
-            var update = try authorizedRequest(
+            let (patchData, patchHTTP) = try await sendAuthorizedRequest(
                 path: "rest/v1/user_profiles?id=eq.\(profile.revenuecatAppUserId)",
                 method: "PATCH",
-                body: patch
+                body: patch,
+                headers: ["Prefer": "return=minimal"],
+                idempotent: true
             )
-            update.setValue("return=minimal", forHTTPHeaderField: "Prefer")
-            let (data, response) = try await URLSession.shared.data(for: update)
-            try throwIfNeeded(data: data, response: response)
+            if !(200..<300).contains(patchHTTP.statusCode) {
+                let rawMessage = String(data: patchData, encoding: .utf8) ?? ""
+                if patchHTTP.statusCode != 409 && !rawMessage.contains("23505") {
+                    try throwIfNeeded(data: patchData, response: patchHTTP)
+                }
+            }
             setAppleSub(sub)
+            await refreshRemote()
         } catch {
             shopError = error.localizedDescription
         }
     }
 
-    func applyStoreKit(active: Bool, expires: Date?, lifetime: Bool) {
-        profile.isProFlag = active
-        profile.proSource = lifetime ? "lifetime" : (active ? "subscription" : "none")
-        profile.proExpiresAt = lifetime ? nil : expires
+    private func migrateUnsyncedPositiveGrants(from oldUID: String, to newUID: String) {
+        let pending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
+            predicate: #Predicate { !$0.remoteSynced }
+        ))) ?? []
+        for row in pending where (row.userId.isEmpty || row.userId == oldUID) {
+            if row.delta > 0 && row.reasonType != RewardCalculator.welcomeReason && row.reasonType != "welcome_gift" {
+                row.userId = newUID
+            } else {
+                context.delete(row)
+            }
+        }
+    }
+
+    func applyStoreKit(active: Bool, expires: Date?, lifetime: Bool, productID: String? = nil) {
+        let now = Date()
+        let effectiveActive = active && (lifetime || (expires.map { $0 > now } ?? true))
+        hasActiveStoreKitEntitlement = effectiveActive
+        storeKitIsLifetime = lifetime && effectiveActive
+        storeKitExpiresAt = lifetime ? nil : expires
+        storeKitProductID = productID
+
+        if effectiveActive {
+            let alreadyLifetime = profile.proSource == "lifetime" && profile.isProFlag && profile.proExpiresAt == nil
+            profile.isProFlag = true
+            if alreadyLifetime || lifetime {
+                profile.proSource = "lifetime"
+                profile.proExpiresAt = nil
+            } else {
+                if profile.proSource == "admin_grant",
+                   let existingExp = profile.proExpiresAt,
+                   let incomingExp = expires,
+                   existingExp > incomingExp {
+                    profile.proExpiresAt = existingExp
+                } else {
+                    profile.proSource = "subscription"
+                    profile.proExpiresAt = expires
+                }
+            }
+        } else {
+            let protectedAdmin = profile.proSource == "admin_grant"
+                && profile.isProFlag
+                && (profile.proExpiresAt.map { $0 > now } ?? true)
+            let protectedLifetime = profile.proSource == "lifetime"
+                && profile.isProFlag
+                && profile.proExpiresAt == nil
+            if !protectedAdmin && !protectedLifetime {
+                profile.isProFlag = false
+                profile.proSource = "none"
+                profile.proExpiresAt = expires
+            }
+        }
         try? context.save()
         note()
+
+        if remote != nil {
+            Task { @MainActor in
+                await syncClientProStatusRemote(
+                    isPro: effectiveActive,
+                    isLifetime: lifetime && effectiveActive,
+                    expiresAt: lifetime ? nil : expires,
+                    productID: productID
+                )
+            }
+        }
+    }
+
+    func handleNoActiveStoreKitEntitlement() {
+        hasActiveStoreKitEntitlement = false
+        storeKitIsLifetime = false
+        storeKitExpiresAt = nil
+        storeKitProductID = nil
+        let now = Date()
+        if profile.proSource == "subscription",
+           let exp = profile.proExpiresAt,
+           exp <= now {
+            profile.isProFlag = false
+            profile.proSource = "none"
+            try? context.save()
+            note()
+        }
+    }
+
+    private func syncClientProStatusRemote(
+        isPro: Bool,
+        isLifetime: Bool,
+        expiresAt: Date?,
+        productID: String?
+    ) async {
+        guard remote != nil else { return }
+        var bodyObj: [String: Any] = [
+            "p_is_pro": isPro,
+            "p_is_lifetime": isLifetime
+        ]
+        if let expiresAt {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            bodyObj["p_expires_at"] = formatter.string(from: expiresAt)
+        } else {
+            bodyObj["p_expires_at"] = NSNull()
+        }
+        if let productID, !productID.isEmpty {
+            bodyObj["p_product_id"] = productID
+        } else {
+            bodyObj["p_product_id"] = NSNull()
+        }
+
+        guard let payload = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
+        do {
+            let (_, http) = try await sendAuthorizedRequest(
+                path: "rest/v1/rpc/sync_client_pro_status",
+                method: "POST",
+                body: payload,
+                idempotent: true
+            )
+            if (200..<300).contains(http.statusCode) {
+                try? await pullProfile()
+                note()
+            }
+        } catch {
+            // Silently ignore if migration 0011 RPC is not yet deployed on remote or offline.
+        }
     }
 
     func refreshRemote() async {
@@ -725,6 +1082,14 @@ final class CommerceService {
         defer { isLoadingShop = false }
         do {
             try await ensureSession()
+            if hasActiveStoreKitEntitlement {
+                await syncClientProStatusRemote(
+                    isPro: true,
+                    isLifetime: storeKitIsLifetime,
+                    expiresAt: storeKitExpiresAt,
+                    productID: storeKitProductID
+                )
+            }
             try await pullRules()
             try await pullCatalog()
             try? await pullShopItems()
@@ -794,7 +1159,63 @@ final class CommerceService {
                 streakRow?.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
-                shopError = error.localizedDescription
+                let msg = error.localizedDescription.uppercased()
+                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                    shopError = error.localizedDescription
+                }
+            }
+        }
+
+        let offlineGachaPulls = allPending.filter {
+            !$0.remoteSynced && $0.reasonType == "gacha_pull" && $0.delta < 0
+        }
+        for pullRow in offlineGachaPulls {
+            let refundKey = "\(pullRow.idempotencyKey):refund"
+            let pairedRefund = allPending.first {
+                !$0.remoteSynced && $0.reasonType == "gacha_refund" && $0.idempotencyKey == refundKey
+            }
+            do {
+                let resp = try await remotePullGacha(idempotencyKey: pullRow.idempotencyKey)
+                pullRow.remoteSynced = true
+                if resp.status == "replay" {
+                    pairedRefund?.remoteSynced = true
+                } else if resp.isDuplicate && resp.refundFish > 0 {
+                    if let pairedRefund {
+                        pairedRefund.delta = resp.refundFish
+                        pairedRefund.remoteSynced = true
+                    }
+                } else {
+                    if let pairedRefund {
+                        context.delete(pairedRefund)
+                    }
+                    let prizeID = GachaEngine.canonicalPrizeID(resp.itemID)
+                    if !prizeID.isEmpty {
+                        GachaLocalStore.markOwned(prizeID)
+                        GachaLocalStore.grantRealInventory(for: prizeID, commerce: self, includeConsumables: true)
+                    }
+                }
+                profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
+            } catch {
+                let message = error.localizedDescription
+                if message.uppercased().contains("INSUFFICIENT_FISH") {
+                    context.delete(pullRow)
+                    if let pairedRefund {
+                        context.delete(pairedRefund)
+                    }
+                } else {
+                    shopError = message
+                }
+            }
+        }
+
+        // Orphaned local gacha_refund rows must never be claimed independently via claim_reward
+        for orphanRefund in allPending where !orphanRefund.remoteSynced && orphanRefund.reasonType == "gacha_refund" {
+            let parentKey = String(orphanRefund.idempotencyKey.dropLast(":refund".count))
+            let hasUnsyncedParent = allPending.contains {
+                !$0.remoteSynced && $0.reasonType == "gacha_pull" && $0.idempotencyKey == parentKey
+            }
+            if !hasUnsyncedParent {
+                context.delete(orphanRefund)
             }
         }
 
@@ -804,6 +1225,8 @@ final class CommerceService {
                 && $0.reasonType != RewardCalculator.streakReason
                 && $0.reasonType != RewardCalculator.welcomeReason
                 && $0.reasonType != "welcome_gift"
+                && $0.reasonType != "gacha_pull"
+                && $0.reasonType != "gacha_refund"
                 && $0.delta > 0
         }
         for row in genericPending {
@@ -820,7 +1243,10 @@ final class CommerceService {
                 row.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
-                shopError = error.localizedDescription
+                let msg = error.localizedDescription.uppercased()
+                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                    shopError = error.localizedDescription
+                }
             }
         }
         try? context.save()
@@ -894,13 +1320,16 @@ final class CommerceService {
     func savePenguinStateRemote(_ json: String) async {
         guard remote != nil else { return }
         do {
-            try await ensureSession()
             guard let jsonData = json.data(using: .utf8),
                   let stateObj = try? JSONSerialization.jsonObject(with: jsonData) else { return }
             let payload = try JSONSerialization.data(withJSONObject: ["p_state": stateObj])
-            let request = try authorizedRequest(path: "rest/v1/rpc/save_penguin_state", method: "POST", body: payload)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try throwIfNeeded(data: data, response: response)
+            let (data, http) = try await sendAuthorizedRequest(
+                path: "rest/v1/rpc/save_penguin_state",
+                method: "POST",
+                body: payload,
+                idempotent: true
+            )
+            try throwIfNeeded(data: data, response: http)
         } catch {
             shopError = error.localizedDescription
         }
@@ -938,34 +1367,87 @@ final class CommerceService {
 
     private func ensureSession() async throws {
         if let sessionTask { return try await sessionTask.value }
-        let task = Task { try await openSession() }
+        let task = Task { try await openSession(forceRefresh: false) }
         sessionTask = task
         defer { sessionTask = nil }
         try await task.value
     }
 
-    private func openSession() async throws {
+    func forceRefreshAuthenticatedSession() async throws {
+        if let sessionTask { _ = try? await sessionTask.value }
+        let task = Task { try await openSession(forceRefresh: true) }
+        sessionTask = task
+        defer { sessionTask = nil }
+        try await task.value
+    }
+
+    private func openSession(forceRefresh: Bool) async throws {
         guard let remote else { return }
         if !accessToken.isEmpty {
-            if let expires = tokenExpiration(accessToken), expires > Date().addingTimeInterval(60) { return }
-            guard !refreshToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
-            let body = try JSONSerialization.data(withJSONObject: ["refresh_token": refreshToken])
-            let request = try authorizedRequest(path: "auth/v1/token?grant_type=refresh_token", method: "POST", body: body)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try throwIfNeeded(data: data, response: response)
-            saveSession(try JSONDecoder().decode(AuthSession.self, from: data))
-            return
+            if !forceRefresh,
+               let expires = tokenExpiration(accessToken),
+               expires > Date().addingTimeInterval(60) {
+                return
+            }
+            if !refreshToken.isEmpty {
+                do {
+                    try await refreshSessionWithToken(remote: remote)
+                    return
+                } catch {
+                    let ns = error as NSError
+                    let authRejected = (ns.domain == "PeelPage" && (ns.code == 400 || ns.code == 401 || ns.code == 403))
+                        || (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorUserAuthenticationRequired)
+                    if !authRejected || !profile.appleSub.isEmpty {
+                        if authRejected {
+                            accessToken = ""
+                            refreshToken = ""
+                        }
+                        throw error
+                    }
+                    accessToken = ""
+                    refreshToken = ""
+                }
+            } else if !profile.appleSub.isEmpty {
+                accessToken = ""
+                throw URLError(.userAuthenticationRequired)
+            } else {
+                accessToken = ""
+            }
         }
-        guard let signupURL = URL(string: (remote.baseURL.absoluteString.hasSuffix("/") ? remote.baseURL.absoluteString : remote.baseURL.absoluteString + "/") + "auth/v1/signup") else {
+        try await signUpAnonymousSession(remote: remote)
+    }
+
+    private func refreshSessionWithToken(remote: RemoteEndpoint) async throws {
+        guard let refreshURL = resolved("auth/v1/token?grant_type=refresh_token") else {
+            throw URLError(.badURL)
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["refresh_token": refreshToken])
+        var request = URLRequest(url: refreshURL)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.timeoutInterval = 12
+        request.assumesHTTP3Capable = false
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(remote.anonKey)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await Self.performNetworkData(for: request, idempotent: true)
+        try throwIfNeeded(data: data, response: response)
+        saveSession(try JSONDecoder().decode(AuthSession.self, from: data))
+    }
+
+    private func signUpAnonymousSession(remote: RemoteEndpoint) async throws {
+        guard let signupURL = resolved("auth/v1/signup") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: signupURL)
         request.httpMethod = "POST"
         request.httpBody = Data("{}".utf8)
+        request.timeoutInterval = 12
+        request.assumesHTTP3Capable = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(remote.anonKey)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.performNetworkData(for: request, idempotent: false)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.userAuthenticationRequired)
         }
@@ -998,6 +1480,7 @@ final class CommerceService {
         }
         UserDefaults.standard.set(newUserID, forKey: Self.lastRemoteUserDefaultsKey)
         try? context.save()
+        AnalyticsService.shared.syncUserID(newUserID)
     }
 
     private func adoptProvisionalLocalRecords(from oldLocalUID: String, to newUserID: String) {
@@ -1037,28 +1520,93 @@ final class CommerceService {
         return URL(string: root + path)
     }
 
-    private func authorizedRequest(path: String, method: String = "GET", body: Data? = nil) throws -> URLRequest {
+    private func authorizedRequest(
+        path: String,
+        method: String = "GET",
+        body: Data? = nil,
+        headers: [String: String] = [:]
+    ) throws -> URLRequest {
         guard let remote, let url = resolved(path) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
+        request.timeoutInterval = 12
+        request.assumesHTTP3Capable = false
         request.setValue(remote.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let bearer = accessToken.isEmpty ? remote.anonKey : accessToken
+        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (headerKey, headerVal) in headers {
+            request.setValue(headerVal, forHTTPHeaderField: headerKey)
+        }
         return request
     }
 
+    func sendAuthorizedRequest(
+        path: String,
+        method: String = "GET",
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        idempotent: Bool = true
+    ) async throws -> (Data, HTTPURLResponse) {
+        try await ensureSession()
+        let firstRequest = try authorizedRequest(path: path, method: method, body: body, headers: headers)
+        let (firstData, firstResponse) = try await Self.performNetworkData(for: firstRequest, idempotent: idempotent)
+        guard let firstHTTP = firstResponse as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+        if firstHTTP.statusCode == 401 {
+            try await forceRefreshAuthenticatedSession()
+            let retryRequest = try authorizedRequest(path: path, method: method, body: body, headers: headers)
+            let (retryData, retryResponse) = try await Self.performNetworkData(for: retryRequest, idempotent: idempotent)
+            guard let retryHTTP = retryResponse as? HTTPURLResponse else {
+                throw URLError(.badServerResponse)
+            }
+            return (retryData, retryHTTP)
+        }
+        return (firstData, firstHTTP)
+    }
+
     private func pullProfile() async throws {
-        let request = try authorizedRequest(path: "rest/v1/user_profiles?select=*&id=eq.\(profile.revenuecatAppUserId)")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/user_profiles?select=*&id=eq.\(profile.revenuecatAppUserId)",
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         let rows = try Self.remoteDecoder().decode([RemoteProfile].self, from: data)
         guard let row = rows.first else { return }
         profile.displayCode = row.displayCode
         profile.fishBalance = reconciledBalance(remoteBalance: row.fishBalance)
-        profile.isProFlag = row.isPro
-        profile.proSource = row.proSource ?? profile.proSource
-        profile.proExpiresAt = row.proExpiresAt
+
+        let now = Date()
+        let remoteProActive = DualPrice.isProActive(isPro: row.isPro, expiresAt: row.proExpiresAt, now: now)
+        let remoteIsLifetime = row.isPro && (row.proSource == "lifetime" || row.proExpiresAt == nil)
+
+        if hasActiveStoreKitEntitlement {
+            profile.isProFlag = true
+            if remoteIsLifetime || storeKitIsLifetime {
+                profile.proSource = "lifetime"
+                profile.proExpiresAt = nil
+            } else if remoteProActive,
+                      let remoteExp = row.proExpiresAt,
+                      let localExp = storeKitExpiresAt {
+                if remoteExp > localExp {
+                    profile.proSource = row.proSource ?? "subscription"
+                    profile.proExpiresAt = remoteExp
+                } else {
+                    profile.proSource = "subscription"
+                    profile.proExpiresAt = localExp
+                }
+            } else {
+                profile.proSource = "subscription"
+                profile.proExpiresAt = storeKitExpiresAt
+            }
+        } else {
+            profile.isProFlag = row.isPro
+            profile.proSource = row.proSource ?? profile.proSource
+            profile.proExpiresAt = row.proExpiresAt
+        }
+
         if let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
            let stateObj = rawArray.first?["penguin_state"],
            !(stateObj is NSNull),
@@ -1072,19 +1620,27 @@ final class CommerceService {
     }
 
     private func pullInventory() async throws {
-        let request = try authorizedRequest(path: "rest/v1/user_inventory?select=pack_id,acquired_via,paid_fish")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/user_inventory?select=pack_id,acquired_via,paid_fish",
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         for item in try Self.remoteDecoder().decode([RemoteInventory].self, from: data) {
             rememberOwned(packID: item.packId.lowercased(), via: item.acquiredVia, paid: item.paidFish)
         }
-        if let itemsReq = try? authorizedRequest(path: "rest/v1/user_items?select=item_id,quantity"),
-           let (itemsData, itemsResp) = try? await URLSession.shared.data(for: itemsReq),
-           let http = itemsResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+        if let (itemsData, itemsHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/user_items?select=item_id,quantity",
+            idempotent: true
+        ),
+           (200..<300).contains(itemsHTTP.statusCode),
            let remoteItems = try? Self.remoteDecoder().decode([RemoteUserItem].self, from: itemsData) {
             for row in remoteItems {
                 let canonicalID = GachaEngine.canonicalPrizeID(row.itemId)
                 setOwnedItemQuantity(canonicalID, quantity: row.quantity)
+                if row.quantity > 0,
+                   let bundleDef = items.first(where: { $0.id == canonicalID && ($0.kind == .bundle || $0.id.hasPrefix("bundle_")) }) {
+                    unpackBundleItemsIfNeeded(for: bundleDef)
+                }
                 if canonicalID.hasPrefix("gacha_") && canonicalID != GachaEngine.pullItemID && row.quantity > 0 {
                     GachaLocalStore.markOwned(canonicalID)
                     GachaLocalStore.grantRealInventory(for: canonicalID, commerce: self, includeConsumables: false)
@@ -1095,9 +1651,11 @@ final class CommerceService {
     }
 
     private func pullLedger() async throws {
-        let request = try authorizedRequest(path: "rest/v1/fish_ledger?select=*&order=created_at.desc&limit=200")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/fish_ledger?select=*&order=created_at.desc&limit=200",
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         let rows = try Self.remoteDecoder().decode([RemoteLedger].self, from: data)
 
         let expectedWelcomeKey = "welcome:\(currentUserId)"
@@ -1151,9 +1709,11 @@ final class CommerceService {
     }
 
     private func pullRules() async throws {
-        let request = try authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.economy_rules")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.economy_rules",
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         struct Row: Decodable {
             var configValue: EconomyRules
             enum CodingKeys: String, CodingKey { case configValue = "config_value" }
@@ -1162,9 +1722,11 @@ final class CommerceService {
             rules = row.configValue
         }
 
-        if let rewardReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.reward_rules"),
-           let (rewardData, rewardResp) = try? await URLSession.shared.data(for: rewardReq),
-           let http = rewardResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+        if let (rewardData, rewardHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.reward_rules",
+            idempotent: true
+        ),
+           (200..<300).contains(rewardHTTP.statusCode) {
             struct RewardRow: Decodable {
                 var configValue: RewardRules
                 enum CodingKeys: String, CodingKey { case configValue = "config_value" }
@@ -1178,9 +1740,11 @@ final class CommerceService {
             }
         }
 
-        if let questReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.quest_definitions"),
-           let (questData, questResp) = try? await URLSession.shared.data(for: questReq),
-           let http = questResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+        if let (questData, questHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.quest_definitions",
+            idempotent: true
+        ),
+           (200..<300).contains(questHTTP.statusCode) {
             struct QuestRow: Decodable {
                 var configValue: [RemoteQuestDefinition]
                 enum CodingKeys: String, CodingKey { case configValue = "config_value" }
@@ -1191,9 +1755,11 @@ final class CommerceService {
             }
         }
 
-        if let achReq = try? authorizedRequest(path: "rest/v1/app_remote_config?select=config_value&config_key=eq.achievement_definitions"),
-           let (achData, achResp) = try? await URLSession.shared.data(for: achReq),
-           let http = achResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+        if let (achData, achHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.achievement_definitions",
+            idempotent: true
+        ),
+           (200..<300).contains(achHTTP.statusCode) {
             struct AchRow: Decodable {
                 var configValue: [RemoteAchievementDefinition]
                 enum CodingKeys: String, CodingKey { case configValue = "config_value" }
@@ -1206,9 +1772,8 @@ final class CommerceService {
     }
 
     private func pullShopItems() async throws {
-        let request = try authorizedRequest(path: "rest/v1/shop_items?select=*")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(path: "rest/v1/shop_items?select=*", idempotent: true)
+        try throwIfNeeded(data: data, response: http)
         guard let remoteItems = CatalogLoader.decodeRemoteItems(data) else { return }
         if !remoteItems.isEmpty {
             CatalogLoader.cacheRemoteItems(data)
@@ -1217,106 +1782,158 @@ final class CommerceService {
     }
 
     private func pullCatalog() async throws {
-        let request = try authorizedRequest(path: "rest/v1/sticker_packs?select=*,sticker_items(*)")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/sticker_packs?select=*,sticker_items(*)",
+            idempotent: true
+        )
+        guard (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
         guard let remotePacks = CatalogLoader.decodeRemote(data) else { throw URLError(.cannotParseResponse) }
         CatalogLoader.cacheRemote(data)
-        catalog = remotePacks
+        catalog = CatalogLoader.mergePacks(bundled: CatalogLoader.bundled(), remote: remotePacks)
         claimFreePacks()
     }
 
     private func remoteClaim(dateKey: String, entryID: String, streakDays: Int) async throws -> Int {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_date_key": dateKey,
             "p_entry_id": entryID,
             "p_streak_days": streakDays
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/claim_journal_reward", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/claim_journal_reward",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         let decoded = try JSONDecoder().decode(RewardResponse.self, from: data)
         return decoded.fishBalance
     }
 
     private func remotePurchase(_ pack: StickerPack) async throws -> PurchaseResponse {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_pack_id": pack.id,
             "p_idempotency_key": "shop:\(pack.id):\(UUID().uuidString)"
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/purchase_sticker_pack", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/purchase_sticker_pack",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         return try JSONDecoder().decode(PurchaseResponse.self, from: data)
     }
 
     private func remotePurchaseItem(itemID: String, quantity: Int, idempotencyKey: String) async throws -> ItemPurchaseResponse {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_item_id": itemID,
             "p_quantity": quantity,
             "p_idempotency_key": idempotencyKey
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/purchase_item", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/purchase_item",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         return try JSONDecoder().decode(ItemPurchaseResponse.self, from: data)
     }
 
     private func remotePullGacha(idempotencyKey: String) async throws -> GachaPullRPCResponse {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_idempotency_key": idempotencyKey
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/pull_gacha", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/pull_gacha",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         return try JSONDecoder().decode(GachaPullRPCResponse.self, from: data)
     }
 
     private func remoteClaimProMonthlyPerks(monthKey: String, idempotencyKey: String) async throws -> ProMonthlyPerksRPCResponse {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_month_key": monthKey,
             "p_idempotency_key": idempotencyKey
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/claim_pro_monthly_perks", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/claim_pro_monthly_perks",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         return try JSONDecoder().decode(ProMonthlyPerksRPCResponse.self, from: data)
     }
 
     private func remoteConsumeItem(itemID: String, quantity: Int, idempotencyKey: String, refID: String) async throws -> Int {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_item_id": itemID,
             "p_quantity": quantity,
             "p_idempotency_key": idempotencyKey,
             "p_ref_id": refID
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/consume_item", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/consume_item",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         let decoded = try JSONDecoder().decode(ConsumeResponse.self, from: data)
         return decoded.quantity
     }
 
+    private func remoteApplyStreakFreeze(dayKey: String, idempotencyKey: String) async throws -> Int {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_day_key": dayKey,
+            "p_idempotency_key": idempotencyKey
+        ])
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/apply_streak_freeze",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
+        let decoded = try JSONDecoder().decode(StreakFreezeRPCResponse.self, from: data)
+        return decoded.remaining
+    }
+
     private func remoteClaimReward(reason: String, refID: String, idempotencyKey: String) async throws -> Int {
-        try await ensureSession()
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_reason": reason,
             "p_ref_id": refID,
             "p_idempotency_key": idempotencyKey
         ])
-        let request = try authorizedRequest(path: "rest/v1/rpc/claim_reward", method: "POST", body: payload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try throwIfNeeded(data: data, response: response)
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/claim_reward",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
         let decoded = try JSONDecoder().decode(RewardResponse.self, from: data)
         return decoded.fishBalance
+    }
+
+    nonisolated private static func isTransientRetryableError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        let retryableCodes: Set<Int> = [
+            NSURLErrorTimedOut,
+            NSURLErrorNetworkConnectionLost,
+            NSURLErrorCannotConnectToHost,
+            NSURLErrorDNSLookupFailed,
+            NSURLErrorSecureConnectionFailed
+        ]
+        return retryableCodes.contains(ns.code)
     }
 
     private static func isNetworkUnreachableError(_ error: Error) -> Bool {
@@ -1413,6 +2030,21 @@ private struct GachaPullRPCResponse: Decodable {
         case refundFish = "refund_fish"
         case fishBalance = "fish_balance"
     }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(String.self, forKey: .status)
+        itemID = try c.decodeIfPresent(String.self, forKey: .itemID) ?? ""
+        rarity = try c.decodeIfPresent(String.self, forKey: .rarity) ?? "common"
+        isDuplicate = try c.decodeIfPresent(Bool.self, forKey: .isDuplicate) ?? false
+        refundFish = try c.decodeIfPresent(Int.self, forKey: .refundFish) ?? 0
+        fishBalance = try c.decode(Int.self, forKey: .fishBalance)
+    }
+}
+
+private struct StreakFreezeRPCResponse: Decodable {
+    var status: String
+    var remaining: Int
 }
 
 private struct ProMonthlyPerksRPCResponse: Decodable {

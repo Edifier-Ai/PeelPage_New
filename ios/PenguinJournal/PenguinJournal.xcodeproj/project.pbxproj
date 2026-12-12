@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1248096A3F141A3309F00BEA /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 02F9D08A417E9FABC7A0456F /* FirebaseAnalyticsCore */; };
 		44D5365B64E34A9C55A68AB3 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */; };
 		744FBF41C6F6A5EFA5E9F66B /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5B233E181DC277370E12B905 /* PenguinCore */; };
@@ -94,6 +95,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */,
+				1248096A3F141A3309F00BEA /* FirebaseAnalyticsCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,8 +132,8 @@
 			children = (
 				4F796E23224683D960FE66CE /* Packages */,
 				609A985301DE273FB6DB374A /* PeelPageWidgets */,
-				2098ED19C514FA3DD6790A76 /* PenguinJournal */,
 				950CC3FFFF891F34B243D25A /* PenguinJournal */,
+				2098ED19C514FA3DD6790A76 /* PenguinJournal */,
 				64DEF7D600107F16FAF99283 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -160,6 +162,7 @@
 			name = PenguinJournal;
 			packageProductDependencies = (
 				5B233E181DC277370E12B905 /* PenguinCore */,
+				02F9D08A417E9FABC7A0456F /* FirebaseAnalyticsCore */,
 			);
 			productName = PenguinJournal;
 			productReference = EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */;
@@ -221,6 +224,7 @@
 			mainGroup = C6F03A16B97748B873A9C66B;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				61A60F57AB5D89455F6B008A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "../../Packages/PenguinCore" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -306,7 +310,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
@@ -327,7 +331,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -337,7 +341,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -349,7 +353,7 @@
 				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -374,11 +378,12 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -388,7 +393,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "PenguinJournal/PenguinJournal-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -456,7 +461,7 @@
 				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -481,11 +486,12 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -495,7 +501,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "PenguinJournal/PenguinJournal-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -505,7 +511,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
@@ -526,7 +532,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -536,7 +542,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -642,7 +648,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		61A60F57AB5D89455F6B008A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.19.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		02F9D08A417E9FABC7A0456F /* FirebaseAnalyticsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 61A60F57AB5D89455F6B008A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalyticsCore;
+		};
 		5B233E181DC277370E12B905 /* PenguinCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PenguinCore;

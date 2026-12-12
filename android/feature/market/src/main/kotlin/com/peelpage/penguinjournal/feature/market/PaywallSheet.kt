@@ -1,0 +1,1232 @@
+package com.peelpage.penguinjournal.feature.market
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.peelpage.penguinjournal.core.data.store.PeelAppState
+import com.peelpage.penguinjournal.core.data.store.PeelAppStore
+import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
+import com.peelpage.penguinjournal.core.designsystem.component.AssetBitmapCache
+import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
+import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
+import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
+import com.peelpage.penguinjournal.core.designsystem.component.StickerImageView
+import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillButton
+import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillRole
+import com.peelpage.penguinjournal.core.designsystem.component.UIStickerAsset
+import com.peelpage.penguinjournal.core.designsystem.component.WaxSealBadge
+import com.peelpage.penguinjournal.core.designsystem.feedback.EditorSFX
+import com.peelpage.penguinjournal.core.designsystem.feedback.PeelHaptics
+import com.peelpage.penguinjournal.core.designsystem.feedback.SoundPlayer
+import com.peelpage.penguinjournal.core.designsystem.l10n.L10n
+import com.peelpage.penguinjournal.core.designsystem.motion.PeelMotion
+import com.peelpage.penguinjournal.core.designsystem.penguin.InteractivePenguinView
+import com.peelpage.penguinjournal.core.designsystem.penguin.PenguinRigPropOverride
+import com.peelpage.penguinjournal.core.designsystem.theme.Palette
+import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
+import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
+import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
+import com.peelpage.penguinjournal.core.platform.billing.ProSkuOffer
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
+
+private const val ANNUAL_PRODUCT_ID = "peelpage.pro.annual"
+private const val WEEKLY_PRODUCT_ID = "peelpage.pro.weekly"
+private const val MONTHLY_PRODUCT_ID = "peelpage.pro.monthly"
+private const val LIFETIME_PRODUCT_ID = "peelpage.pro.lifetime"
+private const val STANDARD_EULA_URL = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+
+private enum class PaywallLegalTopic {
+    PRIVACY,
+    TERMS
+}
+
+private data class PaywallPerkItem(
+    val id: String,
+    val assetKey: String,
+    val labelKey: String
+)
+
+private val paywallPerks = listOf(
+    PaywallPerkItem("sync", "stk_ui_cloud_sync", "paywallv2.perk.sync"),
+    PaywallPerkItem("shop", UIStickerAsset.BADGE_FISH_COIN.key, "paywallv2.perk.shop"),
+    PaywallPerkItem("cottage", UIStickerAsset.NAV_PENGUIN_ROOM.key, "paywallv2.perk.cottage"),
+    PaywallPerkItem("adventures", "stk_ui_world_map", "paywallv2.perk.adventures"),
+    PaywallPerkItem("freeze", "stk_item_streak_freeze", "paywallv2.perk.freeze"),
+    PaywallPerkItem("stickers", "stk_mood_star", "paywallv2.perk.stickers")
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PaywallSheet(
+    appStore: PeelAppStore,
+    appState: PeelAppState,
+    billingWrapper: BillingClientWrapper,
+    callbacks: PeelRootCallbacks,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val colors = Palette.current
+    val lang = appState.languageCode
+    val quietMode = appState.penguinState.quietMode
+    val reduceMotion = remember(context) { PeelMotion.isSystemReduceMotionEnabled(context) }
+    val allowMotion = PeelMotion.allowsAmbientMotion(reduceMotion, quietMode)
+    val analytics = remember(context) { AnalyticsService(context) }
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var selectedOfferId by remember { mutableStateOf(ANNUAL_PRODUCT_ID) }
+    var isPurchasing by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
+    var activeLegalTopic by remember { mutableStateOf<PaywallLegalTopic?>(null) }
+
+    val offers = BillingClientWrapper.offers
+    val annualOffer = remember(offers) { offers.first { it.productId == ANNUAL_PRODUCT_ID } }
+    val weeklyOffer = remember(offers) { offers.first { it.productId == WEEKLY_PRODUCT_ID } }
+    val monthlyOffer = remember(offers) { offers.first { it.productId == MONTHLY_PRODUCT_ID } }
+    val lifetimeOffer = remember(offers) { offers.first { it.productId == LIFETIME_PRODUCT_ID } }
+    val selectedOffer = offers.firstOrNull { it.productId == selectedOfferId } ?: annualOffer
+
+    LaunchedEffect(Unit) {
+        analytics.track(
+            eventName = "paywall_view",
+            props = mapOf("is_pro" to appState.isPro.toString()),
+            optedOut = appState.analyticsOptOut
+        )
+        analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
+    }
+
+    fun handleRestorePurchases() {
+        if (isRestoring) return
+        isRestoring = true
+        PeelHaptics.soft(context)
+        scope.launch {
+            val restored = billingWrapper.restorePurchases()
+            appStore.syncOnForeground()
+            isRestoring = false
+            val msgKey = if (restored) "paywall.current" else "paywall.unavailable"
+            val sticker = if (restored) UIStickerAsset.BADGE_PRO_CROWN.key else null
+            callbacks.onShowToast(L10n.text(msgKey, lang), sticker, null, null)
+        }
+    }
+
+    fun handlePurchaseSelectedOffer() {
+        if (appState.isPro || isPurchasing) return
+        isPurchasing = true
+        analytics.track(
+            eventName = "paywall_purchase_tap",
+            props = mapOf("offer_id" to selectedOffer.productId),
+            optedOut = appState.analyticsOptOut
+        )
+        scope.launch {
+            val ok = billingWrapper.purchaseOffer(
+                activity = context.findActivity(),
+                offer = selectedOffer
+            )
+            analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
+            appStore.syncOnForeground()
+            isPurchasing = false
+            if (ok) {
+                analytics.track(
+                    eventName = AnalyticsEventName.PAYWALL_PURCHASE_SUCCESS,
+                    props = mapOf(
+                        AnalyticsParamKey.OFFER_ID to selectedOffer.productId,
+                        AnalyticsParamKey.IS_LIFETIME to (selectedOffer.productId == LIFETIME_PRODUCT_ID).toString()
+                    ),
+                    optedOut = appState.analyticsOptOut
+                )
+                PeelHaptics.celebrate(context)
+                SoundPlayer.play(EditorSFX.CHIME)
+                callbacks.onShowToast(
+                    L10n.text("paywall.current", lang),
+                    UIStickerAsset.BADGE_PRO_CROWN.key,
+                    null,
+                    null
+                )
+            } else {
+                callbacks.onShowToast(L10n.text("paywall.unavailable", lang), null, null, null)
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.paperCream,
+        dragHandle = null
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.96f)
+                .navigationBarsPadding()
+        ) {
+            PaperGrainOverlay(opacity = 0.06f, seed = 0x50524F36L, modifier = Modifier.matchParentSize())
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+            ) {
+                PaywallTopBar(
+                    languageCode = lang,
+                    isRestoring = isRestoring,
+                    onRestore = ::handleRestorePurchases,
+                    onClose = {
+                        PeelHaptics.soft(context)
+                        onDismiss()
+                    }
+                )
+
+                PaywallHeroAuroraWindow(
+                    appState = appState,
+                    allowMotion = allowMotion,
+                    languageCode = lang
+                )
+
+                PaywallHeadlineBlock(
+                    penguinName = appState.penguinDisplayName,
+                    isPro = appState.isPro,
+                    languageCode = lang
+                )
+
+                PaywallPerkStickerGrid(languageCode = lang)
+
+                PaywallPricingTicketsSection(
+                    annualOffer = annualOffer,
+                    weeklyOffer = weeklyOffer,
+                    monthlyOffer = monthlyOffer,
+                    lifetimeOffer = lifetimeOffer,
+                    selectedOfferId = selectedOffer.productId,
+                    isAlreadyPro = appState.isPro,
+                    languageCode = lang,
+                    onSelectOffer = { offerId ->
+                        if (selectedOfferId != offerId) {
+                            PeelHaptics.selection(context)
+                            selectedOfferId = offerId
+                        }
+                    }
+                )
+
+                PaywallPrimaryCtaFooter(
+                    selectedOffer = selectedOffer,
+                    isAlreadyPro = appState.isPro,
+                    isPurchasing = isPurchasing,
+                    languageCode = lang,
+                    onPurchase = ::handlePurchaseSelectedOffer,
+                    onOpenPrivacy = {
+                        PeelHaptics.soft(context)
+                        activeLegalTopic = PaywallLegalTopic.PRIVACY
+                    },
+                    onOpenTerms = {
+                        PeelHaptics.soft(context)
+                        activeLegalTopic = PaywallLegalTopic.TERMS
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    val legalTopic = activeLegalTopic
+    if (legalTopic != null) {
+        PaywallLegalSheet(
+            topic = legalTopic,
+            languageCode = lang,
+            onDismiss = { activeLegalTopic = null }
+        )
+    }
+}
+
+@Composable
+private fun PaywallTopBar(
+    languageCode: String,
+    isRestoring: Boolean,
+    onRestore: () -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = Palette.current
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = L10n.text("paywallv2.restoreShort", languageCode),
+            style = PeelTypography.body(sizeSp = 15f, weight = FontWeight.Medium).copy(
+                textDecoration = TextDecoration.Underline
+            ),
+            color = colors.inkSecondary,
+            modifier = Modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+                .clickable(enabled = !isRestoring, onClick = onRestore)
+                .padding(vertical = 8.dp)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
+                .clip(CircleShape)
+                .background(colors.canvas)
+                .border(BorderStroke(1.dp, colors.stitchLine.copy(alpha = 0.8f)), CircleShape)
+                .clickable(onClick = onClose)
+                .padding(horizontal = 13.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = L10n.text("common.close", languageCode),
+                style = PeelTypography.body(sizeSp = 14f, weight = FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = L10n.text("common.close", languageCode),
+                tint = colors.ink,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaywallHeroAuroraWindow(
+    appState: PeelAppState,
+    allowMotion: Boolean,
+    languageCode: String
+) {
+    val context = LocalContext.current
+    val colors = Palette.current
+    val outerPortalShape = remember { ArchedCottagePortalShape(bottomCornerDp = 16f, insetDp = 0f) }
+    val innerPortalShape = remember { ArchedCottagePortalShape(bottomCornerDp = 14f, insetDp = 3f) }
+    val wallBmp = remember(context) { AssetBitmapCache.load(context, "scene_wall_wood") }
+    val windowBmp = remember(context) { AssetBitmapCache.load(context, "scene_window_arch") }
+    val floorBmp = remember(context) { AssetBitmapCache.load(context, "scene_floor_oak") }
+
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = 228.dp, height = 198.dp)
+                    .shadow(10.dp, outerPortalShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                    .clip(outerPortalShape)
+                    .border(BorderStroke(2.2.dp, colors.woodDark.copy(alpha = 0.65f)), outerPortalShape)
+                    .border(BorderStroke(2.5.dp, colors.woodWarm.copy(alpha = 0.75f)), innerPortalShape)
+            ) {
+                AuroraNightSkyCanvas(
+                    animated = allowMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (wallBmp != null) {
+                    Image(
+                        bitmap = wallBmp,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alpha = if (colors.isDark) 0.08f else 0.16f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (windowBmp != null) {
+                    Image(
+                        bitmap = windowBmp,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(width = 205.dp, height = 174.dp)
+                            .offset(y = (-4).dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(32.dp)
+                ) {
+                    if (floorBmp != null) {
+                        Image(
+                            bitmap = floorBmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(colors.woodWarm)
+                        )
+                    }
+                }
+            }
+
+            InteractivePenguinView(
+                penguinState = appState.penguinState,
+                baseState = PenguinAnimState.ROYAL_POSE,
+                propOverride = PenguinRigPropOverride.royal,
+                size = 148.dp,
+                allowDrag = false,
+                allowWander = false,
+                showGroundShadow = false,
+                modifier = Modifier.offset(y = 12.dp)
+            )
+        }
+
+        WaxSealBadge(
+            text = formatWaxSealLabel(L10n.text("platform.paywall.zeroAds", languageCode)),
+            size = 88.dp,
+            rotationDegrees = 7f,
+            tint = colors.buttonSage,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(x = 98.dp, y = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun AuroraNightSkyCanvas(
+    animated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = Palette.current
+    var timeSec by remember { mutableDoubleStateOf(1.4) }
+
+    LaunchedEffect(animated) {
+        if (!animated) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { nanos ->
+                if (lastNanos != 0L) {
+                    timeSec += ((nanos - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.06)
+                }
+                lastNanos = nanos
+            }
+        }
+    }
+
+    val skyBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF171A2E),
+                Color(0xFF242B4A),
+                Color(0xFF283E5C)
+            )
+        )
+    }
+    val starColor = Color(0xFFFFF5D6)
+
+    Canvas(modifier = modifier.background(skyBrush)) {
+        drawAuroraRibbon(
+            yBase = size.height * 0.34f,
+            amplitude = 16.dp.toPx(),
+            phase = timeSec * 0.55,
+            thickness = 36.dp.toPx(),
+            color = colors.waxSage.copy(alpha = 0.62f)
+        )
+        drawAuroraRibbon(
+            yBase = size.height * 0.22f,
+            amplitude = 12.dp.toPx(),
+            phase = -timeSec * 0.42 + 1.8,
+            thickness = 28.dp.toPx(),
+            color = colors.lavender.copy(alpha = 0.56f)
+        )
+        drawAuroraRibbon(
+            yBase = size.height * 0.45f,
+            amplitude = 10.dp.toPx(),
+            phase = timeSec * 0.35 + 3.1,
+            thickness = 22.dp.toPx(),
+            color = colors.cottageGlow.copy(alpha = 0.28f)
+        )
+
+        val stars = listOf(
+            floatArrayOf(0.54f, 0.15f, 7.0f, 0.0f),
+            floatArrayOf(0.28f, 0.28f, 5.5f, 1.3f),
+            floatArrayOf(0.75f, 0.42f, 6.5f, 2.4f),
+            floatArrayOf(0.22f, 0.48f, 5.0f, 3.6f),
+            floatArrayOf(0.66f, 0.23f, 4.2f, 4.8f),
+            floatArrayOf(0.42f, 0.20f, 4.0f, 5.5f)
+        )
+        for (starSpec in stars) {
+            val pulse = (0.65 + 0.35 * sin(timeSec * 2.1 + starSpec[3])).toFloat()
+            val cx = size.width * starSpec[0]
+            val cy = size.height * starSpec[1]
+            val r = starSpec[2].dp.toPx() * (0.82f + 0.25f * pulse)
+            val starPath = Path().apply {
+                moveTo(cx, cy - r)
+                quadraticTo(cx + r * 0.24f, cy - r * 0.24f, cx + r, cy)
+                quadraticTo(cx + r * 0.24f, cy + r * 0.24f, cx, cy + r)
+                quadraticTo(cx - r * 0.24f, cy + r * 0.24f, cx - r, cy)
+                quadraticTo(cx - r * 0.24f, cy - r * 0.24f, cx, cy - r)
+                close()
+            }
+            drawPath(path = starPath, color = starColor.copy(alpha = pulse))
+        }
+    }
+}
+
+private fun DrawScope.drawAuroraRibbon(
+    yBase: Float,
+    amplitude: Float,
+    phase: Double,
+    thickness: Float,
+    color: Color
+) {
+    val path = Path()
+    val steps = 18
+    for (i in 0..steps) {
+        val t = i.toFloat() / steps.toFloat()
+        val x = t * size.width
+        val y = yBase + (sin(t * PI * 2.1 + phase) * amplitude).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = thickness, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+@Composable
+private fun PaywallHeadlineBlock(
+    penguinName: String,
+    isPro: Boolean,
+    languageCode: String
+) {
+    val colors = Palette.current
+    val rawHeadline = L10n.format("paywallv2.headline", languageCode, penguinName)
+    val headline = if (languageCode.lowercase().startsWith("zh")) {
+        rawHeadline
+            .replace("让 $penguinName 的", "让${penguinName}的")
+            .replace("让  $penguinName  的", "让${penguinName}的")
+    } else {
+        rawHeadline
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = headline,
+            style = PeelTypography.pageTitle,
+            color = colors.ink,
+            textAlign = TextAlign.Center
+        )
+
+        if (isPro) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.sageSoft)
+                    .border(BorderStroke(1.dp, colors.waxSage.copy(alpha = 0.55f)), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                StickerImageView(asset = UIStickerAsset.BADGE_PRO_CROWN, size = 18.dp)
+                Text(
+                    text = L10n.text("paywall.current", languageCode),
+                    style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Bold),
+                    color = colors.waxSage
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaywallPerkStickerGrid(languageCode: String) {
+    val colors = Palette.current
+    val rows = remember { paywallPerks.chunked(3) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        rows.forEach { rowItems ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                rowItems.forEach { perk ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        StickerArtwork(assetKey = perk.assetKey, size = 48.dp)
+                        Text(
+                            text = L10n.text(perk.labelKey, languageCode),
+                            style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.SemiBold),
+                            color = colors.ink,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaywallPricingTicketsSection(
+    annualOffer: ProSkuOffer,
+    weeklyOffer: ProSkuOffer,
+    monthlyOffer: ProSkuOffer,
+    lifetimeOffer: ProSkuOffer,
+    selectedOfferId: String,
+    isAlreadyPro: Boolean,
+    languageCode: String,
+    onSelectOffer: (String) -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        AnnualTicketCard(
+            offer = annualOffer,
+            isSelected = selectedOfferId == annualOffer.productId,
+            enabled = !isAlreadyPro,
+            languageCode = languageCode,
+            onClick = { onSelectOffer(annualOffer.productId) }
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CompactTicketCard(
+                offer = weeklyOffer,
+                isSelected = selectedOfferId == weeklyOffer.productId,
+                enabled = !isAlreadyPro,
+                languageCode = languageCode,
+                onClick = { onSelectOffer(weeklyOffer.productId) },
+                modifier = Modifier.weight(1f)
+            )
+            CompactTicketCard(
+                offer = monthlyOffer,
+                isSelected = selectedOfferId == monthlyOffer.productId,
+                enabled = !isAlreadyPro,
+                languageCode = languageCode,
+                onClick = { onSelectOffer(monthlyOffer.productId) },
+                modifier = Modifier.weight(1f)
+            )
+            CompactTicketCard(
+                offer = lifetimeOffer,
+                isSelected = selectedOfferId == lifetimeOffer.productId,
+                enabled = !isAlreadyPro,
+                languageCode = languageCode,
+                onClick = { onSelectOffer(lifetimeOffer.productId) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnnualTicketCard(
+    offer: ProSkuOffer,
+    isSelected: Boolean,
+    enabled: Boolean,
+    languageCode: String,
+    onClick: () -> Unit
+) {
+    val colors = Palette.current
+    val outerShape = remember { CottonTicketShape(cornerRadiusDp = 14f, notchRadiusDp = 8f) }
+    val ribbonShape = remember { BestValueRibbonShape() }
+    val fill = if (isSelected) colors.butterSoft else colors.paperCream
+    val borderColor = if (isSelected) colors.lavender else colors.stitchLine.copy(alpha = 0.85f)
+    val dashColor = if (isSelected) colors.lavender.copy(alpha = 0.45f) else colors.stitchLine.copy(alpha = 0.42f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 74.dp)
+                .shadow(
+                    elevation = if (isSelected) 7.dp else 3.dp,
+                    shape = outerShape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow
+                )
+                .clip(outerShape)
+                .background(fill)
+                .border(BorderStroke(if (isSelected) 2.4.dp else 1.3.dp, borderColor), outerShape)
+                .drawBehind {
+                    val innerPath = CottonTicketShape.buildTicketPath(
+                        totalW = size.width,
+                        totalH = size.height,
+                        insetPx = 4.5.dp.toPx(),
+                        rawCr = 14.dp.toPx(),
+                        rawNr = 8.dp.toPx()
+                    )
+                    drawPath(
+                        path = innerPath,
+                        color = dashColor,
+                        style = Stroke(
+                            width = 0.9.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                        )
+                    )
+                }
+                .clickable(enabled = enabled, onClick = onClick)
+        ) {
+            PaperGrainOverlay(opacity = 0.045f, seed = 0x5952544BL, modifier = Modifier.matchParentSize())
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 15.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = L10n.text(offer.titleKey, languageCode),
+                        style = PeelTypography.handwritten(23f),
+                        color = colors.ink,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = L10n.text("paywallv2.trialSubtitle", languageCode),
+                        style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
+                        color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Text(
+                    text = offer.fallbackPrice,
+                    style = PeelTypography.fishDigits.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
+
+        Text(
+            text = L10n.text("paywallv2.bestValue", languageCode),
+            style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Bold),
+            color = colors.stickerWhite,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 3.dp, y = (-9).dp)
+                .shadow(2.dp, ribbonShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                .clip(ribbonShape)
+                .background(colors.lavender)
+                .padding(start = 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun CompactTicketCard(
+    offer: ProSkuOffer,
+    isSelected: Boolean,
+    enabled: Boolean,
+    languageCode: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Palette.current
+    val outerShape = remember { CottonTicketShape(cornerRadiusDp = 12f, notchRadiusDp = 5.5f) }
+    val fill = if (isSelected) colors.butterSoft else colors.paperCream
+    val borderColor = if (isSelected) colors.lavender else colors.stitchLine.copy(alpha = 0.85f)
+    val dashColor = if (isSelected) colors.lavender.copy(alpha = 0.45f) else colors.stitchLine.copy(alpha = 0.4f)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minHeight = 64.dp)
+            .shadow(
+                elevation = if (isSelected) 5.dp else 2.5.dp,
+                shape = outerShape,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow
+            )
+            .clip(outerShape)
+            .background(fill)
+            .border(BorderStroke(if (isSelected) 2.2.dp else 1.2.dp, borderColor), outerShape)
+            .drawBehind {
+                val innerPath = CottonTicketShape.buildTicketPath(
+                    totalW = size.width,
+                    totalH = size.height,
+                    insetPx = 3.5.dp.toPx(),
+                    rawCr = 12.dp.toPx(),
+                    rawNr = 5.5.dp.toPx()
+                )
+                drawPath(
+                    path = innerPath,
+                    color = dashColor,
+                    style = Stroke(
+                        width = 0.8.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5.dp.toPx(), 3.dp.toPx()))
+                    )
+                )
+            }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 11.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = L10n.text(offer.titleKey, languageCode),
+                style = PeelTypography.handwritten(16.5f),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = offer.fallbackPrice,
+                style = PeelTypography.fishDigits.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                color = colors.ink,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaywallPrimaryCtaFooter(
+    selectedOffer: ProSkuOffer,
+    isAlreadyPro: Boolean,
+    isPurchasing: Boolean,
+    languageCode: String,
+    onPurchase: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenTerms: () -> Unit
+) {
+    val colors = Palette.current
+    val ctaLabel = if (isAlreadyPro) {
+        L10n.text("paywall.current", languageCode)
+    } else {
+        L10n.text(selectedOffer.ctaKey, languageCode)
+    }
+    val renewalNotice = if (selectedOffer.isLifetime) {
+        L10n.text("platform.paywall.zeroAds", languageCode)
+    } else {
+        L10n.format(selectedOffer.renewNoticeKey, languageCode, selectedOffer.fallbackPrice)
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp)
+    ) {
+        StitchedPillButton(
+            text = ctaLabel,
+            onClick = onPurchase,
+            role = if (isAlreadyPro) StitchedPillRole.SAGE else StitchedPillRole.PRIMARY,
+            fullWidth = true,
+            enabled = !isAlreadyPro && !isPurchasing,
+            leadingSticker = if (isAlreadyPro) UIStickerAsset.BADGE_PRO_CROWN.key else null
+        )
+
+        Text(
+            text = renewalNotice,
+            style = PeelTypography.caption(),
+            color = colors.inkSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = L10n.text("paywallv2.privacyLink", languageCode),
+                style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                color = colors.inkSecondary,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable(onClick = onOpenPrivacy)
+                    .padding(vertical = 6.dp)
+            )
+
+            Text(
+                text = "·",
+                style = PeelTypography.caption(),
+                color = colors.inkTertiary
+            )
+
+            Text(
+                text = L10n.text("paywallv2.termsLink", languageCode),
+                style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                color = colors.inkSecondary,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable(onClick = onOpenTerms)
+                    .padding(vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PaywallLegalSheet(
+    topic: PaywallLegalTopic,
+    languageCode: String,
+    onDismiss: () -> Unit
+) {
+    val colors = Palette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val titleKey = if (topic == PaywallLegalTopic.PRIVACY) {
+        "paywallv2.privacyLink"
+    } else {
+        "paywallv2.termsLink"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.canvas
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            MarketSheetTopBar(
+                title = L10n.text(titleKey, languageCode),
+                closeLabel = L10n.text("common.close", languageCode),
+                onClose = onDismiss
+            )
+
+            PaywallLegalCardContent(
+                topic = topic,
+                languageCode = languageCode
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaywallLegalCardContent(
+    topic: PaywallLegalTopic,
+    languageCode: String
+) {
+    val colors = Palette.current
+    val uriHandler = LocalUriHandler.current
+
+    fun handleOpenStandardEula() {
+        runCatching { uriHandler.openUri(STANDARD_EULA_URL) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp)
+    ) {
+        DeckledPaperCard(
+            seed = 37,
+            contentPadding = PaddingValues(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = resolveLegalBody(topic, languageCode),
+                    style = PeelTypography.body(sizeSp = 14.5f),
+                    color = colors.ink
+                )
+
+                if (topic == PaywallLegalTopic.TERMS) {
+                    HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
+                    StandardEulaLinkRow(
+                        label = resolveEulaLinkTitle(languageCode),
+                        onOpenLink = ::handleOpenStandardEula
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun StandardEulaLinkRow(
+    label: String,
+    onOpenLink: () -> Unit
+) {
+    val colors = Palette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .clickable(onClick = onOpenLink)
+            .padding(vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            style = PeelTypography.body(sizeSp = 14f, weight = FontWeight.Bold),
+            color = colors.lavender
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = null,
+            tint = colors.lavender,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+private fun formatWaxSealLabel(raw: String): String {
+    if (raw.contains(" ")) {
+        return raw.replaceFirst(" ", "\n")
+    }
+    if (raw.length >= 5) {
+        val mid = (raw.length + 1) / 2
+        return raw.substring(0, mid) + "\n" + raw.substring(mid)
+    }
+    return raw
+}
+
+private fun Context.findActivity(): Activity? {
+    var cur: Context? = this
+    while (cur is ContextWrapper) {
+        if (cur is Activity) return cur
+        cur = cur.baseContext
+    }
+    return null
+}
+
+private fun resolveEulaLinkTitle(languageCode: String): String =
+    when (languageCode.take(2).lowercase()) {
+        "zh" -> "查看标准最终用户许可协议（EULA）"
+        "ja" -> "標準利用規約（EULA）を開く"
+        "ko" -> "표준 최종 사용자 사용권 계약(EULA) 보기"
+        "de" -> "Standard-EULA öffnen"
+        "fr" -> "Ouvrir le CLUF standard (EULA)"
+        "es" -> "Abrir el EULA estándar"
+        else -> "Open Standard EULA"
+    }
+
+private fun resolveLegalBody(topic: PaywallLegalTopic, languageCode: String): String {
+    val prefix = languageCode.take(2).lowercase()
+    return if (topic == PaywallLegalTopic.PRIVACY) {
+        resolvePrivacyBody(prefix)
+    } else {
+        resolveTermsBody(prefix)
+    }
+}
+
+private fun resolvePrivacyBody(langPrefix: String): String = when (langPrefix) {
+    "zh" ->
+        "PeelPage 采用本地优先隐私设计：\n\n" +
+            "1. 手账与照片隐私：所有手账标题、正文、心情打卡与照片默认仅存储于你的本机设备；" +
+            "开启 Pro 云同步后，仅使用端侧加密备份，开发者与第三方均无法访问。\n" +
+            "2. 账号与权益校验：匿名账号标识、小鱼干账本与会员订阅状态仅用于同步已购贴纸、" +
+            "道具与会员权益，绝不包含任何个人手账内容。\n" +
+            "3. 体验统计：你可随时在“设置 > 隐私与数据”中关闭匿名体验统计或清除本机全部手账数据。"
+    "ja" ->
+        "PeelPageはローカルファーストのプライバシー設計を採用しています。\n\n" +
+            "1. 日記と写真の保護：日記本文・タイトル・気分記録・写真は端末内にのみ保存され、" +
+            "Proクラウド同期を有効にした場合もご自身のプライベート保管庫にのみ暗号化保存されます。\n" +
+            "2. 購入と会員状態：小魚残高や購読確認には日記データは一切含まれません。\n" +
+            "3. データ管理：「設定 > プライバシーとデータ」からいつでも匿名統計の停止や端末データの消去が可能です。"
+    "ko" ->
+        "PeelPage는 로컬 우선 개인정보 보호 설계를 따릅니다.\n\n" +
+            "1. 일기 및 사진 보호: 모든 일기 본문, 제목, 기분 기록 및 사진은 기기 내에 저장되며, " +
+            "Pro 동기화 활성화 시에도 개인 비공개 금고에만 암호화되어 보관됩니다.\n" +
+            "2. 계정 및 구독 확인: 물고기 잔액과 구독 상태 확인에는 개인 일기 내용이 전혀 포함되지 않습니다.\n" +
+            "3. 데이터 관리: ‘설정 > 개인정보 및 데이터’에서 언제든 익명 통계를 끄거나 기기 데이터를 삭제할 수 있습니다。"
+    "de" ->
+        "PeelPage schützt deine Privatsphäre lokal zuerst:\n\n" +
+            "1. Tagebuch & Fotos: Alle Seiten, Titel, Stimmungen und Fotos bleiben auf deinem Gerät " +
+            "(bzw. bei aktivierter Pro-Synchronisierung verschlüsselt in deinem privaten Tresor).\n" +
+            "2. Konto & Abo-Prüfung: Fisch-Guthaben und Mitgliedschaftsstatus übertragen niemals Tagebuchinhalte.\n" +
+            "3. Kontrolle: Unter „Einstellungen > Datenschutz & Daten“ kannst du anonyme Statistiken " +
+            "jederzeit deaktivieren oder lokale Daten löschen."
+    "fr" ->
+        "PeelPage protège votre vie privée dès la conception :\n\n" +
+            "1. Journal et photos : Vos pages, titres, humeurs et photos restent sur votre appareil " +
+            "(et chiffrés dans votre coffre privé lorsque la synchronisation Pro est activée).\n" +
+            "2. Compte et abonnement : Le solde de poissons et la vérification d’abonnement " +
+            "n’incluent jamais le contenu de votre journal.\n" +
+            "3. Contrôle : Vous pouvez désactiver les statistiques anonymes ou effacer les données locales " +
+            "à tout moment dans « Réglages > Confidentialité et données »."
+    "es" ->
+        "PeelPage protege tu privacidad con un diseño local primero:\n\n" +
+            "1. Diario y fotos: Tus páginas, títulos, estados de ánimo y fotos permanecen en tu dispositivo " +
+            "(y cifrados en tu bóveda privada si activas la sincronización Pro).\n" +
+            "2. Cuenta y suscripción: El saldo de peces y la verificación de suscripción " +
+            "nunca incluyen el contenido de tu diario.\n" +
+            "3. Control: Puedes desactivar las estadísticas anónimas o borrar los datos locales " +
+            "en cualquier momento desde «Ajustes > Privacidad y datos»."
+    else ->
+        "PeelPage is built local-first for your privacy:\n\n" +
+            "1. Journal & Photo Privacy: Your journal pages, titles, mood check-ins, and photos stay on your device" +
+            "—and encrypted strictly inside your private cloud vault if you enable Pro Sync. " +
+            "Neither PeelPage nor third parties can read your journal.\n" +
+            "2. Account & Entitlements: Anonymous account IDs, fish balances, and membership checks are used solely " +
+            "to sync purchased stickers, items, and Pro perks, never journal content.\n" +
+            "3. Data Control: You can opt out of anonymous usage stats or erase local journal data anytime " +
+            "in Settings > Privacy & Data."
+}
+
+private fun resolveTermsBody(langPrefix: String): String = when (langPrefix) {
+    "zh" ->
+        "自动续订订阅与服务条款说明：\n\n" +
+            "1. 扣款与续订：确认购买（或 7 天免费试用期结束）后，费用将从你的商店账户扣除。" +
+            "除非在当前计费周期（或试用期）结束至少 24 小时前关闭自动续订，订阅将按所选方案" +
+            "（周度 / 月度 / 年度）价格自动续期。\n" +
+            "2. 管理与取消：购买后可随时前往商店账户“付款与订阅”管理或取消自动续订；" +
+            "若在免费试用期内购买正式订阅，未使用的免费试用时长将自动失效。\n" +
+            "3. 永久买断：永久 Pro 为一次性非消耗型内购，不自动续订。\n" +
+            "4. 许可协议：PeelPage 适用标准最终用户许可协议（Standard EULA）。"
+    "ja" ->
+        "自動更新サブスクリプションと利用規約：\n\n" +
+            "1. 課金と自動更新：購入確定時（または7日間無料トライアル終了時）にストアアカウントへ課金されます。" +
+            "現在の期間終了の24時間前までに自動更新をオフにしない限り、選択したプラン（週額・月額・年額）の料金で自動更新されます。\n" +
+            "2. 管理と解約：購入後はストアの「定期購入」設定からいつでも管理・解約できます。\n" +
+            "3. 買い切りプラン：永久Proは1回限りの購入で自動更新されません。\n" +
+            "4. ライセンス：標準エンドユーザ使用許諾契約（Standard EULA）が適用されます。"
+    "ko" ->
+        "자동 갱신 구독 및 이용약관 안내:\n\n" +
+            "1. 결제 및 자동 갱신: 구매 확정 시(또는 7일 무료 체험 종료 시) 스토어 계정으로 요금이 청구됩니다. " +
+            "현재 구독 기간이 끝나기 최소 24시간 전에 자동 갱신을 끄지 않으면 선택한 플랜(주간/월간/연간) 요금으로 자동 갱신됩니다.\n" +
+            "2. 관리 및 해지: 구매 후 스토어의 ‘결제 및 정기 결제’에서 언제든지 구독을 관리하거나 해지할 수 있습니다.\n" +
+            "3. 평생 이용권: 평생 Pro는 일회성 결제로 자동 갱신되지 않습니다.\n" +
+            "4. 라이선스: 표준 최종 사용자 사용권 계약(Standard EULA)이 적용됩니다."
+    "de" ->
+        "Abonnementbedingungen & Standard-EULA:\n\n" +
+            "1. Abrechnung & Verlängerung: Die Zahlung wird bei Kaufbestätigung (bzw. nach Ende des 7-tägigen Gratiszeitraums) " +
+            "abgerechnet. Abonnements verlängern sich automatisch zum Preis des gewählten Tarifs (wöchentlich, monatlich oder jährlich), " +
+            "sofern die automatische Verlängerung nicht mindestens 24 Stunden vor Ablauf deaktiviert wird.\n" +
+            "2. Verwaltung & Kündigung: Du kannst dein Abonnement jederzeit in deinen Store-Abonnements verwalten oder kündigen.\n" +
+            "3. Einmalkauf: Lifetime Pro ist ein einmaliger Kauf ohne automatische Verlängerung.\n" +
+            "4. Lizenz: Es gilt die Standard-EULA."
+    "fr" ->
+        "Conditions d’abonnement et CLUF (EULA) :\n\n" +
+            "1. Facturation et renouvellement : Le paiement est débité à la confirmation de l’achat " +
+            "(ou à la fin de l’essai gratuit de 7 jours). L’abonnement se renouvelle automatiquement au tarif choisi " +
+            "(hebdomadaire, mensuel ou annuel), sauf désactivation au moins 24 heures avant la fin de la période en cours.\n" +
+            "2. Gestion et résiliation : Gérez ou annulez votre abonnement à tout moment dans vos abonnements du Store.\n" +
+            "3. Achat unique : Pro à vie est un achat unique sans renouvellement automatique.\n" +
+            "4. Licence : Soumis au CLUF standard (Standard EULA)."
+    "es" ->
+        "Términos de suscripción y EULA:\n\n" +
+            "1. Facturación y renovación: El pago se cargará al confirmar la compra (o al finalizar la prueba gratuita de 7 días). " +
+            "La suscripción se renueva automáticamente al precio del plan elegido (semanal, mensual o anual) a menos que se desactive " +
+            "al menos 24 horas antes del final del periodo actual.\n" +
+            "2. Gestión y cancelación: Puedes gestionar o cancelar tu suscripción en cualquier momento desde tus suscripciones.\n" +
+            "3. Pago único: Pro de por vida es una compra única sin renovación automática.\n" +
+            "4. Licencia: Sujeto al EULA estándar."
+    else ->
+        "Auto-Renewable Subscription Terms & EULA:\n\n" +
+            "1. Billing & Auto-Renewal: Payment is charged to your Store account at confirmation of purchase " +
+            "(or after the 7-day free trial ends). Subscriptions automatically renew at the selected plan price " +
+            "(Weekly, Monthly, or Yearly) unless auto-renew is turned off at least 24 hours before the end of the current billing period.\n" +
+            "2. Manage & Cancel: You can manage or cancel auto-renewal anytime in your Store Subscriptions settings after purchase. " +
+            "Any unused portion of a free trial period is forfeited when purchasing a subscription.\n" +
+            "3. Lifetime Plan: Lifetime Pro is a one-time non-consumable purchase and does not auto-renew.\n" +
+            "4. License: PeelPage is governed by the Standard End User License Agreement (EULA)."
+}

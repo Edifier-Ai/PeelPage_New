@@ -31,6 +31,126 @@
       "sort_order": 10
     },
     {
+      "id": "item_adventure_compass",
+      "kind": "consumable",
+      "title_i18n": {
+        "en": "Tailwind Pocket Compass",
+        "ja": "追い風の懐中コンパス",
+        "ko": "순풍의 회중 나침반",
+        "de": "Rückenwind-Kompass",
+        "fr": "Boussole vent arrière",
+        "es": "Brújula viento a favor",
+        "zh": "极地顺风怀表"
+      },
+      "description_i18n": {
+        "en": "Use while your penguin is exploring Antarctica to bring them home immediately with their postcard!",
+        "ja": "南極探検中に使うと、すぐに絵葉書を持って小屋へ帰ってきます。",
+        "ko": "남극 탐험 중 사용하면 엽서를 들고 즉시 오두막으로 돌아옵니다.",
+        "de": "Bringt deinen Pinguin sofort mit Postkarte vom Abenteuer zurück.",
+        "fr": "Fait revenir immédiatement ton pingouin d'aventure avec sa carte.",
+        "es": "Trae de vuelta al instante a tu pingüino de su aventura polar.",
+        "zh": "企鹅外出探险时使用，可借顺风立即带回明信片与奖励归家。"
+      },
+      "asset_key": "stk_item_adventure_compass",
+      "regular_price_fish": 45,
+      "pro_price_fish": 30,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 5,
+      "sort_order": 12
+    },
+    {
+      "id": "item_energy_bento",
+      "kind": "consumable",
+      "title_i18n": {
+        "en": "Energizing Bento Box",
+        "ja": "元気満タン二段弁当",
+        "ko": "활력 만땅 2단 도시락",
+        "de": "Energie-Bentobox",
+        "fr": "Bento d'énergie",
+        "es": "Bento revitalizante",
+        "zh": "企鹅元气便当盒"
+      },
+      "description_i18n": {
+        "en": "Two-tier wooden feast! Instantly restores fullness to 100 (Energized buff) and grants +35 Bond XP.",
+        "ja": "豪華な二段木箱弁当！すぐにおなか100（元気ボーナス）＆なかよし+35。",
+        "ko": "푸짐한 2단 목제 도시락! 즉시 포만감 100(활력 버프) 회복 및 애정 +35.",
+        "de": "Füllt Sättigung sofort auf 100 (Energie-Bonus) und gibt +35 XP.",
+        "fr": "Restaure la satiété à 100 (bonus actif) et offre +35 XP d'affection.",
+        "es": "Llena la saciedad a 100 al instante y otorga +35 XP de cariño.",
+        "zh": "丰盛双层木盒便当！使用后饱腹直满 100（开启元气加成）并 +35 亲密经验。"
+      },
+      "asset_key": "stk_item_energy_bento",
+      "regular_price_fish": 55,
+      "pro_price_fish": 38,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 5,
+      "sort_order": 14
+    },
+    {
+      "id": "item_gacha_voucher",
+      "kind": "consumable",
+      "title_i18n": {
+        "en": "Golden Gacha Token",
+        "ja": "黄金ガチャコイン",
+        "ko": "황금 가챠 코인",
+        "de": "Goldene Gacha-Münze",
+        "fr": "Jeton Gacha doré",
+        "es": "Ficha Gacha dorada",
+        "zh": "黄金扭蛋纪念币"
+      },
+      "description_i18n": {
+        "en": "Discounted brass capsule token good for 1 free spin at the Mystery Capsule machine.",
+        "ja": "ひみつのカプセルマシンをお得に1回まわせる記念コイン。",
+        "ko": "신비한 캡슐 머신을 할인된 가격으로 1회 무료로 돌리는 기념 코인.",
+        "de": "Vergünstigte Münze für 1 Gratis-Dreh am Gacha-Automaten.",
+        "fr": "Jeton doré offrant 1 tirage gratuit sur la machine Gacha.",
+        "es": "Ficha dorada válida por 1 tirada gratis en la máquina Gacha.",
+        "zh": "比直抽更划算的黄铜企鹅纪念币，可在扭蛋机免费抽取 1 次盲盒。"
+      },
+      "asset_key": "stk_item_gacha_voucher",
+      "regular_price_fish": 48,
+      "pro_price_fish": 36,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 5,
+      "sort_order": 16
+    },
+    {
+      "id": "item_affection_musicbox",
+      "kind": "consumable",
+      "title_i18n": {
+        "en": "Starlight Music Box",
+        "ja": "星あかりのオルゴール",
+        "ko": "별빛 태엽 오르골",
+        "de": "Sternen-Spieluhr",
+        "fr": "Boîte à musique étoilée",
+        "es": "Caja musical estelar",
+        "zh": "星光八音盒"
+      },
+      "description_i18n": {
+        "en": "Wind up a gentle lullaby chime for your penguin to instantly earn +45 Bond XP.",
+        "ja": "やさしい子守唄を奏でて、ペンギンとのなかよしXPをすぐに+45。",
+        "ko": "다정한 자장가 멜로디를 들려주고 즉시 친밀도 XP를 +45 높입니다.",
+        "de": "Spielt eine sanfte Melodie und schenkt sofort +45 Vertrauens-XP.",
+        "fr": "Joue une douce mélodie pour gagner instantanément +45 XP.",
+        "es": "Toca una dulce melodía para ganar +45 XP de cariño al instante.",
+        "zh": "拧动发条为小企鹅奏响温柔星夜曲，立即增加 +45 亲密经验。"
+      },
+      "asset_key": "stk_item_affection_musicbox",
+      "regular_price_fish": 65,
+      "pro_price_fish": 45,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 3,
+      "sort_order": 18
+    },
+    {
       "id": "gacha_antarctic_box",
       "kind": "gacha",
       "title_i18n": {
@@ -44,7 +164,7 @@
       },
       "description_i18n": {
         "en": "Pull a limited sticker, outfit, or decor. Duplicates refund 15–20 fish.",
-        "ja": "限定アイテムをランダムで1つ獲得。重複時は15〜20魚を返還。",
+        "ja": "限定アイテムをランダムで1つ獲得。重複時は15〜20小魚を返還。",
         "ko": "한정 아이템을 랜덤으로 뽑습니다. 중복 시 15~20 물고기 환급.",
         "de": "Ziehe ein limitiertes Item. Duplikate erstatten 15–20 Fische.",
         "fr": "Tire un objet limité. Les doublons remboursent 15–20 poissons.",
@@ -107,7 +227,7 @@
         "de": "Zeitlich begrenzter Saison-Schmuck im Angebot.",
         "fr": "Décoration saisonnière en promotion limitée.",
         "es": "Adorno de temporada en oferta por tiempo limitado.",
-        "zh": "限时鱼干特惠的季节小屋挂件。"
+        "zh": "限时小鱼干特惠的季节小屋挂件。"
       },
       "asset_key": "stk_decor_slot_aurora_charm",
       "regular_price_fish": 180,
@@ -119,6 +239,99 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 40
+    },
+    {
+      "id": "bundle_artist_pip",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Little Artist Outfit Set",
+        "ja": "ちいさな画家コーデ箱",
+        "ko": "꼬마 화가 코디 세트",
+        "de": "Kleiner-Künstler-Set",
+        "fr": "Coffret Petit Artiste",
+        "es": "Set Pequeño Artista",
+        "zh": "小画家装扮礼盒"
+      },
+      "description_i18n": {
+        "en": "3-piece wardrobe bundle: Caramel Artist Beret, Toggle Knit Cardigan & Tiny Sketch Pencil.",
+        "ja": "画家ベレー帽・木ボタンカーディガン・ミニ色鉛筆のきせかえ3点箱。",
+        "ko": "화가 베레모·떡볶이 단추 가디건·미니 색연필 의상 3종 선물상자.",
+        "de": "3-teiliges Outfit: Baskenmütze, Knebel-Strickjacke & Zeichenstift.",
+        "fr": "3 tenues : béret caramel, cardigan torsadé et petit crayon.",
+        "es": "Conjunto de 3 prendas: boina, cárdigan tejido y lápiz.",
+        "zh": "一次集齐焦糖画家贝雷帽、牛角扣粗针开衫与迷你小铅笔 3 件套。"
+      },
+      "asset_key": "stk_bundle_artist_pip",
+      "regular_price_fish": 360,
+      "pro_price_fish": 250,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 330,
+      "metadata_json": "{\"item_ids\":[\"outfit_head_beret\",\"outfit_body_cardigan\",\"outfit_hand_pencil\"],\"theme_tag\":\"artist\"}"
+    },
+    {
+      "id": "bundle_explorer_pip",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Polar Photographer Set",
+        "ja": "極地カメラマン袋",
+        "ko": "극지 사진가 세트",
+        "de": "Polar-Fotografen-Set",
+        "fr": "Pack Photographe Polaire",
+        "es": "Set Fotógrafo Polar",
+        "zh": "极地摄影师礼盒"
+      },
+      "description_i18n": {
+        "en": "3-piece wardrobe bundle: Fluffy Cream Earmuffs, Mini Vintage Camera & Corduroy Overalls.",
+        "ja": "もこもこ耳あて・ミニフィルムカメラ・コーデュロイつなぎの3点セット。",
+        "ko": "폭신 귀마개·미니 필름 카메라·코듀로이 멜빵바지 의상 3종 세트.",
+        "de": "3-teiliges Outfit: Ohrenschützer, Retro-Kamera & Cord-Latzhose.",
+        "fr": "3 tenues : cache-oreilles, mini appareil photo et salopette.",
+        "es": "Conjunto de 3 prendas: orejeras, cámara retro y peto.",
+        "zh": "一次集齐奶油羊羔绒耳罩、复古胶片小相机与橡果灯芯绒背带裤。"
+      },
+      "asset_key": "stk_bundle_explorer_pip",
+      "regular_price_fish": 390,
+      "pro_price_fish": 275,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": false,
+      "max_owned": 1,
+      "sort_order": 332,
+      "metadata_json": "{\"item_ids\":[\"outfit_head_earmuffs\",\"outfit_neck_camera\",\"outfit_body_overalls\"],\"theme_tag\":\"explorer\"}"
+    },
+    {
+      "id": "bundle_afternoon_tea",
+      "kind": "bundle",
+      "title_i18n": {
+        "en": "Cozy Tea Picnic Basket",
+        "ja": "午後のお茶ピクニック籠",
+        "ko": "오후의 티타임 바구니",
+        "de": "Teepicknick-Korb",
+        "fr": "Panier Goûter Cosy",
+        "es": "Cesta de Merienda",
+        "zh": "冬日下午茶礼篮"
+      },
+      "description_i18n": {
+        "en": "Treats basket: Matcha Latte, Snowy Strawberry Cake, Honey Pancakes & Caramel Pudding!",
+        "ja": "抹茶ラテ・粉雪いちごケーキ・パンケーキ・プリンの贅沢おやつ4点籠。",
+        "ko": "말차 라떼·딸기 케이크·허니 팬케이크·카라멜 푸딩 간식 4종 바구니!",
+        "de": " Leckerli-Korb mit Matcha, Erdbeerkuchen, Pfannkuchen & Pudding!",
+        "fr": "Panier gourmand : matcha, fraisier, pancakes au miel et flan !",
+        "es": "Cesta con matcha latte, pastel de fresa, tortitas y flan.",
+        "zh": "装满宇治抹茶拿铁、雪顶草莓蛋糕、蜂蜜松饼与昭和布丁 4 款点心！"
+      },
+      "asset_key": "stk_bundle_afternoon_tea",
+      "regular_price_fish": 85,
+      "pro_price_fish": 58,
+      "is_pro_exclusive": false,
+      "is_available": true,
+      "stackable": true,
+      "max_owned": 10,
+      "sort_order": 335,
+      "metadata_json": "{\"item_ids\":[\"food_matcha_latte\",\"food_strawberry_cake\",\"food_honey_pancake\",\"food_caramel_pudding\"],\"theme_tag\":\"tea\"}"
     }
   ]
 }

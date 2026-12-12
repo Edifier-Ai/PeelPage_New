@@ -2,13 +2,12 @@ key	en	ja	ko	de	fr	es	zh
 app.name	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage	PeelPage
 mode.title	How do you want to begin?	まずはどちらで始める？	어떤 방식으로 시작할까요?	Wie möchtest du anfangen?	Par quoi commences-tu ?	¿Cómo quieres empezar?	想怎么开始？
 mode.minimal	Just write	文章だけ	글만 쓰기	Nur schreiben	Écrire seulement	Solo escribir	只写日记
-mode.minimal.body	Quiet journal, fish saved automatically	静かな手帳。小魚は自動で貯まる	조용한 수첩, 생선은 자동 저장	Ruhiges Heft, Fische inklusive	Carnet calme, poissons gardés	Diario calmo, peces guardados	安静写手账，自动攒鱼干
+mode.minimal.body	Quiet journal, fish saved	静かな手帳・小魚は自動保存	조용한 수첩, 생선 자동 저장	Ruhiges Heft, Fische inklusive	Carnet calme, poissons gardés	Diario calmo, peces guardados	安静写手账，自动攒小鱼干
 mode.penguin	With the penguin	ペンギンと一緒	펭귄과 함께	Mit dem Pinguin	Avec le pingouin	Con el pingüino	和企鹅一起
 mode.penguin.body	Keep cottage on the dock	ドックに小屋を残す	독에 오두막 유지하기	Hütte bleibt im Dock	Garder la cabane au dock	Mantener cabaña en dock	底栏保留企鹅小屋
 tab.journal	Journal	日記	일기	Tagebuch	Journal	Diario	日记
 tab.calendar	Calendar	暦	달력	Kalender	Calendrier	Calendario	日历
 tab.penguin	Cottage	小屋	오두막	Hütte	Cabane	Cabaña	小屋
-tab.shelf	Market	マルシェ	장터	Markt	Marché	Mercado	市集
 home.title	Journal	日記	일기	Tagebuch	Journal	Diario	日记
 home.empty.title	Today's page is waiting	今日のページが待っている	오늘의 페이지가 기다려요	Die heutige Seite wartet	La page du jour attend	La página de hoy espera	今天的一页正等你
 home.empty.body	Write one small moment today	今日の小さな瞬間を残そう	오늘의 작은 순간을 적어보세요	Halte einen kleinen Moment fest	Note un petit moment	Guarda un pequeño momento	记下今天的小瞬间
@@ -107,7 +106,7 @@ paywall.unavailable	The App Store has no prices for this build yet.	このビル
 paywall.current	Pro is active	Pro は有効	Pro 사용 중	Pro ist aktiv	Pro est actif	Pro está activo	Pro 已生效
 fish.gained	+%d dried fish	小魚 +%d	생선 +%d	+%d Fische	+%d poissons	+%d peces	+%d 小鱼干
 fish.pending	Saved locally, syncs when online	端末に保存・接続時に反映	기기 저장 · 온라인 시 반영	Lokal gesichert, synct online	Gardé ici, synchro en ligne	Guardado local, sincroniza online	已存本机，联网后入账
-fish.cap	Daily writing fish limit reached	今日の執筆ボーナス上限です	오늘 글쓰기 보상 상한 도달	Tageslimit für Fische erreicht	Limite du jour atteinte	Límite diario alcanzado	今日写作鱼干已满
+fish.cap	Daily writing fish limit reached	本日の執筆小魚は上限です	오늘 글쓰기 보상 상한 도달	Tageslimit für Fische erreicht	Limite du jour atteinte	Límite diario alcanzado	今日写作小鱼干已满
 fish.balance	%d	%d	%d	%d	%d	%d	%d
 ledger.title	Fish ledger	小魚の帳簿	생선 장부	Fischbuch	Registre	Libro del pescado	小鱼干账本
 ledger.empty	No fish has moved yet.	小魚の出入りはまだない。	생선이 아직 움직이지 않았다.	Noch keine Fischbewegung.	Aucun mouvement de poissons.	El pescado todavía no se movió.	还没有小鱼干进出。
@@ -140,18 +139,6 @@ prompt.4	What did you do slowly?	ゆっくりやったことは？	천천히 한
 prompt.5	Where did your shoulders drop?	肩の力が抜けた場所は？	어깨가 풀린 곳은?	Wo sind deine Schultern gefallen?	Où tes épaules se sont-elles baissées ?	¿Dónde se te bajaron los hombros?	你的肩膀在哪里松下来了？
 prompt.6	What small thing did you finish?	小さく終えたことは？	작게 끝낸 일은?	Welche kleine Sache ist fertig?	Quelle petite chose as-tu finie ?	¿Qué cosa pequeña terminaste?	你完成了哪件小事？
 prompt.7	What do you want this page to remember?	このページに残したいことは？	이 페이지가 기억했으면 하는 일은?	Was soll diese Seite behalten?	Que doit retenir cette page ?	¿Qué quieres que recuerde esta página?	你希望这一页记住什么？
-mood.calm	Calm	落ち着き	차분	Ruhig	Calme	Calma	平静
-mood.happy	Hello	こんにちは	안녕	Hallo	Salut	Hola	问好
-mood.sleepy	Sleepy	ねむい	졸림	Müde	Sommeil	Sueño	想睡
-mood.writing	Writing	書いている	쓰는 중	Schreiben	Écriture	Escribiendo	在写
-mood.fish	Fish	小魚	생선	Fisch	Poisson	Pez	小鱼
-mood.rainy	Rain	雨	비	Regen	Pluie	Lluvia	下雨
-mood.cozy	Scarf	マフラー	목도리	Schal	Écharpe	Bufanda	围巾
-mood.cocoa	Cocoa	ココア	코코아	Kakao	Cacao	Cacao	可可
-mood.shy	Peek	ちらっ	빼꼼	Linsen	Coucou	Asomo	探头
-mood.star	Star	星	별	Stern	Étoile	Estrella	星星
-mood.cheer	Lucky	ラッキー	행운	Glück	Chance	Suerte	幸运
-mood.coffee	Coffee	コーヒー	커피	Kaffee	Café	Café	咖啡
 shop.loading	Loading the stall	屋台を用意している	가판대를 준비하는 중	Der Stand wird aufgebaut	L'étal se prépare	Preparando el puesto	正在把摊位摆出来
 editor.checking	Checking the stickers	シールを確認している	스티커를 확인하는 중	Sticker werden geprüft	Vérification des stickers	Comprobando los stickers	正在核对贴纸
 common.back	Back	戻る	뒤로	Zurück	Retour	Atrás	返回
@@ -163,7 +150,7 @@ cal.open	Open this day	この日を開く	이 날 열기	Diesen Tag öffnen	Ouvr
 cal.write	Write this day	この日を書く	이 날 쓰기	Diesen Tag schreiben	Écrire ce jour	Escribir este día	写下这一天
 shop.balance	%d dried fish	小魚 %d	생선 %d	%d Fische	%d poissons	%d peces	%d 小鱼干
 privacy.enter	Enter your PIN	PIN を入力	PIN 입력	PIN eingeben	Entre ton code	Escribe tu PIN	输入 PIN
-shelf.linkedNote	Restores fish & stickers anywhere	新端末で小魚とシールを復元	새 기기에서 생선·스티커 복원	Stellt Fische & Sticker wieder her	Restaure poissons et stickers	Recupera peces y stickers	跨设备找回鱼干与贴纸
+shelf.linkedNote	Restores fish & stickers	新端末で小魚とシールを復元	새 기기에서 생선·스티커 복원	Stellt Fische & Sticker her	Restaure poissons et stickers	Recupera peces y stickers	跨设备找回小鱼干与贴纸
 common.retry	Try again	もう一度	다시	Erneut	Réessayer	Reintentar	再试一次
 editor.caption	A short caption	短いキャプション	짧은 캡션	Kurze Beschriftung	Légende courte	Un pie corto	短短的一句话
 shop.category.all	All	すべて	전체	Alle	Tout	Todo	全部
@@ -176,7 +163,7 @@ editor.spacing	Leading	行間	행간	Zeilenabstand	Interligne	Interlineado	行�
 shelf.mode	Dock	ドック	독	Dock	Dock	Dock	底栏
 mode.currentQuiet	Quiet dock	静かなドック	조용한 독	Ruhiges Dock	Dock calme	Dock tranquilo	安静底栏
 mode.currentPenguin	Cottage on the dock	小屋つきドック	오두막 독	Dock mit Hütte	Dock avec cabane	Dock con cabaña	带小屋的底栏
-fish.none	Already rewarded today	本日の小魚は受取済み	오늘 보상을 이미 받았어요	Heute bereits erhalten	Déjà reçu aujourd'hui	Recompensa diaria ya recibida	今日已领取过鱼干
+fish.none	Already rewarded today	本日の小魚は受取済み	오늘 보상을 이미 받았어요	Heute bereits erhalten	Déjà reçu aujourd'hui	Recompensa diaria recibida	今日小鱼干已领取
 shelf.copied	Support code copied	サポートコードをコピーした	지원 코드를 복사했다	Support-Code kopiert	Code d'assistance copié	Código de soporte copiado	客服短码已复制
 editor.sample	A quiet afternoon, and the kettle just clicked off.	静かな午後。やかんが今、音を止めた。	조용한 오후. 주전자가 방금 멈췄다.	Ein ruhiger Nachmittag, der Kessel ist gerade still.	Un après-midi calme, la bouilloire vient de se taire.	Una tarde quieta, y el hervidor acaba de callarse.	安静的下午，水壶刚刚停了。
 home.todayNew	A page for today	今日のページ	오늘의 페이지	Eine Seite für heute	Une page pour aujourd’hui	Una página para hoy	今天，记一页
@@ -218,10 +205,24 @@ outfit.classic	Classic	いつもの姿	기본	Klassisch	Classique	Clásico	原�
 outfit.scarf	Coral scarf	コーラルマフラー	코랄 목도리	Korallenschal	Écharpe corail	Bufanda coral	珊瑚围巾
 outfit.bow	Lavender bow	ラベンダーリボン	라벤더 리본	Lavendelschleife	Nœud lavande	Lazo lavanda	薰衣草蝴蝶结
 outfit.star	Golden star	金色の星	황금별	Goldstern	Étoile dorée	Estrella dorada	金色星星
-shop.regularAmount	Standard · %lld fish	通常 · 魚 %lld	일반 · 물고기 %lld	Standard · %lld Fische	Standard · %lld poissons	Normal · %lld peces	普通价 · %lld 小鱼干
-shop.memberAmount	Pro · %lld fish	Pro · 魚 %lld	Pro · 물고기 %lld	Pro · %lld Fische	Pro · %lld poissons	Pro · %lld peces	Pro · %lld 小鱼干
+shop.regularAmount	Standard · %lld fish	通常 · %lld 小魚	일반 · 물고기 %lld	Standard · %lld Fische	Standard · %lld poissons	Normal · %lld peces	普通价 · %lld 小鱼干
+shop.memberAmount	Pro · %lld fish	Pro · %lld 小魚	Pro · 물고기 %lld	Pro · %lld Fische	Pro · %lld poissons	Pro · %lld peces	Pro · %lld 小鱼干
 home.streakDays	Streak · %lld d	連続 · %lld 日	연속 · %lld일	Serie · %lld Tage	Série · %lld jours	Racha · %lld días	连续记录 %lld 天
 home.dayRecorded	Recorded	記録あり	기록 있음	Eintrag vorhanden	Entrée enregistrée	Con registro	已记录
 home.dayEmpty	No entry	記録なし	기록 없음	Kein Eintrag	Aucune entrée	Sin registro	暂无记录
 home.newEntry	New entry	新しい記録	새 기록	Neuer Eintrag	Nouvelle entrée	Nueva entrada	新建记录
 cal.writeDay	Add an entry	記録を追加	기록 추가	Eintrag hinzufügen	Ajouter une entrée	Añadir una entrada	补写这一天
+paper.oat_ruled	Oat ruled	オートミール罫線	오트밀 줄노트	Hafer-Liniert	Avoine ligné	Avena rayado	燕麦横线
+paper.blush_floral	Blush petals	さくら押し花	벚꽃 압화	Blütenrosa	Pétales rosés	Pétalos sakura	樱粉压花
+paper.glacier_lined	Glacier breeze	氷河ブルー	빙하 하늘색	Gletscherblau	Brise glaciaire	Brisa glaciar	冰川浅蓝
+paper.botanical_herb	Botanical press	ボタニカル標本	보태니컬 표본	Herbarium	Herbier doux	Herbario	草木标本
+paper.lavender_dream	Lavender mist	ラベンダー霞	라벤더 안개	Lavendelnebel	Brume lavande	Bruma lavanda	薰衣草雾霭
+paper.starry_parchment	Starry parchment	星図パーチメント	별자리 양피지	Sternenpergament	Parchemin étoilé	Pergamino estelar	星夜羊皮纸
+paper.honey_gingham	Honey gingham	ハニーチェック	허니 깅엄체크	Honig-Karo	Vichy miel	Cuadros miel	奶油野餐格
+paper.airmail_vintage	Polar airmail	極地エアメール	극지 항공우편	Polar-Luftpost	Par avion polaire	Correo aéreo polar	极地航空信
+paper.music_manuscript	Music manuscript	オルゴール楽譜	오르골 악보	Notenblatt	Partition boîte	Partitura musical	八音盒乐谱
+paper.matcha_washi	Matcha washi	抹茶雲龍和紙	말차 운룡한지	Matcha-Washi	Washi matcha	Washi matcha	抹茶云龙和纸
+mood.pancake	Sweet	あまい幸せ	달콤함	Süß	Douceur	Dulce	甜蜜
+mood.campfire	Toasty	ぽかぽか焚き火	모닥불 온기	Wohlige Wärme	Coin du feu	Calorcito	暖融融
+mood.umbrella	Listening	雨音さんぽ	빗소리 산책	Regenlauschen	Sous l'averse	Bajo la lluvia	听雨
+mood.airmail	Hopeful	おたより待ち	설레는 소식	Vorfreude	Impatient	Ilusionado	期待

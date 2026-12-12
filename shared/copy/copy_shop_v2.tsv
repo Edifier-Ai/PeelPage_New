@@ -1,0 +1,75 @@
+key	en	ja	ko	de	fr	es	zh
+shopv2.stallTitle	Market	マルシェ	장터	Markt	Marché	Mercado	市集
+shopv2.tab.stickers	Stickers	シール	스티커	Sticker	Stickers	Pegatinas	贴纸
+shopv2.tab.food	Treats	おやつ	간식	Leckerli	Friandises	Premios	零食
+shopv2.tab.outfits	Outfits	きせかえ	의상	Outfits	Tenues	Ropa	装扮
+shopv2.tab.decor	Decor	家具	가구	Möbel	Déco	Muebles	家具
+shopv2.tab.items	Items	アイテム	아이템	Items	Objets	Objetos	道具
+shopv2.tab.gacha	Gacha	ガチャ	가챠	Gacha	Gacha	Gacha	扭蛋
+shopv2.gachaBanner.title	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋
+shopv2.gachaBanner.subtitle	Rare stickers & keepsakes	限定シール＆小屋の記念品	한정 스티커 & 오두막 소장품	Seltene Sticker & Andenken	Stickers rares & souvenirs	Stickers raros y recuerdos	限定贴纸与小屋摆件
+shopv2.gachaBanner.price	%lld fish	%lld 小魚	%lld 물고기	%lld Fische	%lld poissons	%lld peces	%lld 小鱼干
+shopv2.gachaBanner.spin	Spin	まわす	돌리기	Drehen	Tourner	Girar	去转扭蛋
+shopv2.proOnlyShort	only	限定	전용	nur	seul	solo	限定
+shopv2.unbox.title	Fresh from the stall!	屋台から届いたよ！	가판대에서 갓 꺼냈어요!	Frisch vom Stand!	Tout frais de l'étal !	¡Recién salido del puesto!	贴纸小摊新鲜出炉！
+shopv2.unbox.hint	Swipe right to rip open	点線を右へなぞって開封	점선을 오른쪽으로 밀어 개봉	Naht nach rechts aufreißen	Glisse à droite pour ouvrir	Desliza para abrir	沿虚线右滑撕开
+shopv2.unbox.tapFallback	Tap to rip open	タップして開ける	눌러서 뜯기	Tippen zum Öffnen	Toucher pour ouvrir	Tocar para abrir	轻点直接拆开
+shopv2.unbox.revealed	Added to your sticker book!	シール帳に入ったよ！	스티커북에 들어갔어요!	Im Stickerheft gesammelt!	Ajouté à ton cahier !	¡Añadido a tu cuaderno!	已收进你的贴纸册！
+shopv2.unbox.keep	Tuck into journal	手帳にしまう	수첩에 넣기	Ins Heft legen	Ranger dans le journal	Guardar en el diario	收进手账
+gachav2.crankHint	Turn crank clockwise	ハンドルを右に回そう	손잡이를 시계방향으로 돌리기	Kurbel rechtsrum drehen	Tourne la manivelle	Gira la manivela	顺时针转动摇柄扭蛋
+gachav2.cranking	Keep cranking…	もう少し回して…	조금만 더 돌려요…	Weiterdrehen…	Continue à tourner…	Sigue girando…	继续转呀…
+gachav2.popping	A capsule dropped!	カプセルが落ちたよ！	캡슐이 나왔어요!	Eine Kapsel fällt!	Une capsule tombe !	¡Cayó una cápsula!	一颗扭蛋滚出来啦！
+gachav2.tapSpin	Tap to spin (60 fish)	タップで1回まわす（60小魚）	눌러서 돌리기 (60 물고기)	Tippen zum Drehen (60 Fische)	Toucher pour tourner (60)	Tocar para girar (60 peces)	轻点转一次（60 小鱼干）
+gachav2.capsuleTitle	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋机
+gachav2.collect	Collect Prize	受け取る	선물 받기	Einsammeln	Récupérer	Recoger premio	收下礼物
+paywallv2.headline	Make %@'s world even cozier	%@の世界をもっとあたたかく	%@의 세상을 더 포근하게	Mach %@s Welt noch gemütlicher	Rends le monde de %@ encore plus doux	Haz el mundo de %@ aún más acogedor	让%@的小世界更温暖
+paywallv2.restoreShort	Restore	復元	복원	Wiederherstellen	Restaurer	Restaurar	恢复购买
+paywallv2.bestValue	Best value	いちばんお得	최고 혜택	Bester Wert	Meilleure offre	Mejor valor	最划算
+paywallv2.trialSubtitle	7-day free trial	7日間無料トライアル	7일 무료 체험	7 Tage kostenlos testen	Essai gratuit 7 jours	Prueba gratis 7 días	7 天免费试用
+paywallv2.monthlySubtitle	Billed monthly	毎月更新	매월 결제	Monatlich	Par mois	Cada mes	按月订阅
+paywallv2.lifetimeSubtitle	Pay once, yours forever	一度きり、ずっと使える	한 번 결제로 평생 소장	Einmal zahlen, für immer	Un seul paiement, à vie	Un pago, tuyo siempre	一次买断，永久拥有
+paywallv2.ctaTrial	Start 7-Day Free Trial	7日間の無料体験を始める	7일 무료 체험 시작	7-Tage-Test starten	Démarrer l'essai 7 jours	Empezar prueba de 7 días	开启 7 天免费试用
+paywallv2.ctaMonthly	Continue Monthly	月額プランで始める	월간 플랜 시작하기	Monatlich starten	Continuer (mensuel)	Seguir mensual	开启月度会员
+paywallv2.ctaLifetime	Unlock Lifetime Pro	買い切り Pro を解放	평생 Pro 잠금 해제	Lebenslang freischalten	Débloquer Pro à vie	Desbloquear Pro vitalicio	解锁永久 Pro
+paywallv2.footerNote	Cancel anytime · Ad-free rewards	いつでも解約OK・広告なしで特典受取	언제든 해지 가능 · 광고 없이 보상	Jederzeit kündbar · Prämien ohne Werbung	Annulable à tout moment · Bonus sans pub	Cancela cuando quieras · Premios sin anuncios	随时可取消 · 免广告直领奖励
+paywallv2.perk.sync	iCloud Sync	iCloud 同期	iCloud 동기화	iCloud-Sync	Synchro iCloud	iCloud Sync	iCloud 同步
+paywallv2.perk.shop	Shop Discounts	お店メンバー割	상점 할인	Shop-Rabatte	Prix membres	Descuentos	商店会员折扣
+paywallv2.perk.cottage	Aurora Cottage	オーロラ小屋	오로라 오두막	Aurora-Hütte	Cabane Aurore	Cabaña Aurora	极光小屋
+paywallv2.perk.adventures	2x Adventures	探検2倍速	2배 빠른 탐험	2x Abenteuer	Aventures 2x	Aventuras 2x	双倍探险
+paywallv2.perk.freeze	Streak Freeze	連続フリーズ	연속 보호권	Serienschutz	Gel de série	Hielo racha	连胜冰冻卡
+paywallv2.perk.stickers	Custom Stickers	自作シール	나만의 스티커	Eigene Sticker	Stickers perso	Stickers propios	自定义贴纸
+paywallv2.loadingToast	Connecting to the App Store… please try again in a moment.	App Store に接続中です。少し待ってからもう一度お試しください。	App Store에 연결 중이에요. 잠시 후 다시 시도해 주세요.	Verbindung zum App Store… bitte gleich erneut versuchen.	Connexion à l'App Store… réessaie dans un instant.	Conectando al App Store… inténtalo en un momento.	正在连接 App Store，请稍后再试。
+shelfv2.section.stationery	Journal & Cloud	手帳とクラウド	일기 및 클라우드	Tagebuch & Cloud	Journal & Cloud	Diario y nube	手账与云同步
+shelfv2.section.stall	Stall & Treasury	屋台と小魚	가판대와 생선	Stand & Fische	Étal & Poissons	Puesto y peces	小摊与小鱼干
+shelfv2.section.danger	Local Data	端末データ	기기 데이터	Lokale Daten	Données locales	Datos locales	本机数据
+ledgerv2.balanceLabel	Current Fish Pouch	いまの小魚ポケット	현재 보유한 생선	Aktueller Fischbeutel	Bourse de poissons	Bolsa de peces actual	当前小鱼干余额
+ledgerv2.entriesHeader	Ledger Entries	出入りの記録	장부 내역	Einträge	Écritures	Movimientos	收支明细
+ledgerv2.earned	Earned	獲得	획득	Verdient	Gagné	Ganado	收入
+ledgerv2.spent	Spent	使用	사용	Ausgegeben	Dépensé	Gastado	支出
+shop.notEnoughFish	Not enough fish yet	小魚がまだ足りません	물고기가 아직 부족해요	Noch nicht genug Fische	Pas assez de poissons	Aún faltan peces	小鱼干还不够哦
+shopv2.unbox.packCount	%lld stickers	シール %lld 枚	스티커 %lld장	%lld Sticker	%lld stickers	%lld pegatinas	共 %lld 枚贴纸
+quest.title	Daily Quests & Badges	デイリー＆バッジ	일일 퀘스트 & 배지	Quests & Abzeichen	Quêtes & Badges	Misiones e insignias	每日任务与徽章
+questv2.summaryDone	Done %lld / %lld today	本日 %lld / %lld 達成	오늘 %lld / %lld 완료	Heute %lld / %lld fertig	%lld / %lld aujourd'hui	%lld / %lld hoy	今日 %lld/%lld
+ledgerv2.reason.welcome_gift	Welcome gift	ウェルカムギフト	환영 선물	Willkommensgeschenk	Cadeau de bienvenue	Regalo de bienvenida	初遇见面礼
+ledgerv2.reason.announcement_gift	Mailbox gift	お手紙ギフト	우편함 선물	Briefkasten-Geschenk	Cadeau du courrier	Regalo del buzón	信箱心意礼
+ledgerv2.reason.gacha_draw	Gacha mystery pull	ガチャ抽選	가챠 뽑기	Gacha-Zug	Tirage Gacha	Tirada Gacha	扭蛋盲盒抽取
+ledgerv2.reason.seasonal_event	Seasonal festival reward	季節イベント報酬	시즌 축제 보상	Festival-Belohnung	Récompense du festival	Recompensa del festival	极光节活动奖励
+ledgerv2.reason.gift_sticker_pack	Gifted sticker pack	フレンドへギフト	친구에게 스티커 선물	Stickerpaket verschenkt	Pack offert à un ami	Paquete regalado	赠送好友贴纸包
+gachav2.unlockedInventory	Unlocked in Cottage & Journal!	小屋と手帳に解放されたよ！	오두막과 일기장에 잠금 해제!	In Hütte & Heft bereit!	Débloqué cabane & journal !	¡Listo en cabaña y diario!	已解锁至小屋与手账！
+tab.shelf	Market	マルシェ	장터	Markt	Marché	Mercado	市集
+settings.title	Settings	設定	설정	Einstellungen	Réglages	Ajustes	设置
+settings.section.account	Account & Cloud	アカウントと同期	계정 및 클라우드	Konto & Cloud	Compte & Cloud	Cuenta y nube	账号与云同步
+settings.section.preferences	Preferences & Reminders	設定とリマインダー	환경설정 및 알림	Präferenzen & Erinnerungen	Préférences & Rappels	Preferencias y avisos	偏好与提醒
+settings.section.privacy	Privacy & Data	プライバシーとデータ	개인정보 및 데이터	Datenschutz & Daten	Confidentialité & Données	Privacidad y datos	隐私与数据
+paywallv2.ctaWeekly	Continue Weekly	週額プランをはじめる	주간 멤버십 시작	Wochenabo starten	Continuer à la semaine	Continuar semanal	开启周度会员
+paywallv2.privacyLink	Privacy Policy	プライバシーポリシー	개인정보 처리방침	Datenschutz	Confidentialité	Privacidad	隐私政策
+paywallv2.termsLink	Terms of Use (EULA)	利用規約（EULA）	이용약관 (EULA)	Nutzungsbedingungen (EULA)	Conditions (EULA)	Términos (EULA)	服务条款（EULA）
+paywallv2.autoRenewTrial	7-day free trial, then %@/year. Auto-renews; cancel anytime.	7日間無料体験後、%@/年で自動更新。いつでも解約可能。	7일 무료 체험 후 %@/년 자동 갱신. 언제든 해지 가능.	7 Tage gratis, danach %@/Jahr. Jederzeit kündbar.	7 j d’essai gratuit puis %@/an. Renouvellement auto, annulable.	7 días gratis y luego %@/año. Renovación automática, cancelable.	7 天免费试用后按 %@/年自动续订，随时可在设置取消。
+paywallv2.autoRenewMonthly	Auto-renews at %@/month. Cancel anytime in Settings.	%@/月で自動更新。設定からいつでも解約可能。	%@/월 자동 갱신. 설정에서 언제든 해지 가능.	Automatische Verlängerung für %@/Monat. Jederzeit kündbar.	Renouvellement auto à %@/mois. Annulable dans Réglages.	Renovación automática por %@/mes. Cancela cuando quieras.	按 %@/月自动续订，随时可在系统设置中取消。
+paywallv2.autoRenewWeekly	Auto-renews at %@/week. Cancel anytime in Settings.	%@/週で自動更新。設定からいつでも解約可能。	%@/주 자동 갱신. 설정에서 언제든 해지 가능.	Automatische Verlängerung für %@/Woche. Jederzeit kündbar.	Renouvellement auto à %@/semaine. Annulable dans Réglages.	Renovación automática por %@/semana. Cancela cuando quieras.	按 %@/周自动续订，随时可在系统设置中取消。
+shopv2.item.useNow	Use Now	今すぐ使う	지금 사용하기	Jetzt nutzen	Utiliser	Usar ahora	立即使用
+shopv2.item.useVoucher	Use Token (Free Spin)	コインで1回まわす	토큰으로 무료 뽑기	Mit Münze drehen	Tourner (1 jeton)	Girar con ficha	用纪念币免费转一次
+shopv2.item.bentoUsed	Fullness 100 & +35 XP!	おなか満タン＆なかよし+35！	포만감 100 & 애정 +35!	Satt 100 & +35 XP!	Satiété 100 & +35 XP !	¡Saciedad 100 y +35 XP!	饱腹回满 100，亲密度 +35！
+shopv2.item.musicboxUsed	Sweet melody · +45 XP!	やさしい音色・なかよし+45！	달콤한 멜로디 · 애정 +45!	Süße Melodie · +45 XP!	Douce mélodie · +45 XP !	¡Dulce melodía · +45 XP!	八音盒悠扬，亲密度 +45！
+shopv2.item.compassUsed	Adventure returned early!	探検から早く帰ってきたよ！	탐험에서 일찍 돌아왔어요!	Abenteuer früh beendet!	Retour d'aventure !	¡Regresó de la aventura!	小企鹅已顺风归来！
+shopv2.item.compassIdle	Use while on an adventure	探検に出かけた時に使えます	탐험 중일 때 사용할 수 있어요	Während Abenteuern nutzbar	Utilisable en aventure	Úsalo durante una aventura	企鹅外出探险时即可使用

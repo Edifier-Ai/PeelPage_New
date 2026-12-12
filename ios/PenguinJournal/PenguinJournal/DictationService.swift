@@ -13,6 +13,8 @@ final class DictationService {
 
     private(set) var state: State = .idle
     private(set) var liveTranscript: String = ""
+    private(set) var errorNoticeCount: Int = 0
+    private(set) var lastErrorKey: String?
 
     private var recognizer: SFSpeechRecognizer?
     private var audioEngine: AVAudioEngine?
@@ -21,11 +23,25 @@ final class DictationService {
     private var startTask: Task<Void, Never>?
     private var isStarting = false
     private var hasInstalledTap = false
+    private var didPauseSoundForSession = false
     private var lastCommittedLength = 0
     private var onCommit: ((String) -> Void)?
     private var audioSessionObservers: [NSObjectProtocol] = []
 
     var isListening: Bool { state == .listening }
+
+    private func reportUnavailable(_ key: String) {
+        lastErrorKey = key
+        state = .unavailable(key)
+        errorNoticeCount += 1
+    }
+
+    private func restoreAudioAfterDictation() {
+        guard didPauseSoundForSession else { return }
+        didPauseSoundForSession = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        SoundPlayer.shared.resumeAfterDictation()
+    }
 
     func toggle(languageCode: String, onDelta: @escaping (String) -> Void) {
         if isListening || isStarting {
@@ -50,7 +66,7 @@ final class DictationService {
         // Guard against missing Info.plist usage descriptions to prevent OS crash.
         guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil,
               Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
-            state = .unavailable("editor.dictation.unavailable")
+            reportUnavailable("editor.dictation.unavailable")
             return
         }
 
@@ -61,48 +77,46 @@ final class DictationService {
         }
         guard !Task.isCancelled else { return }
         guard authStatus == .authorized else {
-            state = .unavailable("editor.dictation.denied")
+            reportUnavailable("editor.dictation.denied")
             return
         }
 
         let micGranted = await AVAudioApplication.requestRecordPermission()
         guard !Task.isCancelled else { return }
         guard micGranted else {
-            state = .unavailable("editor.dictation.denied")
+            reportUnavailable("editor.dictation.denied")
             return
         }
 
         guard let speechRecognizer = Self.makeSpeechRecognizer(for: languageCode),
               speechRecognizer.isAvailable,
               speechRecognizer.supportsOnDeviceRecognition else {
-            state = .unavailable("editor.dictation.onDeviceOnly")
+            reportUnavailable("editor.dictation.onDeviceOnly")
             return
         }
 
-        // Stop any running ambient/SFX playback before switching AVAudioSession to .record.
+        // Pause running ambient/SFX playback before switching AVAudioSession to .record; restored on stop/abort.
         SoundPlayer.shared.pauseForDictation()
+        didPauseSoundForSession = true
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setCategory(.record, mode: .measurement, options: [.duckOthers, .allowBluetoothHFP])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            state = .unavailable("editor.dictation.unavailable")
+            restoreAudioAfterDictation()
+            reportUnavailable("editor.dictation.unavailable")
             return
         }
 
         guard !Task.isCancelled else {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            restoreAudioAfterDictation()
             return
         }
 
-        // Verify a real hardware input route exists before accessing AVAudioEngine.inputNode.
-        // On simulators/Macs without a microphone or during route transitions, input channels/sampleRate
-        // can be 0 and calling installTap raises an uncatchable Obj-C NSException (SIGABRT).
         guard session.isInputAvailable, session.inputNumberOfChannels > 0 else {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            state = .unavailable("editor.dictation.noMic")
+            restoreAudioAfterDictation()
+            reportUnavailable("editor.dictation.noMic")
             return
         }
 
@@ -126,7 +140,7 @@ final class DictationService {
         guard started else {
             stop()
             let code = tapError?.code
-            state = .unavailable(code == -2 ? "editor.dictation.noMic" : "editor.dictation.unavailable")
+            reportUnavailable(code == -2 ? "editor.dictation.noMic" : "editor.dictation.unavailable")
             return
         }
 
@@ -143,9 +157,15 @@ final class DictationService {
                         self.flushUncommittedTranscript()
                         self.stop()
                     }
-                } else if error != nil {
+                } else if let nsError = error as NSError?, self.isListening {
                     self.flushUncommittedTranscript()
                     self.stop()
+                    let desc = nsError.localizedDescription.lowercased()
+                    if desc.contains("offline") || desc.contains("asset") || desc.contains("model") {
+                        self.reportUnavailable("editor.dictation.onDeviceOnly")
+                    } else {
+                        self.reportUnavailable("editor.dictation.interrupted")
+                    }
                 }
             }
         }
@@ -155,13 +175,13 @@ final class DictationService {
         startTask?.cancel()
         startTask = nil
 
-        let wasActive = isListening || audioEngine != nil || request != nil || task != nil || !audioSessionObservers.isEmpty
+        let wasActive = isListening || didPauseSoundForSession || audioEngine != nil || request != nil || task != nil || !audioSessionObservers.isEmpty
 
-        // Commit any uncommitted spoken transcript BEFORE cancelling recognition task so Stop never loses speech!
         flushUncommittedTranscript()
         onCommit = nil
         liveTranscript = ""
         lastCommittedLength = 0
+        state = .idle
 
         removeAudioSessionObservers()
 
@@ -179,10 +199,12 @@ final class DictationService {
         task = nil
         recognizer = nil
 
-        if wasActive {
+        if didPauseSoundForSession {
+            restoreAudioAfterDictation()
+        } else if wasActive {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            SoundPlayer.shared.resumeAfterDictation()
         }
-        state = .idle
     }
 
     private func installAudioSessionObservers(for engine: AVAudioEngine) {

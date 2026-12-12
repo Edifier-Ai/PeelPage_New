@@ -93,17 +93,23 @@ extension CanvasItem {
 
 // MARK: - CanvasUndoStack
 
+struct EditorUndoSnapshot: Equatable, Sendable {
+    var canvas: CanvasDocument
+    var paperThemeId: String
+    var moodStickerId: String
+}
+
 @MainActor
 @Observable
 final class CanvasUndoStack {
-    private(set) var undoStack: [CanvasDocument] = []
-    private(set) var redoStack: [CanvasDocument] = []
+    private(set) var undoStack: [EditorUndoSnapshot] = []
+    private(set) var redoStack: [EditorUndoSnapshot] = []
     private let maxDepth = 40
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
-    func record(previous: CanvasDocument) {
+    func record(previous: EditorUndoSnapshot) {
         if undoStack.last == previous { return }
         undoStack.append(previous)
         if undoStack.count > maxDepth {
@@ -112,13 +118,13 @@ final class CanvasUndoStack {
         redoStack.removeAll()
     }
 
-    func undo(current: CanvasDocument) -> CanvasDocument? {
+    func undo(current: EditorUndoSnapshot) -> EditorUndoSnapshot? {
         guard let previous = undoStack.popLast() else { return nil }
         redoStack.append(current)
         return previous
     }
 
-    func redo(current: CanvasDocument) -> CanvasDocument? {
+    func redo(current: EditorUndoSnapshot) -> EditorUndoSnapshot? {
         guard let next = redoStack.popLast() else { return nil }
         undoStack.append(current)
         return next

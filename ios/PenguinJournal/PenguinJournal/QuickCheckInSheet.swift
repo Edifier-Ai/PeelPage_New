@@ -22,7 +22,11 @@ enum MoodCatalog {
         MoodOption(id: "stk_mood_sleepy", labelKey: "mood.sleepy", colorName: "lavenderSoft"),
         MoodOption(id: "stk_mood_shy", labelKey: "mood.shy", colorName: "accentCoralSoft"),
         MoodOption(id: "stk_mood_fish", labelKey: "mood.fish", colorName: "butterSoft"),
-        MoodOption(id: "stk_mood_writing", labelKey: "mood.writing", colorName: "sageSoft")
+        MoodOption(id: "stk_mood_writing", labelKey: "mood.writing", colorName: "sageSoft"),
+        MoodOption(id: "stk_mood_pancake", labelKey: "mood.pancake", colorName: "butterSoft"),
+        MoodOption(id: "stk_mood_campfire", labelKey: "mood.campfire", colorName: "accentCoralSoft"),
+        MoodOption(id: "stk_mood_umbrella", labelKey: "mood.umbrella", colorName: "sageSoft"),
+        MoodOption(id: "stk_mood_airmail", labelKey: "mood.airmail", colorName: "glacierSoft")
     ]
 
     static func colorName(for moodID: String) -> String {
@@ -140,7 +144,7 @@ struct QuickCheckInSheet: View {
                 }
             }
         }
-        .presentationDetents(pureJarDropOnly ? [.fraction(0.72), .large] : [.height(540), .large])
+        .presentationDetents(pureJarDropOnly ? [.fraction(0.78), .large] : [.large])
         .presentationDragIndicator(.visible)
         .onAppear {
             if let existingEntry {
@@ -186,17 +190,20 @@ struct QuickCheckInSheet: View {
                             .padding(.vertical, 4)
                             .padding(.horizontal, 4)
                             .background(
-                                isSelected ? Color(mood.colorName) : Palette.canvas,
+                                moodCardBackground(for: mood, isSelected: isSelected),
                                 in: RoundedRectangle(cornerRadius: 15, style: .continuous)
                             )
                             .overlay {
                                 RoundedRectangle(cornerRadius: 15, style: .continuous)
                                     .strokeBorder(
-                                        isSelected ? Palette.lavender : Palette.stitchLine.opacity(0.6),
+                                        moodCardBorderColor(for: mood, isSelected: isSelected),
                                         style: isSelected
                                             ? StrokeStyle(lineWidth: 1.8)
                                             : StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [4, 3])
                                     )
+                            }
+                            .overlay(alignment: .topLeading) {
+                                moodDisambiguationCharm(for: mood.id)
                             }
                             .overlay(alignment: .topTrailing) {
                                 if isSelected {
@@ -226,6 +233,69 @@ struct QuickCheckInSheet: View {
                 .offset(y: -8)
         }
         .padding(.top, 6)
+    }
+
+    private func moodCardBackground(for mood: MoodCatalog.MoodOption, isSelected: Bool) -> Color {
+        if isSelected {
+            if mood.id == "stk_mood_shy" {
+                return Palette.coral.opacity(0.24)
+            }
+            if mood.id == "stk_mood_sleepy" {
+                return Palette.glacierSoft
+            }
+            return Color(mood.colorName)
+        }
+        if mood.id == "stk_mood_shy" {
+            return Palette.coral.opacity(0.09)
+        }
+        if mood.id == "stk_mood_sleepy" {
+            return Palette.glacierSoft.opacity(0.45)
+        }
+        return Palette.canvas
+    }
+
+    private func moodCardBorderColor(for mood: MoodCatalog.MoodOption, isSelected: Bool) -> Color {
+        if isSelected {
+            return mood.id == "stk_mood_shy" ? Palette.coral : Palette.lavender
+        }
+        if mood.id == "stk_mood_shy" {
+            return Palette.coral.opacity(0.45)
+        }
+        if mood.id == "stk_mood_sleepy" {
+            return Palette.polar.opacity(0.50)
+        }
+        return Palette.stitchLine.opacity(0.6)
+    }
+
+    @ViewBuilder
+    private func moodDisambiguationCharm(for moodID: String) -> some View {
+        if moodID == "stk_mood_sleepy" {
+            HStack(spacing: 1.5) {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .foregroundStyle(Palette.lavender)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(Palette.paperCream.opacity(0.95), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.45), lineWidth: 0.8))
+            .padding(5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else if moodID == "stk_mood_shy" {
+            HStack(spacing: 1.5) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+            }
+            .foregroundStyle(Palette.coral)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(Palette.paperCream.opacity(0.95), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.coral.opacity(0.48), lineWidth: 0.8))
+            .padding(5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     private var activitySectionCard: some View {
@@ -498,10 +568,15 @@ struct QuickCheckInSheet: View {
 
             if !entry.rewardClaimed {
                 let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                let allJars = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
                 let decision = app.commerce.reward(
                     entryID: entry.id.uuidString,
                     dateKey: today,
-                    streakDays: JournalStore.streak(entries: allEntries),
+                    streakDays: JournalStore.streak(
+                        entries: allEntries,
+                        jarRecords: allJars,
+                        userID: app.commerce.currentUserId
+                    ),
                     alreadyClaimed: false
                 )
                 entry.rewardClaimed = true
@@ -527,10 +602,15 @@ struct QuickCheckInSheet: View {
 
             if let firstDropID {
                 let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+                let allJars = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
                 let decision = app.commerce.reward(
                     entryID: firstDropID.uuidString,
                     dateKey: today,
-                    streakDays: JournalStore.streak(entries: allEntries),
+                    streakDays: JournalStore.streak(
+                        entries: allEntries,
+                        jarRecords: allJars,
+                        userID: app.commerce.currentUserId
+                    ),
                     alreadyClaimed: false
                 )
                 let energizedBonus = decision.totalFish > 0
@@ -544,6 +624,15 @@ struct QuickCheckInSheet: View {
             try context.save()
             PeelHaptics.celebrate(quietMode: quietMode)
             SoundPlayer.shared.playSFX(.stickerDrop, quietMode: quietMode)
+            AnalyticsService.shared.track(
+                AnalyticsEventName.moodCheckinSave,
+                properties: [
+                    AnalyticsParamKey.moodCount: "\(selectedMoods.count)",
+                    AnalyticsParamKey.activityCount: "\(selectedActivities.count)",
+                    AnalyticsParamKey.pureJarDrop: (!shouldAttachJournalEntry) ? "true" : "false",
+                    AnalyticsParamKey.fishEarned: "\(grantedFish)"
+                ]
+            )
             if grantedFish > 0 {
                 Task { await app.commerce.flushRewards() }
             }

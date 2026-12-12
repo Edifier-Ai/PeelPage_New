@@ -43,6 +43,15 @@ export const SHOP_ITEM_KINDS: ShopItemKind[] = [
   "bundle",
 ];
 
+export const SHOP_ITEM_KIND_LABELS: Record<ShopItemKind, string> = {
+  food: "食物",
+  consumable: "消耗品",
+  decor: "小屋家具",
+  outfit: "企鹅服饰",
+  gacha: "扭蛋盲盒",
+  bundle: "主题套装",
+};
+
 export type ShopItem = {
   id: string;
   kind: ShopItemKind;
@@ -59,6 +68,16 @@ export type ShopItem = {
   max_owned: number | null;
   sort_order: number;
   metadata_json: string;
+};
+
+export function isGachaPoolPrize(item: { id: string; kind: string }): boolean {
+  return item.id.startsWith("gacha_") && item.kind !== "gacha";
+}
+
+export type UserOwnedItem = {
+  item_id: string;
+  quantity: number;
+  updated_at?: string;
 };
 
 export type Profile = {
@@ -109,6 +128,9 @@ export type RewardRule = {
 export type RewardRules = Record<string, RewardRule>;
 
 export type QuestTriggerType =
+  | "journal_save"
+  | "sticker_place"
+  | "penguin_care"
   | "write_journal"
   | "place_sticker"
   | "care_penguin"
@@ -116,12 +138,26 @@ export type QuestTriggerType =
   | "extra_journal";
 
 export const QUEST_TRIGGER_TYPES: QuestTriggerType[] = [
+  "journal_save",
+  "sticker_place",
+  "penguin_care",
   "write_journal",
   "place_sticker",
   "care_penguin",
   "mood_checkin",
   "extra_journal",
 ];
+
+export const QUEST_TRIGGER_LABELS: Record<QuestTriggerType, string> = {
+  journal_save: "写手账 (journal_save)",
+  sticker_place: "贴贴纸 (sticker_place)",
+  penguin_care: "照顾企鹅 (penguin_care)",
+  write_journal: "写手账 (write_journal)",
+  place_sticker: "贴贴纸 (place_sticker)",
+  care_penguin: "照顾企鹅 (care_penguin)",
+  mood_checkin: "心情投罐 (mood_checkin)",
+  extra_journal: "同日多篇 (extra_journal)",
+};
 
 export type AchievementMetric =
   | "total_entries"
@@ -137,6 +173,14 @@ export const ACHIEVEMENT_METRICS: AchievementMetric[] = [
   "midnight_entry",
   "owned_collection",
 ];
+
+export const ACHIEVEMENT_METRIC_LABELS: Record<AchievementMetric, string> = {
+  total_entries: "累计手账篇数 (total_entries)",
+  unique_moods: "不同心情种类 (unique_moods)",
+  streak_days: "连续记录天数 (streak_days)",
+  midnight_entry: "深夜写作次数 (midnight_entry)",
+  owned_collection: "收集物品数量 (owned_collection)",
+};
 
 export type QuestDef = {
   id: string;
@@ -186,6 +230,18 @@ export type Announcement = {
   is_active: boolean;
 };
 
+export type CanvasDocumentJson = {
+  version: number;
+  canvasReferenceWidth: number;
+  items: Array<Record<string, unknown>>;
+};
+
+export const DEFAULT_CANVAS_DOCUMENT: CanvasDocumentJson = {
+  version: 1,
+  canvasReferenceWidth: 390,
+  items: [],
+};
+
 export type CuratedTemplate = {
   id: string;
   category: string;
@@ -209,21 +265,46 @@ export type AnalyticsEvent = {
   created_at: string;
 };
 
+export type ItemSalesStat = {
+  item_id: string;
+  title: string;
+  kind: ShopItemKind;
+  is_gacha_prize: boolean;
+  owned_users: number;
+  total_quantity: number;
+  purchase_count: number;
+  total_fish: number;
+};
+
+export type GachaOverviewStat = {
+  pullCount: number;
+  grossFishSpent: number;
+  refundCount: number;
+  refundFish: number;
+  netFishSpent: number;
+  totalPrizesIssued: number;
+};
+
 export type AnalyticsOverview = {
   totalUsers: number;
   proUsers: number;
   totalFishCirculation: number;
   totalPackPurchases: number;
+  totalItemPurchases: number;
+  totalItemFishSpent: number;
   totalEvents7d: number;
   eventCounts: Array<{ event_name: string; count: number }>;
   ledgerByReason: Array<{ reason_type: string; total_delta: number; tx_count: number }>;
   packSales: Array<{ pack_id: string; title: string; count: number; total_fish: number }>;
+  itemSales: ItemSalesStat[];
+  gachaStats: GachaOverviewStat;
 };
 
 export type Store = {
   packs: Pack[];
   shopItems: ShopItem[];
   users: Profile[];
+  userItems?: Record<string, UserOwnedItem[]>;
   ledger: LedgerRow[];
   audit: AuditRow[];
   rules: EconomyRules;
@@ -237,5 +318,84 @@ export type Store = {
 };
 
 export const LOCALES = ["en", "ja", "ko", "de", "fr", "es", "zh"] as const;
+
+export const REASON_LABELS: Record<string, string> = {
+  welcome_gift: "新手赠送",
+  welcome_bonus: "新手赠送",
+  journal_reward: "手账奖励",
+  streak_bonus: "连续 7 天连胜",
+  shop_purchase: "购买贴纸包",
+  item_purchase: "购买市集道具",
+  quest: "每日任务",
+  achievement: "里程碑成就",
+  friend_greeting: "好友问候",
+  adventure_return: "企鹅探险归来",
+  adventure_reward: "企鹅探险奖励",
+  seasonal_event: "季节活动奖励",
+  gacha_pull: "神秘扭蛋抽取",
+  gacha_refund: "扭蛋重复返还",
+  mood_jar: "月度心情罐",
+  return_gift: "企鹅回归礼",
+  announcement_gift: "企鹅来信赠礼",
+  gift_sticker_pack: "赠送好友贴纸包",
+  penguin_energized_bonus: "元气伴写加成",
+  ad_fish_topup: "激励小鱼干补给",
+  penguin_level_gift: "亲密升级谢礼",
+  penguin_level_gift_double: "亲密升级双倍谢礼",
+  admin_adjust: "客服调账",
+};
+
+export function reasonLabel(reason: string): string {
+  if (!reason) return "其他变动";
+  return REASON_LABELS[reason] ?? "自定义规则";
+}
+
+const SYSTEM_LEDGER_NOTES: Record<string, string> = {
+  gacha: "",
+  welcome: "",
+  duplicate: "重复返还",
+  fish_regular: "原价购买",
+  fish_pro_discount: "Pro 折扣",
+  pro_free: "Pro 免费",
+  free_claim: "免费领取",
+  sale: "限时促销",
+  announcement: "系统公告",
+  penguin_letter: "企鹅来信",
+  compensation: "补偿信件",
+};
+
+export function formatLedgerNote(note: string | null | undefined): string {
+  const trimmed = (note || "").trim();
+  if (!trimmed) return "";
+  if (trimmed in SYSTEM_LEDGER_NOTES) {
+    return SYSTEM_LEDGER_NOTES[trimmed] ?? "";
+  }
+  if (trimmed.startsWith("gift:")) {
+    return `赠予 ${trimmed.slice(5)}`;
+  }
+  return trimmed;
+}
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  grant_fish: "发放小鱼干",
+  deduct_fish: "扣减小鱼干",
+  grant_pack: "赠予贴纸包",
+  grant_pro_temp: "发放限时 Pro",
+};
+
+export function auditActionLabel(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? "后台操作";
+}
+
+const numberFormatter = new Intl.NumberFormat("zh-Hans");
+
+export function formatNumber(value: number): string {
+  return numberFormatter.format(Number.isFinite(value) ? value : 0);
+}
+
+export function countFilledLocales(i18n: Record<string, string> | undefined): number {
+  if (!i18n) return 0;
+  return LOCALES.filter((locale) => Boolean(i18n[locale]?.trim())).length;
+}
 
 export class AdminError extends Error {}
