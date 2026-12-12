@@ -71,12 +71,20 @@ export async function handleClaimJournalReward(
     return Response.json({ error: "BAD_BODY" }, { status: 400 });
   }
 
-  if (typeof body.date_key !== "string" || body.date_key.trim().length === 0) {
+  if (
+    typeof body.date_key !== "string" ||
+    body.date_key.includes("\0") ||
+    body.date_key.trim().length === 0
+  ) {
     return Response.json({ error: "BAD_DATE" }, { status: 400 });
   }
   const dateKey = body.date_key.trim();
 
-  if (typeof body.entry_id !== "string" || body.entry_id.trim().length < 4) {
+  if (
+    typeof body.entry_id !== "string" ||
+    body.entry_id.includes("\0") ||
+    body.entry_id.trim().length < 4
+  ) {
     return Response.json({ error: "BAD_ENTRY_ID" }, { status: 400 });
   }
   const entryId = body.entry_id.trim();

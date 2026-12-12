@@ -308,6 +308,19 @@ test("revenuecat-webhook rejects out-of-range expiration_at_ms, grace_period_exp
     { id: "e7", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: 0, expiration_at_ms: 1798761600000 },
     { id: "e8", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: -100, expiration_at_ms: 1798761600000 },
     { id: "e9", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: "1765540000000" },
+    // Iter 3: Postgres 16 4-digit ISO-8601 bounds & strict safe-integer checks
+    { id: "e10", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: 8_640_000_000_000_000 },
+    { id: "e11", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: -8_640_000_000_000_000 },
+    { id: "e12", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: 253_402_300_800_000 }, // year 10000
+    { id: "e13", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: -62_135_596_800_001 }, // year 0000
+    { id: "e14", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: 1798761600000.5 }, // float
+    { id: "e15", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: 8_640_000_000_000_000 },
+    { id: "e16", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: -8_640_000_000_000_000 },
+    { id: "e17", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: 253_402_300_800_000 },
+    { id: "e18", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: -62_135_596_800_001 },
+    { id: "e19", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: 1798761600000.5 },
+    { id: "e20", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: 1.5, expiration_at_ms: 1798761600000 },
+    { id: "e21", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: 0.5, expiration_at_ms: 1798761600000 },
   ];
 
   for (const event of invalidEvents) {
@@ -320,6 +333,87 @@ test("revenuecat-webhook rejects out-of-range expiration_at_ms, grace_period_exp
       deps,
     );
     assert.equal(res.status, 400, `event ${event.id} must return 400`);
+    assert.deepEqual(await res.json(), { error: "BAD_PAYLOAD" });
+  }
+});
+
+test("revenuecat-webhook accepts exact Postgres 16 date boundaries and rejects NUL bytes in string fields", async () => {
+  const auth = { Authorization: "Bearer super-secret-rc-token" };
+  const calls = [];
+  const okDeps = {
+    getEnv: makeEnv(),
+    createRpcClient: () => async (fn, params) => {
+      calls.push({ fn, params });
+      return { data: { status: "applied" }, error: null };
+    },
+  };
+
+  // Exact lower bound: -62_135_596_800_000 -> 0001-01-01T00:00:00.000Z
+  const minRes = await handleRevenueCatWebhook(
+    new Request("https://fn.local/rc", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        event: {
+          id: "evt_min_pg_date",
+          type: "RENEWAL",
+          app_user_id: "u1",
+          expiration_at_ms: -62_135_596_800_000,
+          event_timestamp_ms: 1,
+        },
+      }),
+    }),
+    okDeps,
+  );
+  assert.equal(minRes.status, 200);
+  assert.equal(calls[0].params.p_expires_at, "0001-01-01T00:00:00.000Z");
+
+  // Exact upper bound: 253_402_300_799_999 -> 9999-12-31T23:59:59.999Z
+  const maxRes = await handleRevenueCatWebhook(
+    new Request("https://fn.local/rc", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        event: {
+          id: "evt_max_pg_date",
+          type: "BILLING_ISSUE",
+          app_user_id: "u1",
+          grace_period_expiration_at_ms: 253_402_300_799_999,
+          event_timestamp_ms: 2,
+        },
+      }),
+    }),
+    okDeps,
+  );
+  assert.equal(maxRes.status, 200);
+  assert.equal(calls[1].params.p_expires_at, "9999-12-31T23:59:59.999Z");
+
+  // NUL bytes in any forwarded string / string-array field must return 400 BAD_PAYLOAD without invoking RPC
+  const rejectDeps = {
+    getEnv: makeEnv(),
+    createRpcClient: () => {
+      throw new Error("should not call rpc when payload contains NUL bytes");
+    },
+  };
+  const nulEvents = [
+    { id: "nul_1", type: "RENEWAL", app_user_id: "u1\u0000" },
+    { id: "nul_2", type: "RENEWAL", app_user_id: "u1", original_app_user_id: "orig\u0000" },
+    { id: "nul_3\u0000", type: "RENEWAL", app_user_id: "u1" },
+    { id: "nul_4", type: "RENEWAL", app_user_id: "u1", product_id: "peelpage.pro.monthly\u0000" },
+    { id: "nul_5", type: "RENEWAL", app_user_id: "u1", aliases: ["good_alias", "bad\u0000alias"] },
+    { id: "nul_6", type: "TRANSFER", transferred_from: ["src\u0000"], transferred_to: ["dst"] },
+    { id: "nul_7", type: "TRANSFER", transferred_from: ["src"], transferred_to: ["dst\u0000"] },
+  ];
+  for (const event of nulEvents) {
+    const res = await handleRevenueCatWebhook(
+      new Request("https://fn.local/rc", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ event }),
+      }),
+      rejectDeps,
+    );
+    assert.equal(res.status, 400, `NUL event ${event.id} must return 400`);
     assert.deepEqual(await res.json(), { error: "BAD_PAYLOAD" });
   }
 });
@@ -411,8 +505,12 @@ test("claim-journal-reward guards non-object JSON and invalid field types", asyn
     assert.deepEqual(await res.json(), { error: "BAD_BODY" });
   }
 
-  // Invalid date_key types
-  for (const body of [{ date_key: 123, entry_id: "entry-1234" }, { date_key: "  ", entry_id: "entry-1234" }]) {
+  // Invalid date_key types (including NUL byte)
+  for (const body of [
+    { date_key: 123, entry_id: "entry-1234" },
+    { date_key: "  ", entry_id: "entry-1234" },
+    { date_key: "2026-12-12\u0000", entry_id: "entry-1234" },
+  ]) {
     const res = await handleClaimJournalReward(
       new Request("https://fn.local/journal", { method: "POST", headers, body: JSON.stringify(body) }),
       deps,
@@ -421,8 +519,12 @@ test("claim-journal-reward guards non-object JSON and invalid field types", asyn
     assert.deepEqual(await res.json(), { error: "BAD_DATE" });
   }
 
-  // Invalid entry_id types / too short
-  for (const body of [{ date_key: "2026-12-12", entry_id: 9999 }, { date_key: "2026-12-12", entry_id: "abc" }]) {
+  // Invalid entry_id types / too short / NUL byte
+  for (const body of [
+    { date_key: "2026-12-12", entry_id: 9999 },
+    { date_key: "2026-12-12", entry_id: "abc" },
+    { date_key: "2026-12-12", entry_id: "entry\u00001234" },
+  ]) {
     const res = await handleClaimJournalReward(
       new Request("https://fn.local/journal", { method: "POST", headers, body: JSON.stringify(body) }),
       deps,

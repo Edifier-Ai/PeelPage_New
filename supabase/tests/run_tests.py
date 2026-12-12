@@ -10,8 +10,12 @@ Proves:
   2. `bootstrap.sql` applies cleanly on a fresh DB AND is 100% idempotent when re-executed
      a second time on the same DB.
   3. Full SQL regression suite passes on BOTH the migrated DB and the double-bootstrapped DB.
-  4. Real multi-connection concurrent `apply_streak_freeze` race test passes with zero
-     lost freeze cards (`FOR UPDATE` serialization verified across 4 simultaneous connections).
+  4. Real multi-connection concurrent race tests pass on BOTH `db_migrated` and `db_bootstrap`:
+     - 4-connection same-user `apply_streak_freeze` race (zero lost freeze cards).
+     - 2-user barrier-synchronized AND deterministic index-conflict cross-user
+       `idempotency_key` race tests for BOTH `claim_pro_monthly_perks` and
+       `apply_streak_freeze` (exact 1 success + 1 `IDEMPOTENCY_CONFLICT`, zero PG `23505`,
+       intact `user_items` balance on losing user).
   5. Node 22 Edge Function unit tests pass for `revenuecat-webhook` and `claim-journal-reward`.
 """
 
@@ -104,6 +108,62 @@ def psql_exec_sql(container: str, db: str, sql: str, *, tuples_only: bool = Fals
         cmd.extend(["-t", "-A"])
     proc = run_cmd(cmd, stdin_bytes=sql.encode("utf-8"))
     return proc.stdout.decode("utf-8", errors="replace").strip()
+
+
+def psql_exec_raw(container: str, db: str, sql: str) -> subprocess.CompletedProcess[bytes]:
+    return run_cmd(
+        [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            db,
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-t",
+            "-A",
+        ],
+        stdin_bytes=sql.encode("utf-8"),
+        check=False,
+    )
+
+
+def _extract_json_line(text: str) -> dict:
+    for line in reversed(text.splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            return json.loads(line)
+    raise RuntimeError(f"Expected JSON line in psql output, got: {text!r}")
+
+
+def _assert_clean_idempotency_conflict(stderr: str, label: str) -> None:
+    if "IDEMPOTENCY_CONFLICT" not in stderr:
+        raise AssertionError(f"{label}: expected IDEMPOTENCY_CONFLICT in stderr, got:\n{stderr}")
+    lower = stderr.lower()
+    for forbidden in ("23505", "duplicate key", "unique constraint"):
+        if forbidden in lower:
+            raise AssertionError(
+                f"{label}: raw PostgreSQL unique violation ({forbidden!r}) leaked in stderr:\n{stderr}"
+            )
+
+
+def _wait_for_lock_wait(container: str, db: str, app_name: str, timeout_sec: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        res = psql_exec_sql(
+            container,
+            db,
+            f"select count(*) from pg_stat_activity where application_name = '{app_name}' and wait_event_type = 'Lock';",
+            tuples_only=True,
+        )
+        if res == "1":
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def wait_for_postgres(container: str, timeout_sec: float = 30.0) -> None:
@@ -201,7 +261,344 @@ def run_concurrent_streak_freeze_test(container: str, db: str) -> None:
         )
 
     print(
-        f"PASS: CONCURRENCY - apply_streak_freeze ({workers} parallel connections -> 1 frozen, {already_count} already_frozen, remaining=1)"
+        f"PASS: CONCURRENCY ({db}) - apply_streak_freeze ({workers} parallel connections -> 1 frozen, {already_count} already_frozen, remaining=1)"
+    )
+
+
+def run_concurrent_cross_user_pro_monthly_race(container: str, db: str) -> None:
+    """Tests 2-user concurrent cross-user idempotency_key race on claim_pro_monthly_perks.
+
+    Runs both:
+      - 3 rounds of barrier-synchronized 2-user parallel calls.
+      - 1 deterministic 2-connection uncommitted-tx race guaranteeing the losing user
+        passes the pre-check SELECT and hits the partial unique index ON CONFLICT path.
+    """
+    user_a = "77777777-7777-4777-8777-777777777777"
+    user_b = "88888888-8888-4888-8888-888888888888"
+
+    def reset_pair() -> str:
+        sql = f"""
+        insert into auth.users (id, raw_user_meta_data) values
+            ('{user_a}'::uuid, '{{"locale":"en"}}'::jsonb),
+            ('{user_b}'::uuid, '{{"locale":"en"}}'::jsonb)
+        on conflict (id) do nothing;
+
+        update public.user_profiles
+        set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '30 days'
+        where id in ('{user_a}'::uuid, '{user_b}'::uuid);
+
+        delete from public.pro_monthly_claims where user_id in ('{user_a}'::uuid, '{user_b}'::uuid);
+        delete from public.user_items
+        where user_id in ('{user_a}'::uuid, '{user_b}'::uuid)
+          and item_id in ('pro_monthly_gift_item', 'item_streak_freeze');
+
+        select to_char(now() at time zone 'UTC', 'YYYY-MM');
+        """
+        return psql_exec_sql(container, db, sql, tuples_only=True).splitlines()[-1].strip()
+
+    def verify_pair_state(winner_uid: str, loser_uid: str, label: str) -> None:
+        state_sql = f"""
+        select json_build_object(
+            'win_gift', coalesce((select quantity from public.user_items where user_id = '{winner_uid}'::uuid and item_id = 'pro_monthly_gift_item'), 0),
+            'win_freeze', coalesce((select quantity from public.user_items where user_id = '{winner_uid}'::uuid and item_id = 'item_streak_freeze'), 0),
+            'win_claims', (select count(*) from public.pro_monthly_claims where user_id = '{winner_uid}'::uuid),
+            'lose_gift', coalesce((select quantity from public.user_items where user_id = '{loser_uid}'::uuid and item_id = 'pro_monthly_gift_item'), 0),
+            'lose_freeze', coalesce((select quantity from public.user_items where user_id = '{loser_uid}'::uuid and item_id = 'item_streak_freeze'), 0),
+            'lose_claims', (select count(*) from public.pro_monthly_claims where user_id = '{loser_uid}'::uuid)
+        )::text;
+        """
+        st = json.loads(psql_exec_sql(container, db, state_sql, tuples_only=True))
+        if (
+            st["win_gift"] != 1
+            or st["win_freeze"] != 1
+            or st["win_claims"] != 1
+            or st["lose_gift"] != 0
+            or st["lose_freeze"] != 0
+            or st["lose_claims"] != 0
+        ):
+            raise AssertionError(f"{label}: corrupted state after cross-user race: {st}")
+
+    # Phase A: Barrier-synchronized 2-user parallel race (3 rounds)
+    for round_idx in range(3):
+        month_key = reset_pair()
+        shared_key = f"race_pmp_{db}_{round_idx}_{secrets.token_hex(4)}"
+        barrier = threading.Barrier(2)
+
+        def invoke(uid: str) -> tuple[str, subprocess.CompletedProcess[bytes]]:
+            call_sql = f"""
+            begin;
+            select set_config('request.jwt.claim.role', 'authenticated', true);
+            select set_config('request.jwt.claim.sub', '{uid}', true);
+            set local role authenticated;
+            select public.claim_pro_monthly_perks('{month_key}', '{shared_key}')::text;
+            commit;
+            """
+            barrier.wait(timeout=15)
+            return uid, psql_exec_raw(container, db, call_sql)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = [f.result() for f in [pool.submit(invoke, user_a), pool.submit(invoke, user_b)]]
+
+        wins = [(uid, p) for uid, p in outcomes if p.returncode == 0]
+        losses = [(uid, p) for uid, p in outcomes if p.returncode != 0]
+        if len(wins) != 1 or len(losses) != 1:
+            raise AssertionError(
+                f"claim_pro_monthly_perks barrier round {round_idx}: expected 1 win + 1 loss, got "
+                f"{[(u, p.returncode, p.stdout.decode(errors='replace'), p.stderr.decode(errors='replace')) for u, p in outcomes]}"
+            )
+        win_uid, win_proc = wins[0]
+        lose_uid, lose_proc = losses[0]
+        win_json = _extract_json_line(win_proc.stdout.decode("utf-8", errors="replace"))
+        if win_json.get("status") != "claimed":
+            raise AssertionError(f"claim_pro_monthly_perks winner expected status=claimed, got {win_json}")
+        _assert_clean_idempotency_conflict(
+            lose_proc.stderr.decode("utf-8", errors="replace"),
+            f"claim_pro_monthly_perks barrier round {round_idx}",
+        )
+        verify_pair_state(win_uid, lose_uid, f"claim_pro_monthly_perks barrier round {round_idx}")
+
+    # Phase B: Deterministic uncommitted-tx index-conflict race (guarantees ON CONFLICT branch)
+    month_key = reset_pair()
+    shared_key = f"race_pmp_det_{db}_{secrets.token_hex(4)}"
+    app_b = f"pmp_race_b_{secrets.token_hex(4)}"
+    proc_a = subprocess.Popen(
+        ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-t", "-A"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc_a.stdin is not None and proc_a.stdout is not None
+        proc_a.stdin.write(
+            f"begin;\n"
+            f"select set_config('request.jwt.claim.role', 'authenticated', true);\n"
+            f"select set_config('request.jwt.claim.sub', '{user_a}', true);\n"
+            f"set local role authenticated;\n"
+            f"select public.claim_pro_monthly_perks('{month_key}', '{shared_key}')::text;\n"
+            f"select 'READY_HOLDING_TX';\n"
+        )
+        proc_a.stdin.flush()
+
+        win_json = None
+        while True:
+            line = proc_a.stdout.readline()
+            if not line:
+                err_a = proc_a.stderr.read() if proc_a.stderr else ""
+                raise RuntimeError(f"Deterministic Conn A exited early: {err_a}")
+            s = line.strip()
+            if s.startswith("{") and s.endswith("}"):
+                win_json = json.loads(s)
+            if s == "READY_HOLDING_TX":
+                break
+        if not win_json or win_json.get("status") != "claimed":
+            raise AssertionError(f"Deterministic Conn A expected claimed, got {win_json}")
+
+        def invoke_b() -> subprocess.CompletedProcess[bytes]:
+            call_sql = f"""
+            set application_name = '{app_b}';
+            begin;
+            select set_config('request.jwt.claim.role', 'authenticated', true);
+            select set_config('request.jwt.claim.sub', '{user_b}', true);
+            set local role authenticated;
+            select public.claim_pro_monthly_perks('{month_key}', '{shared_key}')::text;
+            commit;
+            """
+            return psql_exec_raw(container, db, call_sql)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            fut_b = pool.submit(invoke_b)
+            locked = _wait_for_lock_wait(container, db, app_b, timeout_sec=5.0)
+            if not locked:
+                raise AssertionError("Deterministic claim_pro_monthly_perks race: Conn B did not enter Lock wait on partial unique index")
+            proc_a.stdin.write("commit;\n\\q\n")
+            proc_a.stdin.flush()
+            proc_a.wait(timeout=10)
+            proc_b = fut_b.result(timeout=15)
+
+        if proc_a.returncode != 0:
+            raise AssertionError(f"Deterministic Conn A commit failed: {proc_a.stderr.read() if proc_a.stderr else ''}")
+        if proc_b.returncode == 0:
+            raise AssertionError(f"Deterministic Conn B unexpectedly succeeded: {proc_b.stdout.decode(errors='replace')}")
+        _assert_clean_idempotency_conflict(
+            proc_b.stderr.decode("utf-8", errors="replace"),
+            "claim_pro_monthly_perks deterministic index-conflict race",
+        )
+        verify_pair_state(user_a, user_b, "claim_pro_monthly_perks deterministic index-conflict race")
+    finally:
+        if proc_a.poll() is None:
+            proc_a.kill()
+            proc_a.wait(timeout=5)
+
+    print(
+        f"PASS: CONCURRENCY ({db}) - claim_pro_monthly_perks 2-user cross-user idempotency_key race "
+        "(3 barrier rounds + deterministic index-conflict -> 1 claimed + 1 IDEMPOTENCY_CONFLICT, 0 raw 23505, loser items intact)"
+    )
+
+
+def run_concurrent_cross_user_streak_freeze_race(container: str, db: str) -> None:
+    """Tests 2-user concurrent cross-user idempotency_key race on apply_streak_freeze.
+
+    Runs both:
+      - 3 rounds of barrier-synchronized 2-user parallel calls.
+      - 1 deterministic 2-connection uncommitted-tx race guaranteeing the losing user
+        decrements user_items, passes pre-check SELECT, hits partial unique index ON CONFLICT,
+        raises clean IDEMPOTENCY_CONFLICT (zero PG 23505), and rolls back its user_items decrement.
+    """
+    user_a = "77777777-7777-4777-8777-777777777777"
+    user_b = "88888888-8888-4888-8888-888888888888"
+
+    def reset_pair() -> str:
+        sql = f"""
+        insert into auth.users (id, raw_user_meta_data) values
+            ('{user_a}'::uuid, '{{"locale":"en"}}'::jsonb),
+            ('{user_b}'::uuid, '{{"locale":"en"}}'::jsonb)
+        on conflict (id) do nothing;
+
+        delete from public.streak_freezes where user_id in ('{user_a}'::uuid, '{user_b}'::uuid);
+
+        insert into public.user_items (user_id, item_id, quantity) values
+            ('{user_a}'::uuid, 'item_streak_freeze', 2),
+            ('{user_b}'::uuid, 'item_streak_freeze', 2)
+        on conflict (user_id, item_id) do update set quantity = 2;
+
+        select to_char((now() at time zone 'UTC')::date, 'YYYY-MM-DD');
+        """
+        return psql_exec_sql(container, db, sql, tuples_only=True).splitlines()[-1].strip()
+
+    def verify_pair_state(winner_uid: str, loser_uid: str, day_key: str, label: str) -> None:
+        state_sql = f"""
+        select json_build_object(
+            'win_qty', coalesce((select quantity from public.user_items where user_id = '{winner_uid}'::uuid and item_id = 'item_streak_freeze'), -1),
+            'win_rows', (select count(*) from public.streak_freezes where user_id = '{winner_uid}'::uuid and day_key = '{day_key}'),
+            'lose_qty', coalesce((select quantity from public.user_items where user_id = '{loser_uid}'::uuid and item_id = 'item_streak_freeze'), -1),
+            'lose_rows', (select count(*) from public.streak_freezes where user_id = '{loser_uid}'::uuid and day_key = '{day_key}')
+        )::text;
+        """
+        st = json.loads(psql_exec_sql(container, db, state_sql, tuples_only=True))
+        if (
+            st["win_qty"] != 1
+            or st["win_rows"] != 1
+            or st["lose_qty"] != 2
+            or st["lose_rows"] != 0
+        ):
+            raise AssertionError(f"{label}: corrupted user_items/streak_freezes after cross-user race: {st}")
+
+    # Phase A: Barrier-synchronized 2-user parallel race (3 rounds)
+    for round_idx in range(3):
+        day_key = reset_pair()
+        shared_key = f"race_sf_{db}_{round_idx}_{secrets.token_hex(4)}"
+        barrier = threading.Barrier(2)
+
+        def invoke(uid: str) -> tuple[str, subprocess.CompletedProcess[bytes]]:
+            call_sql = f"""
+            begin;
+            select set_config('request.jwt.claim.role', 'authenticated', true);
+            select set_config('request.jwt.claim.sub', '{uid}', true);
+            set local role authenticated;
+            select public.apply_streak_freeze('{day_key}', '{shared_key}')::text;
+            commit;
+            """
+            barrier.wait(timeout=15)
+            return uid, psql_exec_raw(container, db, call_sql)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = [f.result() for f in [pool.submit(invoke, user_a), pool.submit(invoke, user_b)]]
+
+        wins = [(uid, p) for uid, p in outcomes if p.returncode == 0]
+        losses = [(uid, p) for uid, p in outcomes if p.returncode != 0]
+        if len(wins) != 1 or len(losses) != 1:
+            raise AssertionError(
+                f"apply_streak_freeze cross-user barrier round {round_idx}: expected 1 win + 1 loss, got "
+                f"{[(u, p.returncode, p.stdout.decode(errors='replace'), p.stderr.decode(errors='replace')) for u, p in outcomes]}"
+            )
+        win_uid, win_proc = wins[0]
+        lose_uid, lose_proc = losses[0]
+        win_json = _extract_json_line(win_proc.stdout.decode("utf-8", errors="replace"))
+        if win_json.get("status") != "frozen" or win_json.get("remaining") != 1:
+            raise AssertionError(f"apply_streak_freeze winner expected frozen/remaining=1, got {win_json}")
+        _assert_clean_idempotency_conflict(
+            lose_proc.stderr.decode("utf-8", errors="replace"),
+            f"apply_streak_freeze cross-user barrier round {round_idx}",
+        )
+        verify_pair_state(win_uid, lose_uid, day_key, f"apply_streak_freeze cross-user barrier round {round_idx}")
+
+    # Phase B: Deterministic uncommitted-tx index-conflict race (guarantees ON CONFLICT branch + rollback of user_items)
+    day_key = reset_pair()
+    shared_key = f"race_sf_det_{db}_{secrets.token_hex(4)}"
+    app_b = f"sf_race_b_{secrets.token_hex(4)}"
+    proc_a = subprocess.Popen(
+        ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-t", "-A"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc_a.stdin is not None and proc_a.stdout is not None
+        proc_a.stdin.write(
+            f"begin;\n"
+            f"select set_config('request.jwt.claim.role', 'authenticated', true);\n"
+            f"select set_config('request.jwt.claim.sub', '{user_a}', true);\n"
+            f"set local role authenticated;\n"
+            f"select public.apply_streak_freeze('{day_key}', '{shared_key}')::text;\n"
+            f"select 'READY_HOLDING_TX';\n"
+        )
+        proc_a.stdin.flush()
+
+        win_json = None
+        while True:
+            line = proc_a.stdout.readline()
+            if not line:
+                err_a = proc_a.stderr.read() if proc_a.stderr else ""
+                raise RuntimeError(f"Deterministic freeze Conn A exited early: {err_a}")
+            s = line.strip()
+            if s.startswith("{") and s.endswith("}"):
+                win_json = json.loads(s)
+            if s == "READY_HOLDING_TX":
+                break
+        if not win_json or win_json.get("status") != "frozen":
+            raise AssertionError(f"Deterministic freeze Conn A expected frozen, got {win_json}")
+
+        def invoke_b() -> subprocess.CompletedProcess[bytes]:
+            call_sql = f"""
+            set application_name = '{app_b}';
+            begin;
+            select set_config('request.jwt.claim.role', 'authenticated', true);
+            select set_config('request.jwt.claim.sub', '{user_b}', true);
+            set local role authenticated;
+            select public.apply_streak_freeze('{day_key}', '{shared_key}')::text;
+            commit;
+            """
+            return psql_exec_raw(container, db, call_sql)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            fut_b = pool.submit(invoke_b)
+            locked = _wait_for_lock_wait(container, db, app_b, timeout_sec=5.0)
+            if not locked:
+                raise AssertionError("Deterministic apply_streak_freeze race: Conn B did not enter Lock wait on partial unique index")
+            proc_a.stdin.write("commit;\n\\q\n")
+            proc_a.stdin.flush()
+            proc_a.wait(timeout=10)
+            proc_b = fut_b.result(timeout=15)
+
+        if proc_a.returncode != 0:
+            raise AssertionError(f"Deterministic freeze Conn A commit failed: {proc_a.stderr.read() if proc_a.stderr else ''}")
+        if proc_b.returncode == 0:
+            raise AssertionError(f"Deterministic freeze Conn B unexpectedly succeeded: {proc_b.stdout.decode(errors='replace')}")
+        _assert_clean_idempotency_conflict(
+            proc_b.stderr.decode("utf-8", errors="replace"),
+            "apply_streak_freeze deterministic index-conflict race",
+        )
+        verify_pair_state(user_a, user_b, day_key, "apply_streak_freeze deterministic index-conflict race")
+    finally:
+        if proc_a.poll() is None:
+            proc_a.kill()
+            proc_a.wait(timeout=5)
+
+    print(
+        f"PASS: CONCURRENCY ({db}) - apply_streak_freeze 2-user cross-user idempotency_key race "
+        "(3 barrier rounds + deterministic index-conflict -> 1 frozen + 1 IDEMPOTENCY_CONFLICT, 0 raw 23505, loser user_items=2 intact)"
     )
 
 
@@ -315,11 +712,15 @@ def main() -> int:
                 print(" ", line.strip())
 
         # ------------------------------------------------------------
-        # Step 4: Real multi-connection concurrency test on apply_streak_freeze
+        # Step 4: Real multi-connection concurrency & cross-user race tests
         # ------------------------------------------------------------
-        print("\n=== Step 4: Real Multi-Connection Concurrency Test (apply_streak_freeze) ===")
+        print("\n=== Step 4: Real Multi-Connection Concurrency & Cross-User Race Tests ===")
         run_concurrent_streak_freeze_test(container, "db_migrated")
         run_concurrent_streak_freeze_test(container, "db_bootstrap")
+        run_concurrent_cross_user_pro_monthly_race(container, "db_migrated")
+        run_concurrent_cross_user_pro_monthly_race(container, "db_bootstrap")
+        run_concurrent_cross_user_streak_freeze_race(container, "db_migrated")
+        run_concurrent_cross_user_streak_freeze_race(container, "db_bootstrap")
 
         # ------------------------------------------------------------
         # Step 5: Node 22 Edge Function unit tests

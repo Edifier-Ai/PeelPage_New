@@ -65,7 +65,19 @@ function readStringArray(value: unknown): string[] {
   return out;
 }
 
-const MAX_JS_DATE_MS = 8_640_000_000_000_000;
+function hasNulByte(value: unknown): boolean {
+  return typeof value === "string" && value.includes("\0");
+}
+
+function arrayHasNulByte(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.some((item) => typeof item === "string" && item.includes("\0"))
+  );
+}
+
+const MIN_PG_DATE_MS = -62_135_596_800_000; // 0001-01-01T00:00:00.000Z
+const MAX_PG_DATE_MS = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
 
 type OptionalMsResult = { ok: true; value: number | null } | { ok: false };
 
@@ -73,21 +85,22 @@ function parseOptionalPositiveTimestampMs(value: unknown): OptionalMsResult {
   if (value === undefined || value === null) {
     return { ok: true, value: null };
   }
-  if (typeof value !== "number" || !Number.isFinite(value)) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     return { ok: false };
   }
-  const truncated = Math.trunc(value);
-  if (!Number.isSafeInteger(truncated) || truncated <= 0) {
-    return { ok: false };
-  }
-  return { ok: true, value: truncated };
+  return { ok: true, value };
 }
 
 function parseOptionalDateMs(value: unknown): OptionalMsResult {
   if (value === undefined || value === null) {
     return { ok: true, value: null };
   }
-  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_JS_DATE_MS) {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < MIN_PG_DATE_MS ||
+    value > MAX_PG_DATE_MS
+  ) {
     return { ok: false };
   }
   const d = new Date(value);
@@ -126,6 +139,18 @@ export async function handleRevenueCatWebhook(
   const type = readTrimmedString(event.type).toUpperCase();
   if (!HANDLED_REVENUECAT_EVENTS.has(type)) {
     return Response.json({ ignored: type });
+  }
+
+  if (
+    hasNulByte(event.app_user_id) ||
+    hasNulByte(event.original_app_user_id) ||
+    hasNulByte(event.id) ||
+    hasNulByte(event.product_id) ||
+    arrayHasNulByte(event.aliases) ||
+    arrayHasNulByte(event.transferred_from) ||
+    arrayHasNulByte(event.transferred_to)
+  ) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
   }
 
   const appUserID = readTrimmedString(event.app_user_id);

@@ -335,6 +335,23 @@ begin
     v_res := public.claim_reward('quest', v_today || ':extra_journal', 'idem_q_legacy_pref');
     perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'legacy bare row must block prefixed same-day quest');
 
+    -- Iter 3 regression guard: Legacy pre-0013 bare quest row from 3 days ago MUST NOT block today's bare quest claim
+    reset role;
+    insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, created_at)
+    values ('33333333-3333-4333-8333-333333333333'::uuid, 15, 65, 'quest', 'extra_journal', 'legacy_bare_quest_3d_ago', now() - interval '3 days');
+    perform pg_temp.set_jwt('authenticated', '33333333-3333-4333-8333-333333333333'::uuid);
+    set local role authenticated;
+    v_res := public.claim_reward('quest', 'extra_journal', 'idem_q_hist_bare_1');
+    perform pg_temp.assert_true(v_res->>'status' = 'claimed' and (v_res->>'delta')::int > 0,
+        'historical 3-day-old bare quest row must NOT block today bare claim, got ' || v_res::text);
+    v_res := public.claim_reward('quest', 'extra_journal', 'idem_q_hist_bare_2');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0,
+        'second bare claim today after claiming must replay, got ' || v_res::text);
+    v_res := public.claim_reward('quest', v_today || ':extra_journal', 'idem_q_hist_pref_3');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0,
+        'prefixed claim today after bare claim must replay, got ' || v_res::text);
+    perform pg_temp.set_jwt('authenticated', v_u1);
+
     -- 2h. Cross-user idempotency key conflict
     perform pg_temp.set_jwt('authenticated', v_u2);
     v_err := '';
@@ -849,13 +866,14 @@ do $$
 declare
     v_u1 uuid := '11111111-1111-4111-8111-111111111111'::uuid;
     v_u2 uuid := '22222222-2222-4222-8222-222222222222'::uuid;
+    v_u3 uuid := '33333333-3333-4333-8333-333333333333'::uuid;
     v_cur_month text := to_char(now() at time zone 'UTC', 'YYYY-MM');
     v_res jsonb;
     v_err text;
     v_bad text;
 begin
-    update public.user_profiles set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '30 days' where id in (v_u1, v_u2);
-    delete from public.pro_monthly_claims where user_id in (v_u1, v_u2);
+    update public.user_profiles set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '30 days' where id in (v_u1, v_u2, v_u3);
+    delete from public.pro_monthly_claims where user_id in (v_u1, v_u2, v_u3);
 
     perform pg_temp.set_jwt('authenticated', v_u1);
     set local role authenticated;
@@ -896,9 +914,19 @@ begin
     exception when others then v_err := sqlerrm; end;
     perform pg_temp.assert_true(v_err = 'IDEMPOTENCY_CONFLICT', 'cross-user monthly perks key must raise IDEMPOTENCY_CONFLICT, got: ' || v_err);
 
+    -- 1-arg caller (NULL p_idempotency_key) succeeds across two distinct users in the same month
+    v_res := public.claim_pro_monthly_perks(v_cur_month);
+    perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'u2 1-arg NULL-key monthly perks claim must succeed, got ' || v_res::text);
+    v_res := public.claim_pro_monthly_perks(v_cur_month);
+    perform pg_temp.assert_true(v_res->>'status' = 'already_claimed', 'u2 second 1-arg NULL-key claim same month must return already_claimed');
+
+    perform pg_temp.set_jwt('authenticated', v_u3);
+    v_res := public.claim_pro_monthly_perks(v_cur_month);
+    perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'u3 1-arg NULL-key monthly perks claim in same month must succeed (partial unique index allows multiple NULLs), got ' || v_res::text);
+
     reset role;
-    update public.user_profiles set is_pro = false, pro_source = 'none', pro_expires_at = null where id in (v_u1, v_u2);
-    raise notice 'PASS: TEST 8 - claim_pro_monthly_perks UTC month window & idempotency';
+    update public.user_profiles set is_pro = false, pro_source = 'none', pro_expires_at = null where id in (v_u1, v_u2, v_u3);
+    raise notice 'PASS: TEST 8 - claim_pro_monthly_perks UTC month window, idempotency & NULL-key compatibility';
 end $$;
 commit;
 
@@ -1476,7 +1504,129 @@ begin
     select * into v_p2 from public.user_profiles where id = v_u2;
     perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'admin_grant', 'remaining admin_grant must survive sub EXPIRATION');
 
+    -- 14n. Iter 3: TRANSFER from lifetime source with p_product_id='peelpage.pro.lifetime' MUST NOT clone lifetime
     reset role;
-    raise notice 'PASS: TEST 14 - service_apply_revenuecat dedup, timestamp guard, aliases, transfer & billing integrity (4A-4E)';
+    update public.user_profiles
+    set is_pro = true, pro_source = 'lifetime', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', null, 'peelpage.pro.lifetime',
+        'rc_evt_14n_life_prod', 9600, null, array[v_u1::text], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'no_change', 'lifetime source + lifetime product_id TRANSFER must return no_change, got ' || v_res::text);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'lifetime', 'u1 lifetime must be preserved');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'u2 must NOT receive cloned lifetime');
+
+    -- 14o. Iter 3: TRANSFER from lifetime source with future p_expires_at MUST NOT clone subscription
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', now() + interval '30 days', 'peelpage.pro.monthly',
+        'rc_evt_14o_life_exp', 9700, null, array[v_u1::text], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'no_change', 'lifetime source + future expiry TRANSFER must return no_change, got ' || v_res::text);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'lifetime', 'u1 lifetime must stay preserved');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'u2 must NOT receive cloned subscription from lifetime source');
+
+    -- 14p. Iter 3: TRANSFER from admin_grant source with lifetime product_id AND with future p_expires_at MUST NOT clone
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'admin_grant', pro_expires_at = now() + interval '60 days', last_rc_event_ms = 0
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', null, 'peelpage.pro.lifetime',
+        'rc_evt_14p_admin_life', 9800, null, array[v_u1::text], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'no_change', 'admin_grant source + lifetime product_id TRANSFER must return no_change, got ' || v_res::text);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'admin_grant', 'u1 admin_grant must stay preserved');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'u2 must NOT receive cloned lifetime from admin_grant source');
+
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', now() + interval '30 days', 'peelpage.pro.monthly',
+        'rc_evt_14p_admin_exp', 9850, null, array[v_u1::text], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'no_change', 'admin_grant source + future expiry TRANSFER must return no_change, got ' || v_res::text);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'u2 must NOT receive cloned subscription from admin_grant source');
+
+    -- 14q. Iter 3: Multi-source [u_lifetime, u_sub] + peelpage.pro.lifetime -> u_lifetime kept, u_sub revoked, target NOT granted lifetime
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'lifetime', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '25 days', last_rc_event_ms = 0
+    where id = v_u3;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', null, 'peelpage.pro.lifetime',
+        'rc_evt_14q_multi_life_sub', 9900, null, array[v_u1::text, v_u3::text], array[v_u2::text]
+    );
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'lifetime', 'multi-source TRANSFER must preserve u1 lifetime');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'multi-source TRANSFER with protected lifetime source must NOT grant target lifetime');
+    select * into v_p from public.user_profiles where id = v_u3;
+    perform pg_temp.assert_true(v_p.is_pro = false and v_p.pro_source = 'none', 'multi-source TRANSFER must still revoke u3 subscription');
+
+    -- 14r. Iter 3: Anonymous-source ('$RCAnonymousID:anon_life_1') + peelpage.pro.lifetime MUST grant target lifetime cleanly
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', null, 'peelpage.pro.lifetime',
+        'rc_evt_14r_anon_life', 9950, null, array['$RCAnonymousID:anon_life_1'], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'applied', 'anonymous->registered lifetime TRANSFER must return applied, got ' || v_res::text);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'lifetime' and v_p2.pro_expires_at is null,
+        'anonymous->registered lifetime TRANSFER must grant u2 lifetime Pro');
+
+    -- 14s. Iter 3: Multi-source [u_admin, u_sub] + subscription transfer -> u_admin preserved, u_sub revoked, target receives sub
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'admin_grant', pro_expires_at = now() + interval '60 days', last_rc_event_ms = 0
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '25 days', last_rc_event_ms = 0
+    where id = v_u3;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+
+    v_res := public.service_apply_revenuecat(
+        v_u2::text, 'TRANSFER', null, '',
+        'rc_evt_14s_multi_admin_sub', 9980, null, array[v_u1::text, v_u3::text], array[v_u2::text]
+    );
+    perform pg_temp.assert_true(v_res->>'status' = 'applied', 'multi-source [admin_grant, sub] TRANSFER must apply');
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'admin_grant', 'multi-source TRANSFER must preserve u1 admin_grant');
+    perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'subscription' and v_p2.pro_expires_at is not null,
+        'multi-source [admin_grant, sub] TRANSFER must transfer revoked u3 subscription to u2');
+    select * into v_p from public.user_profiles where id = v_u3;
+    perform pg_temp.assert_true(v_p.is_pro = false and v_p.pro_source = 'none', 'multi-source TRANSFER must revoke u3 subscription');
+
+    reset role;
+    raise notice 'PASS: TEST 14 - service_apply_revenuecat dedup, timestamp guard, aliases, transfer & billing integrity (4A-4E + 14n-14s)';
 end $$;
 commit;

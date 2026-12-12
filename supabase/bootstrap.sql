@@ -5639,12 +5639,11 @@ begin
             where user_id = v_user_id
               and reason_type = 'quest'
               and (
-                  ref_id = v_ref_id
-                  or ref_id = v_canonical_quest_ref
+                  ref_id = v_canonical_quest_ref
                   or (
                       v_quest_day = v_today_utc_text
                       and created_at >= date_trunc('day', now(), 'UTC')
-                      and (ref_id = v_quest_id or ref_id = v_canonical_quest_ref)
+                      and ref_id = v_quest_id
                   )
               )
         ) then
@@ -7001,7 +7000,11 @@ begin
     end if;
 
     insert into public.pro_monthly_claims (user_id, month_key, idempotency_key)
-    values (v_user_id, v_month_key, v_idem_key);
+    values (v_user_id, v_month_key, v_idem_key)
+    on conflict (idempotency_key) where idempotency_key is not null do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     insert into public.user_items (user_id, item_id, quantity)
     values (v_user_id, 'pro_monthly_gift_item', 1)
@@ -7135,7 +7138,11 @@ begin
     end if;
 
     insert into public.streak_freezes (user_id, day_key, idempotency_key)
-    values (v_user_id, v_day_key, v_idem_key);
+    values (v_user_id, v_day_key, v_idem_key)
+    on conflict (idempotency_key) where idempotency_key is not null do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     return jsonb_build_object(
         'status', 'frozen',
@@ -7296,7 +7303,7 @@ as $$
         'affectionXP', case
             when p_state is not null
              and jsonb_typeof(p_state) = 'object'
-             and (p_state->>'affectionXP') ~ '^\d{1,9}$'
+             and (p_state->>'affectionXP') ~ '^[0-9]{1,9}$'
             then (p_state->>'affectionXP')::int
             else 0
         end,
@@ -7752,6 +7759,8 @@ declare
     v_incoming_lifetime boolean;
     v_revoked_rc_source boolean := false;
     v_stale_source_skipped boolean := false;
+    v_protected_admin_grant_skipped boolean := false;
+    v_protected_lifetime_skipped boolean := false;
     v_source_expires_at timestamptz := null;
     v_target_expires_at timestamptz := null;
     v_applied_ids uuid[] := array[]::uuid[];
@@ -7833,6 +7842,7 @@ begin
                 and (v_row.pro_expires_at is null or v_row.pro_expires_at > now());
 
             if v_has_active_admin_grant then
+                v_protected_admin_grant_skipped := true;
                 if v_event_ms > coalesce(v_row.last_rc_event_ms, 0) then
                     update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_row.id;
                 end if;
@@ -7844,6 +7854,7 @@ begin
                 and (coalesce(v_row.pro_source, '') = 'lifetime' or v_row.pro_expires_at is null);
 
             if v_is_lifetime_now then
+                v_protected_lifetime_skipped := true;
                 if v_event_ms > coalesce(v_row.last_rc_event_ms, 0) then
                     update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_row.id;
                 end if;
@@ -7897,7 +7908,8 @@ begin
                 and (v_row.pro_expires_at is null or v_row.pro_expires_at > now());
 
             if v_product_id = 'peelpage.pro.lifetime' then
-                if v_stale_source_skipped and not v_revoked_rc_source then
+                if v_protected_lifetime_skipped
+                   or ((v_stale_source_skipped or v_protected_admin_grant_skipped) and not v_revoked_rc_source) then
                     continue;
                 end if;
                 update public.user_profiles
@@ -7907,7 +7919,8 @@ begin
                     last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
                 where id = v_row.id;
                 v_applied_ids := array_append(v_applied_ids, v_row.id);
-            elsif (p_expires_at is not null and not (v_stale_source_skipped and not v_revoked_rc_source))
+            elsif (p_expires_at is not null
+                   and not ((v_stale_source_skipped or v_protected_lifetime_skipped or v_protected_admin_grant_skipped) and not v_revoked_rc_source))
                or (v_revoked_rc_source and v_source_expires_at is not null) then
                 v_target_expires_at := coalesce(p_expires_at, v_source_expires_at);
                 if v_has_active_admin_grant
