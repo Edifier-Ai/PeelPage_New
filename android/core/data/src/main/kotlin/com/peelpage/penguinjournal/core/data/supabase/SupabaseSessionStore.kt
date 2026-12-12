@@ -31,6 +31,7 @@ import java.security.KeyStore
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class SupabaseAuthSession(
     val accessToken: String,
@@ -154,10 +155,10 @@ class TinkAeadTokenCipher private constructor(
         fun forAndroid(context: Context): TinkAeadTokenCipher {
             val appCtx = context.applicationContext
             val lock = Any()
-            var cachedAead: Aead? = null
+            val cachedAead = AtomicReference<Aead?>(null)
             return TinkAeadTokenCipher {
-                cachedAead ?: synchronized(lock) {
-                    cachedAead ?: createOrRecoverAndroidAead(appCtx).also { cachedAead = it }
+                cachedAead.get() ?: synchronized(lock) {
+                    cachedAead.get() ?: createOrRecoverAndroidAead(appCtx).also { cachedAead.set(it) }
                 }
             }
         }

@@ -6,13 +6,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 class BillingStateMachine(
     private val offers: List<ProSkuOffer>,
     private val gateway: BillingGateway,
     private val entitlementSink: BillingEntitlementSink,
-    private val clockMillis: () -> Long = { System.currentTimeMillis() }
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val purchaseTimeoutMillis: Long = DEFAULT_PURCHASE_TIMEOUT_MS
 ) {
     private val offersById: Map<String, ProSkuOffer> = offers.associateBy { it.productId }
     private val loadedProducts = ConcurrentHashMap<String, BillingProductOffer>()
@@ -21,6 +23,9 @@ class BillingStateMachine(
 
     @Volatile
     private var pendingPurchaseResult: CompletableDeferred<BillingPurchaseOutcome>? = null
+
+    internal val hasPendingDeferred: Boolean
+        get() = synchronized(pendingLock) { pendingPurchaseResult != null }
 
     private val _localizedPrices = MutableStateFlow<Map<String, String>>(emptyMap())
     val localizedPrices: StateFlow<Map<String, String>> = _localizedPrices.asStateFlow()
@@ -84,46 +89,49 @@ class BillingStateMachine(
                 pendingPurchaseResult = deferred
             }
 
-            val launchStatus = gateway.launchPurchaseFlow(
-                productId = product.productId,
-                productType = product.productType,
-                offerToken = product.offerToken
-            )
+            try {
+                val launchStatus = gateway.launchPurchaseFlow(
+                    productId = product.productId,
+                    productType = product.productType,
+                    offerToken = product.offerToken
+                )
 
-            when (launchStatus) {
-                BillingResponseStatus.OK -> {
-                    val outcome = deferred.await()
-                    recordOutcome(outcome)
-                }
-                BillingResponseStatus.USER_CANCELED -> {
-                    clearPendingDeferred(deferred)
-                    recordOutcome(BillingPurchaseOutcome.USER_CANCELED)
-                }
-                BillingResponseStatus.ITEM_ALREADY_OWNED -> {
-                    clearPendingDeferred(deferred)
-                    val restored = restorePurchases()
-                    val outcome = if (restored) {
-                        BillingPurchaseOutcome.ALREADY_OWNED
-                    } else {
-                        BillingPurchaseOutcome.ERROR
+                when (launchStatus) {
+                    BillingResponseStatus.OK -> {
+                        val outcome = withTimeoutOrNull(purchaseTimeoutMillis) {
+                            deferred.await()
+                        } ?: BillingPurchaseOutcome.USER_CANCELED
+                        recordOutcome(outcome)
                     }
-                    recordOutcome(outcome)
+                    BillingResponseStatus.USER_CANCELED -> {
+                        recordOutcome(BillingPurchaseOutcome.USER_CANCELED)
+                    }
+                    BillingResponseStatus.ITEM_ALREADY_OWNED -> {
+                        clearPendingDeferred(deferred)
+                        val restored = restorePurchases()
+                        val outcome = if (restored) {
+                            BillingPurchaseOutcome.ALREADY_OWNED
+                        } else {
+                            BillingPurchaseOutcome.ERROR
+                        }
+                        recordOutcome(outcome)
+                    }
+                    BillingResponseStatus.SERVICE_UNAVAILABLE -> {
+                        recordOutcome(BillingPurchaseOutcome.UNAVAILABLE)
+                    }
+                    BillingResponseStatus.DEVELOPER_ERROR,
+                    BillingResponseStatus.ERROR -> {
+                        recordOutcome(BillingPurchaseOutcome.ERROR)
+                    }
                 }
-                BillingResponseStatus.SERVICE_UNAVAILABLE -> {
-                    clearPendingDeferred(deferred)
-                    recordOutcome(BillingPurchaseOutcome.UNAVAILABLE)
-                }
-                BillingResponseStatus.DEVELOPER_ERROR,
-                BillingResponseStatus.ERROR -> {
-                    clearPendingDeferred(deferred)
-                    recordOutcome(BillingPurchaseOutcome.ERROR)
-                }
+            } finally {
+                clearPendingDeferred(deferred)
             }
         }
 
     suspend fun onPurchasesUpdated(update: BillingPurchaseUpdate): BillingPurchaseOutcome {
         val outcome = when (update.status) {
-            BillingResponseStatus.OK -> processPurchases(update.purchases)
+            BillingResponseStatus.OK -> processPurchases(update.purchases).outcome
             BillingResponseStatus.USER_CANCELED -> BillingPurchaseOutcome.USER_CANCELED
             BillingResponseStatus.ITEM_ALREADY_OWNED -> {
                 if (restorePurchases()) BillingPurchaseOutcome.ALREADY_OWNED else BillingPurchaseOutcome.ERROR
@@ -139,10 +147,22 @@ class BillingStateMachine(
 
     suspend fun restorePurchases(): Boolean {
         if (!gateway.isConnected) return false
-        val subs = gateway.queryActivePurchases(BillingProductType.SUBS)
-        val inApps = gateway.queryActivePurchases(BillingProductType.INAPP)
-        val combined = subs + inApps
-        return processPurchases(combined) == BillingPurchaseOutcome.PURCHASED
+        val subsResult = gateway.queryActivePurchases(BillingProductType.SUBS)
+        val inAppResult = gateway.queryActivePurchases(BillingProductType.INAPP)
+        val combined = subsResult.purchases + inAppResult.purchases
+        val processed = processPurchases(combined)
+        if (processed.outcome == BillingPurchaseOutcome.PURCHASED) {
+            return true
+        }
+        val authoritativeEmpty = subsResult.ok &&
+            inAppResult.ok &&
+            processed.outcome != BillingPurchaseOutcome.PENDING &&
+            !processed.sawAckFailure
+        if (authoritativeEmpty) {
+            _hasPendingPurchase.value = false
+            entitlementSink.revokeStoreProEntitlement()
+        }
+        return false
     }
 
     fun onDisconnected() {
@@ -150,9 +170,20 @@ class BillingStateMachine(
         completePendingDeferred(BillingPurchaseOutcome.UNAVAILABLE)
     }
 
-    private suspend fun processPurchases(purchases: List<BillingPurchaseRecord>): BillingPurchaseOutcome {
-        val verifiedOffers = ArrayList<ProSkuOffer>()
+    private data class VerifiedPurchaseMatch(
+        val offer: ProSkuOffer,
+        val purchase: BillingPurchaseRecord
+    )
+
+    private data class ProcessPurchasesResult(
+        val outcome: BillingPurchaseOutcome,
+        val sawAckFailure: Boolean
+    )
+
+    private suspend fun processPurchases(purchases: List<BillingPurchaseRecord>): ProcessPurchasesResult {
+        val verifiedMatches = ArrayList<VerifiedPurchaseMatch>()
         var sawPending = false
+        var sawAckFailure = false
 
         for (purchase in purchases) {
             val matchedOffer = resolveMatchedOffer(purchase) ?: continue
@@ -166,7 +197,9 @@ class BillingStateMachine(
                         false
                     }
                     if (acknowledged) {
-                        verifiedOffers += matchedOffer
+                        verifiedMatches += VerifiedPurchaseMatch(matchedOffer, purchase)
+                    } else {
+                        sawAckFailure = true
                     }
                 }
                 BillingPurchaseState.PENDING -> {
@@ -176,25 +209,44 @@ class BillingStateMachine(
             }
         }
 
-        if (verifiedOffers.isNotEmpty()) {
-            val strongest = selectStrongestOffer(verifiedOffers)
-            val proSource = if (strongest.isLifetime) "lifetime" else "subscription"
-            val expiresAtMillis = strongest.durationDays?.let { clockMillis() + it * DAY_MILLIS }
+        if (verifiedMatches.isNotEmpty()) {
+            val strongest = selectStrongestMatch(verifiedMatches)
+            val proSource = if (strongest.offer.isLifetime) "lifetime" else "subscription"
+            val expiresAtMillis = computeExpiresAtMillis(strongest.offer, strongest.purchase)
             entitlementSink.grantProEntitlement(
                 proSource = proSource,
                 expiresAtMillis = expiresAtMillis,
-                productId = strongest.productId
+                productId = strongest.offer.productId
             )
             _hasPendingPurchase.value = false
-            return BillingPurchaseOutcome.PURCHASED
+            return ProcessPurchasesResult(BillingPurchaseOutcome.PURCHASED, sawAckFailure = false)
         }
 
         if (sawPending) {
             _hasPendingPurchase.value = true
-            return BillingPurchaseOutcome.PENDING
+            return ProcessPurchasesResult(BillingPurchaseOutcome.PENDING, sawAckFailure = sawAckFailure)
         }
 
-        return BillingPurchaseOutcome.ERROR
+        return ProcessPurchasesResult(BillingPurchaseOutcome.ERROR, sawAckFailure = sawAckFailure)
+    }
+
+    private fun computeExpiresAtMillis(
+        offer: ProSkuOffer,
+        purchase: BillingPurchaseRecord
+    ): Long? {
+        val durationDays = offer.durationDays ?: return null
+        val durationMillis = durationDays.toLong() * DAY_MILLIS
+        val now = clockMillis()
+        return if (!purchase.isAutoRenewing && purchase.purchaseTimeMillis > 0L) {
+            purchase.purchaseTimeMillis + durationMillis
+        } else if (purchase.isAutoRenewing && purchase.purchaseTimeMillis > 0L) {
+            maxOf(
+                purchase.purchaseTimeMillis + durationMillis,
+                now + RENEWAL_OFFLINE_GRACE_DAYS * DAY_MILLIS
+            )
+        } else {
+            now + durationMillis
+        }
     }
 
     private fun resolveMatchedOffer(purchase: BillingPurchaseRecord): ProSkuOffer? {
@@ -204,9 +256,9 @@ class BillingStateMachine(
         return null
     }
 
-    private fun selectStrongestOffer(matched: List<ProSkuOffer>): ProSkuOffer =
-        matched.firstOrNull { it.isLifetime }
-            ?: matched.maxByOrNull { it.durationDays ?: Int.MAX_VALUE }
+    private fun selectStrongestMatch(matched: List<VerifiedPurchaseMatch>): VerifiedPurchaseMatch =
+        matched.firstOrNull { it.offer.isLifetime }
+            ?: matched.maxByOrNull { it.offer.durationDays ?: Int.MAX_VALUE }
             ?: matched.first()
 
     private fun recordOutcome(outcome: BillingPurchaseOutcome): BillingPurchaseOutcome {
@@ -233,5 +285,7 @@ class BillingStateMachine(
 
     companion object {
         private const val DAY_MILLIS = 86_400_000L
+        const val RENEWAL_OFFLINE_GRACE_DAYS = 7L
+        const val DEFAULT_PURCHASE_TIMEOUT_MS = 5L * 60L * 1000L
     }
 }

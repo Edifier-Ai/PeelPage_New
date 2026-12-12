@@ -16,7 +16,13 @@ object PinHashUtil {
     private const val PREFIX = "pbkdf2v1"
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"
     const val DEFAULT_ITERATIONS = 120_000
+    const val MIN_VERIFY_ITERATIONS = 1
+    const val MAX_VERIFY_ITERATIONS = 1_000_000
     private const val SALT_LENGTH_BYTES = 16
+    private const val MIN_SALT_LENGTH_BYTES = 8
+    private const val MAX_SALT_LENGTH_BYTES = 64
+    private const val MIN_KEY_LENGTH_BYTES = 16
+    private const val MAX_KEY_LENGTH_BYTES = 64
     private const val KEY_LENGTH_BITS = 256
 
     private val secureRandom = SecureRandom()
@@ -28,8 +34,13 @@ object PinHashUtil {
         iterations: Int = DEFAULT_ITERATIONS,
         saltBytes: ByteArray = generateSalt()
     ): String {
-        require(iterations > 0) { "iterations must be positive" }
-        require(saltBytes.isNotEmpty()) { "saltBytes must not be empty" }
+        require(rawPin.isNotBlank()) { "rawPin must not be blank" }
+        require(iterations in MIN_VERIFY_ITERATIONS..MAX_VERIFY_ITERATIONS) {
+            "iterations must be within $MIN_VERIFY_ITERATIONS..$MAX_VERIFY_ITERATIONS"
+        }
+        require(saltBytes.size in MIN_SALT_LENGTH_BYTES..MAX_SALT_LENGTH_BYTES) {
+            "saltBytes length must be within $MIN_SALT_LENGTH_BYTES..$MAX_SALT_LENGTH_BYTES"
+        }
         val derived = derivePbkdf2(rawPin, saltBytes, iterations, KEY_LENGTH_BITS)
         val encoder = Base64.getEncoder()
         return "$PREFIX:$iterations:${encoder.encodeToString(saltBytes)}:${encoder.encodeToString(derived)}"
@@ -43,18 +54,20 @@ object PinHashUtil {
         storedHash: String,
         legacySalt: String? = null
     ): PinVerificationResult {
-        if (storedHash.isBlank()) return PinVerificationResult(matched = false, needsUpgrade = false)
+        if (rawInput.isBlank() || storedHash.isBlank()) {
+            return PinVerificationResult(matched = false, needsUpgrade = false)
+        }
         if (isPbkdf2Hash(storedHash)) {
             val parts = storedHash.split(':')
             if (parts.size != 4) return PinVerificationResult(matched = false, needsUpgrade = false)
-            val iterations = parts[1].toIntOrNull()?.takeIf { it > 0 }
+            val iterations = parts[1].toIntOrNull()?.takeIf { it in MIN_VERIFY_ITERATIONS..MAX_VERIFY_ITERATIONS }
                 ?: return PinVerificationResult(matched = false, needsUpgrade = false)
             val decoder = Base64.getDecoder()
             val salt = runCatching { decoder.decode(parts[2]) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
+                ?.takeIf { it.size in MIN_SALT_LENGTH_BYTES..MAX_SALT_LENGTH_BYTES }
                 ?: return PinVerificationResult(matched = false, needsUpgrade = false)
             val expected = runCatching { decoder.decode(parts[3]) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
+                ?.takeIf { it.size in MIN_KEY_LENGTH_BYTES..MAX_KEY_LENGTH_BYTES }
                 ?: return PinVerificationResult(matched = false, needsUpgrade = false)
             val derived = derivePbkdf2(rawInput, salt, iterations, expected.size * 8)
             val matched = MessageDigest.isEqual(derived, expected)

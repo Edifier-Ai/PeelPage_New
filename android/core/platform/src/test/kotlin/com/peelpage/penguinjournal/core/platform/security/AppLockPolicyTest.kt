@@ -63,6 +63,11 @@ class AppLockPolicyTest {
         assertFalse(AppLockManager.isValidPinFormat("12 4"))
         assertFalse(AppLockManager.isValidPinFormat("-123"))
         assertFalse(AppLockManager.isValidPinFormat("1234\n"))
+        // Non-ASCII Unicode digits must be rejected so localized IMEs cannot lock out ASCII keypad users
+        assertFalse(AppLockManager.isValidPinFormat("٠١٢٣"))
+        assertFalse(AppLockManager.isValidPinFormat("०१२३"))
+        assertFalse(AppLockManager.isValidPinFormat("０１２３"))
+        assertFalse(AppLockManager.isValidPinFormat("12٣4"))
     }
 
     @Test

@@ -425,7 +425,7 @@ internal object ExportRenderer {
 
         val artKey = paperArtKey(themeId)
         val artBmp = artKey?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
-        if (artBmp != null) {
+        if (artBmp != null && !artBmp.isRecycled) {
             paint.alpha = 245
             val fullPageH = w * (4f / 3f)
             if (h <= fullPageH * 1.08f) {
@@ -541,7 +541,7 @@ internal object ExportRenderer {
     private fun drawPageHeader(context: Context, canvas: Canvas, spec: PreparedPageSpec) {
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val moodBmp = AssetBitmapCache.loadAndroidBitmap(context, spec.entry.moodStickerId)
-        if (moodBmp != null) {
+        if (moodBmp != null && !moodBmp.isRecycled) {
             canvas.drawBitmap(moodBmp, null, RectF(20f, 18f, 64f, 62f), bmpPaint)
         }
 
@@ -617,7 +617,7 @@ internal object ExportRenderer {
                     }
                     val stickerBmp = AssetBitmapCache.loadAndroidBitmap(context, key)
                         ?: remoteUrl?.let { spec.remoteStickerBitmaps[it] }
-                    if (stickerBmp != null) {
+                    if (stickerBmp != null && !stickerBmp.isRecycled) {
                         val half = itemW * 0.5f
                         canvas.drawBitmap(stickerBmp, null, RectF(-half, -half, half, half), bmpPaint)
                     }
@@ -664,7 +664,7 @@ internal object ExportRenderer {
         val photoRect = RectF(-halfW + 9f, -halfH + 9f, halfW - 9f, halfH - chin)
         val path = attachment?.let { it.filePath.ifBlank { it.thumbnailPath } }
         val photoBmp = path?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
-        if (photoBmp != null) {
+        if (photoBmp != null && !photoBmp.isRecycled) {
             drawCenterCropBitmap(canvas, photoBmp, photoRect, bmpPaint)
         }
 
@@ -680,6 +680,7 @@ internal object ExportRenderer {
 
         val bundledOverlay = styleId.takeIf { it.startsWith("frame_") }
             ?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
+            ?.takeIf { !it.isRecycled }
         if (bundledOverlay != null) {
             canvas.drawBitmap(bundledOverlay, null, rect, bmpPaint)
         }
@@ -698,7 +699,7 @@ internal object ExportRenderer {
     }
 
     private fun drawCenterCropBitmap(canvas: Canvas, bmp: Bitmap, dst: RectF, paint: Paint) {
-        if (bmp.width <= 0 || bmp.height <= 0) return
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
         val srcAspect = bmp.width.toFloat() / bmp.height.toFloat()
         val dstAspect = dst.width() / max(1f, dst.height())
         val srcRect = if (srcAspect > dstAspect) {

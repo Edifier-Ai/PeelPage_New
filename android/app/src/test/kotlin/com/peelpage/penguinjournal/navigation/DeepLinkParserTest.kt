@@ -58,8 +58,17 @@ class DeepLinkParserTest {
             PeelDeepLink.ShopItemDetail("pack+special"),
             DeepLinkParser.parse("peelpage://shop?item=pack%2Bspecial")
         )
+        assertEquals(
+            PeelDeepLink.ShopItemDetail("pack+special"),
+            DeepLinkParser.parse("peelpage://item/pack+special")
+        )
+        assertEquals(
+            PeelDeepLink.ShopItemDetail("tea+set deluxe"),
+            DeepLinkParser.parse("peelpage://shop/item/tea+set%20deluxe")
+        )
         assertEquals(PeelDeepLink.ShopTab("decor"), DeepLinkParser.parse("peelpage://shop?tab=DECOR"))
         assertEquals(PeelDeepLink.ShopTab("sticker packs"), DeepLinkParser.parse("peelpage://shop?tab=Sticker%20Packs"))
+        assertEquals(PeelDeepLink.ShopTab("sticker packs"), DeepLinkParser.parse("peelpage://shop?tab=sticker+packs"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop?tab="))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop?category=decor"))

@@ -46,8 +46,10 @@ class MainActivity : AppCompatActivity() {
             val appState by appStore.state.collectAsState()
             val lifecycleOwner = LocalLifecycleOwner.current
 
-            LaunchedEffect(appState.isLockEnabled) {
-                applySecureWindowFlag(appState.isLockEnabled)
+            LaunchedEffect(appState.isInitialized, appState.isLockEnabled) {
+                if (appState.isInitialized) {
+                    applySecureWindowFlag(appState.isLockEnabled)
+                }
             }
 
             DisposableEffect(lifecycleOwner) {

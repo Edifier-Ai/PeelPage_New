@@ -288,7 +288,8 @@ class SupabaseRemoteClient(
             method = HttpVerb.PATCH,
             payloadJson = fieldsJson,
             preferMinimal = true,
-            explicitToken = null
+            explicitToken = null,
+            requireUserSession = true
         )
     }
 
@@ -465,7 +466,8 @@ class SupabaseRemoteClient(
         method = HttpVerb.POST,
         payloadJson = payloadJson,
         preferMinimal = false,
-        explicitToken = accessToken
+        explicitToken = accessToken,
+        requireUserSession = true
     )
 
     private suspend fun authorizedGet(pathWithQuery: String): String? {
@@ -474,7 +476,8 @@ class SupabaseRemoteClient(
             method = HttpVerb.GET,
             payloadJson = null,
             preferMinimal = false,
-            explicitToken = null
+            explicitToken = null,
+            requireUserSession = false
         )
         return if (res.isSuccess) res.body else null
     }
@@ -490,24 +493,33 @@ class SupabaseRemoteClient(
         method: HttpVerb,
         payloadJson: String?,
         preferMinimal: Boolean,
-        explicitToken: String?
+        explicitToken: String?,
+        requireUserSession: Boolean
     ): RemoteHttpResult {
         val cfg = config ?: return RemoteHttpResult(0, null, networkFailed = true)
         val client = http ?: return RemoteHttpResult(0, null, networkFailed = true)
-        val firstBearer = resolveBearerToken(explicitToken = explicitToken, forceRefresh = false, fallbackKey = cfg.anonKey)
+        val firstBearer = resolveBearerToken(
+            explicitToken = explicitToken,
+            forceRefresh = false,
+            fallbackKey = if (requireUserSession) null else cfg.anonKey
+        ) ?: return RemoteHttpResult(statusCode = 401, body = null, networkFailed = false)
         val first = performSingleHttp(cfg, client, path, method, payloadJson, preferMinimal, firstBearer)
         if (first.statusCode != 401 || !explicitToken.isNullOrBlank()) {
             return first
         }
-        val refreshedBearer = resolveBearerToken(explicitToken = null, forceRefresh = true, fallbackKey = cfg.anonKey)
+        val refreshedBearer = resolveBearerToken(
+            explicitToken = null,
+            forceRefresh = true,
+            fallbackKey = null
+        ) ?: return first
         return performSingleHttp(cfg, client, path, method, payloadJson, preferMinimal, refreshedBearer)
     }
 
     private suspend fun resolveBearerToken(
         explicitToken: String?,
         forceRefresh: Boolean,
-        fallbackKey: String
-    ): String {
+        fallbackKey: String?
+    ): String? {
         if (!explicitToken.isNullOrBlank()) return explicitToken
         val session = sessionStore?.ensureSession(
             forceRefresh = forceRefresh,

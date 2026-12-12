@@ -24,7 +24,7 @@ import com.peelpage.penguinjournal.core.domain.progress.GachaEngine
 import com.peelpage.penguinjournal.core.domain.world.RoomBundleMetadata
 import kotlin.math.max
 
-internal class PeelRemoteSyncCoordinator(
+class PeelRemoteSyncCoordinator internal constructor(
     private val commerceDao: CommerceDao,
     private val remoteClient: SupabaseRemoteClient
 ) {
@@ -121,15 +121,21 @@ internal class PeelRemoteSyncCoordinator(
             }
             val streakDays = pairedStreak?.idempotencyKey?.substringAfterLast(":")?.toIntOrNull() ?: 0
             val res = remoteClient.claimJournalReward(dateKey = dateKey, entryId = entryId, streakDays = streakDays)
-            if (!res.isSuccess) continue
-
-            commerceDao.upsertLedger(row.copy(remoteSynced = true))
-            if (pairedStreak != null) {
-                commerceDao.upsertLedger(pairedStreak.copy(remoteSynced = true))
-            }
-            val parsed = res.body?.let { decodeRewardResponse(it) }
-            if (parsed != null) {
-                updateReconciledBalance(parsed.fishBalance)
+            if (res.isSuccess) {
+                commerceDao.upsertLedger(row.copy(remoteSynced = true))
+                if (pairedStreak != null) {
+                    commerceDao.upsertLedger(pairedStreak.copy(remoteSynced = true))
+                }
+                val parsed = res.body?.let { decodeRewardResponse(it) }
+                if (parsed != null) {
+                    updateReconciledBalance(parsed.fishBalance)
+                }
+            } else if (res.isTerminalClientError && !isAuthErrorBody(res.body)) {
+                // Non-retryable authenticated 4xx (e.g., REWARD_EXPIRED / BAD_DATE) must not loop forever.
+                commerceDao.deleteLedgerByKey(row.idempotencyKey)
+                if (pairedStreak != null) {
+                    commerceDao.deleteLedgerByKey(pairedStreak.idempotencyKey)
+                }
             }
         }
     }
@@ -229,7 +235,7 @@ internal class PeelRemoteSyncCoordinator(
                 if (parsed != null) {
                     updateReconciledBalance(parsed.fishBalance)
                 }
-            } else if (res.isTerminalClientError) {
+            } else if (res.isTerminalClientError && !isAuthErrorBody(res.body)) {
                 // Non-retryable 4xx (e.g., HTTP 400 INTERNAL_REWARD_REASON) must not loop forever.
                 commerceDao.deleteLedgerByKey(row.idempotencyKey)
             }
@@ -299,8 +305,8 @@ internal class PeelRemoteSyncCoordinator(
         }
 
         val reconciledFish = computeReconciledBalance(remote.fishBalance, local.revenuecatAppUserId)
-        val resolvedAuthSub = remote.appleSub?.takeIf { isAuthenticLinkedSub(it) }
-            ?: local.authSub.takeIf { isAuthenticLinkedSub(it) }.orEmpty()
+        val resolvedAuthSub = remote.appleSub?.trim()?.takeIf { isAuthenticLinkedSub(it) }
+            ?: local.authSub.trim().takeIf { isAuthenticLinkedSub(it) }.orEmpty()
         val updated = local.copy(
             displayCode = remote.displayCode.ifBlank { local.displayCode },
             authSub = resolvedAuthSub,
@@ -468,8 +474,16 @@ internal class PeelRemoteSyncCoordinator(
     private fun decodeRewardResponse(raw: String): RewardRpcResponseDto? =
         runCatching { remoteClient.json.decodeFromString<RewardRpcResponseDto>(raw) }.getOrNull()
 
+    private fun isAuthErrorBody(body: String?): Boolean {
+        val text = body.orEmpty()
+        return text.contains("UNAUTHORIZED", ignoreCase = true) ||
+            text.contains("AUTH_REQUIRED", ignoreCase = true)
+    }
+
     companion object {
-        fun isAuthenticLinkedSub(authSub: String?): Boolean =
-            !authSub.isNullOrBlank() && !authSub.startsWith("acct_")
+        fun isAuthenticLinkedSub(authSub: String?): Boolean {
+            val normalized = authSub?.trim().orEmpty()
+            return normalized.isNotEmpty() && !normalized.startsWith("acct_", ignoreCase = true)
+        }
     }
 }

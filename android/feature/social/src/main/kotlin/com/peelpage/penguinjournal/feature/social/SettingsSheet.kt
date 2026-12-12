@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
+import com.peelpage.penguinjournal.core.data.store.PeelRemoteSyncCoordinator
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
@@ -441,8 +442,7 @@ private fun AccountAndCloudSection(
             StationeryGroupDivider()
 
             AccountLinkRow(
-                isLinked = appState.profile.authSub.isNotBlank() &&
-                    !appState.profile.authSub.startsWith("acct_"),
+                isLinked = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(appState.profile.authSub),
                 languageCode = languageCode,
                 onLinkAccount = onLinkAccount
             )

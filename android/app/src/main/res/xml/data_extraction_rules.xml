@@ -4,15 +4,22 @@
         <exclude domain="sharedpref" path="peel.supabase.auth.xml" />
         <exclude domain="sharedpref" path="peel.supabase.auth.keyset.xml" />
         <exclude domain="sharedpref" path="peel.app.prefs.xml" />
+        <exclude domain="sharedpref" path="peel.widget.prefs.xml" />
+        <exclude domain="sharedpref" path="peel.analytics.xml" />
+        <exclude domain="sharedpref" path="peel.rewarded.ads.xml" />
         <!-- Excludes PenguinJournal.db, PenguinCommerce.db, and their -wal / -shm files -->
         <exclude domain="database" path="." />
-        <exclude domain="file" path="private_cloud_vault" />
+        <!-- Excludes private_cloud_vault, JournalPhotos, CustomStickers, custom_stickers.json, collage_combos.json, widget_snapshot.json, and all private files -->
+        <exclude domain="file" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="peel.supabase.auth.xml" />
         <exclude domain="sharedpref" path="peel.supabase.auth.keyset.xml" />
         <exclude domain="sharedpref" path="peel.app.prefs.xml" />
+        <exclude domain="sharedpref" path="peel.widget.prefs.xml" />
+        <exclude domain="sharedpref" path="peel.analytics.xml" />
+        <exclude domain="sharedpref" path="peel.rewarded.ads.xml" />
         <exclude domain="database" path="." />
-        <exclude domain="file" path="private_cloud_vault" />
+        <exclude domain="file" path="." />
     </device-transfer>
 </data-extraction-rules>

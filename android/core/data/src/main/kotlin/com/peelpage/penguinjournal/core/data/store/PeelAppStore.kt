@@ -270,7 +270,16 @@ class PeelAppStore(
     @Volatile
     private var localSubscriptionProductId: String? = null
 
-    private val _state = MutableStateFlow(PeelAppState(isRemoteConfigured = remoteClient.isConfigured))
+    private val initialLockOn: Boolean = isLockEnabledInPrefs()
+    private val _state = MutableStateFlow(
+        PeelAppState(
+            isRemoteConfigured = remoteClient.isConfigured,
+            isLockEnabled = initialLockOn,
+            isLocked = initialLockOn,
+            isBiometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ON, false),
+            pinLength = prefs.getInt(KEY_PIN_LEN, 4).coerceIn(4, 6)
+        )
+    )
     val state: StateFlow<PeelAppState> = _state.asStateFlow()
 
     var lockedMemoryRedactionProvider: ((String) -> String)? = null
@@ -328,8 +337,11 @@ class PeelAppStore(
             )
             commerceDao.upsertProfile(profile)
         }
-        if (profile.authSub.startsWith("acct_")) {
-            profile = profile.copy(authSub = "")
+        val sanitizedAuthSub = profile.authSub.trim()
+            .takeIf { PeelRemoteSyncCoordinator.isAuthenticLinkedSub(it) }
+            .orEmpty()
+        if (profile.authSub != sanitizedAuthSub) {
+            profile = profile.copy(authSub = sanitizedAuthSub)
             commerceDao.upsertProfile(profile)
         }
         remoteClient.hasLinkedIdentity = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(profile.authSub)
@@ -2526,13 +2538,24 @@ class PeelAppStore(
         }
     }
 
+    suspend fun revokeLocalStoreProEntitlement() = withContext(Dispatchers.IO) {
+        localSubscriptionActive = false
+        localSubscriptionProductId = null
+        val prof = commerceDao.getProfile() ?: return@withContext
+        val updated = revokeStoreProProfileIfApplicable(prof)
+        if (updated != prof) {
+            commerceDao.upsertProfile(updated)
+        }
+    }
+
     suspend fun linkAccount(
         subjectId: String,
         idToken: String? = null,
         provider: String = "google",
         nonce: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!PeelRemoteSyncCoordinator.isAuthenticLinkedSub(subjectId)) return@withContext false
+        val normalizedSubjectId = subjectId.trim()
+        if (!PeelRemoteSyncCoordinator.isAuthenticLinkedSub(normalizedSubjectId)) return@withContext false
         if (idToken.isNullOrBlank() || !remoteClient.isConfigured) return@withContext false
         val prof = commerceDao.getProfile() ?: return@withContext false
 
@@ -2541,7 +2564,7 @@ class PeelAppStore(
         remoteSync.alignLocalUserWithSession(session.userId)
 
         val currentProf = commerceDao.getProfile() ?: prof
-        commerceDao.upsertProfile(currentProf.copy(authSub = subjectId))
+        commerceDao.upsertProfile(currentProf.copy(authSub = normalizedSubjectId))
         remoteClient.hasLinkedIdentity = true
 
         val patchBody = buildJsonObject {
@@ -2593,7 +2616,7 @@ class PeelAppStore(
         prefs.getBoolean(KEY_LOCK_ON, false) && hasPinConfigured()
 
     fun configurePinLock(rawPin: String, biometricEnabled: Boolean) {
-        val clean = rawPin.filter { it.isDigit() }
+        val clean = rawPin.filter { it in '0'..'9' }
         if (clean.length !in 4..6) return
         val hash = PinHashUtil.hashPin(clean)
         prefs.edit()
@@ -2987,5 +3010,19 @@ class PeelAppStore(
         private const val KEY_REMINDER_ADVENTURE = "peel.notif.adventure"
         private const val KEY_ANALYTICS_OPT_OUT = "peel.analytics.optOut"
         private const val KEY_AI_NOTE_ON = "peel.ai.penguinNote.enabled"
+
+        fun shouldRevokeLocalStorePro(proSource: String): Boolean {
+            val normalized = proSource.trim().lowercase(Locale.US)
+            return normalized == "subscription" || normalized == "lifetime"
+        }
+
+        fun revokeStoreProProfileIfApplicable(profile: CommerceProfileEntity): CommerceProfileEntity {
+            if (!shouldRevokeLocalStorePro(profile.proSource)) return profile
+            return profile.copy(
+                isProFlag = false,
+                proSource = "none",
+                proExpiresAtEpochMillis = null
+            )
+        }
     }
 }

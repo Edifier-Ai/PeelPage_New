@@ -41,7 +41,13 @@ data class BillingPurchaseRecord(
     val productIds: List<String>,
     val state: BillingPurchaseState,
     val isAcknowledged: Boolean,
-    val purchaseTimeMillis: Long = 0L
+    val purchaseTimeMillis: Long = 0L,
+    val isAutoRenewing: Boolean = false
+)
+
+data class BillingPurchasesQueryResult(
+    val ok: Boolean,
+    val purchases: List<BillingPurchaseRecord> = emptyList()
 )
 
 data class BillingPurchaseUpdate(
@@ -55,6 +61,8 @@ interface BillingEntitlementSink {
         expiresAtMillis: Long?,
         productId: String
     )
+
+    suspend fun revokeStoreProEntitlement()
 }
 
 interface BillingGateway {
@@ -75,5 +83,5 @@ interface BillingGateway {
 
     suspend fun queryActivePurchases(
         productType: BillingProductType
-    ): List<BillingPurchaseRecord>
+    ): BillingPurchasesQueryResult
 }

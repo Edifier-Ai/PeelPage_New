@@ -107,4 +107,42 @@ class PinHashUtilTest {
             PinHashUtil.verifyPin("7391", legacyHash, legacySalt = "   ")
         )
     }
+
+    @Test
+    fun verifyPinRejectsOutOfBoundsIterationsOversizedSaltOrKeyAndBlankInput() {
+        val validSalt = Base64.getEncoder().encodeToString(ByteArray(16) { it.toByte() })
+        val validKey = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val shortSalt = Base64.getEncoder().encodeToString(ByteArray(4) { 1 })
+        val hugeSalt = Base64.getEncoder().encodeToString(ByteArray(65) { 2 })
+        val shortKey = Base64.getEncoder().encodeToString(ByteArray(8) { 3 })
+        val hugeKey = Base64.getEncoder().encodeToString(ByteArray(65) { 4 })
+
+        val maliciousHashes = listOf(
+            "pbkdf2v1:0:$validSalt:$validKey",
+            "pbkdf2v1:-1:$validSalt:$validKey",
+            "pbkdf2v1:2147483647:$validSalt:$validKey",
+            "pbkdf2v1:1000001:$validSalt:$validKey",
+            "pbkdf2v1:1000:$shortSalt:$validKey",
+            "pbkdf2v1:1000:$hugeSalt:$validKey",
+            "pbkdf2v1:1000:$validSalt:$shortKey",
+            "pbkdf2v1:1000:$validSalt:$hugeKey"
+        )
+        for (badHash in maliciousHashes) {
+            assertEquals(
+                "Out-of-bounds PBKDF2 hash '$badHash' must be rejected immediately",
+                PinVerificationResult(matched = false, needsUpgrade = false),
+                PinHashUtil.verifyPin("1234", badHash)
+            )
+        }
+
+        val validHash = PinHashUtil.hashPin("1234", iterations = 1_000)
+        assertEquals(
+            PinVerificationResult(matched = false, needsUpgrade = false),
+            PinHashUtil.verifyPin("", validHash)
+        )
+        assertEquals(
+            PinVerificationResult(matched = false, needsUpgrade = false),
+            PinHashUtil.verifyPin("   ", validHash)
+        )
+    }
 }

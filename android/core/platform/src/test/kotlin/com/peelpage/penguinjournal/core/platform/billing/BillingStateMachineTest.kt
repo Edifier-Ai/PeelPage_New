@@ -23,6 +23,7 @@ class BillingStateMachineTest {
 
     private class FakeEntitlementSink : BillingEntitlementSink {
         val grants = mutableListOf<GrantedEntitlement>()
+        var revokeCount: Int = 0
 
         override suspend fun grantProEntitlement(
             proSource: String,
@@ -30,6 +31,10 @@ class BillingStateMachineTest {
             productId: String
         ) {
             grants += GrantedEntitlement(proSource, expiresAtMillis, productId)
+        }
+
+        override suspend fun revokeStoreProEntitlement() {
+            revokeCount += 1
         }
     }
 
@@ -47,6 +52,8 @@ class BillingStateMachineTest {
         var inAppProducts: List<BillingProductOffer> = listOf(
             BillingProductOffer("peelpage.pro.lifetime", BillingProductType.INAPP, "$79.99", null)
         )
+        var subsQueryOk: Boolean = true
+        var inAppQueryOk: Boolean = true
         var activeSubPurchases: List<BillingPurchaseRecord> = emptyList()
         var activeInAppPurchases: List<BillingPurchaseRecord> = emptyList()
         var acknowledgeResult: Boolean = true
@@ -78,24 +85,33 @@ class BillingStateMachineTest {
 
         override suspend fun queryActivePurchases(
             productType: BillingProductType
-        ): List<BillingPurchaseRecord> {
+        ): BillingPurchasesQueryResult {
             queriedPurchaseTypes += productType
             return when (productType) {
-                BillingProductType.SUBS -> activeSubPurchases
-                BillingProductType.INAPP -> activeInAppPurchases
+                BillingProductType.SUBS -> BillingPurchasesQueryResult(
+                    ok = subsQueryOk,
+                    purchases = if (subsQueryOk) activeSubPurchases else emptyList()
+                )
+                BillingProductType.INAPP -> BillingPurchasesQueryResult(
+                    ok = inAppQueryOk,
+                    purchases = if (inAppQueryOk) activeInAppPurchases else emptyList()
+                )
             }
         }
     }
 
     private fun createMachine(
         gateway: FakeBillingGateway = FakeBillingGateway(),
-        sink: FakeEntitlementSink = FakeEntitlementSink()
+        sink: FakeEntitlementSink = FakeEntitlementSink(),
+        nowMillis: Long = fixedNow,
+        purchaseTimeoutMillis: Long = BillingStateMachine.DEFAULT_PURCHASE_TIMEOUT_MS
     ): Triple<BillingStateMachine, FakeBillingGateway, FakeEntitlementSink> {
         val machine = BillingStateMachine(
             offers = BillingClientWrapper.offers,
             gateway = gateway,
             entitlementSink = sink,
-            clockMillis = { fixedNow }
+            clockMillis = { nowMillis },
+            purchaseTimeoutMillis = purchaseTimeoutMillis
         )
         return Triple(machine, gateway, sink)
     }
@@ -441,5 +457,158 @@ class BillingStateMachineTest {
         machine.onDisconnected()
         assertEquals(BillingPurchaseOutcome.UNAVAILABLE, purchaseJob.await())
         assertTrue(sink.grants.isEmpty())
+    }
+
+    @Test
+    fun authoritativeEmptyRestoreRevokesStoreProWhileErrorsDisconnectedAndPendingNeverRevoke() = runTest {
+        // 1. Authoritative empty SUBS + INAPP (both ok = true) invokes revokeStoreProEntitlement()
+        val (machineEmpty, _, sinkEmpty) = createMachine()
+        assertFalse(machineEmpty.restorePurchases())
+        assertEquals(1, sinkEmpty.revokeCount)
+        assertFalse(machineEmpty.hasPendingPurchase.value)
+
+        // 2. SUBS query failure (ok = false) NEVER revokes
+        val (machineSubErr, gatewaySubErr, sinkSubErr) = createMachine()
+        gatewaySubErr.subsQueryOk = false
+        assertFalse(machineSubErr.restorePurchases())
+        assertEquals(0, sinkSubErr.revokeCount)
+
+        // 3. INAPP query failure (ok = false) NEVER revokes
+        val (machineInAppErr, gatewayInAppErr, sinkInAppErr) = createMachine()
+        gatewayInAppErr.inAppQueryOk = false
+        assertFalse(machineInAppErr.restorePurchases())
+        assertEquals(0, sinkInAppErr.revokeCount)
+
+        // 4. Disconnected NEVER revokes
+        val (machineDisc, gatewayDisc, sinkDisc) = createMachine()
+        gatewayDisc.isConnected = false
+        assertFalse(machineDisc.restorePurchases())
+        assertEquals(0, sinkDisc.revokeCount)
+
+        // 5. PENDING purchase does NOT grant Pro and does NOT revoke
+        val (machinePending, gatewayPending, sinkPending) = createMachine()
+        gatewayPending.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_pending_no_revoke",
+                productIds = listOf(annualOffer.productId),
+                state = BillingPurchaseState.PENDING,
+                isAcknowledged = false
+            )
+        )
+        assertFalse(machinePending.restorePurchases())
+        assertTrue(machinePending.hasPendingPurchase.value)
+        assertTrue(sinkPending.grants.isEmpty())
+        assertEquals(0, sinkPending.revokeCount)
+    }
+
+    @Test
+    fun cancelledNonRenewingSubscriptionDoesNotSlideExpiryAndAutoRenewingUsesOfflineGrace() = runTest {
+        val day0 = 1_700_000_000_000L
+        val day364 = day0 + 364L * dayMillis
+        val expectedDay365 = day0 + 365L * dayMillis
+
+        // Cancelled non-renewing annual sub on Day 364 must expire at Day 365 (NOT Day 729!)
+        val (machineCancelled, gatewayCancelled, sinkCancelled) = createMachine(nowMillis = day364)
+        gatewayCancelled.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_cancelled_annual",
+                productIds = listOf(annualOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = day0,
+                isAutoRenewing = false
+            )
+        )
+        assertTrue(machineCancelled.restorePurchases())
+        assertEquals(
+            listOf(GrantedEntitlement("subscription", expectedDay365, annualOffer.productId)),
+            sinkCancelled.grants
+        )
+
+        // Renewed auto-renewing annual sub on Day 400 (original purchaseTime = Day 0) uses 7-day offline grace
+        val day400 = day0 + 400L * dayMillis
+        val expectedGrace = day400 + BillingStateMachine.RENEWAL_OFFLINE_GRACE_DAYS * dayMillis
+        val (machineRenewed, gatewayRenewed, sinkRenewed) = createMachine(nowMillis = day400)
+        gatewayRenewed.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_renewed_annual",
+                productIds = listOf(annualOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = day0,
+                isAutoRenewing = true
+            )
+        )
+        assertTrue(machineRenewed.restorePurchases())
+        assertEquals(
+            listOf(GrantedEntitlement("subscription", expectedGrace, annualOffer.productId)),
+            sinkRenewed.grants
+        )
+    }
+
+    @Test
+    fun coroutineCancellationMidPurchaseClearsPendingDeferredAndReleasesMutex() = runTest {
+        val (machine, _, sink) = createMachine()
+
+        val cancelledJob = async { machine.startPurchase(monthlyOffer, hasActivity = true) }
+        testScheduler.runCurrent()
+        assertTrue(machine.hasPendingDeferred)
+
+        cancelledJob.cancel()
+        testScheduler.runCurrent()
+        assertFalse("Cancelled purchase must clear pendingPurchaseResult", machine.hasPendingDeferred)
+
+        // Subsequent purchase acquires purchaseMutex cleanly and succeeds
+        val nextJob = async { machine.startPurchase(lifetimeOffer, hasActivity = true) }
+        testScheduler.runCurrent()
+        machine.onPurchasesUpdated(
+            BillingPurchaseUpdate(
+                status = BillingResponseStatus.OK,
+                purchases = listOf(
+                    BillingPurchaseRecord(
+                        purchaseToken = "tok_after_cancel",
+                        productIds = listOf(lifetimeOffer.productId),
+                        state = BillingPurchaseState.PURCHASED,
+                        isAcknowledged = false
+                    )
+                )
+            )
+        )
+        assertEquals(BillingPurchaseOutcome.PURCHASED, nextJob.await())
+        assertFalse(machine.hasPendingDeferred)
+        assertEquals(
+            listOf(GrantedEntitlement("lifetime", null, lifetimeOffer.productId)),
+            sink.grants
+        )
+    }
+
+    @Test
+    fun purchaseTimeoutReturnsUserCanceledClearsPendingDeferredAndReleasesMutex() = runTest {
+        val (machine, _, sink) = createMachine(purchaseTimeoutMillis = 50L)
+
+        val timedOutOutcome = machine.startPurchase(annualOffer, hasActivity = true)
+        assertEquals(BillingPurchaseOutcome.USER_CANCELED, timedOutOutcome)
+        assertEquals(BillingPurchaseOutcome.USER_CANCELED, machine.lastOutcome.value)
+        assertFalse("Timed-out purchase must clear pendingPurchaseResult", machine.hasPendingDeferred)
+        assertTrue(sink.grants.isEmpty())
+
+        // Subsequent purchase succeeds cleanly after timeout released purchaseMutex
+        val nextJob = async { machine.startPurchase(monthlyOffer, hasActivity = true) }
+        testScheduler.runCurrent()
+        machine.onPurchasesUpdated(
+            BillingPurchaseUpdate(
+                status = BillingResponseStatus.OK,
+                purchases = listOf(
+                    BillingPurchaseRecord(
+                        purchaseToken = "tok_after_timeout",
+                        productIds = listOf(monthlyOffer.productId),
+                        state = BillingPurchaseState.PURCHASED,
+                        isAcknowledged = true
+                    )
+                )
+            )
+        )
+        assertEquals(BillingPurchaseOutcome.PURCHASED, nextJob.await())
+        assertEquals(1, sink.grants.size)
     }
 }

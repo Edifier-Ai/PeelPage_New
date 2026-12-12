@@ -38,7 +38,7 @@ object DeepLinkParser {
         val rawSegments = parsed.rawPath.orEmpty()
             .split('/')
             .filter { it.isNotEmpty() }
-            .map(::decodeComponent)
+            .map(::decodePathSegment)
         val segments = rawSegments.map { it.lowercase() }
         val queryParams = parseQueryParams(parsed.rawQuery)
 
@@ -100,6 +100,9 @@ object DeepLinkParser {
         }
         return result
     }
+
+    private fun decodePathSegment(raw: String): String =
+        runCatching { URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8.name()) }.getOrDefault(raw)
 
     private fun decodeComponent(raw: String): String =
         runCatching { URLDecoder.decode(raw, Charsets.UTF_8.name()) }.getOrDefault(raw)

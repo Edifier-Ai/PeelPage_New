@@ -7,6 +7,7 @@ import com.peelpage.penguinjournal.core.data.db.OwnedItemEntity
 import com.peelpage.penguinjournal.core.data.db.OwnedPackEntity
 import com.peelpage.penguinjournal.core.data.supabase.InMemorySupabaseTokenStorage
 import com.peelpage.penguinjournal.core.data.supabase.RemoteUserProfileDto
+import com.peelpage.penguinjournal.core.data.supabase.SupabaseAuthSession
 import com.peelpage.penguinjournal.core.data.supabase.SupabaseEndpointConfig
 import com.peelpage.penguinjournal.core.data.supabase.SupabaseRemoteClient
 import com.peelpage.penguinjournal.core.domain.economy.RewardCalculator
@@ -40,11 +41,32 @@ class PeelRemoteSyncCoordinatorTest {
     private val running = AtomicBoolean(true)
     private var port: Int = 0
 
+    private data class RecordedHttpRequest(
+        val path: String,
+        val authorization: String,
+        val body: String
+    )
+
     private val testUserId = "d1000000-0000-4000-8000-000000000077"
-    private val validJwt = buildJwt(System.currentTimeMillis() / 1000L + 3600L)
+    private val testAnonKey = "test-anon-key"
+    private val validJwt = buildJwt(System.currentTimeMillis() / 1000L + 3600L, subject = testUserId)
+    private val refreshedJwt = buildJwt(System.currentTimeMillis() / 1000L + 7200L, subject = testUserId, tag = "refreshed")
+    private val recordedRequests = CopyOnWriteArrayList<RecordedHttpRequest>()
     private val recordedClaimRewardPayloads = CopyOnWriteArrayList<String>()
-    private val claimRewardResponder = AtomicReference<(String) -> Pair<Int, String>> {
+    private val signupResponder = AtomicReference<() -> Pair<Int, String>> {
+        200 to """{"access_token":"$validJwt","refresh_token":"ref_tok","user":{"id":"$testUserId"}}"""
+    }
+    private val refreshResponder = AtomicReference<(String) -> Pair<Int, String>> {
+        200 to """{"access_token":"$refreshedJwt","refresh_token":"ref_tok_2","user":{"id":"$testUserId"}}"""
+    }
+    private val claimRewardResponder = AtomicReference<(RecordedHttpRequest) -> Pair<Int, String>> {
         200 to """{"status":"granted","delta":15,"fish_balance":165}"""
+    }
+    private val claimJournalResponder = AtomicReference<(RecordedHttpRequest) -> Pair<Int, String>> {
+        200 to """{"grants":[],"fish_balance":180,"computed_streak":1}"""
+    }
+    private val announcementsResponder = AtomicReference<(RecordedHttpRequest) -> Pair<Int, String>> {
+        200 to """[]"""
     }
 
     private class FakeCommerceDao : CommerceDao {
@@ -136,13 +158,20 @@ class PeelRemoteSyncCoordinatorTest {
         executor.shutdownNow()
     }
 
-    private fun newCoordinator(dao: FakeCommerceDao): PeelRemoteSyncCoordinator {
-        val client = SupabaseRemoteClient(
-            config = SupabaseEndpointConfig("http://127.0.0.1:$port", "test-anon-key"),
-            tokenStorage = InMemorySupabaseTokenStorage()
-        )
-        return PeelRemoteSyncCoordinator(dao, client)
+    private fun newClient(
+        storage: InMemorySupabaseTokenStorage = InMemorySupabaseTokenStorage(),
+        hasLinkedIdentity: Boolean = false
+    ): SupabaseRemoteClient = SupabaseRemoteClient(
+        config = SupabaseEndpointConfig("http://127.0.0.1:$port", testAnonKey),
+        tokenStorage = storage
+    ).also {
+        it.hasLinkedIdentity = hasLinkedIdentity
     }
+
+    private fun newCoordinator(
+        dao: FakeCommerceDao,
+        client: SupabaseRemoteClient = newClient()
+    ): PeelRemoteSyncCoordinator = PeelRemoteSyncCoordinator(dao, client)
 
     private fun seedProfile(dao: FakeCommerceDao, authSub: String = "", fishBalance: Int = 100) {
         dao.profile = CommerceProfileEntity(
@@ -212,8 +241,8 @@ class PeelRemoteSyncCoordinatorTest {
             )
         }
 
-        claimRewardResponder.set { body ->
-            val key = Json.parseToJsonElement(body).jsonObject["p_idempotency_key"]?.jsonPrimitive?.content.orEmpty()
+        claimRewardResponder.set { req ->
+            val key = Json.parseToJsonElement(req.body).jsonObject["p_idempotency_key"]?.jsonPrimitive?.content.orEmpty()
             responseByKey[key] ?: (500 to """{"message":"unexpected"}""")
         }
 
@@ -232,7 +261,7 @@ class PeelRemoteSyncCoordinatorTest {
     }
 
     @Test
-    fun flushGenericRewardTransient500And429RemainQueuedAndSucceedOnRetry() = runBlocking {
+    fun flushGenericRewardTransient500And429And408RemainQueuedAndSucceedOnRetry() = runBlocking {
         val dao = FakeCommerceDao()
         seedProfile(dao, fishBalance = 100)
 
@@ -260,57 +289,313 @@ class PeelRemoteSyncCoordinatorTest {
                 remoteSynced = false
             )
         )
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "retry:408",
+                userId = testUserId,
+                delta = 20,
+                balanceAfter = 145,
+                reasonType = "mood_jar",
+                refID = "2026-12",
+                createdAtEpochMillis = 3_000L,
+                remoteSynced = false
+            )
+        )
 
-        // First flush returns HTTP 500 and HTTP 429
-        claimRewardResponder.set { body ->
-            val key = Json.parseToJsonElement(body).jsonObject["p_idempotency_key"]?.jsonPrimitive?.content.orEmpty()
-            if (key == "retry:500") {
-                500 to """{"message":"Internal Server Error"}"""
-            } else {
-                429 to """{"message":"Too Many Requests"}"""
+        // First flush returns HTTP 500, HTTP 429, and HTTP 408
+        claimRewardResponder.set { req ->
+            val key = Json.parseToJsonElement(req.body).jsonObject["p_idempotency_key"]?.jsonPrimitive?.content.orEmpty()
+            when (key) {
+                "retry:500" -> 500 to """{"message":"Internal Server Error"}"""
+                "retry:429" -> 429 to """{"message":"Too Many Requests"}"""
+                else -> 408 to """{"message":"Request Timeout"}"""
             }
         }
 
         val coordinator = newCoordinator(dao)
         coordinator.flushPendingLedger { }
 
-        assertEquals(2, recordedClaimRewardPayloads.size)
-        assertEquals(2, dao.getUnsyncedLedger().size)
+        val flush1Keys = recordedClaimRewardPayloads.map { body ->
+            Json.parseToJsonElement(body).jsonObject["p_idempotency_key"]?.jsonPrimitive?.content.orEmpty()
+        }.toSet()
+        assertEquals(setOf("retry:500", "retry:429", "retry:408"), flush1Keys)
+        assertEquals(3, dao.getUnsyncedLedger().size)
+        assertFalse(dao.getLedgerByKey("retry:500")?.remoteSynced ?: true)
+        assertFalse(dao.getLedgerByKey("retry:429")?.remoteSynced ?: true)
+        assertFalse(dao.getLedgerByKey("retry:408")?.remoteSynced ?: true)
         // Verify adventure_reward was mapped to adventure_return in RPC body
         assertTrue(recordedClaimRewardPayloads.any { it.contains(""""p_reason":"adventure_return"""") })
 
-        // Second flush succeeds with HTTP 200
-        claimRewardResponder.set { 200 to """{"status":"granted","delta":15,"fish_balance":125}""" }
+        // Second flush succeeds with HTTP 200 (sends each of the 3 queued rows once)
+        val beforeFlush2Count = recordedClaimRewardPayloads.size
+        claimRewardResponder.set { 200 to """{"status":"granted","delta":20,"fish_balance":145}""" }
         coordinator.flushPendingLedger { }
 
-        assertEquals(4, recordedClaimRewardPayloads.size)
+        assertEquals(3, recordedClaimRewardPayloads.size - beforeFlush2Count)
         assertTrue(dao.getUnsyncedLedger().isEmpty())
         assertTrue(dao.getLedgerByKey("retry:500")?.remoteSynced == true)
         assertTrue(dao.getLedgerByKey("retry:429")?.remoteSynced == true)
-        assertEquals(125, dao.getProfile()?.fishBalance)
+        assertTrue(dao.getLedgerByKey("retry:408")?.remoteSynced == true)
+        assertEquals(145, dao.getProfile()?.fishBalance)
     }
 
     @Test
-    fun applyRemoteProfileAndIsAuthenticLinkedSubRejectSyntheticAcctValues() = runBlocking {
+    fun http401WithSuccessfulGoTrueRefreshRetriesWithNewJwtAndSyncsRow() = runBlocking {
+        val dao = FakeCommerceDao()
+        seedProfile(dao, fishBalance = 100)
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "quest:401:refresh_ok",
+                userId = testUserId,
+                delta = 15,
+                balanceAfter = 115,
+                reasonType = "quest",
+                refID = "q_401_ok",
+                createdAtEpochMillis = 1_000L,
+                remoteSynced = false
+            )
+        )
+
+        val storage = InMemorySupabaseTokenStorage().apply {
+            save(SupabaseAuthSession(validJwt, "ref_tok", testUserId))
+        }
+        claimRewardResponder.set { req ->
+            when (req.authorization) {
+                "Bearer $validJwt" -> 401 to """{"message":"JWT expired"}"""
+                "Bearer $refreshedJwt" -> 200 to """{"status":"granted","delta":15,"fish_balance":115}"""
+                else -> 404 to """{"code":"PGRST202","message":"anon forbidden"}"""
+            }
+        }
+        refreshResponder.set {
+            200 to """{"access_token":"$refreshedJwt","refresh_token":"ref_tok_2","user":{"id":"$testUserId"}}"""
+        }
+
+        val coordinator = newCoordinator(dao, newClient(storage = storage))
+        coordinator.flushPendingLedger { }
+
+        val rpcCalls = recordedRequests.filter { it.path == "/rest/v1/rpc/claim_reward" }
+        assertEquals(2, rpcCalls.size)
+        assertEquals("Bearer $validJwt", rpcCalls[0].authorization)
+        assertEquals("Bearer $refreshedJwt", rpcCalls[1].authorization)
+        assertTrue(rpcCalls.none { it.authorization == "Bearer $testAnonKey" })
+        assertTrue(dao.getLedgerByKey("quest:401:refresh_ok")?.remoteSynced == true)
+        assertEquals(115, dao.getProfile()?.fishBalance)
+    }
+
+    @Test
+    fun http401WithFailedGoTrueRefreshNeverFallsBackToAnonKeyAndKeepsRewardQueued() = runBlocking {
+        // Case A: GoTrue refresh returns 503 outage
+        run {
+            recordedRequests.clear()
+            val dao = FakeCommerceDao()
+            seedProfile(dao, fishBalance = 100)
+            dao.upsertLedger(
+                FishLedgerEntity(
+                    idempotencyKey = "quest:401:refresh_503",
+                    userId = testUserId,
+                    delta = 15,
+                    balanceAfter = 115,
+                    reasonType = "quest",
+                    refID = "q_401_503",
+                    createdAtEpochMillis = 1_000L,
+                    remoteSynced = false
+                )
+            )
+            val storage = InMemorySupabaseTokenStorage().apply {
+                save(SupabaseAuthSession(validJwt, "ref_tok", testUserId))
+            }
+            claimRewardResponder.set { req ->
+                if (req.authorization == "Bearer $testAnonKey") {
+                    404 to """{"code":"PGRST202"}"""
+                } else {
+                    401 to """{"message":"JWT expired"}"""
+                }
+            }
+            refreshResponder.set { 503 to """{"message":"Auth Unavailable"}""" }
+
+            val coordinator = newCoordinator(dao, newClient(storage = storage, hasLinkedIdentity = false))
+            coordinator.flushPendingLedger { }
+
+            val rpcCalls = recordedRequests.filter { it.path == "/rest/v1/rpc/claim_reward" }
+            assertEquals("Must not retry claim_reward with anonKey after 503 refresh failure", 1, rpcCalls.size)
+            assertEquals("Bearer $validJwt", rpcCalls[0].authorization)
+            assertEquals(1, dao.getUnsyncedLedger().size)
+            assertFalse(dao.getLedgerByKey("quest:401:refresh_503")?.remoteSynced ?: true)
+        }
+
+        // Case B: GoTrue refresh returns 400 with hasLinkedIdentity = true
+        run {
+            recordedRequests.clear()
+            val dao = FakeCommerceDao()
+            seedProfile(dao, authSub = "google_sub_linked", fishBalance = 100)
+            dao.upsertLedger(
+                FishLedgerEntity(
+                    idempotencyKey = "quest:401:linked_400",
+                    userId = testUserId,
+                    delta = 25,
+                    balanceAfter = 125,
+                    reasonType = "quest",
+                    refID = "q_401_400",
+                    createdAtEpochMillis = 2_000L,
+                    remoteSynced = false
+                )
+            )
+            val storage = InMemorySupabaseTokenStorage().apply {
+                save(SupabaseAuthSession(validJwt, "revoked_ref", testUserId))
+            }
+            claimRewardResponder.set { req ->
+                if (req.authorization == "Bearer $testAnonKey") {
+                    404 to """{"code":"PGRST202"}"""
+                } else {
+                    401 to """{"message":"JWT expired"}"""
+                }
+            }
+            refreshResponder.set { 400 to """{"error":"invalid_grant"}""" }
+
+            val coordinator = newCoordinator(dao, newClient(storage = storage, hasLinkedIdentity = true))
+            coordinator.flushPendingLedger { }
+
+            val rpcCalls = recordedRequests.filter { it.path == "/rest/v1/rpc/claim_reward" }
+            assertEquals("Must not retry claim_reward with anonKey after linked 400 refresh failure", 1, rpcCalls.size)
+            assertTrue(rpcCalls.none { it.authorization == "Bearer $testAnonKey" })
+            assertEquals(1, dao.getUnsyncedLedger().size)
+            assertFalse(dao.getLedgerByKey("quest:401:linked_400")?.remoteSynced ?: true)
+        }
+    }
+
+    @Test
+    fun initialAuthOutageNeverCallsAuthenticatedRpcsWithAnonKeyAndPreservesQueuedRowsWhilePublicGetsStillWork() =
+        runBlocking {
+            val dao = FakeCommerceDao()
+            seedProfile(dao, fishBalance = 100)
+            dao.upsertLedger(
+                FishLedgerEntity(
+                    idempotencyKey = "quest:outage:1",
+                    userId = testUserId,
+                    delta = 15,
+                    balanceAfter = 115,
+                    reasonType = "quest",
+                    refID = "q_outage",
+                    createdAtEpochMillis = 1_000L,
+                    remoteSynced = false
+                )
+            )
+            dao.upsertLedger(
+                FishLedgerEntity(
+                    idempotencyKey = "journal:2026-12-12:entry_abc123",
+                    userId = testUserId,
+                    delta = 30,
+                    balanceAfter = 145,
+                    reasonType = RewardCalculator.JOURNAL_REASON,
+                    refID = "day:2026-12-12",
+                    createdAtEpochMillis = 2_000L,
+                    remoteSynced = false
+                )
+            )
+
+            signupResponder.set { 503 to """{"message":"GoTrue down"}""" }
+            claimRewardResponder.set { 404 to """{"code":"PGRST202"}""" }
+            claimJournalResponder.set { 404 to """{"code":"PGRST202"}""" }
+
+            val client = newClient()
+            val coordinator = newCoordinator(dao, client)
+            coordinator.flushPendingLedger { }
+
+            val rpcCalls = recordedRequests.filter { it.path.startsWith("/rest/v1/rpc/") }
+            assertTrue("No authenticated RPC may be sent during auth outage, got: $rpcCalls", rpcCalls.isEmpty())
+            assertEquals(2, dao.getUnsyncedLedger().size)
+            assertFalse(dao.getLedgerByKey("quest:outage:1")?.remoteSynced ?: true)
+            assertFalse(dao.getLedgerByKey("journal:2026-12-12:entry_abc123")?.remoteSynced ?: true)
+
+            // Public anon-readable GET endpoint still works via anonKey fallback
+            val announcements = client.fetchRemoteAnnouncements()
+            assertEquals(emptyList<Any>(), announcements)
+            val announcementCall = recordedRequests.firstOrNull { it.path.startsWith("/rest/v1/announcements") }
+            assertEquals("Bearer $testAnonKey", announcementCall?.authorization)
+        }
+
+    @Test
+    fun flushJournalRewardDropsAuthenticatedTerminal400ButPreservesRetryableFailures() = runBlocking {
+        val dao = FakeCommerceDao()
+        seedProfile(dao, fishBalance = 100)
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "journal:2025-01-01:expired_entry",
+                userId = testUserId,
+                delta = 30,
+                balanceAfter = 130,
+                reasonType = RewardCalculator.JOURNAL_REASON,
+                refID = "day:2025-01-01",
+                createdAtEpochMillis = 1_000L,
+                remoteSynced = false
+            )
+        )
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "streak7:2025-01-01:7",
+                userId = testUserId,
+                delta = 100,
+                balanceAfter = 230,
+                reasonType = RewardCalculator.STREAK_REASON,
+                refID = "streak:7",
+                createdAtEpochMillis = 1_500L,
+                remoteSynced = false
+            )
+        )
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "journal:2026-12-12:retry_entry",
+                userId = testUserId,
+                delta = 30,
+                balanceAfter = 260,
+                reasonType = RewardCalculator.JOURNAL_REASON,
+                refID = "day:2026-12-12",
+                createdAtEpochMillis = 2_000L,
+                remoteSynced = false
+            )
+        )
+
+        claimJournalResponder.set { req ->
+            if (req.body.contains("expired_entry")) {
+                400 to """{"code":"P0001","message":"REWARD_EXPIRED"}"""
+            } else {
+                408 to """{"message":"Request Timeout"}"""
+            }
+        }
+
+        val coordinator = newCoordinator(dao)
+        coordinator.flushPendingLedger { }
+
+        assertNull(dao.getLedgerByKey("journal:2025-01-01:expired_entry"))
+        assertNull(dao.getLedgerByKey("streak7:2025-01-01:7"))
+        assertFalse(dao.getLedgerByKey("journal:2026-12-12:retry_entry")?.remoteSynced ?: true)
+    }
+
+    @Test
+    fun applyRemoteProfileAndIsAuthenticLinkedSubRejectSyntheticCaseAndWhitespaceValues() = runBlocking {
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub(null))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub(""))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("   "))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("acct_pg-abc123"))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("acct_local"))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("ACCT_123"))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub(" acct_123"))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("\tAcCt_mixed "))
         assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("google-oauth2|10987654321"))
         assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("001234.abcdef.5678"))
+        assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("  google_sub_123  "))
 
         val dao = FakeCommerceDao()
         val coordinator = newCoordinator(dao)
 
-        // Case 1: Both local and remote contain synthetic acct_ -> stripped to empty string
-        seedProfile(dao, authSub = "acct_local_fake")
+        // Case 1: Both local and remote contain uppercase/whitespace synthetic acct_ -> stripped to empty string
+        seedProfile(dao, authSub = " ACCT_local_fake")
         coordinator.applyRemoteProfile(
             remote = RemoteUserProfileDto(
                 id = testUserId,
                 displayCode = "PG-REAL01",
                 fishBalance = 200,
-                appleSub = "acct_remote_fake"
+                appleSub = " acct_remote_fake"
             ),
             hasLocalSubscriptionEntitlement = false,
             nowEpochMillis = 1_700_000_000_000L
@@ -318,33 +603,82 @@ class PeelRemoteSyncCoordinatorTest {
         assertEquals("", dao.getProfile()?.authSub)
         assertEquals("PG-REAL01", dao.getProfile()?.displayCode)
 
-        // Case 2: Remote synthetic acct_ does not overwrite genuine local OIDC sub
-        seedProfile(dao, authSub = "google-oidc-subject-999")
+        // Case 2: Remote synthetic ACCT_ does not overwrite genuine local OIDC sub (which is trimmed)
+        seedProfile(dao, authSub = "  google_sub_123  ")
         coordinator.applyRemoteProfile(
             remote = RemoteUserProfileDto(
                 id = testUserId,
                 displayCode = "PG-REAL01",
                 fishBalance = 200,
-                appleSub = "acct_synthetic"
+                appleSub = "ACCT_synthetic"
             ),
             hasLocalSubscriptionEntitlement = false,
             nowEpochMillis = 1_700_000_000_000L
         )
-        assertEquals("google-oidc-subject-999", dao.getProfile()?.authSub)
+        assertEquals("google_sub_123", dao.getProfile()?.authSub)
 
-        // Case 3: Genuine remote OIDC subject is accepted
+        // Case 3: Genuine remote OIDC subject is accepted and trimmed
         coordinator.applyRemoteProfile(
             remote = RemoteUserProfileDto(
                 id = testUserId,
                 displayCode = "PG-REAL01",
                 fishBalance = 250,
-                appleSub = "google-oidc-verified-777"
+                appleSub = "  google-oidc-verified-777  "
             ),
             hasLocalSubscriptionEntitlement = false,
             nowEpochMillis = 1_700_000_000_000L
         )
         assertEquals("google-oidc-verified-777", dao.getProfile()?.authSub)
         assertEquals(250, dao.getProfile()?.fishBalance)
+    }
+
+    @Test
+    fun storeProRevocationHelperRevokesSubscriptionAndLifetimeWhilePreservingAdminGrant() {
+        assertTrue(PeelAppStore.shouldRevokeLocalStorePro("subscription"))
+        assertTrue(PeelAppStore.shouldRevokeLocalStorePro("SUBSCRIPTION"))
+        assertTrue(PeelAppStore.shouldRevokeLocalStorePro("lifetime"))
+        assertTrue(PeelAppStore.shouldRevokeLocalStorePro("  lifetime "))
+        assertFalse(PeelAppStore.shouldRevokeLocalStorePro("admin_grant"))
+        assertFalse(PeelAppStore.shouldRevokeLocalStorePro("ADMIN_GRANT"))
+        assertFalse(PeelAppStore.shouldRevokeLocalStorePro("none"))
+        assertFalse(PeelAppStore.shouldRevokeLocalStorePro(""))
+
+        val subProfile = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-SUB01",
+            isProFlag = true,
+            proSource = "subscription",
+            proExpiresAtEpochMillis = 1_800_000_000_000L
+        )
+        val revokedSub = PeelAppStore.revokeStoreProProfileIfApplicable(subProfile)
+        assertFalse(revokedSub.isProFlag)
+        assertEquals("none", revokedSub.proSource)
+        assertNull(revokedSub.proExpiresAtEpochMillis)
+
+        val lifetimeProfile = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-LIFE01",
+            isProFlag = true,
+            proSource = "lifetime",
+            proExpiresAtEpochMillis = null
+        )
+        val revokedLifetime = PeelAppStore.revokeStoreProProfileIfApplicable(lifetimeProfile)
+        assertFalse(revokedLifetime.isProFlag)
+        assertEquals("none", revokedLifetime.proSource)
+        assertNull(revokedLifetime.proExpiresAtEpochMillis)
+
+        val adminProfile = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-ADM01",
+            isProFlag = true,
+            proSource = "admin_grant",
+            proExpiresAtEpochMillis = 1_900_000_000_000L
+        )
+        val preservedAdmin = PeelAppStore.revokeStoreProProfileIfApplicable(adminProfile)
+        assertEquals(adminProfile, preservedAdmin)
+        assertTrue(preservedAdmin.isProFlag)
+        assertEquals("admin_grant", preservedAdmin.proSource)
+        assertEquals(1_900_000_000_000L, preservedAdmin.proExpiresAtEpochMillis)
     }
 
     @Test
@@ -389,7 +723,8 @@ class PeelRemoteSyncCoordinatorTest {
             sock.soTimeout = 5000
             val input = BufferedInputStream(sock.getInputStream())
             val req = readHttpRequest(input) ?: return
-            val (status, jsonBody) = routeRequest(req.first, req.second)
+            recordedRequests += req
+            val (status, jsonBody) = routeRequest(req)
             val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
             val response = buildString {
                 append("HTTP/1.1 $status OK\r\n")
@@ -404,17 +739,19 @@ class PeelRemoteSyncCoordinatorTest {
         }
     }
 
-    private fun routeRequest(path: String, body: String): Pair<Int, String> = when {
-        path == "/auth/v1/signup" -> 200 to
-            """{"access_token":"$validJwt","refresh_token":"ref_tok","user":{"id":"$testUserId"}}"""
-        path == "/rest/v1/rpc/claim_reward" -> {
-            recordedClaimRewardPayloads += body
-            claimRewardResponder.get().invoke(body)
+    private fun routeRequest(req: RecordedHttpRequest): Pair<Int, String> = when {
+        req.path == "/auth/v1/signup" -> signupResponder.get().invoke()
+        req.path == "/auth/v1/token?grant_type=refresh_token" -> refreshResponder.get().invoke(req.body)
+        req.path == "/rest/v1/rpc/claim_reward" -> {
+            recordedClaimRewardPayloads += req.body
+            claimRewardResponder.get().invoke(req)
         }
-        else -> 404 to """{"error":"unhandled:$path"}"""
+        req.path == "/rest/v1/rpc/claim_journal_reward" -> claimJournalResponder.get().invoke(req)
+        req.path.startsWith("/rest/v1/announcements") -> announcementsResponder.get().invoke(req)
+        else -> 404 to """{"error":"unhandled:${req.path}"}"""
     }
 
-    private fun readHttpRequest(input: BufferedInputStream): Pair<String, String>? {
+    private fun readHttpRequest(input: BufferedInputStream): RecordedHttpRequest? {
         val headerBuf = ByteArrayOutputStream()
         var state = 0
         while (true) {
@@ -433,7 +770,13 @@ class PeelRemoteSyncCoordinatorTest {
         val lines = headerBuf.toString("UTF-8").split("\r\n").filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
         val path = lines.first().split(' ').getOrNull(1) ?: return null
-        val contentLength = lines.drop(1)
+        val headers = lines.drop(1)
+        val authorization = headers
+            .firstOrNull { it.lowercase().startsWith("authorization:") }
+            ?.substringAfter(":")
+            ?.trim()
+            .orEmpty()
+        val contentLength = headers
             .firstOrNull { it.lowercase().startsWith("content-length:") }
             ?.substringAfter(":")
             ?.trim()
@@ -446,13 +789,23 @@ class PeelRemoteSyncCoordinatorTest {
             if (n <= 0) break
             read += n
         }
-        return path to String(bodyBytes, 0, read, Charsets.UTF_8)
+        return RecordedHttpRequest(
+            path = path,
+            authorization = authorization,
+            body = String(bodyBytes, 0, read, Charsets.UTF_8)
+        )
     }
 
-    private fun buildJwt(expEpochSeconds: Long): String {
+    private fun buildJwt(
+        expEpochSeconds: Long,
+        subject: String = testUserId,
+        tag: String = "initial"
+    ): String {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val header = encoder.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray(Charsets.UTF_8))
-        val payload = encoder.encodeToString("""{"sub":"$testUserId","exp":$expEpochSeconds}""".toByteArray(Charsets.UTF_8))
+        val payload = encoder.encodeToString(
+            """{"sub":"$subject","exp":$expEpochSeconds,"tag":"$tag"}""".toByteArray(Charsets.UTF_8)
+        )
         return "$header.$payload.sig"
     }
 }

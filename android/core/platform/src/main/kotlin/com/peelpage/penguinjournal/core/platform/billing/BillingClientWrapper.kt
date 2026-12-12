@@ -14,15 +14,21 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -49,6 +55,11 @@ class BillingClientWrapper(
     val isPlayBillingConnected: StateFlow<Boolean> = _isPlayBillingConnected.asStateFlow()
 
     private val productDetailsCache = ConcurrentHashMap<String, ProductDetails>()
+    private val purchaseCallMutex = Mutex()
+    private val connectionLock = Any()
+    private var connectionDeferred: CompletableDeferred<Boolean>? = null
+    private var reconnectAttempt: Int = 0
+    private var reconnectJob: Job? = null
 
     @Volatile
     private var activePurchaseActivityRef: WeakReference<Activity>? = null
@@ -64,6 +75,10 @@ class BillingClientWrapper(
                 expiresAtMillis = expiresAtMillis,
                 productId = productId
             )
+        }
+
+        override suspend fun revokeStoreProEntitlement() {
+            appStore.revokeLocalStoreProEntitlement()
         }
     }
 
@@ -145,8 +160,8 @@ class BillingClientWrapper(
 
         override suspend fun queryActivePurchases(
             productType: BillingProductType
-        ): List<BillingPurchaseRecord> {
-            if (!isConnected) return emptyList()
+        ): BillingPurchasesQueryResult {
+            if (!isConnected) return BillingPurchasesQueryResult(ok = false)
             val params = QueryPurchasesParams.newBuilder()
                 .setProductType(productType.toPlayType())
                 .build()
@@ -154,10 +169,15 @@ class BillingClientWrapper(
                 billingClient.queryPurchasesAsync(params) { billingResult, purchases ->
                     if (!cont.isActive) return@queryPurchasesAsync
                     if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-                        cont.resume(emptyList())
+                        cont.resume(BillingPurchasesQueryResult(ok = false))
                         return@queryPurchasesAsync
                     }
-                    cont.resume(purchases.map(::mapPurchase))
+                    cont.resume(
+                        BillingPurchasesQueryResult(
+                            ok = true,
+                            purchases = purchases.map(::mapPurchase)
+                        )
+                    )
                 }
             }
         }
@@ -196,17 +216,38 @@ class BillingClientWrapper(
     fun connectIfNeeded() {
         if (billingClient.isReady) {
             _isPlayBillingConnected.value = true
+            completeConnectionWaiter(true)
             scope.launch {
                 stateMachine.refreshProducts()
             }
             return
         }
-        runCatching {
+        val state = billingClient.connectionState
+        if (state == BillingClient.ConnectionState.CONNECTING) {
+            synchronized(connectionLock) {
+                if (connectionDeferred == null || connectionDeferred?.isCompleted == true) {
+                    connectionDeferred = CompletableDeferred()
+                }
+            }
+            return
+        }
+        synchronized(connectionLock) {
+            if (connectionDeferred == null || connectionDeferred?.isCompleted == true) {
+                connectionDeferred = CompletableDeferred()
+            }
+        }
+        val started = runCatching {
             billingClient.startConnection(object : BillingClientStateListener {
                 override fun onBillingSetupFinished(result: BillingResult) {
                     val connected = result.responseCode == BillingClient.BillingResponseCode.OK
                     _isPlayBillingConnected.value = connected
+                    completeConnectionWaiter(connected)
                     if (connected) {
+                        synchronized(connectionLock) {
+                            reconnectAttempt = 0
+                            reconnectJob?.cancel()
+                            reconnectJob = null
+                        }
                         scope.launch {
                             stateMachine.refreshProducts()
                             stateMachine.restorePurchases()
@@ -219,10 +260,54 @@ class BillingClientWrapper(
                 override fun onBillingServiceDisconnected() {
                     _isPlayBillingConnected.value = false
                     productDetailsCache.clear()
+                    completeConnectionWaiter(false)
                     stateMachine.onDisconnected()
+                    scheduleBoundedReconnect()
                 }
             })
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            completeConnectionWaiter(false)
         }
+    }
+
+    private fun completeConnectionWaiter(connected: Boolean) {
+        val waiter = synchronized(connectionLock) {
+            val cur = connectionDeferred
+            connectionDeferred = null
+            cur
+        }
+        waiter?.complete(connected)
+    }
+
+    private fun scheduleBoundedReconnect() {
+        val attempt = synchronized(connectionLock) {
+            if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) return
+            reconnectAttempt += 1
+            reconnectAttempt
+        }
+        val delayMs = RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1))
+        synchronized(connectionLock) {
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+                delay(delayMs)
+                connectIfNeeded()
+            }
+        }
+    }
+
+    private suspend fun ensureConnectedIfNeeded(timeoutMillis: Long = CONNECT_AWAIT_TIMEOUT_MS): Boolean {
+        if (_isPlayBillingConnected.value && billingClient.isReady) return true
+        synchronized(connectionLock) {
+            reconnectAttempt = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
+        }
+        connectIfNeeded()
+        if (_isPlayBillingConnected.value && billingClient.isReady) return true
+        val waiter = synchronized(connectionLock) { connectionDeferred } ?: return false
+        return withTimeoutOrNull(timeoutMillis) { waiter.await() } ?: false
     }
 
     suspend fun refreshProducts(): Map<String, String> = stateMachine.refreshProducts()
@@ -232,11 +317,17 @@ class BillingClientWrapper(
         offer: ProSkuOffer
     ): BillingPurchaseOutcome {
         if (activity == null) return BillingPurchaseOutcome.UNAVAILABLE
-        activePurchaseActivityRef = WeakReference(activity)
-        return try {
-            stateMachine.startPurchase(offer = offer, hasActivity = true)
-        } finally {
-            activePurchaseActivityRef = null
+        ensureConnectedIfNeeded()
+        return purchaseCallMutex.withLock {
+            val ref = WeakReference(activity)
+            activePurchaseActivityRef = ref
+            try {
+                stateMachine.startPurchase(offer = offer, hasActivity = true)
+            } finally {
+                if (activePurchaseActivityRef === ref) {
+                    activePurchaseActivityRef = null
+                }
+            }
         }
     }
 
@@ -246,7 +337,10 @@ class BillingClientWrapper(
             outcome == BillingPurchaseOutcome.ALREADY_OWNED
     }
 
-    suspend fun restorePurchases(): Boolean = stateMachine.restorePurchases()
+    suspend fun restorePurchases(): Boolean {
+        ensureConnectedIfNeeded()
+        return stateMachine.restorePurchases()
+    }
 
     private fun BillingProductType.toPlayType(): String = when (this) {
         BillingProductType.SUBS -> BillingClient.ProductType.SUBS
@@ -258,7 +352,8 @@ class BillingClientWrapper(
         productType: BillingProductType
     ): BillingProductOffer? = when (productType) {
         BillingProductType.SUBS -> {
-            val offerDetails = details.subscriptionOfferDetails?.firstOrNull() ?: return null
+            val offerDetails = selectBestSubscriptionOffer(details.subscriptionOfferDetails.orEmpty())
+                ?: return null
             val phases = offerDetails.pricingPhases.pricingPhaseList
             val formattedPrice = phases.lastOrNull { it.priceAmountMicros > 0L }?.formattedPrice
                 ?: phases.firstOrNull()?.formattedPrice
@@ -281,6 +376,24 @@ class BillingClientWrapper(
         }
     }
 
+    private fun selectBestSubscriptionOffer(
+        offers: List<ProductDetails.SubscriptionOfferDetails>
+    ): ProductDetails.SubscriptionOfferDetails? {
+        val valid = offers.filter {
+            it.offerToken.isNotBlank() && it.pricingPhases.pricingPhaseList.isNotEmpty()
+        }
+        if (valid.isEmpty()) return null
+        return valid.minWithOrNull(
+            compareBy<ProductDetails.SubscriptionOfferDetails>(
+                { it.pricingPhases.pricingPhaseList.first().priceAmountMicros },
+                { it.pricingPhases.pricingPhaseList.last().priceAmountMicros },
+                { it.offerId == null },
+                { it.basePlanId },
+                { it.offerToken }
+            )
+        )
+    }
+
     private fun mapPurchase(purchase: Purchase): BillingPurchaseRecord {
         val state = when (purchase.purchaseState) {
             Purchase.PurchaseState.PURCHASED -> BillingPurchaseState.PURCHASED
@@ -292,7 +405,8 @@ class BillingClientWrapper(
             productIds = purchase.products.toList(),
             state = state,
             isAcknowledged = purchase.isAcknowledged,
-            purchaseTimeMillis = purchase.purchaseTime
+            purchaseTimeMillis = purchase.purchaseTime,
+            isAutoRenewing = purchase.isAutoRenewing
         )
     }
 
@@ -310,6 +424,10 @@ class BillingClientWrapper(
     }
 
     companion object {
+        private const val MAX_RECONNECT_ATTEMPTS = 3
+        private const val RECONNECT_BASE_DELAY_MS = 1_000L
+        private const val CONNECT_AWAIT_TIMEOUT_MS = 4_000L
+
         val offers: List<ProSkuOffer> = listOf(
             ProSkuOffer(
                 productId = "peelpage.pro.annual",

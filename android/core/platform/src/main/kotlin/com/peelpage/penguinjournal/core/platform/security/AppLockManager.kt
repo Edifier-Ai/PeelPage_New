@@ -29,7 +29,7 @@ object AppLockManager {
         classifyBiometricStatus(statusCode) == BiometricAvailability.AVAILABLE
 
     fun isValidPinFormat(rawPin: String): Boolean =
-        rawPin.length in 4..6 && rawPin.all { it.isDigit() }
+        rawPin.length in 4..6 && rawPin.all { it in '0'..'9' }
 
     fun shouldLockOnBackground(isLockEnabled: Boolean, hasPinConfigured: Boolean): Boolean =
         isLockEnabled && hasPinConfigured

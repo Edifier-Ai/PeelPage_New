@@ -197,7 +197,6 @@ fun PaywallSheet(
                 activity = context.findActivity(),
                 offer = selectedOffer
             )
-            analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
             appStore.syncOnForeground()
             isPurchasing = false
             when (outcome) {
@@ -234,6 +233,7 @@ fun PaywallSheet(
                     callbacks.onShowToast(L10n.text("paywall.unavailable", lang), null, null, null)
                 }
             }
+            analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
         }
     }
 

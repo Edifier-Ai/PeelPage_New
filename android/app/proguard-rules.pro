@@ -25,6 +25,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep @kotlinx.serialization.Serializable class com.peelpage.penguinjournal.** { *; }
+-keep class * implements kotlinx.serialization.KSerializer { *; }
 
 # Room entities, DAOs, and generated database implementations
 -keep class * extends androidx.room.RoomDatabase
