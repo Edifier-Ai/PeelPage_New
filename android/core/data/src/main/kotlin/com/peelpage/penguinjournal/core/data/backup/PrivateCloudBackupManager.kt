@@ -58,9 +58,89 @@ data class VaultJarDto(
     val createdAtEpochMillis: Long
 )
 
-class PrivateCloudBackupManager(private val context: Context) {
+interface VaultCipher {
+    fun encrypt(plainBytes: ByteArray): ByteArray
+    fun decrypt(combined: ByteArray): ByteArray
+}
+
+class AesGcmVaultCipher(
+    private val secretKeyProvider: () -> SecretKey
+) : VaultCipher {
+    constructor(secretKey: SecretKey) : this({ secretKey })
+
+    override fun encrypt(plainBytes: ByteArray): ByteArray {
+        val key = secretKeyProvider()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plainBytes)
+
+        val combined = ByteArray(1 + iv.size + encrypted.size)
+        combined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 1, iv.size)
+        System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
+        return combined
+    }
+
+    override fun decrypt(combined: ByteArray): ByteArray {
+        require(combined.size >= MIN_COMBINED_BYTES) { "Encrypted vault payload too short" }
+        val ivLen = combined[0].toInt() and 0xFF
+        require(ivLen in 12..16 && 1 + ivLen < combined.size) { "Invalid GCM IV length" }
+        val iv = combined.copyOfRange(1, 1 + ivLen)
+        val cipherBytes = combined.copyOfRange(1 + ivLen, combined.size)
+
+        val key = secretKeyProvider()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return cipher.doFinal(cipherBytes)
+    }
+
+    companion object {
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
+        private const val MIN_COMBINED_BYTES = 16
+        private const val ANDROID_KEYSTORE_ALIAS = "peelpage_vault_aes_key"
+
+        fun forAndroidKeyStore(): AesGcmVaultCipher = AesGcmVaultCipher {
+            getOrCreateAndroidSecretKey()
+        }
+
+        fun forJvmTesting(): AesGcmVaultCipher {
+            val keyGen = KeyGenerator.getInstance("AES").apply { init(256) }
+            return AesGcmVaultCipher(keyGen.generateKey())
+        }
+
+        private fun getOrCreateAndroidSecretKey(): SecretKey {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (ks.getKey(ANDROID_KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }
+
+            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            keyGen.init(
+                KeyGenParameterSpec.Builder(
+                    ANDROID_KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            return keyGen.generateKey()
+        }
+    }
+}
+
+class PrivateCloudBackupManager(
+    vaultDir: File,
+    private val vaultCipher: VaultCipher
+) {
+    constructor(context: Context) : this(
+        vaultDir = File(context.filesDir, "private_cloud_vault"),
+        vaultCipher = AesGcmVaultCipher.forAndroidKeyStore()
+    )
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val vaultFile = File(File(context.filesDir, "private_cloud_vault").apply { mkdirs() }, "journal_appdata.enc")
+    val vaultFile: File = File(vaultDir.apply { mkdirs() }, "journal_appdata.enc")
 
     suspend fun syncToPrivateVault(dao: JournalDao): Boolean = runCatching {
         val entries = dao.getAllEntriesSnapshot().filter { !it.isDeletedSoft }.map { e ->
@@ -102,16 +182,8 @@ class PrivateCloudBackupManager(private val context: Context) {
             EncryptedJournalVaultPayload(System.currentTimeMillis(), entries, jars)
         ).toByteArray(Charsets.UTF_8)
 
-        val key = getOrCreateSecretKey()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val iv = cipher.iv
-        val encrypted = cipher.doFinal(plainBytes)
-
-        val combined = ByteArray(1 + iv.size + encrypted.size)
-        combined[0] = iv.size.toByte()
-        System.arraycopy(iv, 0, combined, 1, iv.size)
-        System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
+        val combined = vaultCipher.encrypt(plainBytes)
+        vaultFile.parentFile?.mkdirs()
         vaultFile.writeBytes(combined)
         true
     }.getOrDefault(false)
@@ -119,15 +191,7 @@ class PrivateCloudBackupManager(private val context: Context) {
     suspend fun restoreFromPrivateVaultIfPresent(dao: JournalDao): Boolean = runCatching {
         if (!vaultFile.isFile) return@runCatching true
         val combined = vaultFile.readBytes()
-        if (combined.size < 16) return@runCatching false
-        val ivLen = combined[0].toInt() and 0xFF
-        val iv = combined.copyOfRange(1, 1 + ivLen)
-        val cipherBytes = combined.copyOfRange(1 + ivLen, combined.size)
-
-        val key = getOrCreateSecretKey()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val plain = cipher.doFinal(cipherBytes).toString(Charsets.UTF_8)
+        val plain = vaultCipher.decrypt(combined).toString(Charsets.UTF_8)
         val payload = json.decodeFromString<EncryptedJournalVaultPayload>(plain)
 
         for (e in payload.entries) {
@@ -176,23 +240,4 @@ class PrivateCloudBackupManager(private val context: Context) {
         }
         true
     }.getOrDefault(false)
-
-    private fun getOrCreateSecretKey(): SecretKey {
-        val alias = "peelpage_vault_aes_key"
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
-
-        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        keyGen.init(
-            KeyGenParameterSpec.Builder(
-                alias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-        )
-        return keyGen.generateKey()
-    }
 }

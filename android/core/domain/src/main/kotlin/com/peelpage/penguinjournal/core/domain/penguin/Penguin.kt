@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
+import java.time.OffsetDateTime
 import kotlin.math.max
 import kotlin.math.min
 
@@ -367,8 +368,13 @@ data class PenguinState(
 object IsoTimestamps {
     fun format(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).toString()
 
-    fun parseOrNull(iso: String): Long? =
-        runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+    fun parseOrNull(iso: String?): Long? {
+        val trimmed = iso?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        return runCatching { OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }
+            .recoverCatching { Instant.parse(trimmed).toEpochMilli() }
+            .getOrNull()
+    }
 
-    fun parseOrZero(iso: String): Long = parseOrNull(iso) ?: 0L
+    fun parseOrZero(iso: String?): Long = parseOrNull(iso) ?: 0L
 }

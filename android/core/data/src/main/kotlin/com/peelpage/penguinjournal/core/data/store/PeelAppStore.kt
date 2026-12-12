@@ -16,6 +16,7 @@ import com.peelpage.penguinjournal.core.data.db.JournalFolderEntity
 import com.peelpage.penguinjournal.core.data.db.OwnedItemEntity
 import com.peelpage.penguinjournal.core.data.db.OwnedPackEntity
 import com.peelpage.penguinjournal.core.data.db.StickerJarRecordEntity
+import com.peelpage.penguinjournal.core.data.security.PinHashUtil
 import com.peelpage.penguinjournal.core.data.supabase.AnnouncementLetter
 import com.peelpage.penguinjournal.core.data.supabase.ClaimAnnouncementGiftRpcResponseDto
 import com.peelpage.penguinjournal.core.data.supabase.ClaimEventTierRpcResponseDto
@@ -96,7 +97,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -328,7 +328,11 @@ class PeelAppStore(
             )
             commerceDao.upsertProfile(profile)
         }
-        remoteClient.hasLinkedIdentity = profile.authSub.isNotBlank()
+        if (profile.authSub.startsWith("acct_")) {
+            profile = profile.copy(authSub = "")
+            commerceDao.upsertProfile(profile)
+        }
+        remoteClient.hasLinkedIdentity = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(profile.authSub)
 
         if (!profile.welcomeGranted) {
             val welcomeKey = if (remoteClient.isConfigured) "welcome:local" else "welcome:${profile.revenuecatAppUserId}"
@@ -2527,29 +2531,25 @@ class PeelAppStore(
         idToken: String? = null,
         provider: String = "google",
         nonce: String? = null
-    ) = withContext(Dispatchers.IO) {
-        val prof = commerceDao.getProfile() ?: return@withContext
-        if (remoteClient.isConfigured && !idToken.isNullOrBlank()) {
-            val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
-            if (session != null) {
-                remoteSync.alignLocalUserWithSession(session.userId)
-            }
-        }
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!PeelRemoteSyncCoordinator.isAuthenticLinkedSub(subjectId)) return@withContext false
+        if (idToken.isNullOrBlank() || !remoteClient.isConfigured) return@withContext false
+        val prof = commerceDao.getProfile() ?: return@withContext false
+
+        val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
+            ?: return@withContext false
+        remoteSync.alignLocalUserWithSession(session.userId)
+
         val currentProf = commerceDao.getProfile() ?: prof
         commerceDao.upsertProfile(currentProf.copy(authSub = subjectId))
-        remoteClient.hasLinkedIdentity = subjectId.isNotBlank()
+        remoteClient.hasLinkedIdentity = true
 
-        if (remoteClient.isConfigured) {
-            val session = remoteClient.ensureAuthenticatedSession()
-            if (session != null) {
-                remoteSync.alignLocalUserWithSession(session.userId)
-                val patchBody = buildJsonObject {
-                    put("locale", currentProf.locale)
-                }.toString()
-                remoteClient.patchUserProfile(session.userId, patchBody)
-                refreshRemote()
-            }
-        }
+        val patchBody = buildJsonObject {
+            put("locale", currentProf.locale)
+        }.toString()
+        remoteClient.patchUserProfile(session.userId, patchBody)
+        refreshRemote()
+        true
     }
 
     fun setLanguage(code: String) {
@@ -2589,13 +2589,15 @@ class PeelAppStore(
         ok
     }
 
+    fun isLockEnabledInPrefs(): Boolean =
+        prefs.getBoolean(KEY_LOCK_ON, false) && hasPinConfigured()
+
     fun configurePinLock(rawPin: String, biometricEnabled: Boolean) {
         val clean = rawPin.filter { it.isDigit() }
         if (clean.length !in 4..6) return
-        val salt = UUID.randomUUID().toString()
-        val hash = sha256("$salt:$clean")
+        val hash = PinHashUtil.hashPin(clean)
         prefs.edit()
-            .putString(KEY_PIN_SALT, salt)
+            .remove(KEY_PIN_SALT)
             .putString(KEY_PIN_HASH, hash)
             .putInt(KEY_PIN_LEN, clean.length)
             .putBoolean(KEY_LOCK_ON, true)
@@ -2617,9 +2619,21 @@ class PeelAppStore(
     }
 
     fun verifyPin(rawInput: String): Boolean {
-        val salt = prefs.getString(KEY_PIN_SALT, null) ?: return false
         val expected = prefs.getString(KEY_PIN_HASH, null) ?: return false
-        return sha256("$salt:$rawInput") == expected
+        val legacySalt = prefs.getString(KEY_PIN_SALT, null)
+        val result = PinHashUtil.verifyPin(
+            rawInput = rawInput,
+            storedHash = expected,
+            legacySalt = legacySalt
+        )
+        if (result.matched && result.needsUpgrade) {
+            val upgradedHash = PinHashUtil.hashPin(rawInput)
+            prefs.edit()
+                .remove(KEY_PIN_SALT)
+                .putString(KEY_PIN_HASH, upgradedHash)
+                .apply()
+        }
+        return result.matched
     }
 
     fun disablePinLock() {
@@ -2857,11 +2871,6 @@ class PeelAppStore(
 
     private fun hasPinConfigured(): Boolean =
         !prefs.getString(KEY_PIN_HASH, null).isNullOrBlank()
-
-    private fun sha256(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
 
     private fun resolveInitialLanguage(): String {
         val code = Locale.getDefault().language.lowercase()

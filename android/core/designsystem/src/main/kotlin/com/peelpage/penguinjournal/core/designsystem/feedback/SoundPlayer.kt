@@ -2,20 +2,25 @@ package com.peelpage.penguinjournal.core.designsystem.feedback
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.SoundPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -47,11 +52,25 @@ object SoundPlayer {
     private const val PREFS_NAME = "peel.audio.prefs"
     private const val KEY_SFX_ENABLED = "peel.sfx.enabled"
     private const val SAMPLE_RATE = 22050
+    private const val AMBIENT_VOLUME = 0.34f
+    private const val AMBIENT_DUCK_VOLUME = 0.12f
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ambientLock = Any()
+
+    @Volatile
     private var initialized = false
+
+    @Volatile
+    private var audioManager: AudioManager? = null
+
+    @Volatile
     private var soundPool: SoundPool? = null
-    private val soundIds = HashMap<EditorSFX, Int>()
+
+    private val soundIds = ConcurrentHashMap<EditorSFX, Int>()
+    private val sfxBySampleId = ConcurrentHashMap<Int, EditorSFX>()
+    private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
+    private val pendingPlaySampleIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val _sfxEnabled = MutableStateFlow(true)
     val sfxEnabled: StateFlow<Boolean> = _sfxEnabled.asStateFlow()
@@ -66,14 +85,37 @@ object SoundPlayer {
             if (value) stopAmbient()
         }
 
+    private var ambientJob: Job? = null
     private var ambientAudioTrack: AudioTrack? = null
+    private var activeFocusRequest: AudioFocusRequest? = null
     private var pausedAmbientForDictation: AmbientTrack? = null
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> stopAmbient()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> synchronized(ambientLock) {
+                runCatching { ambientAudioTrack?.pause() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> synchronized(ambientLock) {
+                runCatching { ambientAudioTrack?.setVolume(AMBIENT_DUCK_VOLUME) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> synchronized(ambientLock) {
+                if (_activeAmbient.value != null && !isQuietMode) {
+                    runCatching {
+                        ambientAudioTrack?.setVolume(AMBIENT_VOLUME)
+                        ambientAudioTrack?.play()
+                    }
+                }
+            }
+        }
+    }
 
     fun initialize(context: Context) {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
             val appCtx = context.applicationContext
+            audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             _sfxEnabled.value = prefs.getBoolean(KEY_SFX_ENABLED, true)
 
@@ -85,6 +127,17 @@ object SoundPlayer {
                 .setMaxStreams(8)
                 .setAudioAttributes(attrs)
                 .build()
+            pool.setOnLoadCompleteListener { sp, sampleId, status ->
+                if (status != 0) {
+                    pendingPlaySampleIds.remove(sampleId)
+                    return@setOnLoadCompleteListener
+                }
+                loadedSoundIds.add(sampleId)
+                if (pendingPlaySampleIds.remove(sampleId) && !isQuietMode && _sfxEnabled.value) {
+                    val vol = sfxBySampleId[sampleId]?.defaultVolume ?: 0.65f
+                    sp.play(sampleId, vol, vol, 1, 0, 1.0f)
+                }
+            }
             soundPool = pool
             initialized = true
 
@@ -107,8 +160,12 @@ object SoundPlayer {
         if (isQuietMode || !_sfxEnabled.value) return
         val pool = soundPool ?: return
         val id = soundIds[sfx] ?: return
-        val vol = sfx.defaultVolume
-        pool.play(id, vol, vol, 1, 0, 1.0f)
+        if (loadedSoundIds.contains(id)) {
+            val vol = sfx.defaultVolume
+            pool.play(id, vol, vol, 1, 0, 1.0f)
+        } else {
+            pendingPlaySampleIds.add(id)
+        }
     }
 
     fun toggleAmbient(track: AmbientTrack) {
@@ -121,12 +178,9 @@ object SoundPlayer {
     }
 
     fun stopAmbient() {
-        _activeAmbient.value = null
-        runCatching {
-            ambientAudioTrack?.stop()
-            ambientAudioTrack?.release()
+        synchronized(ambientLock) {
+            stopAmbientLocked()
         }
-        ambientAudioTrack = null
     }
 
     fun pauseForDictation() {
@@ -144,40 +198,97 @@ object SoundPlayer {
     }
 
     private fun startAmbient(track: AmbientTrack) {
-        stopAmbient()
-        _activeAmbient.value = track
-        scope.launch {
-            val pcm = synthesizeAmbientLoop(track)
-            if (_activeAmbient.value != track || isQuietMode) return@launch
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val format = AudioFormat.Builder()
-                .setSampleRate(SAMPLE_RATE)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                .build()
-            val byteBuffer = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in pcm) byteBuffer.putShort(s)
-            val bytes = byteBuffer.array()
-            val totalFrames = pcm.size / 2
-            val audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(format)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(bytes.size)
-                .build()
-            audioTrack.write(bytes, 0, bytes.size)
-            audioTrack.setLoopPoints(0, totalFrames, -1)
-            audioTrack.setVolume(0.34f)
-            if (_activeAmbient.value == track && !isQuietMode) {
-                ambientAudioTrack = audioTrack
-                audioTrack.play()
-            } else {
-                audioTrack.release()
+        val ambientAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        synchronized(ambientLock) {
+            stopAmbientLocked()
+            if (!requestAmbientAudioFocusLocked(ambientAttrs)) {
+                return
+            }
+            _activeAmbient.value = track
+            ambientJob = scope.launch {
+                val pcm = synthesizeAmbientLoop(track)
+                if (!isActive || _activeAmbient.value != track || isQuietMode) return@launch
+
+                val format = AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+                val byteBuffer = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                for (s in pcm) byteBuffer.putShort(s)
+                val bytes = byteBuffer.array()
+                val totalFrames = pcm.size / 2
+                val audioTrack = runCatching {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(ambientAttrs)
+                        .setAudioFormat(format)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(bytes.size)
+                        .build()
+                }.getOrNull() ?: return@launch
+
+                audioTrack.write(bytes, 0, bytes.size)
+                audioTrack.setLoopPoints(0, totalFrames, -1)
+                audioTrack.setVolume(AMBIENT_VOLUME)
+
+                var started = false
+                synchronized(ambientLock) {
+                    if (isActive && _activeAmbient.value == track && !isQuietMode) {
+                        releaseTrackSafely(ambientAudioTrack)
+                        ambientAudioTrack = audioTrack
+                        runCatching {
+                            audioTrack.play()
+                            started = true
+                        }
+                    }
+                }
+                if (!started) {
+                    releaseTrackSafely(audioTrack)
+                }
             }
         }
+    }
+
+    private fun stopAmbientLocked() {
+        _activeAmbient.value = null
+        ambientJob?.cancel()
+        ambientJob = null
+        releaseTrackSafely(ambientAudioTrack)
+        ambientAudioTrack = null
+        abandonAmbientAudioFocusLocked()
+    }
+
+    private fun requestAmbientAudioFocusLocked(attrs: AudioAttributes): Boolean {
+        val mgr = audioManager ?: return true
+        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener)
+            .build()
+        val result = runCatching { mgr.requestAudioFocus(focusReq) }
+            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            activeFocusRequest = focusReq
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun abandonAmbientAudioFocusLocked() {
+        val req = activeFocusRequest ?: return
+        activeFocusRequest = null
+        runCatching { audioManager?.abandonAudioFocusRequest(req) }
+    }
+
+    private fun releaseTrackSafely(track: AudioTrack?) {
+        if (track == null) return
+        runCatching { track.stop() }
+        runCatching { track.release() }
     }
 
     private fun preloadSounds(context: Context, pool: SoundPool) {
@@ -187,7 +298,9 @@ object SoundPlayer {
             if (assetName != null) {
                 runCatching {
                     context.assets.openFd("sounds/$assetName").use { afd ->
-                        soundIds[sfx] = pool.load(afd, 1)
+                        val sampleId = pool.load(afd, 1)
+                        soundIds[sfx] = sampleId
+                        sfxBySampleId[sampleId] = sfx
                     }
                 }
             } else {
@@ -197,7 +310,9 @@ object SoundPlayer {
                     outFile.writeBytes(encodeMonoWav(samples, SAMPLE_RATE))
                 }
                 runCatching {
-                    soundIds[sfx] = pool.load(outFile.absolutePath, 1)
+                    val sampleId = pool.load(outFile.absolutePath, 1)
+                    soundIds[sfx] = sampleId
+                    sfxBySampleId[sampleId] = sfx
                 }
             }
         }

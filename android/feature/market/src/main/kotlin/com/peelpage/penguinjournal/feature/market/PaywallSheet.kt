@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
 import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
+import com.peelpage.penguinjournal.core.platform.billing.BillingPurchaseOutcome
 import com.peelpage.penguinjournal.core.platform.billing.ProSkuOffer
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -103,7 +105,7 @@ private const val ANNUAL_PRODUCT_ID = "peelpage.pro.annual"
 private const val WEEKLY_PRODUCT_ID = "peelpage.pro.weekly"
 private const val MONTHLY_PRODUCT_ID = "peelpage.pro.monthly"
 private const val LIFETIME_PRODUCT_ID = "peelpage.pro.lifetime"
-private const val STANDARD_EULA_URL = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+private const val PLAY_TERMS_URL = "https://play.google.com/about/play-terms/"
 
 private enum class PaywallLegalTopic {
     PRIVACY,
@@ -149,6 +151,7 @@ fun PaywallSheet(
     var isRestoring by remember { mutableStateOf(false) }
     var activeLegalTopic by remember { mutableStateOf<PaywallLegalTopic?>(null) }
 
+    val localizedPrices by billingWrapper.localizedPrices.collectAsState()
     val offers = BillingClientWrapper.offers
     val annualOffer = remember(offers) { offers.first { it.productId == ANNUAL_PRODUCT_ID } }
     val weeklyOffer = remember(offers) { offers.first { it.productId == WEEKLY_PRODUCT_ID } }
@@ -157,6 +160,8 @@ fun PaywallSheet(
     val selectedOffer = offers.firstOrNull { it.productId == selectedOfferId } ?: annualOffer
 
     LaunchedEffect(Unit) {
+        billingWrapper.connectIfNeeded()
+        billingWrapper.refreshProducts()
         analytics.track(
             eventName = "paywall_view",
             props = mapOf("is_pro" to appState.isPro.toString()),
@@ -188,32 +193,46 @@ fun PaywallSheet(
             optedOut = appState.analyticsOptOut
         )
         scope.launch {
-            val ok = billingWrapper.purchaseOffer(
+            val outcome = billingWrapper.purchaseOfferWithOutcome(
                 activity = context.findActivity(),
                 offer = selectedOffer
             )
             analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
             appStore.syncOnForeground()
             isPurchasing = false
-            if (ok) {
-                analytics.track(
-                    eventName = AnalyticsEventName.PAYWALL_PURCHASE_SUCCESS,
-                    props = mapOf(
-                        AnalyticsParamKey.OFFER_ID to selectedOffer.productId,
-                        AnalyticsParamKey.IS_LIFETIME to (selectedOffer.productId == LIFETIME_PRODUCT_ID).toString()
-                    ),
-                    optedOut = appState.analyticsOptOut
-                )
-                PeelHaptics.celebrate(context)
-                SoundPlayer.play(EditorSFX.CHIME)
-                callbacks.onShowToast(
-                    L10n.text("paywall.current", lang),
-                    UIStickerAsset.BADGE_PRO_CROWN.key,
-                    null,
-                    null
-                )
-            } else {
-                callbacks.onShowToast(L10n.text("paywall.unavailable", lang), null, null, null)
+            when (outcome) {
+                BillingPurchaseOutcome.PURCHASED,
+                BillingPurchaseOutcome.ALREADY_OWNED -> {
+                    analytics.track(
+                        eventName = AnalyticsEventName.PAYWALL_PURCHASE_SUCCESS,
+                        props = mapOf(
+                            AnalyticsParamKey.OFFER_ID to selectedOffer.productId,
+                            AnalyticsParamKey.IS_LIFETIME to (selectedOffer.productId == LIFETIME_PRODUCT_ID).toString()
+                        ),
+                        optedOut = appState.analyticsOptOut
+                    )
+                    PeelHaptics.celebrate(context)
+                    SoundPlayer.play(EditorSFX.CHIME)
+                    callbacks.onShowToast(
+                        L10n.text("paywall.current", lang),
+                        UIStickerAsset.BADGE_PRO_CROWN.key,
+                        null,
+                        null
+                    )
+                }
+                BillingPurchaseOutcome.PENDING -> {
+                    callbacks.onShowToast(
+                        L10n.text("android.paywall.purchasePending", lang),
+                        null,
+                        null,
+                        null
+                    )
+                }
+                BillingPurchaseOutcome.USER_CANCELED -> Unit
+                BillingPurchaseOutcome.UNAVAILABLE,
+                BillingPurchaseOutcome.ERROR -> {
+                    callbacks.onShowToast(L10n.text("paywall.unavailable", lang), null, null, null)
+                }
             }
         }
     }
@@ -269,6 +288,7 @@ fun PaywallSheet(
                     weeklyOffer = weeklyOffer,
                     monthlyOffer = monthlyOffer,
                     lifetimeOffer = lifetimeOffer,
+                    localizedPrices = localizedPrices,
                     selectedOfferId = selectedOffer.productId,
                     isAlreadyPro = appState.isPro,
                     languageCode = lang,
@@ -282,6 +302,7 @@ fun PaywallSheet(
 
                 PaywallPrimaryCtaFooter(
                     selectedOffer = selectedOffer,
+                    displayPrice = localizedPrices[selectedOffer.productId] ?: selectedOffer.fallbackPrice,
                     isAlreadyPro = appState.isPro,
                     isPurchasing = isPurchasing,
                     languageCode = lang,
@@ -663,6 +684,7 @@ private fun PaywallPricingTicketsSection(
     weeklyOffer: ProSkuOffer,
     monthlyOffer: ProSkuOffer,
     lifetimeOffer: ProSkuOffer,
+    localizedPrices: Map<String, String>,
     selectedOfferId: String,
     isAlreadyPro: Boolean,
     languageCode: String,
@@ -674,6 +696,7 @@ private fun PaywallPricingTicketsSection(
     ) {
         AnnualTicketCard(
             offer = annualOffer,
+            displayPrice = localizedPrices[annualOffer.productId] ?: annualOffer.fallbackPrice,
             isSelected = selectedOfferId == annualOffer.productId,
             enabled = !isAlreadyPro,
             languageCode = languageCode,
@@ -686,6 +709,7 @@ private fun PaywallPricingTicketsSection(
         ) {
             CompactTicketCard(
                 offer = weeklyOffer,
+                displayPrice = localizedPrices[weeklyOffer.productId] ?: weeklyOffer.fallbackPrice,
                 isSelected = selectedOfferId == weeklyOffer.productId,
                 enabled = !isAlreadyPro,
                 languageCode = languageCode,
@@ -694,6 +718,7 @@ private fun PaywallPricingTicketsSection(
             )
             CompactTicketCard(
                 offer = monthlyOffer,
+                displayPrice = localizedPrices[monthlyOffer.productId] ?: monthlyOffer.fallbackPrice,
                 isSelected = selectedOfferId == monthlyOffer.productId,
                 enabled = !isAlreadyPro,
                 languageCode = languageCode,
@@ -702,6 +727,7 @@ private fun PaywallPricingTicketsSection(
             )
             CompactTicketCard(
                 offer = lifetimeOffer,
+                displayPrice = localizedPrices[lifetimeOffer.productId] ?: lifetimeOffer.fallbackPrice,
                 isSelected = selectedOfferId == lifetimeOffer.productId,
                 enabled = !isAlreadyPro,
                 languageCode = languageCode,
@@ -715,6 +741,7 @@ private fun PaywallPricingTicketsSection(
 @Composable
 private fun AnnualTicketCard(
     offer: ProSkuOffer,
+    displayPrice: String,
     isSelected: Boolean,
     enabled: Boolean,
     languageCode: String,
@@ -790,7 +817,7 @@ private fun AnnualTicketCard(
                 }
 
                 Text(
-                    text = offer.fallbackPrice,
+                    text = displayPrice,
                     style = PeelTypography.fishDigits.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
                     color = colors.ink,
                     maxLines = 1,
@@ -818,6 +845,7 @@ private fun AnnualTicketCard(
 @Composable
 private fun CompactTicketCard(
     offer: ProSkuOffer,
+    displayPrice: String,
     isSelected: Boolean,
     enabled: Boolean,
     languageCode: String,
@@ -875,7 +903,7 @@ private fun CompactTicketCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = offer.fallbackPrice,
+                text = displayPrice,
                 style = PeelTypography.fishDigits.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                 color = colors.ink,
                 maxLines = 1
@@ -887,6 +915,7 @@ private fun CompactTicketCard(
 @Composable
 private fun PaywallPrimaryCtaFooter(
     selectedOffer: ProSkuOffer,
+    displayPrice: String,
     isAlreadyPro: Boolean,
     isPurchasing: Boolean,
     languageCode: String,
@@ -903,7 +932,7 @@ private fun PaywallPrimaryCtaFooter(
     val renewalNotice = if (selectedOffer.isLifetime) {
         L10n.text("platform.paywall.zeroAds", languageCode)
     } else {
-        L10n.format(selectedOffer.renewNoticeKey, languageCode, selectedOffer.fallbackPrice)
+        L10n.format(selectedOffer.renewNoticeKey, languageCode, displayPrice)
     }
 
     Column(
@@ -1012,8 +1041,8 @@ private fun PaywallLegalCardContent(
     val colors = Palette.current
     val uriHandler = LocalUriHandler.current
 
-    fun handleOpenStandardEula() {
-        runCatching { uriHandler.openUri(STANDARD_EULA_URL) }
+    fun handleOpenPlayTerms() {
+        runCatching { uriHandler.openUri(PLAY_TERMS_URL) }
     }
 
     Column(
@@ -1039,9 +1068,9 @@ private fun PaywallLegalCardContent(
 
                 if (topic == PaywallLegalTopic.TERMS) {
                     HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
-                    StandardEulaLinkRow(
-                        label = resolveEulaLinkTitle(languageCode),
-                        onOpenLink = ::handleOpenStandardEula
+                    PlayTermsLinkRow(
+                        label = resolvePlayTermsLinkTitle(languageCode),
+                        onOpenLink = ::handleOpenPlayTerms
                     )
                 }
             }
@@ -1051,7 +1080,7 @@ private fun PaywallLegalCardContent(
 }
 
 @Composable
-private fun StandardEulaLinkRow(
+private fun PlayTermsLinkRow(
     label: String,
     onOpenLink: () -> Unit
 ) {
@@ -1098,15 +1127,15 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun resolveEulaLinkTitle(languageCode: String): String =
+private fun resolvePlayTermsLinkTitle(languageCode: String): String =
     when (languageCode.take(2).lowercase()) {
-        "zh" -> "查看标准最终用户许可协议（EULA）"
-        "ja" -> "標準利用規約（EULA）を開く"
-        "ko" -> "표준 최종 사용자 사용권 계약(EULA) 보기"
-        "de" -> "Standard-EULA öffnen"
-        "fr" -> "Ouvrir le CLUF standard (EULA)"
-        "es" -> "Abrir el EULA estándar"
-        else -> "Open Standard EULA"
+        "zh" -> "查看 Google Play 服务条款"
+        "ja" -> "Google Play 利用規約を開く"
+        "ko" -> "Google Play 서비스 약관 보기"
+        "de" -> "Google Play-Nutzungsbedingungen öffnen"
+        "fr" -> "Ouvrir les conditions d’utilisation Google Play"
+        "es" -> "Abrir las Condiciones de Servicio de Google Play"
+        else -> "Open Google Play Terms of Service"
     }
 
 private fun resolveLegalBody(topic: PaywallLegalTopic, languageCode: String): String {
@@ -1174,59 +1203,59 @@ private fun resolvePrivacyBody(langPrefix: String): String = when (langPrefix) {
 
 private fun resolveTermsBody(langPrefix: String): String = when (langPrefix) {
     "zh" ->
-        "自动续订订阅与服务条款说明：\n\n" +
-            "1. 扣款与续订：确认购买（或 7 天免费试用期结束）后，费用将从你的商店账户扣除。" +
+        "Google Play 自动续订订阅与服务条款说明：\n\n" +
+            "1. 扣款与续订：确认购买（或 7 天免费试用期结束）后，费用将从你的 Google Play 账户扣除。" +
             "除非在当前计费周期（或试用期）结束至少 24 小时前关闭自动续订，订阅将按所选方案" +
             "（周度 / 月度 / 年度）价格自动续期。\n" +
-            "2. 管理与取消：购买后可随时前往商店账户“付款与订阅”管理或取消自动续订；" +
+            "2. 管理与取消：购买后可随时前往 Google Play 的“付款和订阅”管理或取消自动续订；" +
             "若在免费试用期内购买正式订阅，未使用的免费试用时长将自动失效。\n" +
             "3. 永久买断：永久 Pro 为一次性非消耗型内购，不自动续订。\n" +
-            "4. 许可协议：PeelPage 适用标准最终用户许可协议（Standard EULA）。"
+            "4. 服务条款：PeelPage 适用 Google Play 服务条款。"
     "ja" ->
-        "自動更新サブスクリプションと利用規約：\n\n" +
-            "1. 課金と自動更新：購入確定時（または7日間無料トライアル終了時）にストアアカウントへ課金されます。" +
+        "Google Play 自動更新サブスクリプションと利用規約：\n\n" +
+            "1. 課金と自動更新：購入確定時（または7日間無料トライアル終了時）に Google Play アカウントへ課金されます。" +
             "現在の期間終了の24時間前までに自動更新をオフにしない限り、選択したプラン（週額・月額・年額）の料金で自動更新されます。\n" +
-            "2. 管理と解約：購入後はストアの「定期購入」設定からいつでも管理・解約できます。\n" +
+            "2. 管理と解約：購入後は Google Play の「お支払いと定期購入」からいつでも管理・解約できます。\n" +
             "3. 買い切りプラン：永久Proは1回限りの購入で自動更新されません。\n" +
-            "4. ライセンス：標準エンドユーザ使用許諾契約（Standard EULA）が適用されます。"
+            "4. 利用規約：Google Play 利用規約が適用されます。"
     "ko" ->
-        "자동 갱신 구독 및 이용약관 안내:\n\n" +
-            "1. 결제 및 자동 갱신: 구매 확정 시(또는 7일 무료 체험 종료 시) 스토어 계정으로 요금이 청구됩니다. " +
+        "Google Play 자동 갱신 구독 및 이용약관 안내:\n\n" +
+            "1. 결제 및 자동 갱신: 구매 확정 시(또는 7일 무료 체험 종료 시) Google Play 계정으로 요금이 청구됩니다. " +
             "현재 구독 기간이 끝나기 최소 24시간 전에 자동 갱신을 끄지 않으면 선택한 플랜(주간/월간/연간) 요금으로 자동 갱신됩니다.\n" +
-            "2. 관리 및 해지: 구매 후 스토어의 ‘결제 및 정기 결제’에서 언제든지 구독을 관리하거나 해지할 수 있습니다.\n" +
+            "2. 관리 및 해지: 구매 후 Google Play의 ‘결제 및 정기 결제’에서 언제든지 구독을 관리하거나 해지할 수 있습니다.\n" +
             "3. 평생 이용권: 평생 Pro는 일회성 결제로 자동 갱신되지 않습니다.\n" +
-            "4. 라이선스: 표준 최종 사용자 사용권 계약(Standard EULA)이 적용됩니다."
+            "4. 이용약관: Google Play 서비스 약관이 적용됩니다."
     "de" ->
-        "Abonnementbedingungen & Standard-EULA:\n\n" +
+        "Google Play-Abonnementbedingungen & Nutzungsbedingungen:\n\n" +
             "1. Abrechnung & Verlängerung: Die Zahlung wird bei Kaufbestätigung (bzw. nach Ende des 7-tägigen Gratiszeitraums) " +
-            "abgerechnet. Abonnements verlängern sich automatisch zum Preis des gewählten Tarifs (wöchentlich, monatlich oder jährlich), " +
-            "sofern die automatische Verlängerung nicht mindestens 24 Stunden vor Ablauf deaktiviert wird.\n" +
-            "2. Verwaltung & Kündigung: Du kannst dein Abonnement jederzeit in deinen Store-Abonnements verwalten oder kündigen.\n" +
+            "über dein Google Play-Konto abgerechnet. Abonnements verlängern sich automatisch zum Preis des gewählten Tarifs " +
+            "(wöchentlich, monatlich oder jährlich), sofern die automatische Verlängerung nicht mindestens 24 Stunden vor Ablauf deaktiviert wird.\n" +
+            "2. Verwaltung & Kündigung: Du kannst dein Abonnement jederzeit in deinen Google Play-Abonnements verwalten oder kündigen.\n" +
             "3. Einmalkauf: Lifetime Pro ist ein einmaliger Kauf ohne automatische Verlängerung.\n" +
-            "4. Lizenz: Es gilt die Standard-EULA."
+            "4. Nutzungsbedingungen: Es gelten die Google Play-Nutzungsbedingungen."
     "fr" ->
-        "Conditions d’abonnement et CLUF (EULA) :\n\n" +
-            "1. Facturation et renouvellement : Le paiement est débité à la confirmation de l’achat " +
+        "Conditions d’abonnement et d’utilisation Google Play :\n\n" +
+            "1. Facturation et renouvellement : Le paiement est débité sur votre compte Google Play à la confirmation de l’achat " +
             "(ou à la fin de l’essai gratuit de 7 jours). L’abonnement se renouvelle automatiquement au tarif choisi " +
             "(hebdomadaire, mensuel ou annuel), sauf désactivation au moins 24 heures avant la fin de la période en cours.\n" +
-            "2. Gestion et résiliation : Gérez ou annulez votre abonnement à tout moment dans vos abonnements du Store.\n" +
+            "2. Gestion et résiliation : Gérez ou annulez votre abonnement à tout moment dans vos abonnements Google Play.\n" +
             "3. Achat unique : Pro à vie est un achat unique sans renouvellement automatique.\n" +
-            "4. Licence : Soumis au CLUF standard (Standard EULA)."
+            "4. Conditions : Soumis aux conditions d’utilisation de Google Play."
     "es" ->
-        "Términos de suscripción y EULA:\n\n" +
-            "1. Facturación y renovación: El pago se cargará al confirmar la compra (o al finalizar la prueba gratuita de 7 días). " +
-            "La suscripción se renueva automáticamente al precio del plan elegido (semanal, mensual o anual) a menos que se desactive " +
-            "al menos 24 horas antes del final del periodo actual.\n" +
-            "2. Gestión y cancelación: Puedes gestionar o cancelar tu suscripción en cualquier momento desde tus suscripciones.\n" +
+        "Términos de suscripción y servicio de Google Play:\n\n" +
+            "1. Facturación y renovación: El pago se cargará a tu cuenta de Google Play al confirmar la compra " +
+            "(o al finalizar la prueba gratuita de 7 días). La suscripción se renueva automáticamente al precio del plan elegido " +
+            "(semanal, mensual o anual) a menos que se desactive al menos 24 horas antes del final del periodo actual.\n" +
+            "2. Gestión y cancelación: Puedes gestionar o cancelar tu suscripción en cualquier momento desde tus suscripciones de Google Play.\n" +
             "3. Pago único: Pro de por vida es una compra única sin renovación automática.\n" +
-            "4. Licencia: Sujeto al EULA estándar."
+            "4. Condiciones: Sujeto a las Condiciones de Servicio de Google Play."
     else ->
-        "Auto-Renewable Subscription Terms & EULA:\n\n" +
-            "1. Billing & Auto-Renewal: Payment is charged to your Store account at confirmation of purchase " +
+        "Google Play Subscription Terms & Conditions:\n\n" +
+            "1. Billing & Auto-Renewal: Payment is charged to your Google Play account at confirmation of purchase " +
             "(or after the 7-day free trial ends). Subscriptions automatically renew at the selected plan price " +
             "(Weekly, Monthly, or Yearly) unless auto-renew is turned off at least 24 hours before the end of the current billing period.\n" +
-            "2. Manage & Cancel: You can manage or cancel auto-renewal anytime in your Store Subscriptions settings after purchase. " +
+            "2. Manage & Cancel: You can manage or cancel auto-renewal anytime in your Google Play Subscriptions settings after purchase. " +
             "Any unused portion of a free trial period is forfeited when purchasing a subscription.\n" +
             "3. Lifetime Plan: Lifetime Pro is a one-time non-consumable purchase and does not auto-renew.\n" +
-            "4. License: PeelPage is governed by the Standard End User License Agreement (EULA)."
+            "4. Terms: PeelPage is governed by the Google Play Terms of Service."
 }

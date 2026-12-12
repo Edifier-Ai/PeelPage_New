@@ -1,6 +1,14 @@
 package com.peelpage.penguinjournal.core.data.supabase
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.google.crypto.tink.Aead
+import com.google.crypto.tink.KeyTemplates
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.aead.AeadConfig
+import com.google.crypto.tink.aead.PredefinedAeadParameters
+import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -19,7 +27,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.security.KeyStore
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class SupabaseAuthSession(
     val accessToken: String,
@@ -33,6 +44,155 @@ interface SupabaseTokenStorage {
     fun lastRemoteUserId(): String
     fun saveLastRemoteUserId(userId: String)
     fun clearTokens()
+}
+
+interface TokenCipher {
+    fun encrypt(plaintext: String, associatedData: String): String
+    fun decrypt(ciphertext: String, associatedData: String): String?
+}
+
+interface TokenKeyValueStore {
+    fun getString(key: String): String?
+    fun putStrings(entries: Map<String, String>)
+    fun removeKeys(vararg keys: String)
+}
+
+class InMemoryTokenKeyValueStore : TokenKeyValueStore {
+    private val map = ConcurrentHashMap<String, String>()
+
+    override fun getString(key: String): String? = map[key]
+
+    override fun putStrings(entries: Map<String, String>) {
+        map.putAll(entries)
+    }
+
+    override fun removeKeys(vararg keys: String) {
+        for (key in keys) {
+            map.remove(key)
+        }
+    }
+
+    fun rawSnapshot(): Map<String, String> = HashMap(map)
+}
+
+class SharedPreferencesTokenKeyValueStore(
+    private val prefs: SharedPreferences
+) : TokenKeyValueStore {
+    override fun getString(key: String): String? = prefs.getString(key, null)
+
+    override fun putStrings(entries: Map<String, String>) {
+        val editor = prefs.edit()
+        for ((k, v) in entries) {
+            editor.putString(k, v)
+        }
+        editor.apply()
+    }
+
+    override fun removeKeys(vararg keys: String) {
+        val editor = prefs.edit()
+        for (key in keys) {
+            editor.remove(key)
+        }
+        editor.apply()
+    }
+}
+
+class TinkAeadTokenCipher private constructor(
+    private val aeadProvider: () -> Aead?
+) : TokenCipher {
+    constructor(aead: Aead) : this({ aead })
+
+    override fun encrypt(plaintext: String, associatedData: String): String {
+        val aead = aeadProvider() ?: error("Tink AEAD keyset unavailable")
+        val cipherBytes = aead.encrypt(
+            plaintext.toByteArray(Charsets.UTF_8),
+            associatedData.toByteArray(Charsets.UTF_8)
+        )
+        return "$ENC_V1_PREFIX${Base64.getEncoder().encodeToString(cipherBytes)}"
+    }
+
+    override fun decrypt(ciphertext: String, associatedData: String): String? {
+        if (!ciphertext.startsWith(ENC_V1_PREFIX)) return null
+        val aead = aeadProvider() ?: return null
+        return runCatching {
+            val encoded = ciphertext.removePrefix(ENC_V1_PREFIX)
+            val cipherBytes = Base64.getDecoder().decode(encoded)
+            val plainBytes = aead.decrypt(
+                cipherBytes,
+                associatedData.toByteArray(Charsets.UTF_8)
+            )
+            String(plainBytes, Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    companion object {
+        const val ENC_V1_PREFIX = "enc:v1:"
+        const val KEYSET_PREFS_NAME = "peel.supabase.auth.keyset"
+        private const val KEYSET_NAME = "peel_supabase_auth_keyset"
+        private const val MASTER_KEY_ALIAS = "peel_supabase_auth_master_key"
+        private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
+
+        private val tinkRegistered = AtomicBoolean(false)
+
+        private fun ensureTinkRegistered() {
+            if (tinkRegistered.get()) return
+            synchronized(this) {
+                if (!tinkRegistered.get()) {
+                    AeadConfig.register()
+                    tinkRegistered.set(true)
+                }
+            }
+        }
+
+        fun forJvmTesting(): TinkAeadTokenCipher {
+            ensureTinkRegistered()
+            val handle = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM)
+            val aead = handle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            return TinkAeadTokenCipher(aead)
+        }
+
+        fun forAndroid(context: Context): TinkAeadTokenCipher {
+            val appCtx = context.applicationContext
+            val lock = Any()
+            var cachedAead: Aead? = null
+            return TinkAeadTokenCipher {
+                cachedAead ?: synchronized(lock) {
+                    cachedAead ?: createOrRecoverAndroidAead(appCtx).also { cachedAead = it }
+                }
+            }
+        }
+
+        private fun createOrRecoverAndroidAead(appContext: Context): Aead? {
+            ensureTinkRegistered()
+            val firstAttempt = runCatching { buildAndroidKeysetAead(appContext) }.getOrNull()
+            if (firstAttempt != null) return firstAttempt
+
+            // Recover gracefully from Android Keystore invalidation or corrupted keyset prefs
+            runCatching {
+                appContext.getSharedPreferences(KEYSET_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .clear()
+                    .commit()
+            }
+            runCatching {
+                val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                if (ks.containsAlias(MASTER_KEY_ALIAS)) {
+                    ks.deleteEntry(MASTER_KEY_ALIAS)
+                }
+            }
+            return runCatching { buildAndroidKeysetAead(appContext) }.getOrNull()
+        }
+
+        private fun buildAndroidKeysetAead(appContext: Context): Aead {
+            val keysetHandle = AndroidKeysetManager.Builder()
+                .withSharedPref(appContext, KEYSET_NAME, KEYSET_PREFS_NAME)
+                .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                .withMasterKeyUri(MASTER_KEY_URI)
+                .build()
+                .keysetHandle
+            return keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+        }
+    }
 }
 
 class InMemorySupabaseTokenStorage : SupabaseTokenStorage {
@@ -59,52 +219,103 @@ class InMemorySupabaseTokenStorage : SupabaseTokenStorage {
     }
 }
 
-class PrefsSupabaseTokenStorage(context: Context) : SupabaseTokenStorage {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+open class EncryptedSupabaseTokenStorage(
+    private val store: TokenKeyValueStore,
+    private val cipher: TokenCipher
+) : SupabaseTokenStorage {
 
     override fun load(): SupabaseAuthSession? {
-        val access = prefs.getString(KEY_ACCESS_TOKEN, null).orEmpty()
-        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null).orEmpty()
-        val uid = prefs.getString(KEY_USER_ID, null).orEmpty()
-        if (access.isBlank() || uid.isBlank()) return null
-        return SupabaseAuthSession(
-            accessToken = access,
-            refreshToken = refresh,
-            userId = uid
+        val rawAccess = store.getString(KEY_ACCESS_TOKEN)
+        val rawRefresh = store.getString(KEY_REFRESH_TOKEN)
+        val rawUserId = store.getString(KEY_USER_ID)
+        if (rawAccess.isNullOrBlank() || rawUserId.isNullOrBlank()) return null
+
+        val accessDecoded = decodeField(rawAccess, KEY_ACCESS_TOKEN) ?: run {
+            clearTokens()
+            return null
+        }
+        val userDecoded = decodeField(rawUserId, KEY_USER_ID) ?: run {
+            clearTokens()
+            return null
+        }
+        val refreshDecoded = if (rawRefresh.isNullOrEmpty()) {
+            DecodedField(value = "", wasLegacyPlaintext = false)
+        } else {
+            decodeField(rawRefresh, KEY_REFRESH_TOKEN) ?: run {
+                clearTokens()
+                return null
+            }
+        }
+
+        if (accessDecoded.value.isBlank() || userDecoded.value.isBlank()) {
+            clearTokens()
+            return null
+        }
+
+        val session = SupabaseAuthSession(
+            accessToken = accessDecoded.value,
+            refreshToken = refreshDecoded.value,
+            userId = userDecoded.value
         )
+        if (accessDecoded.wasLegacyPlaintext || userDecoded.wasLegacyPlaintext || refreshDecoded.wasLegacyPlaintext) {
+            runCatching { save(session) }
+        }
+        return session
     }
 
     override fun save(session: SupabaseAuthSession) {
-        prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
-            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
-            .putString(KEY_USER_ID, session.userId)
-            .apply()
+        val encrypted = runCatching {
+            mapOf(
+                KEY_ACCESS_TOKEN to cipher.encrypt(session.accessToken, KEY_ACCESS_TOKEN),
+                KEY_REFRESH_TOKEN to cipher.encrypt(session.refreshToken, KEY_REFRESH_TOKEN),
+                KEY_USER_ID to cipher.encrypt(session.userId, KEY_USER_ID)
+            )
+        }.getOrNull() ?: return
+        store.putStrings(encrypted)
     }
 
     override fun lastRemoteUserId(): String =
-        prefs.getString(KEY_LAST_REMOTE_UID, null).orEmpty()
+        store.getString(KEY_LAST_REMOTE_UID).orEmpty()
 
     override fun saveLastRemoteUserId(userId: String) {
-        prefs.edit().putString(KEY_LAST_REMOTE_UID, userId).apply()
+        store.putStrings(mapOf(KEY_LAST_REMOTE_UID to userId))
     }
 
     override fun clearTokens() {
-        prefs.edit()
-            .remove(KEY_ACCESS_TOKEN)
-            .remove(KEY_REFRESH_TOKEN)
-            .remove(KEY_USER_ID)
-            .apply()
+        store.removeKeys(KEY_ACCESS_TOKEN, KEY_REFRESH_TOKEN, KEY_USER_ID)
+    }
+
+    private data class DecodedField(
+        val value: String,
+        val wasLegacyPlaintext: Boolean
+    )
+
+    private fun decodeField(raw: String, associatedData: String): DecodedField? {
+        if (raw.startsWith(TinkAeadTokenCipher.ENC_V1_PREFIX)) {
+            val decrypted = cipher.decrypt(raw, associatedData) ?: return null
+            return DecodedField(value = decrypted, wasLegacyPlaintext = false)
+        }
+        return DecodedField(value = raw, wasLegacyPlaintext = true)
     }
 
     companion object {
-        private const val PREFS_NAME = "peel.supabase.auth"
-        private const val KEY_ACCESS_TOKEN = "access_token"
-        private const val KEY_REFRESH_TOKEN = "refresh_token"
-        private const val KEY_USER_ID = "user_id"
-        private const val KEY_LAST_REMOTE_UID = "last_remote_user_id"
+        const val PREFS_NAME = "peel.supabase.auth"
+        const val KEY_ACCESS_TOKEN = "access_token"
+        const val KEY_REFRESH_TOKEN = "refresh_token"
+        const val KEY_USER_ID = "user_id"
+        const val KEY_LAST_REMOTE_UID = "last_remote_user_id"
     }
 }
+
+class PrefsSupabaseTokenStorage(
+    context: Context,
+    cipher: TokenCipher = TinkAeadTokenCipher.forAndroid(context)
+) : EncryptedSupabaseTokenStorage(
+    store = SharedPreferencesTokenKeyValueStore(
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    ),
+    cipher = cipher
+)
 
 @Serializable
 private data class SupabaseAuthUserDto(

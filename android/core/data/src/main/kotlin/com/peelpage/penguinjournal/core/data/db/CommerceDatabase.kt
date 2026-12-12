@@ -144,7 +144,7 @@ interface CommerceDao {
         FishLedgerEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class CommerceDatabase : RoomDatabase() {
     abstract fun commerceDao(): CommerceDao
@@ -157,7 +157,6 @@ abstract class CommerceDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, CommerceDatabase::class.java, "PenguinCommerce.db")
-                    .fallbackToDestructiveMigration()
                     .build()
             }
     }

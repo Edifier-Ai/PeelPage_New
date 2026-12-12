@@ -2,6 +2,8 @@ package com.peelpage.penguinjournal.navigation
 
 import android.net.Uri
 import com.peelpage.penguinjournal.core.data.store.PeelDockTab
+import java.net.URI
+import java.net.URLDecoder
 
 sealed interface PeelDeepLink {
     data class Tab(val tab: PeelDockTab) : PeelDeepLink
@@ -24,11 +26,21 @@ object DeepLinkParser {
         "feed", "wardrobe", "decor", "worldmap", "event", "door", "mailbox", "friends", "profile"
     )
 
-    fun parse(uri: Uri?): PeelDeepLink? {
-        if (uri == null) return null
-        if (!uri.scheme.equals("peelpage", ignoreCase = true)) return null
-        val host = uri.host.orEmpty().lowercase()
-        val segments = uri.pathSegments.map { it.lowercase() }
+    fun parse(uri: Uri?): PeelDeepLink? = parse(uri?.toString())
+
+    fun parse(rawUri: String?): PeelDeepLink? {
+        val trimmed = rawUri?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val parsed = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        if (!parsed.scheme.equals("peelpage", ignoreCase = true)) return null
+
+        val host = parsed.host.orEmpty().lowercase()
+        val rawSegments = parsed.rawPath.orEmpty()
+            .split('/')
+            .filter { it.isNotEmpty() }
+            .map(::decodeComponent)
+        val segments = rawSegments.map { it.lowercase() }
+        val queryParams = parseQueryParams(parsed.rawQuery)
 
         return when (host) {
             "journal", "home" -> PeelDeepLink.Tab(PeelDockTab.JOURNAL)
@@ -45,15 +57,15 @@ object DeepLinkParser {
             "report" -> PeelDeepLink.Report
             "quests" -> PeelDeepLink.Quests
             "item" -> {
-                val id = uri.pathSegments.firstOrNull()
+                val id = rawSegments.firstOrNull()
                 if (!id.isNullOrBlank()) PeelDeepLink.ShopItemDetail(id) else PeelDeepLink.Tab(PeelDockTab.SHELF)
             }
             "shop" -> {
-                val queryItem = uri.getQueryParameter("item")
-                val queryTab = uri.getQueryParameter("tab")
+                val queryItem = queryParams["item"]
+                val queryTab = queryParams["tab"]
                 when {
                     !queryItem.isNullOrBlank() -> PeelDeepLink.ShopItemDetail(queryItem)
-                    segments.size >= 2 && segments[0] == "item" -> PeelDeepLink.ShopItemDetail(uri.pathSegments[1])
+                    segments.size >= 2 && segments[0] == "item" -> PeelDeepLink.ShopItemDetail(rawSegments[1])
                     !queryTab.isNullOrBlank() -> PeelDeepLink.ShopTab(queryTab.lowercase())
                     else -> PeelDeepLink.Tab(PeelDockTab.SHELF)
                 }
@@ -73,4 +85,22 @@ object DeepLinkParser {
             else -> null
         }
     }
+
+    private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        for (pair in rawQuery.split('&')) {
+            if (pair.isEmpty()) continue
+            val idx = pair.indexOf('=')
+            val key = decodeComponent(if (idx >= 0) pair.substring(0, idx) else pair)
+            val value = if (idx >= 0) decodeComponent(pair.substring(idx + 1)) else ""
+            if (key.isNotEmpty() && !result.containsKey(key)) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    private fun decodeComponent(raw: String): String =
+        runCatching { URLDecoder.decode(raw, Charsets.UTF_8.name()) }.getOrDefault(raw)
 }

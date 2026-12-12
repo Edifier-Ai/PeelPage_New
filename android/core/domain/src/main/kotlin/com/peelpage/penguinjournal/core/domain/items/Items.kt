@@ -1,11 +1,11 @@
 package com.peelpage.penguinjournal.core.domain.items
 
 import com.peelpage.penguinjournal.core.domain.economy.FishGrant
+import com.peelpage.penguinjournal.core.domain.penguin.IsoTimestamps
 import com.peelpage.penguinjournal.core.domain.pricing.SalePricing
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
 
@@ -38,9 +38,7 @@ data class ShopItem(
     @SerialName("metadata_json") val metadataJSON: String = "{}"
 ) {
     val saleUntilEpochMillis: Long?
-        get() = saleUntilIso?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
-        }
+        get() = IsoTimestamps.parseOrNull(saleUntilIso)
 
     fun title(language: String): String =
         resolveLocalized(titleI18n, language) ?: id

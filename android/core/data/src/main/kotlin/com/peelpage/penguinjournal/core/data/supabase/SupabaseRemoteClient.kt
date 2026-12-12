@@ -129,6 +129,13 @@ data class RemoteHttpResult(
 ) {
     val isSuccess: Boolean
         get() = !networkFailed && statusCode in 200..299
+
+    val isTerminalClientError: Boolean
+        get() = !networkFailed &&
+            statusCode in 400..499 &&
+            statusCode != 401 &&
+            statusCode != 408 &&
+            statusCode != 429
 }
 
 class SupabaseRemoteClient(

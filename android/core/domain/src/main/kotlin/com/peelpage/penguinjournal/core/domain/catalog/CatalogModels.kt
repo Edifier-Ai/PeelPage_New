@@ -2,10 +2,10 @@ package com.peelpage.penguinjournal.core.domain.catalog
 
 import com.peelpage.penguinjournal.core.domain.canvas.CanvasItem
 import com.peelpage.penguinjournal.core.domain.items.ShopItem
+import com.peelpage.penguinjournal.core.domain.penguin.IsoTimestamps
 import com.peelpage.penguinjournal.core.domain.pricing.PackPrice
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.time.Instant
 
 @Serializable
 data class StickerItem(
@@ -58,13 +58,16 @@ data class StickerPack(
     val resolvedAuthorName: String?
         get() = authorName?.takeIf { it.isNotBlank() } ?: creatorName?.takeIf { it.isNotBlank() }
 
+    val saleUntilEpochMillis: Long?
+        get() = IsoTimestamps.parseOrNull(saleUntilIso)
+
     fun isAvailableAt(nowEpochMillis: Long): Boolean {
         if (status != "published") return false
         val fromOk = availableFromIso?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { Instant.parse(raw).toEpochMilli() <= nowEpochMillis }.getOrDefault(true) }
+            ?.let { raw -> IsoTimestamps.parseOrNull(raw)?.let { it <= nowEpochMillis } ?: true }
             ?: true
         val untilOk = availableUntilIso?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { Instant.parse(raw).toEpochMilli() >= nowEpochMillis }.getOrDefault(true) }
+            ?.let { raw -> IsoTimestamps.parseOrNull(raw)?.let { it >= nowEpochMillis } ?: true }
             ?: true
         return fromOk && untilOk
     }

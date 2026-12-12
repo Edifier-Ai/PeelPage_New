@@ -16,7 +16,7 @@ enum class DailyQuestKind(val rawValue: String) {
     @SerialName("extra_journal") EXTRA_JOURNAL("extra_journal");
 
     companion object {
-        fun resolve(raw: String): DailyQuestKind = when (raw.lowercase()) {
+        fun resolve(raw: String): DailyQuestKind = when (raw.trim().lowercase()) {
             "journal_save", "write_journal" -> WRITE_JOURNAL
             "sticker_place", "place_sticker" -> PLACE_STICKER
             "penguin_care", "care_penguin" -> CARE_PENGUIN

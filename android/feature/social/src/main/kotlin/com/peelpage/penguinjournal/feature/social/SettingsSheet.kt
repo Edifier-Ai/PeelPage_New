@@ -196,10 +196,13 @@ fun SettingsSheet(
                 callbacks.onOpenPaywall()
             },
             onLinkAccount = {
-                PeelHaptics.celebrate(context)
-                scope.launch {
-                    appStore.linkAccount("acct_${appState.profile.displayCode.lowercase(Locale.US)}")
-                }
+                PeelHaptics.soft(context)
+                callbacks.onShowToast(
+                    L10n.text("android.account.linkUnavailable", lang),
+                    null,
+                    null,
+                    null
+                )
             },
             onToggleCloudSync = ::handleCloudSyncToggle,
             onToggleReminders = ::handleRemindersToggle,
@@ -438,7 +441,8 @@ private fun AccountAndCloudSection(
             StationeryGroupDivider()
 
             AccountLinkRow(
-                isLinked = appState.profile.authSub.isNotBlank(),
+                isLinked = appState.profile.authSub.isNotBlank() &&
+                    !appState.profile.authSub.startsWith("acct_"),
                 languageCode = languageCode,
                 onLinkAccount = onLinkAccount
             )
@@ -982,7 +986,7 @@ private fun PrivacyAndDataSection(
                     )
                 }
                 Text(
-                    text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode, "Android"),
+                    text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.coral,
                     maxLines = 1,
@@ -1191,14 +1195,14 @@ private fun EraseLocalJournalsDialog(
         containerColor = colors.paperCream,
         title = {
             Text(
-                text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode, "Android"),
+                text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
                 style = PeelTypography.cardTitle,
                 color = colors.ink
             )
         },
         text = {
             Text(
-                text = L10n.deviceAdaptedText("shelf.deleteAllBody", languageCode, "Android"),
+                text = L10n.deviceAdaptedText("shelf.deleteAllBody", languageCode),
                 style = PeelTypography.body(sizeSp = 14.5f),
                 color = colors.inkSecondary
             )

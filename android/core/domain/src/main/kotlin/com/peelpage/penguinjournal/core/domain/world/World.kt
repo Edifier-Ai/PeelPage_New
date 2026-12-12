@@ -4,8 +4,12 @@ import com.peelpage.penguinjournal.core.domain.items.ShopItem
 import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAdventureState
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinRoomLayout
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.ZoneId
@@ -195,7 +199,7 @@ data class AntarcticaLandmark(
         get() = "world.landmark.$id.title"
 
     val detailKey: String
-        get() = "world.landmark.$id.detail"
+        get() = "world.landmark.$id.sub"
 
     val mapAssetKey: String
         get() = "stk_map_$id"
@@ -271,7 +275,7 @@ data class SeasonalEventTier(
 )
 
 @Serializable
-data class SeasonalEvent(
+private data class SeasonalEventSurrogate(
     val id: String,
     val slug: String,
     @SerialName("title_i18n") val titleI18n: Map<String, String> = emptyMap(),
@@ -279,7 +283,50 @@ data class SeasonalEvent(
     @SerialName("available_from") val availableFromEpochMillis: Long,
     @SerialName("available_until") val availableUntilEpochMillis: Long,
     val tiers: List<SeasonalEventTier> = emptyList()
+)
+
+object SeasonalEventSerializer : KSerializer<SeasonalEvent> {
+    override val descriptor: SerialDescriptor = SeasonalEventSurrogate.serializer().descriptor
+
+    override fun serialize(encoder: Encoder, value: SeasonalEvent) {
+        val surrogate = SeasonalEventSurrogate(
+            id = value.id,
+            slug = value.slug,
+            titleI18n = value.titleI18n,
+            badgeAssetKey = value.badgeAssetKey,
+            availableFromEpochMillis = value.availableFromEpochMillis,
+            availableUntilEpochMillis = value.availableUntilEpochMillis,
+            tiers = value.tiers
+        )
+        encoder.encodeSerializableValue(SeasonalEventSurrogate.serializer(), surrogate)
+    }
+
+    override fun deserialize(decoder: Decoder): SeasonalEvent {
+        val surrogate = decoder.decodeSerializableValue(SeasonalEventSurrogate.serializer())
+        return SeasonalEvent(
+            id = surrogate.id,
+            slug = surrogate.slug,
+            titleI18n = surrogate.titleI18n,
+            badgeAssetKey = surrogate.badgeAssetKey,
+            availableFromEpochMillis = surrogate.availableFromEpochMillis,
+            availableUntilEpochMillis = surrogate.availableUntilEpochMillis,
+            tiers = surrogate.tiers
+        )
+    }
+}
+
+@Serializable(with = SeasonalEventSerializer::class)
+class SeasonalEvent(
+    val id: String,
+    val slug: String,
+    val titleI18n: Map<String, String> = emptyMap(),
+    val badgeAssetKey: String = "stk_ui_event_lantern",
+    val availableFromEpochMillis: Long,
+    val availableUntilEpochMillis: Long,
+    tiers: List<SeasonalEventTier> = emptyList()
 ) {
+    val tiers: List<SeasonalEventTier> = tiers.sortedBy { it.tier }
+
     fun isActive(nowEpochMillis: Long): Boolean =
         nowEpochMillis in availableFromEpochMillis..availableUntilEpochMillis
 
@@ -291,6 +338,52 @@ data class SeasonalEvent(
 
     fun title(language: String): String =
         ShopItem.resolveLocalized(titleI18n, language) ?: slug
+
+    fun copy(
+        id: String = this.id,
+        slug: String = this.slug,
+        titleI18n: Map<String, String> = this.titleI18n,
+        badgeAssetKey: String = this.badgeAssetKey,
+        availableFromEpochMillis: Long = this.availableFromEpochMillis,
+        availableUntilEpochMillis: Long = this.availableUntilEpochMillis,
+        tiers: List<SeasonalEventTier> = this.tiers
+    ): SeasonalEvent = SeasonalEvent(
+        id = id,
+        slug = slug,
+        titleI18n = titleI18n,
+        badgeAssetKey = badgeAssetKey,
+        availableFromEpochMillis = availableFromEpochMillis,
+        availableUntilEpochMillis = availableUntilEpochMillis,
+        tiers = tiers
+    )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SeasonalEvent) return false
+        return id == other.id &&
+            slug == other.slug &&
+            titleI18n == other.titleI18n &&
+            badgeAssetKey == other.badgeAssetKey &&
+            availableFromEpochMillis == other.availableFromEpochMillis &&
+            availableUntilEpochMillis == other.availableUntilEpochMillis &&
+            tiers == other.tiers
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + slug.hashCode()
+        result = 31 * result + titleI18n.hashCode()
+        result = 31 * result + badgeAssetKey.hashCode()
+        result = 31 * result + availableFromEpochMillis.hashCode()
+        result = 31 * result + availableUntilEpochMillis.hashCode()
+        result = 31 * result + tiers.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "SeasonalEvent(id=$id, slug=$slug, titleI18n=$titleI18n, badgeAssetKey=$badgeAssetKey, " +
+            "availableFromEpochMillis=$availableFromEpochMillis, " +
+            "availableUntilEpochMillis=$availableUntilEpochMillis, tiers=$tiers)"
 }
 
 @Serializable

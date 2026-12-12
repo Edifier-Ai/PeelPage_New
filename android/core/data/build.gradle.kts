@@ -8,6 +8,10 @@ android {
     namespace = "com.peelpage.penguinjournal.core.data"
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     api(project(":core:domain"))
     implementation(libs.androidx.core.ktx)

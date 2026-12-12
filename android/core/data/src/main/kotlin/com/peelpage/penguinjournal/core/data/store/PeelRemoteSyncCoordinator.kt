@@ -223,11 +223,15 @@ internal class PeelRemoteSyncCoordinator(
                 refId = row.refID,
                 idempotencyKey = effectiveKey
             )
-            if (!res.isSuccess) continue
-            commerceDao.upsertLedger(row.copy(remoteSynced = true))
-            val parsed = res.body?.let { decodeRewardResponse(it) }
-            if (parsed != null) {
-                updateReconciledBalance(parsed.fishBalance)
+            if (res.isSuccess) {
+                commerceDao.upsertLedger(row.copy(remoteSynced = true))
+                val parsed = res.body?.let { decodeRewardResponse(it) }
+                if (parsed != null) {
+                    updateReconciledBalance(parsed.fishBalance)
+                }
+            } else if (res.isTerminalClientError) {
+                // Non-retryable 4xx (e.g., HTTP 400 INTERNAL_REWARD_REASON) must not loop forever.
+                commerceDao.deleteLedgerByKey(row.idempotencyKey)
             }
         }
     }
@@ -295,9 +299,11 @@ internal class PeelRemoteSyncCoordinator(
         }
 
         val reconciledFish = computeReconciledBalance(remote.fishBalance, local.revenuecatAppUserId)
+        val resolvedAuthSub = remote.appleSub?.takeIf { isAuthenticLinkedSub(it) }
+            ?: local.authSub.takeIf { isAuthenticLinkedSub(it) }.orEmpty()
         val updated = local.copy(
             displayCode = remote.displayCode.ifBlank { local.displayCode },
-            authSub = remote.appleSub?.takeIf { it.isNotBlank() } ?: local.authSub,
+            authSub = resolvedAuthSub,
             isProFlag = mergedIsPro,
             proSource = mergedSource,
             proExpiresAtEpochMillis = mergedExpires,
@@ -461,4 +467,9 @@ internal class PeelRemoteSyncCoordinator(
 
     private fun decodeRewardResponse(raw: String): RewardRpcResponseDto? =
         runCatching { remoteClient.json.decodeFromString<RewardRpcResponseDto>(raw) }.getOrNull()
+
+    companion object {
+        fun isAuthenticLinkedSub(authSub: String?): Boolean =
+            !authSub.isNullOrBlank() && !authSub.startsWith("acct_")
+    }
 }

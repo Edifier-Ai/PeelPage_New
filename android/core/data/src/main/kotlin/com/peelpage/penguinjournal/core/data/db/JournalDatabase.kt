@@ -260,7 +260,7 @@ interface JournalDao {
         StickerJarRecordEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
@@ -273,7 +273,6 @@ abstract class JournalDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, JournalDatabase::class.java, "PenguinJournal.db")
-                    .fallbackToDestructiveMigration()
                     .build()
             }
     }
