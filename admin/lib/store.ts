@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {
@@ -12,16 +13,33 @@ import {
   type Store,
 } from "./types";
 
-const file = path.join(process.cwd(), "data", "store.json");
-const catalogPath = path.join(process.cwd(), "..", "shared", "seed-catalog.json");
-const iosResourcesDir = path.join(
-  process.cwd(),
-  "..",
-  "ios",
-  "PenguinJournal",
-  "PenguinJournal",
-  "Resources"
-);
+export function getDataDir(): string {
+  const override = (process.env.ADMIN_DATA_DIR || "").trim();
+  return override ? path.resolve(override) : path.join(process.cwd(), "data");
+}
+
+export function getStoreFilePath(): string {
+  return path.join(getDataDir(), "store.json");
+}
+
+export function getUploadsDir(): string {
+  return path.join(getDataDir(), "uploads");
+}
+
+export function getSharedSeedDir(): string {
+  return path.join(process.cwd(), "..", "shared", "seed");
+}
+
+function readJsonFileSafe<T>(filePath: string, label: string): T | null {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const raw = fs.readFileSync(filePath, "utf8");
+    return JSON.parse(raw) as T;
+  } catch (error) {
+    console.error(`[peelpage-admin] Failed to parse ${label} (${filePath}):`, error);
+    return null;
+  }
+}
 
 export const defaultRules: EconomyRules = {
   welcome_bonus_fish: 50,
@@ -436,43 +454,42 @@ function loadBundledShopItems(): ShopItem[] {
     "seed-items-progress.json",
     "seed-items-world.json",
   ];
+  const seedDir = getSharedSeedDir();
   const byId = new Map<string, ShopItem>();
   for (const name of files) {
-    const fullPath = path.join(iosResourcesDir, name);
-    if (!fs.existsSync(fullPath)) continue;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as {
-        items?: Array<Partial<ShopItem> & { id: string; kind: ShopItem["kind"] }>;
-      };
-      for (const raw of parsed.items ?? []) {
-        byId.set(raw.id, {
-          id: raw.id,
-          kind: raw.kind,
-          title_i18n: raw.title_i18n ?? {},
-          description_i18n: raw.description_i18n ?? {},
-          asset_key: raw.asset_key ?? "",
-          regular_price_fish: raw.regular_price_fish ?? 0,
-          pro_price_fish: raw.pro_price_fish ?? 0,
-          sale_price_fish: raw.sale_price_fish ?? null,
-          sale_until: raw.sale_until ?? null,
-          is_pro_exclusive: raw.is_pro_exclusive ?? false,
-          is_available: raw.is_available ?? true,
-          stackable: raw.stackable ?? false,
-          max_owned: raw.max_owned ?? null,
-          sort_order: raw.sort_order ?? 100,
-          metadata_json: raw.metadata_json ?? "{}",
-        });
-      }
-    } catch {
-      // Ignore malformed local seed file
+    const fullPath = path.join(seedDir, name);
+    const parsed = readJsonFileSafe<{
+      items?: Array<Partial<ShopItem> & { id: string; kind: ShopItem["kind"] }>;
+    }>(fullPath, `seed file ${name}`);
+    if (!parsed || !Array.isArray(parsed.items)) continue;
+    for (const raw of parsed.items) {
+      if (!raw || typeof raw.id !== "string" || !raw.id.trim()) continue;
+      byId.set(raw.id, {
+        id: raw.id,
+        kind: raw.kind,
+        title_i18n: raw.title_i18n ?? {},
+        description_i18n: raw.description_i18n ?? {},
+        asset_key: raw.asset_key ?? "",
+        regular_price_fish: raw.regular_price_fish ?? 0,
+        pro_price_fish: raw.pro_price_fish ?? 0,
+        sale_price_fish: raw.sale_price_fish ?? null,
+        sale_until: raw.sale_until ?? null,
+        is_pro_exclusive: raw.is_pro_exclusive ?? false,
+        is_available: raw.is_available ?? true,
+        stackable: raw.stackable ?? false,
+        max_owned: raw.max_owned ?? null,
+        sort_order: raw.sort_order ?? 100,
+        metadata_json: raw.metadata_json ?? "{}",
+      });
     }
   }
   return Array.from(byId.values()).sort((a, b) => a.sort_order - b.sort_order);
 }
 
 function seedPacks(): Pack[] {
-  if (!fs.existsSync(catalogPath)) return [];
-  const raw = JSON.parse(fs.readFileSync(catalogPath, "utf8")) as { packs: Pack[] };
+  const catalogPath = path.join(getSharedSeedDir(), "seed-catalog.json");
+  const raw = readJsonFileSafe<{ packs?: Pack[] }>(catalogPath, "seed-catalog.json");
+  if (!raw || !Array.isArray(raw.packs)) return [];
   return raw.packs.map((pack) => ({
     ...pack,
     cover_image_url: pack.cover_image_url ?? "",
@@ -488,6 +505,7 @@ function emptyStore(): Store {
     packs: seedPacks(),
     shopItems: loadBundledShopItems(),
     users: [],
+    userItems: {},
     ledger: [],
     audit: [],
     rules: defaultRules,
@@ -503,39 +521,64 @@ function emptyStore(): Store {
 
 export function loadStore(): Store {
   const base = emptyStore();
-  if (!fs.existsSync(file)) {
+  const file = getStoreFilePath();
+  const parsed = readJsonFileSafe<Partial<Store>>(file, "store.json");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return base;
   }
-  const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
   const rawAchievements = Array.isArray(parsed.achievements) ? parsed.achievements : base.achievements;
   return {
-    packs: (parsed.packs ?? base.packs).map((p) => ({
+    packs: (Array.isArray(parsed.packs) ? parsed.packs : base.packs).map((p) => ({
       ...p,
       author_name: p.author_name ?? "",
       author_url: p.author_url ?? "",
     })),
-    shopItems: parsed.shopItems ?? base.shopItems,
-    users: parsed.users ?? [],
-    userItems: parsed.userItems ?? {},
-    ledger: parsed.ledger ?? [],
-    audit: parsed.audit ?? [],
-    rules: parsed.rules ?? base.rules,
-    rewardRules: { ...base.rewardRules, ...(parsed.rewardRules ?? {}) },
+    shopItems: Array.isArray(parsed.shopItems) ? parsed.shopItems : base.shopItems,
+    users: Array.isArray(parsed.users) ? parsed.users : [],
+    userItems:
+      parsed.userItems && typeof parsed.userItems === "object" && !Array.isArray(parsed.userItems)
+        ? parsed.userItems
+        : {},
+    ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+    audit: Array.isArray(parsed.audit)
+      ? parsed.audit.map((row) => ({
+          ...row,
+          target_user_id: row.target_user_id ?? null,
+        }))
+      : [],
+    rules: parsed.rules && typeof parsed.rules === "object" ? parsed.rules : base.rules,
+    rewardRules: {
+      ...base.rewardRules,
+      ...(parsed.rewardRules && typeof parsed.rewardRules === "object" ? parsed.rewardRules : {}),
+    },
     quests: Array.isArray(parsed.quests) ? parsed.quests : base.quests,
     achievements: rawAchievements.map((a) => ({
       ...a,
       metric: inferAchievementMetric(a.id, a.metric),
     })),
-    events: parsed.events ?? [],
-    announcements: parsed.announcements ?? [],
-    templates: parsed.templates ?? [],
-    analyticsEvents: parsed.analyticsEvents ?? [],
+    events: Array.isArray(parsed.events) ? parsed.events : [],
+    announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+    templates: Array.isArray(parsed.templates) ? parsed.templates : [],
+    analyticsEvents: Array.isArray(parsed.analyticsEvents) ? parsed.analyticsEvents : [],
   };
 }
 
 export function saveStore(store: Store) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(store, null, 2));
+  const file = getStoreFilePath();
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpFile = path.join(dir, `${path.basename(file)}.${process.pid}.${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), "utf8");
+    fs.renameSync(tmpFile, file);
+  } catch (error) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // Ignore temp file cleanup error
+    }
+    throw error;
+  }
 }
 
 export function hasRemoteConfig(): boolean {
@@ -544,9 +587,14 @@ export function hasRemoteConfig(): boolean {
   );
 }
 
+export function allowLocalStoreInProduction(): boolean {
+  const flag = (process.env.ADMIN_ALLOW_LOCAL_STORE || "").trim().toLowerCase();
+  return flag === "1" || flag === "true";
+}
+
 export function usingRemote(): boolean {
   const remote = hasRemoteConfig();
-  if (!remote && process.env.NODE_ENV === "production") {
+  if (!remote && process.env.NODE_ENV === "production" && !allowLocalStoreInProduction()) {
     throw new AdminError("生产环境缺少 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY，已阻断本地文件读写");
   }
   return remote;

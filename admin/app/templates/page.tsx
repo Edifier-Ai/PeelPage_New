@@ -93,7 +93,7 @@ function TemplateForm({ template }: { template?: CuratedTemplate }) {
       </div>
       <label className="block text-sm">
         预览资源键 (preview_asset_key)
-        <input name="preview_asset_key" defaultValue={template?.preview_asset_key || ""} placeholder="stk_tpl_movie" />
+        <input name="preview_asset_key" defaultValue={template?.preview_asset_key || ""} placeholder="stk_act_movie" />
       </label>
       <div className="flex flex-wrap gap-4">
         <label className="flex min-h-10 items-center gap-2 text-sm">

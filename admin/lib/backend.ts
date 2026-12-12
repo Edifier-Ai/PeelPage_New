@@ -4,6 +4,7 @@ import {
   defaultAchievements,
   defaultQuests,
   defaultRewardRules,
+  getUploadsDir,
   inferAchievementMetric,
   loadStore,
   saveStore,
@@ -12,7 +13,9 @@ import {
 import {
   ACHIEVEMENT_METRICS,
   AdminError,
+  ANNOUNCEMENT_KINDS,
   isGachaPoolPrize,
+  PACK_STATUSES,
   QUEST_TRIGGER_TYPES,
   SHOP_ITEM_KINDS,
   type AchievementDef,
@@ -27,6 +30,7 @@ import {
   type LedgerRow,
   type Pack,
   type PackSalesStat,
+  type PackStatus,
   type Profile,
   type QuestDef,
   type QuestTriggerType,
@@ -36,7 +40,6 @@ import {
   type UserOwnedItem,
 } from "./types";
 
-const uploads = path.join(process.cwd(), "data", "uploads");
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -134,6 +137,79 @@ function isTransientStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
+export function validateOptionalHttpUrl(rawUrl: string | null | undefined, label: string): string {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return "";
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new AdminError(`${label}必须是合法的 http:// 或 https:// 链接`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new AdminError(`${label}仅支持 http:// 或 https:// 协议`);
+  }
+  return trimmed;
+}
+
+const POSTGRES_ERROR_MESSAGES: Record<string, string> = {
+  "23505": "操作冲突：记录或唯一标识已存在",
+  "23503": "关联数据约束拦截：目标不存在或仍被其他数据引用",
+  "23514": "提交的数据不符合业务校验规则",
+  "22P02": "提交的参数格式不正确",
+  "42501": "服务端权限不足，无法执行该操作",
+  PGRST116: "未找到匹配的记录",
+};
+
+export function sanitizeSupabaseError(
+  status: number,
+  rawBody: string,
+  context: "postgrest" | "storage" = "postgrest"
+): string {
+  if (rawBody) {
+    try {
+      const parsed = JSON.parse(rawBody) as { code?: unknown };
+      if (parsed && typeof parsed.code === "string" && parsed.code in POSTGRES_ERROR_MESSAGES) {
+        return POSTGRES_ERROR_MESSAGES[parsed.code];
+      }
+    } catch {
+      // Non-JSON upstream error body; fall through to status-based safe message.
+    }
+  }
+
+  switch (status) {
+    case 400:
+      return context === "storage"
+        ? "上传文件参数无效，请检查后重试"
+        : "请求参数有误，请检查填写内容";
+    case 401:
+      return "数据库认证失败，请检查服务端密钥配置";
+    case 403:
+      return "权限不足，操作已被拒绝";
+    case 404:
+      return context === "storage"
+        ? "存储空间或目标文件不存在"
+        : "未找到请求的资源";
+    case 409:
+      return "资源冲突，记录已存在或状态已变更";
+    case 413:
+      return "上传文件超过服务端大小限制";
+    case 422:
+      return "数据校验未通过，请检查输入格式";
+    case 429:
+      return "请求过于频繁，请稍后重试";
+    default:
+      if (status >= 500) {
+        return context === "storage"
+          ? "对象存储服务暂时不可用，请稍后重试"
+          : "数据库服务暂时不可用，请稍后重试";
+      }
+      return context === "storage"
+        ? "文件上传失败，请稍后重试"
+        : "服务请求失败，请稍后重试";
+  }
+}
+
 async function supabase(
   pathname: string,
   init: RequestInit = {},
@@ -169,7 +245,7 @@ async function supabase(
           await sleep(retryDelaysMs[attempt] ?? 600);
           continue;
         }
-        throw new AdminError(text || `请求失败 (${response.status})`);
+        throw new AdminError(sanitizeSupabaseError(response.status, text, "postgrest"));
       }
       return text ? JSON.parse(text) : null;
     } catch (error) {
@@ -183,8 +259,43 @@ async function supabase(
       }
     }
   }
-  const detail = lastError instanceof Error ? lastError.message : "网络异常";
-  throw new AdminError(`连接 Supabase 失败（${detail}），请稍后重试`);
+  const timedOut =
+    lastError instanceof Error &&
+    (lastError.name === "TimeoutError" || lastError.name === "AbortError");
+  throw new AdminError(timedOut ? "连接 Supabase 超时，请稍后重试" : "连接 Supabase 失败，请稍后重试");
+}
+
+type AnalyticsOverviewRpcResponse = {
+  total_users?: number;
+  pro_users?: number;
+  total_fish_circulation?: number;
+  total_pack_purchases?: number;
+  total_item_purchases?: number;
+  total_gacha_pulls?: number;
+  total_events_7d?: number;
+  total_item_fish_spent?: number;
+  total_gacha_prizes_issued?: number;
+  event_counts?: Array<{ event_name: string; count: number }>;
+  ledger_by_reason?: Array<{ reason_type: string; total_delta: number; tx_count: number }>;
+  pack_sales?: Array<{ pack_id: string; count: number; total_fish: number }>;
+  item_sales?: Array<{
+    item_id: string;
+    count: number;
+    total_fish: number;
+    owned_users?: number;
+    total_quantity?: number;
+  }>;
+};
+
+async function fetchAnalyticsOverviewRpc(): Promise<AnalyticsOverviewRpcResponse | null> {
+  return (await supabase(
+    "/rest/v1/rpc/service_analytics_overview",
+    {
+      method: "POST",
+      body: "{}",
+    },
+    { retryable: true }
+  )) as AnalyticsOverviewRpcResponse | null;
 }
 
 async function getRemoteConfigEntry<T>(
@@ -244,23 +355,13 @@ export async function listPackSales(): Promise<Record<string, PackSalesStat>> {
     }
     return stats;
   }
-  const pageSize = 1000;
-  let offset = 0;
-  while (true) {
-    const rows = (await supabase(
-      `/rest/v1/user_inventory?select=pack_id,paid_fish&order=id.asc&limit=${pageSize}&offset=${offset}`
-    )) as Array<{
-      pack_id: string;
-      paid_fish: number;
-    }>;
-    for (const row of rows) {
-      const cur = stats[row.pack_id] ?? { pack_id: row.pack_id, purchase_count: 0, total_fish: 0 };
-      cur.purchase_count += 1;
-      cur.total_fish += Number(row.paid_fish || 0);
-      stats[row.pack_id] = cur;
-    }
-    if (rows.length < pageSize) break;
-    offset += pageSize;
+  const rpc = await fetchAnalyticsOverviewRpc();
+  for (const row of rpc?.pack_sales ?? []) {
+    stats[row.pack_id] = {
+      pack_id: row.pack_id,
+      purchase_count: Number(row.count || 0),
+      total_fish: Number(row.total_fish || 0),
+    };
   }
   return stats;
 }
@@ -270,39 +371,60 @@ export async function updatePack(input: Pack) {
   integer(input.pro_price_fish, "Pro 价");
   integer(input.sort_order, "排序");
   if (input.regular_price_fish < 0 || input.pro_price_fish < 0) throw new AdminError("价格不能是负数");
+  if (!PACK_STATUSES.includes(input.status as PackStatus)) {
+    throw new AdminError("上架状态仅支持 published 或 draft");
+  }
+  const normalizedAuthorUrl = validateOptionalHttpUrl(input.author_url, "创作者主页 URL");
   validateTimeWindow(input.available_from, input.available_until, "开始上架时间", "结束上架时间");
+
+  const normalizedInput: Pack = {
+    ...input,
+    author_url: normalizedAuthorUrl,
+  };
 
   if (!usingRemote()) {
     const store = loadStore();
-    const pack = store.packs.find((item) => item.id === input.id);
+    const pack = store.packs.find((item) => item.id === normalizedInput.id);
     if (!pack) throw new AdminError("未找到该贴纸包");
-    Object.assign(pack, input, { items: pack.items });
+    Object.assign(pack, normalizedInput, { items: pack.items });
     saveStore(store);
     return;
   }
-  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(input.id)}`, {
+  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(normalizedInput.id)}`, {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
-      title_i18n: input.title_i18n,
-      description_i18n: input.description_i18n,
-      badge_tag: input.badge_tag,
-      regular_price_fish: input.regular_price_fish,
-      pro_price_fish: input.pro_price_fish,
-      is_pro_exclusive: input.is_pro_exclusive,
-      status: input.status,
-      sort_order: input.sort_order,
-      available_from: input.available_from,
-      available_until: input.available_until,
-      cover_image_url: input.cover_image_url,
-      author_name: input.author_name,
-      author_url: input.author_url,
+      title_i18n: normalizedInput.title_i18n,
+      description_i18n: normalizedInput.description_i18n,
+      badge_tag: normalizedInput.badge_tag,
+      regular_price_fish: normalizedInput.regular_price_fish,
+      pro_price_fish: normalizedInput.pro_price_fish,
+      is_pro_exclusive: normalizedInput.is_pro_exclusive,
+      status: normalizedInput.status,
+      sort_order: normalizedInput.sort_order,
+      available_from: normalizedInput.available_from,
+      available_until: normalizedInput.available_until,
+      cover_image_url: normalizedInput.cover_image_url,
+      author_name: normalizedInput.author_name,
+      author_url: normalizedInput.author_url,
     }),
   });
 }
 
-export async function saveUpload(packId: string, bytes: Buffer, filename: string) {
-  if (!packId.trim()) throw new AdminError("缺少贴纸包 ID");
+export type SaveUploadResult = {
+  filename: string;
+  coverUrl: string;
+  mime: DetectedImageFormat["mime"];
+  bytes: number;
+};
+
+export async function saveUpload(
+  packId: string,
+  bytes: Buffer,
+  filename: string
+): Promise<SaveUploadResult> {
+  const trimmedPackId = packId.trim();
+  if (!trimmedPackId) throw new AdminError("缺少贴纸包 ID");
   if (bytes.byteLength === 0) throw new AdminError("上传文件不能为空");
   if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new AdminError("封面文件大小不能超过 5MB");
 
@@ -316,9 +438,16 @@ export async function saveUpload(packId: string, bytes: Buffer, filename: string
       .replace(/\.[a-zA-Z0-9]+$/, "")
       .replace(/[^a-zA-Z0-9_-]/g, "")
       .slice(0, 48) || "cover";
-  const stamp = `${packId.slice(0, 8)}-${Date.now()}-${baseName}.${format.ext}`;
+  const stamp = `${trimmedPackId.slice(0, 8)}-${Date.now()}-${baseName}.${format.ext}`;
 
   if (usingRemote()) {
+    const existingRows = (await supabase(
+      `/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmedPackId)}&select=id&limit=1`
+    )) as Array<{ id: string }>;
+    if (!existingRows[0]) {
+      throw new AdminError("未找到该贴纸包");
+    }
+
     const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
     const root = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
     let uploadResponse: Response;
@@ -334,28 +463,35 @@ export async function saveUpload(packId: string, bytes: Buffer, filename: string
         },
         body: new Uint8Array(bytes),
       });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "网络中断";
-      throw new AdminError(`上传至对象存储失败（${detail}）`);
+    } catch {
+      throw new AdminError("上传至对象存储失败，请稍后重试");
     }
     if (!uploadResponse.ok) {
-      throw new AdminError((await uploadResponse.text()) || `上传失败 (${uploadResponse.status})`);
+      throw new AdminError(
+        sanitizeSupabaseError(uploadResponse.status, await uploadResponse.text(), "storage")
+      );
     }
-    await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(packId)}`, {
+    const coverUrl = `${root}/storage/v1/object/public/stickers/${stamp}`;
+    await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmedPackId)}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
-        cover_image_url: `${root}/storage/v1/object/public/stickers/${stamp}`,
+        cover_image_url: coverUrl,
       }),
     });
-    return;
+    return { filename: stamp, coverUrl, mime: format.mime, bytes: bytes.byteLength };
   }
 
-  fs.mkdirSync(uploads, { recursive: true });
-  const full = path.join(uploads, stamp);
+  const store = loadStore();
+  const pack = store.packs.find((item) => item.id === trimmedPackId);
+  if (!pack) throw new AdminError("未找到该贴纸包");
+
+  const uploadsDir = getUploadsDir();
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const full = path.join(uploadsDir, stamp);
   fs.writeFileSync(full, bytes);
   const thumbName = `thumb-${stamp.replace(/\.[a-zA-Z0-9]+$/, "")}.png`;
-  const thumb = path.join(uploads, thumbName);
+  const thumb = path.join(uploadsDir, thumbName);
   try {
     const sharpMod = await import("sharp");
     const sharpFn = sharpMod.default ?? sharpMod;
@@ -368,12 +504,11 @@ export async function saveUpload(packId: string, bytes: Buffer, filename: string
   } catch {
     fs.copyFileSync(full, thumb);
   }
-  const store = loadStore();
-  const pack = store.packs.find((item) => item.id === packId);
-  if (!pack) throw new AdminError("未找到该贴纸包");
-  pack.cover_image_url = `/api/uploads/${stamp}`;
+  const coverUrl = `/api/uploads/${stamp}`;
+  pack.cover_image_url = coverUrl;
   if (pack.items[0]) pack.items[0].thumbnail_url = `/api/uploads/${thumbName}`;
   saveStore(store);
+  return { filename: stamp, coverUrl, mime: format.mime, bytes: bytes.byteLength };
 }
 
 // ============================================================
@@ -484,7 +619,10 @@ export async function searchUser(query: string): Promise<{
       user,
       items: ownedItems,
       ledger: store.ledger.filter((row) => row.user_id === user.id).slice().reverse(),
-      audit: store.audit.filter((row) => row.target_user_id === user.id).slice().reverse(),
+      audit: store.audit
+        .filter((row) => row.target_user_id === user.id)
+        .map((row) => normalizeAuditRow(row))
+        .reverse(),
     };
   }
 
@@ -546,26 +684,114 @@ export async function searchUser(query: string): Promise<{
       updated_at: item.updated_at,
     })),
     ledger,
-    audit: audit.map((item) => {
-      const note = item.payload?.note || item.note || "";
-      const extra =
-        typeof item.payload?.delta === "number"
-          ? ` (${item.payload.delta > 0 ? `+${item.payload.delta}` : item.payload.delta} 小鱼干)`
-          : typeof item.payload?.days === "number"
-            ? ` (+${item.payload.days} 天)`
-            : item.payload?.pack_id
-              ? ` (${item.payload.pack_id})`
-              : "";
-      return {
-        id: item.id,
-        admin_email: item.admin_email,
-        target_user_id: item.target_user_id,
-        action_type: item.action_type,
-        note: `${note}${extra}`.trim(),
-        created_at: item.created_at,
-      };
-    }),
+    audit: audit.map((item) => normalizeAuditRow(item)),
   };
+}
+
+// ============================================================
+// Universal Admin Audit Logs
+// ============================================================
+type RawAuditRow = {
+  id: string;
+  admin_email: string;
+  target_user_id: string | null;
+  action_type: string;
+  note?: string | null;
+  payload?: Record<string, unknown> | null;
+  created_at: string;
+};
+
+function normalizeAuditRow(item: RawAuditRow): AuditRow {
+  const payload = isPlainObject(item.payload) ? item.payload : undefined;
+  const baseNote =
+    (typeof payload?.note === "string" && payload.note.trim()) ||
+    (typeof item.note === "string" && item.note.trim()) ||
+    "";
+  const extra =
+    typeof payload?.delta === "number"
+      ? ` (${payload.delta > 0 ? `+${payload.delta}` : payload.delta} 小鱼干)`
+      : typeof payload?.days === "number"
+        ? ` (+${payload.days} 天)`
+        : typeof payload?.pack_id === "string" && item.action_type === "grant_pack"
+          ? ` (${payload.pack_id})`
+          : "";
+  return {
+    id: item.id,
+    admin_email: item.admin_email,
+    target_user_id: item.target_user_id ?? null,
+    action_type: item.action_type,
+    note: `${baseNote}${extra}`.trim(),
+    payload,
+    created_at: item.created_at,
+  };
+}
+
+export type RecordAuditLogInput = {
+  adminEmail: string;
+  actionType: string;
+  targetUserId?: string | null;
+  note?: string;
+  payload?: Record<string, unknown>;
+};
+
+export async function recordAuditLog(input: RecordAuditLogInput): Promise<AuditRow> {
+  const now = new Date().toISOString();
+  const note = (input.note || "").trim();
+  const targetUserId = input.targetUserId ?? null;
+  const payload: Record<string, unknown> = {
+    ...(input.payload ?? {}),
+    ...(note ? { note } : {}),
+  };
+  const row: AuditRow = {
+    id: crypto.randomUUID(),
+    admin_email: input.adminEmail,
+    target_user_id: targetUserId,
+    action_type: input.actionType,
+    note,
+    payload,
+    created_at: now,
+  };
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    store.audit.push(row);
+    saveStore(store);
+    return row;
+  }
+
+  await supabase("/rest/v1/admin_audit_logs", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      admin_email: input.adminEmail,
+      target_user_id: targetUserId,
+      action_type: input.actionType,
+      payload,
+    }),
+  });
+  return row;
+}
+
+export async function listAuditLogs(options: {
+  limit?: number;
+  actionType?: string;
+} = {}): Promise<AuditRow[]> {
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 200);
+  const actionType = (options.actionType || "").trim();
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    const filtered = store.audit
+      .map((item) => normalizeAuditRow(item))
+      .filter((row) => (!actionType ? true : row.action_type === actionType));
+    return filtered.reverse().slice(0, limit);
+  }
+
+  const filterQuery = actionType ? `&action_type=eq.${encodeURIComponent(actionType)}` : "";
+  const rows = (await supabase(
+    `/rest/v1/admin_audit_logs?select=id,admin_email,target_user_id,action_type,payload,created_at${filterQuery}&order=created_at.desc&limit=${limit}`
+  )) as RawAuditRow[];
+  return rows.map((item) => normalizeAuditRow(item));
 }
 
 export async function adjustFish(userId: string, delta: number, reason: string, actorEmail: string) {
@@ -595,6 +821,7 @@ export async function adjustFish(userId: string, delta: number, reason: string, 
       target_user_id: userId,
       action_type: delta > 0 ? "grant_fish" : "deduct_fish",
       note: reason.trim(),
+      payload: { delta, note: reason.trim() },
       created_at: now,
     });
     saveStore(store);
@@ -626,6 +853,7 @@ export async function grantPack(userId: string, packId: string, reason: string, 
       target_user_id: userId,
       action_type: "grant_pack",
       note: reason.trim(),
+      payload: { pack_id: packId, note: reason.trim() },
       created_at: new Date().toISOString(),
     });
     saveStore(store);
@@ -666,6 +894,7 @@ export async function grantPro(userId: string, days: number, reason: string, act
       target_user_id: userId,
       action_type: "grant_pro_temp",
       note: reason.trim(),
+      payload: { days, note: reason.trim() },
       created_at: new Date().toISOString(),
     });
     saveStore(store);
@@ -888,19 +1117,33 @@ export async function listEvents(): Promise<SeasonalEvent[]> {
 }
 
 export async function upsertEvent(input: SeasonalEvent) {
-  if (!input.id.trim() || !input.slug.trim()) throw new AdminError("活动 ID 和 Slug 不能为空");
+  const id = input.id.trim();
+  const slug = input.slug.trim();
+  if (!id || !slug) throw new AdminError("活动 ID 和 Slug 不能为空");
   validateTimeWindow(input.available_from, input.available_until, "开始时间", "结束时间");
   const validatedTiers = validateEventTiers(input.tiers);
-  const payload: SeasonalEvent = { ...input, tiers: validatedTiers };
+  const payload: SeasonalEvent = { ...input, id, slug, tiers: validatedTiers };
 
   if (!usingRemote()) {
     const store = loadStore();
+    const conflict = store.events.find((item) => item.slug === slug && item.id !== id);
+    if (conflict) {
+      throw new AdminError(`活动 Slug "${slug}" 已被其他活动使用`);
+    }
     const idx = store.events.findIndex((item) => item.id === payload.id);
     if (idx >= 0) store.events[idx] = payload;
     else store.events.push(payload);
     saveStore(store);
     return;
   }
+
+  const slugRows = (await supabase(
+    `/rest/v1/seasonal_events?slug=eq.${encodeURIComponent(slug)}&select=id&limit=2`
+  )) as Array<{ id: string }>;
+  if (slugRows.some((row) => row.id !== id)) {
+    throw new AdminError(`活动 Slug "${slug}" 已被其他活动使用`);
+  }
+
   await supabase("/rest/v1/seasonal_events?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
@@ -930,27 +1173,47 @@ export async function listAnnouncements(): Promise<Announcement[]> {
   return (await supabase("/rest/v1/announcements?select=*&order=starts_at.desc")) as Announcement[];
 }
 
-export async function upsertAnnouncement(input: Announcement) {
+export async function upsertAnnouncement(input: Announcement): Promise<string> {
+  if (!ANNOUNCEMENT_KINDS.includes(input.kind)) {
+    throw new AdminError("公告类型仅支持 announcement、penguin_letter 或 compensation");
+  }
   integer(input.gift_fish, "附赠小鱼干");
   if (input.gift_fish < 0) throw new AdminError("附赠小鱼干不能是负数");
   validateTimeWindow(input.starts_at, input.ends_at, "开始时间", "结束时间");
 
+  const giftItemId = input.gift_item_id?.trim() || null;
+
   if (!usingRemote()) {
     const store = loadStore();
-    const id = input.id || crypto.randomUUID();
-    const next = { ...input, id };
+    if (giftItemId && !store.shopItems.some((item) => item.id === giftItemId)) {
+      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`);
+    }
+    const id = input.id.trim() || crypto.randomUUID();
+    const next: Announcement = { ...input, id, gift_item_id: giftItemId };
     const idx = store.announcements.findIndex((item) => item.id === id);
     if (idx >= 0) store.announcements[idx] = next;
     else store.announcements.unshift(next);
     saveStore(store);
-    return;
+    return id;
   }
-  const payload = input.id ? input : { ...input, id: crypto.randomUUID() };
+
+  if (giftItemId) {
+    const itemRows = (await supabase(
+      `/rest/v1/shop_items?id=eq.${encodeURIComponent(giftItemId)}&select=id&limit=1`
+    )) as Array<{ id: string }>;
+    if (!itemRows[0]) {
+      throw new AdminError(`附赠道具 "${giftItemId}" 不存在`);
+    }
+  }
+
+  const id = input.id.trim() || crypto.randomUUID();
+  const payload: Announcement = { ...input, id, gift_item_id: giftItemId };
   await supabase("/rest/v1/announcements?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify(payload),
   });
+  return id;
 }
 
 export async function deleteAnnouncement(id: string) {
@@ -1075,15 +1338,23 @@ export async function deleteTemplate(id: string) {
 // ============================================================
 // Privacy-Safe Analytics Overview
 // ============================================================
-async function collectItemAndGachaStats(
+function sortItemSales(items: ItemSalesStat[]): ItemSalesStat[] {
+  return items.sort((a, b) => {
+    if (b.total_fish !== a.total_fish) return b.total_fish - a.total_fish;
+    if (b.purchase_count !== a.purchase_count) return b.purchase_count - a.purchase_count;
+    return b.total_quantity - a.total_quantity;
+  });
+}
+
+function collectLocalItemAndGachaStats(
   shopItems: ShopItem[],
   ledgerByReason: Array<{ reason_type: string; total_delta: number; tx_count: number }>
-): Promise<{
+): {
   itemSales: ItemSalesStat[];
   totalItemPurchases: number;
   totalItemFishSpent: number;
   gachaStats: AnalyticsOverview["gachaStats"];
-}> {
+} {
   const itemMeta = new Map(shopItems.map((item) => [item.id, item]));
   const statMap = new Map<string, ItemSalesStat>();
 
@@ -1107,57 +1378,23 @@ async function collectItemAndGachaStats(
   }
 
   let gachaPrizesIssued = 0;
-
-  if (!usingRemote()) {
-    const store = loadStore();
-    for (const rows of Object.values(store.userItems ?? {})) {
-      for (const row of rows) {
-        if (row.quantity <= 0) continue;
-        const stat = ensureStat(row.item_id);
-        stat.owned_users += 1;
-        stat.total_quantity += row.quantity;
-        if (stat.is_gacha_prize) {
-          gachaPrizesIssued += row.quantity;
-        }
+  const store = loadStore();
+  for (const rows of Object.values(store.userItems ?? {})) {
+    for (const row of rows) {
+      if (row.quantity <= 0) continue;
+      const stat = ensureStat(row.item_id);
+      stat.owned_users += 1;
+      stat.total_quantity += row.quantity;
+      if (stat.is_gacha_prize) {
+        gachaPrizesIssued += row.quantity;
       }
     }
-    for (const row of store.ledger) {
-      if (row.reason_type === "item_purchase" && row.ref_id) {
-        const stat = ensureStat(row.ref_id);
-        stat.purchase_count += 1;
-        stat.total_fish += Math.abs(row.delta);
-      }
-    }
-  } else {
-    const pageSize = 1000;
-    for (let offset = 0; ; offset += pageSize) {
-      const batch = (await supabase(
-        `/rest/v1/user_items?quantity=gt.0&select=item_id,quantity&order=id.asc&limit=${pageSize}&offset=${offset}`
-      )) as Array<{ item_id: string; quantity: number }>;
-      for (const row of batch) {
-        const qty = Number(row.quantity || 0);
-        if (qty <= 0) continue;
-        const stat = ensureStat(row.item_id);
-        stat.owned_users += 1;
-        stat.total_quantity += qty;
-        if (stat.is_gacha_prize) {
-          gachaPrizesIssued += qty;
-        }
-      }
-      if (batch.length < pageSize) break;
-    }
-
-    for (let offset = 0; ; offset += pageSize) {
-      const batch = (await supabase(
-        `/rest/v1/fish_ledger?reason_type=eq.item_purchase&select=ref_id,delta&order=id.asc&limit=${pageSize}&offset=${offset}`
-      )) as Array<{ ref_id: string | null; delta: number }>;
-      for (const row of batch) {
-        if (!row.ref_id) continue;
-        const stat = ensureStat(row.ref_id);
-        stat.purchase_count += 1;
-        stat.total_fish += Math.abs(Number(row.delta || 0));
-      }
-      if (batch.length < pageSize) break;
+  }
+  for (const row of store.ledger) {
+    if (row.reason_type === "item_purchase" && row.ref_id) {
+      const stat = ensureStat(row.ref_id);
+      stat.purchase_count += 1;
+      stat.total_fish += Math.abs(row.delta);
     }
   }
 
@@ -1170,11 +1407,7 @@ async function collectItemAndGachaStats(
   const refundCount = gachaRefundRow?.tx_count ?? 0;
   const refundFish = Math.max(0, gachaRefundRow?.total_delta ?? 0);
 
-  const itemSales = Array.from(statMap.values()).sort((a, b) => {
-    if (b.total_fish !== a.total_fish) return b.total_fish - a.total_fish;
-    if (b.purchase_count !== a.purchase_count) return b.purchase_count - a.purchase_count;
-    return b.total_quantity - a.total_quantity;
-  });
+  const itemSales = sortItemSales(Array.from(statMap.values()));
 
   return {
     itemSales,
@@ -1197,101 +1430,101 @@ async function collectItemAndGachaStats(
 export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
   const [packs, shopItems] = await Promise.all([listPacks(), listShopItems()]);
   const packTitleMap = new Map(packs.map((p) => [p.id, p.title_i18n.zh || p.title_i18n.en || p.slug]));
+  const itemMetaMap = new Map(shopItems.map((item) => [item.id, item]));
 
   if (usingRemote()) {
-    try {
-      const rpc = (await supabase(
-        "/rest/v1/rpc/service_analytics_overview",
-        {
-          method: "POST",
-          body: "{}",
-        },
-        { retryable: true }
-      )) as {
-        total_users?: number;
-        pro_users?: number;
-        total_fish_circulation?: number;
-        total_pack_purchases?: number;
-        total_events_7d?: number;
-        event_counts?: Array<{ event_name: string; count: number }>;
-        ledger_by_reason?: Array<{ reason_type: string; total_delta: number; tx_count: number }>;
-        pack_sales?: Array<{ pack_id: string; count: number; total_fish: number }>;
-      } | null;
-
-      if (rpc && typeof rpc.total_users === "number") {
-        const ledgerByReason = (rpc.ledger_by_reason ?? []).map((r) => ({
-          reason_type: r.reason_type,
-          total_delta: Number(r.total_delta || 0),
-          tx_count: Number(r.tx_count || 0),
-        }));
-        const packSales = (rpc.pack_sales ?? []).map((s) => ({
-          pack_id: s.pack_id,
-          title: packTitleMap.get(s.pack_id) ?? s.pack_id,
-          count: Number(s.count || 0),
-          total_fish: Number(s.total_fish || 0),
-        }));
-        const extra = await collectItemAndGachaStats(shopItems, ledgerByReason);
-        return {
-          totalUsers: Number(rpc.total_users || 0),
-          proUsers: Number(rpc.pro_users || 0),
-          totalFishCirculation: Number(rpc.total_fish_circulation || 0),
-          totalPackPurchases: Number(rpc.total_pack_purchases || 0),
-          totalItemPurchases: extra.totalItemPurchases,
-          totalItemFishSpent: extra.totalItemFishSpent,
-          totalEvents7d: Number(rpc.total_events_7d || 0),
-          eventCounts: (rpc.event_counts ?? []).map((e) => ({
-            event_name: e.event_name,
-            count: Number(e.count || 0),
-          })),
-          ledgerByReason,
-          packSales,
-          itemSales: extra.itemSales,
-          gachaStats: extra.gachaStats,
-        };
-      }
-    } catch {
-      // Fallback to direct queries if RPC is unavailable
+    const rpc = await fetchAnalyticsOverviewRpc();
+    if (!rpc || typeof rpc.total_users !== "number") {
+      throw new AdminError("数据概览统计接口返回异常，请稍后重试");
     }
+
+    const ledgerByReason = (rpc.ledger_by_reason ?? []).map((r) => ({
+      reason_type: r.reason_type,
+      total_delta: Number(r.total_delta || 0),
+      tx_count: Number(r.tx_count || 0),
+    }));
+    const packSales = (rpc.pack_sales ?? []).map((s) => ({
+      pack_id: s.pack_id,
+      title: packTitleMap.get(s.pack_id) ?? s.pack_id,
+      count: Number(s.count || 0),
+      total_fish: Number(s.total_fish || 0),
+    }));
+    const itemSales = sortItemSales(
+      (rpc.item_sales ?? []).map((row) => {
+        const def = itemMetaMap.get(row.item_id);
+        const kind = def?.kind ?? (row.item_id.startsWith("gacha_") ? "gacha" : "decor");
+        return {
+          item_id: row.item_id,
+          title: def?.title_i18n.zh || def?.title_i18n.en || row.item_id,
+          kind,
+          is_gacha_prize: isGachaPoolPrize({ id: row.item_id, kind }),
+          owned_users: Number(row.owned_users ?? 0),
+          total_quantity: Number(row.total_quantity ?? 0),
+          purchase_count: Number(row.count || 0),
+          total_fish: Number(row.total_fish || 0),
+        };
+      })
+    );
+
+    const gachaPullRow = ledgerByReason.find((r) => r.reason_type === "gacha_pull");
+    const gachaRefundRow = ledgerByReason.find((r) => r.reason_type === "gacha_refund");
+    const itemPurchaseRow = ledgerByReason.find((r) => r.reason_type === "item_purchase");
+
+    const itemSalesFishSum = itemSales.reduce((sum, s) => sum + s.total_fish, 0);
+    const totalItemPurchases =
+      typeof rpc.total_item_purchases === "number"
+        ? Number(rpc.total_item_purchases)
+        : itemPurchaseRow?.tx_count ?? itemSales.reduce((sum, s) => sum + s.purchase_count, 0);
+    const totalItemFishSpent =
+      typeof rpc.total_item_fish_spent === "number"
+        ? Number(rpc.total_item_fish_spent)
+        : itemSalesFishSum;
+
+    const pullCount =
+      typeof rpc.total_gacha_pulls === "number"
+        ? Number(rpc.total_gacha_pulls)
+        : gachaPullRow?.tx_count ?? 0;
+    const grossFishSpent = Math.abs(gachaPullRow?.total_delta ?? 0);
+    const refundCount = gachaRefundRow?.tx_count ?? 0;
+    const refundFish = Math.max(0, gachaRefundRow?.total_delta ?? 0);
+    const totalPrizesIssued =
+      typeof rpc.total_gacha_prizes_issued === "number"
+        ? Number(rpc.total_gacha_prizes_issued)
+        : itemSales
+            .filter((s) => s.is_gacha_prize)
+            .reduce((sum, s) => sum + s.total_quantity, 0);
+
+    return {
+      totalUsers: Number(rpc.total_users || 0),
+      proUsers: Number(rpc.pro_users || 0),
+      totalFishCirculation: Number(rpc.total_fish_circulation || 0),
+      totalPackPurchases: Number(rpc.total_pack_purchases || 0),
+      totalItemPurchases,
+      totalItemFishSpent,
+      totalEvents7d: Number(rpc.total_events_7d || 0),
+      eventCounts: (rpc.event_counts ?? []).map((e) => ({
+        event_name: e.event_name,
+        count: Number(e.count || 0),
+      })),
+      ledgerByReason,
+      packSales,
+      itemSales,
+      gachaStats: {
+        pullCount,
+        grossFishSpent,
+        refundCount,
+        refundFish,
+        netFishSpent: Math.max(0, grossFishSpent - refundFish),
+        totalPrizesIssued,
+      },
+    };
   }
 
   const packSalesMap = await listPackSales();
-  let users: Array<{ is_pro: boolean; pro_source?: string; pro_expires_at: string | null; fish_balance: number }> = [];
-  let ledger: Array<{ reason_type: string; delta: number }> = [];
-  let events: AnalyticsEvent[] = [];
-
-  if (!usingRemote()) {
-    const store = loadStore();
-    users = store.users;
-    ledger = store.ledger;
-    events = store.analyticsEvents;
-  } else {
-    const pageSize = 1000;
-    const since7d = new Date(Date.now() - 7 * 86400_000).toISOString();
-
-    for (let offset = 0; ; offset += pageSize) {
-      const batch = (await supabase(
-        `/rest/v1/user_profiles?select=is_pro,pro_source,pro_expires_at,fish_balance&order=id.asc&limit=${pageSize}&offset=${offset}`
-      )) as Array<{ is_pro: boolean; pro_source?: string; pro_expires_at: string | null; fish_balance: number }>;
-      users.push(...batch);
-      if (batch.length < pageSize) break;
-    }
-
-    for (let offset = 0; ; offset += pageSize) {
-      const batch = (await supabase(
-        `/rest/v1/fish_ledger?select=reason_type,delta&order=id.asc&limit=${pageSize}&offset=${offset}`
-      )) as Array<{ reason_type: string; delta: number }>;
-      ledger.push(...batch);
-      if (batch.length < pageSize) break;
-    }
-
-    for (let offset = 0; ; offset += pageSize) {
-      const batch = (await supabase(
-        `/rest/v1/analytics_events?created_at=gte.${encodeURIComponent(since7d)}&select=id,user_id,event_name,properties,app_version,platform,created_at&order=id.asc&limit=${pageSize}&offset=${offset}`
-      )) as AnalyticsEvent[];
-      events.push(...batch);
-      if (batch.length < pageSize) break;
-    }
-  }
+  const store = loadStore();
+  const users = store.users;
+  const ledger = store.ledger;
+  const events: AnalyticsEvent[] = store.analyticsEvents;
 
   const eventMap = new Map<string, number>();
   for (const ev of events) {
@@ -1319,7 +1552,7 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
     }))
     .sort((a, b) => b.count - a.count);
 
-  const extra = await collectItemAndGachaStats(shopItems, ledgerByReason);
+  const extra = collectLocalItemAndGachaStats(shopItems, ledgerByReason);
 
   return {
     totalUsers: users.length,
@@ -1341,7 +1574,8 @@ export async function loadAnalyticsOverview(): Promise<AnalyticsOverview> {
 
 export function readUpload(name: string) {
   const safe = path.basename(name);
-  const full = path.join(uploads, safe);
-  if (!full.startsWith(uploads) || !fs.existsSync(full)) return null;
+  const uploadsRoot = path.resolve(getUploadsDir());
+  const full = path.resolve(uploadsRoot, safe);
+  if (!full.startsWith(`${uploadsRoot}${path.sep}`) || !fs.existsSync(full)) return null;
   return fs.readFileSync(full);
 }

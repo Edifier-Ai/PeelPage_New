@@ -6,6 +6,9 @@ export type StickerItem = {
   thumbnail_url?: string;
 };
 
+export const PACK_STATUSES = ["published", "draft"] as const;
+export type PackStatus = (typeof PACK_STATUSES)[number];
+
 export type Pack = {
   id: string;
   slug: string;
@@ -51,6 +54,25 @@ export const SHOP_ITEM_KIND_LABELS: Record<ShopItemKind, string> = {
   gacha: "扭蛋盲盒",
   bundle: "主题套装",
 };
+
+export function normalizeShopItemKindFilter(raw: unknown): ShopItemKind | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return SHOP_ITEM_KINDS.includes(trimmed as ShopItemKind) ? (trimmed as ShopItemKind) : null;
+}
+
+export function buildItemsPath(
+  rawKind: unknown,
+  query?: { saved?: string; error?: string }
+): string {
+  const params = new URLSearchParams();
+  const kind = normalizeShopItemKindFilter(rawKind);
+  if (kind) params.set("kind", kind);
+  if (query?.saved) params.set("saved", query.saved);
+  if (query?.error) params.set("error", query.error);
+  const qs = params.toString();
+  return qs ? `/items?${qs}` : "/items";
+}
 
 export type ShopItem = {
   id: string;
@@ -105,9 +127,10 @@ export type LedgerRow = {
 export type AuditRow = {
   id: string;
   admin_email: string;
-  target_user_id: string;
+  target_user_id: string | null;
   action_type: string;
   note: string;
+  payload?: Record<string, unknown>;
   created_at: string;
 };
 
@@ -216,6 +239,12 @@ export type SeasonalEvent = {
 };
 
 export type AnnouncementKind = "announcement" | "penguin_letter" | "compensation";
+
+export const ANNOUNCEMENT_KINDS: AnnouncementKind[] = [
+  "announcement",
+  "penguin_letter",
+  "compensation",
+];
 
 export type Announcement = {
   id: string;
@@ -381,6 +410,22 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   deduct_fish: "扣减小鱼干",
   grant_pack: "赠予贴纸包",
   grant_pro_temp: "发放限时 Pro",
+  update_pack: "更新贴纸包",
+  upload_pack_cover: "上传贴纸包封面",
+  upsert_shop_item: "保存商品",
+  delete_shop_item: "删除商品",
+  update_economy_rules: "更新经济规则",
+  update_reward_rules: "更新奖励规则",
+  upsert_quest: "保存每日任务",
+  delete_quest: "删除每日任务",
+  upsert_achievement: "保存里程碑成就",
+  delete_achievement: "删除里程碑成就",
+  upsert_event: "保存季节活动",
+  delete_event: "删除季节活动",
+  upsert_announcement: "保存公告/来信",
+  delete_announcement: "删除公告/来信",
+  upsert_template: "保存精选模板",
+  delete_template: "删除精选模板",
 };
 
 export function auditActionLabel(action: string): string {

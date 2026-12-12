@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { href: "/templates", label: "精选模板" },
   { href: "/analytics", label: "数据概览" },
   { href: "/users", label: "用户与资产" },
+  { href: "/audit", label: "审计日志" },
 ] as const;
 
 export function NavLinks() {
