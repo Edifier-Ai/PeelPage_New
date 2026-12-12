@@ -5244,7 +5244,7 @@ grant select on public.shop_items, public.announcements, public.seasonal_events 
 drop policy if exists shop_items_read_available on public.shop_items;
 create policy shop_items_read_available on public.shop_items
     for select to anon, authenticated
-    using (is_available = true or id like 'gacha_%' or id = 'pro_monthly_gift_item');
+    using (is_available = true or left(id, 6) = 'gacha_' or id = 'pro_monthly_gift_item');
 
 drop policy if exists announcements_read on public.announcements;
 create policy announcements_read on public.announcements
@@ -5298,11 +5298,12 @@ begin
         raise exception 'USER_NOT_FOUND';
     end if;
 
-    v_is_lifetime_now := coalesce(v_profile.pro_source, '') = 'lifetime'
-        or (v_profile.is_pro = true and v_profile.pro_expires_at is null);
+    v_is_lifetime_now := v_profile.is_pro = true
+        and coalesce(v_profile.pro_source, '') <> 'admin_grant'
+        and (coalesce(v_profile.pro_source, '') = 'lifetime' or v_profile.pro_expires_at is null);
 
     if v_is_lifetime_now then
-        if v_profile.pro_source is distinct from 'lifetime' or v_profile.is_pro = false then
+        if v_profile.pro_source is distinct from 'lifetime' or v_profile.pro_expires_at is not null then
             update public.user_profiles
             set is_pro = true,
                 pro_source = 'lifetime',
@@ -5341,7 +5342,11 @@ begin
             coalesce(p_is_pro, false) = true
             and (
                 not v_is_pro_active
-                or (p_expires_at is not null and (v_profile.pro_expires_at is null or p_expires_at > v_profile.pro_expires_at))
+                or (
+                    p_expires_at is not null
+                    and v_profile.pro_expires_at is not null
+                    and p_expires_at > v_profile.pro_expires_at
+                )
             )
         );
 
@@ -5360,6 +5365,72 @@ revoke all on function public.sync_client_pro_status(boolean, boolean, timestamp
 grant execute on function public.sync_client_pro_status(boolean, boolean, timestamptz, text) to authenticated;
 
 -- ============================================================
+-- 2B. Harden apply_fish_delta (User-Scoped Idempotency Conflict Guard)
+-- ============================================================
+create or replace function public.apply_fish_delta(
+    p_user_id uuid,
+    p_delta integer,
+    p_reason text,
+    p_idempotency_key text,
+    p_ref_id text,
+    p_note text default null
+) returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_balance integer;
+    v_existing_user uuid;
+    v_existing_balance integer;
+begin
+    select user_id, balance_after
+      into v_existing_user, v_existing_balance
+    from public.fish_ledger
+    where idempotency_key = p_idempotency_key;
+    if found then
+        if v_existing_user <> p_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        return v_existing_balance;
+    end if;
+
+    if p_delta = 0 then
+        select fish_balance into v_balance from public.user_profiles where id = p_user_id;
+        return coalesce(v_balance, 0);
+    end if;
+
+    begin
+        update public.user_profiles
+        set fish_balance = fish_balance + p_delta
+        where id = p_user_id
+          and fish_balance + p_delta >= 0
+        returning fish_balance into v_balance;
+
+        if not found then
+            raise exception 'INSUFFICIENT_FISH';
+        end if;
+
+        insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, note)
+        values (p_user_id, p_delta, v_balance, p_reason, p_ref_id, p_idempotency_key, p_note);
+    exception when unique_violation then
+        select user_id, balance_after
+          into v_existing_user, v_existing_balance
+        from public.fish_ledger
+        where idempotency_key = p_idempotency_key;
+        if found and v_existing_user = p_user_id then
+            return v_existing_balance;
+        end if;
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end;
+
+    return v_balance;
+end;
+$$;
+
+revoke all on function public.apply_fish_delta(uuid, integer, text, text, text, text) from public, anon, authenticated;
+
+-- ============================================================
 -- 3. Harden claim_reward (Allowlist, Internal Blocking, Ref Validation & Dedup, UTC)
 -- ============================================================
 create or replace function public.claim_reward(
@@ -5373,16 +5444,21 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_reason text := trim(coalesce(p_reason, ''));
+    v_reason text := lower(btrim(coalesce(p_reason, ''), E' \t\n\r\f\v'));
     v_canonical_reason text;
-    v_ref_id text := nullif(trim(coalesce(p_ref_id, '')), '');
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_ref_id text := nullif(btrim(coalesce(p_ref_id, ''), E' \t\n\r\f\v'), '');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_existing_user_id uuid;
     v_rules jsonb;
     v_rule jsonb;
     v_defs jsonb;
+    v_today_utc date;
+    v_today_utc_text text;
+    v_quest_day text;
+    v_quest_date date;
     v_quest_id text;
+    v_canonical_quest_ref text;
     v_custom_fish integer;
     v_amount integer;
     v_cap integer;
@@ -5394,11 +5470,13 @@ begin
     if v_user_id is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if length(v_reason) < 2 or length(v_idem_key) < 4 then
+    if length(v_reason) < 2
+       or length(v_idem_key) < 4
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_REWARD_INPUT';
     end if;
 
-    -- Block direct client invocation of server-internal reward reasons.
+    -- Block direct client invocation of server-internal reward reasons (case-insensitive).
     if v_reason in (
         'gacha_refund',
         'seasonal_event',
@@ -5412,6 +5490,10 @@ begin
         'admin_adjust'
     ) then
         raise exception 'INTERNAL_REWARD_REASON';
+    end if;
+
+    if coalesce(p_reason, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_REWARD_INPUT';
     end if;
 
     -- Explicit allowlist of client-callable reward reasons.
@@ -5456,7 +5538,7 @@ begin
 
     -- Reason-specific reference validation & deduplication.
     if v_canonical_reason = 'adventure_return' then
-        if v_ref_id is null then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
             raise exception 'BAD_REWARD_INPUT';
         end if;
         if exists (
@@ -5468,7 +5550,9 @@ begin
             return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
         end if;
     elsif v_canonical_reason = 'mood_jar' then
-        if v_ref_id is null or v_ref_id !~ '^\d{4}-(0[1-9]|1[0-2])$' then
+        if v_ref_id is null
+           or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]'
+           or v_ref_id !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then
             raise exception 'BAD_MONTH';
         end if;
         if exists (
@@ -5480,7 +5564,7 @@ begin
             return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
         end if;
     elsif v_canonical_reason = 'achievement' then
-        if v_ref_id is null then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
             raise exception 'INVALID_ACHIEVEMENT';
         end if;
         select config_value into v_defs
@@ -5506,14 +5590,31 @@ begin
             return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
         end if;
     elsif v_canonical_reason = 'quest' then
-        if v_ref_id is null then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
             raise exception 'INVALID_QUEST';
         end if;
-        v_quest_id := case
-            when position(':' in v_ref_id) > 0 then split_part(v_ref_id, ':', 2)
-            else v_ref_id
-        end;
-        if v_quest_id is null or length(trim(v_quest_id)) = 0 then
+
+        v_today_utc := (now() at time zone 'UTC')::date;
+        v_today_utc_text := to_char(v_today_utc, 'YYYY-MM-DD');
+
+        if v_ref_id ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}:[a-z0-9_]+$' then
+            v_quest_day := left(v_ref_id, 10);
+            begin
+                v_quest_date := v_quest_day::date;
+            exception when others then
+                raise exception 'INVALID_QUEST';
+            end;
+            if to_char(v_quest_date, 'YYYY-MM-DD') <> v_quest_day then
+                raise exception 'INVALID_QUEST';
+            end if;
+            if v_quest_date < v_today_utc - 14 or v_quest_date > v_today_utc + 1 then
+                raise exception 'INVALID_QUEST';
+            end if;
+            v_quest_id := substring(v_ref_id from 12);
+        elsif v_ref_id ~ '^[a-z0-9_]+$' then
+            v_quest_day := v_today_utc_text;
+            v_quest_id := v_ref_id;
+        else
             raise exception 'INVALID_QUEST';
         end if;
 
@@ -5531,14 +5632,30 @@ begin
             raise exception 'INVALID_QUEST';
         end if;
 
+        v_canonical_quest_ref := v_quest_day || ':' || v_quest_id;
+
         if exists (
             select 1 from public.fish_ledger
             where user_id = v_user_id
               and reason_type = 'quest'
-              and ref_id = v_ref_id
-              and (position(':' in v_ref_id) > 0 or created_at >= date_trunc('day', now(), 'UTC'))
+              and (
+                  ref_id = v_ref_id
+                  or ref_id = v_canonical_quest_ref
+                  or (
+                      v_quest_day = v_today_utc_text
+                      and created_at >= date_trunc('day', now(), 'UTC')
+                      and (ref_id = v_quest_id or ref_id = v_canonical_quest_ref)
+                  )
+              )
         ) then
             return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        -- Canonicalize stored ref_id so bare and date-prefixed claims deduplicate in both orders.
+        v_ref_id := v_canonical_quest_ref;
+    else
+        if coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
         end if;
     end if;
 
@@ -5629,7 +5746,7 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_use_voucher boolean := coalesce(p_use_voucher, false);
     v_profile public.user_profiles%rowtype;
     v_existing_log public.gacha_pull_log%rowtype;
@@ -5642,6 +5759,7 @@ declare
     v_item_id text;
     v_rarity text;
     v_refund integer := 0;
+    v_refund_key text;
     v_owned integer := 0;
     v_is_dup boolean := false;
     v_bonus_items text[] := array[]::text[];
@@ -5652,7 +5770,7 @@ begin
     if v_user_id is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
     end if;
 
@@ -5724,7 +5842,11 @@ begin
             idempotency_key, user_id, item_id, quantity, remaining_quantity, ref_id
         ) values (
             'gacha_voucher:' || v_idem_key, v_user_id, 'item_gacha_voucher', 1, v_voucher_remaining, 'gacha_antarctic_box'
-        );
+        )
+        on conflict (idempotency_key) do nothing;
+        if not found then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
 
         v_balance := v_profile.fish_balance;
     else
@@ -5798,8 +5920,9 @@ begin
             when 'rare' then 18
             else 20
         end;
+        v_refund_key := 'gacha_refund:' || v_user_id::text || ':' || v_idem_key;
         v_balance := public.apply_fish_delta(
-            v_user_id, v_refund, 'gacha_refund', v_idem_key || ':refund', v_item_id, 'duplicate'
+            v_user_id, v_refund, 'gacha_refund', v_refund_key, v_item_id, 'duplicate'
         );
     else
         insert into public.user_items (user_id, item_id, quantity)
@@ -5820,7 +5943,7 @@ begin
                         when v_bonus_stackable then
                             case
                                 when v_bonus_max_owned is not null
-                                then least(v_bonus_max_owned, public.user_items.quantity + 1)
+                                then greatest(public.user_items.quantity, least(v_bonus_max_owned, public.user_items.quantity + 1))
                                 else public.user_items.quantity + 1
                             end
                         else greatest(1, public.user_items.quantity)
@@ -5841,7 +5964,11 @@ begin
         idempotency_key, user_id, used_voucher, item_id, rarity, is_duplicate, refund_fish
     ) values (
         v_idem_key, v_user_id, v_use_voucher, v_item_id, v_rarity, v_is_dup, v_refund
-    );
+    )
+    on conflict (idempotency_key) do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     return jsonb_build_object(
         'status', 'pulled',
@@ -5872,6 +5999,8 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
+    v_date_key text := btrim(coalesce(p_date_key, ''), E' \t\n\r\f\v');
+    v_entry_id text := btrim(coalesce(p_entry_id, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_date date;
     v_today_utc date;
@@ -5897,16 +6026,21 @@ begin
     if v_user_id is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if p_date_key is null or p_date_key !~ '^\d{4}-\d{2}-\d{2}$' or p_entry_id is null or length(trim(p_entry_id)) < 4 then
+    if p_date_key is null
+       or p_date_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_date_key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       or p_entry_id is null
+       or p_entry_id ~ E'[\\x00-\\x1f\\x7f]'
+       or length(v_entry_id) < 4 then
         raise exception 'BAD_DATE';
     end if;
 
     begin
-        v_date := p_date_key::date;
+        v_date := v_date_key::date;
     exception when others then
         raise exception 'BAD_DATE';
     end;
-    if to_char(v_date, 'YYYY-MM-DD') <> p_date_key then
+    if to_char(v_date, 'YYYY-MM-DD') <> v_date_key then
         raise exception 'BAD_DATE';
     end if;
 
@@ -5931,7 +6065,7 @@ begin
     v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
     v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.5) else 1 end;
 
-    v_journal_key := 'journal:' || p_date_key || ':' || trim(p_entry_id);
+    v_journal_key := 'journal:' || v_date_key || ':' || v_entry_id;
     select user_id into v_existing_journal_user
     from public.fish_ledger
     where idempotency_key = v_journal_key;
@@ -5946,7 +6080,7 @@ begin
         from public.fish_ledger
         where user_id = v_user_id
           and reason_type = 'journal_reward'
-          and ref_id = 'day:' || p_date_key;
+          and ref_id = 'day:' || v_date_key;
 
         v_base := case when v_count = 0
             then coalesce((v_rules->>'daily_first_journal_fish')::int, 30)
@@ -5956,7 +6090,7 @@ begin
         v_fish := least(greatest(v_scaled, 0), v_room);
         if v_fish > 0 then
             v_balance := public.apply_fish_delta(
-                v_user_id, v_fish, 'journal_reward', v_journal_key, 'day:' || p_date_key, null
+                v_user_id, v_fish, 'journal_reward', v_journal_key, 'day:' || v_date_key, null
             );
             v_grants := v_grants || jsonb_build_array(jsonb_build_object(
                 'delta', v_fish, 'reason_type', 'journal_reward', 'idempotency_key', v_journal_key, 'balance', v_balance
@@ -5996,8 +6130,8 @@ begin
     end loop;
 
     if v_computed_streak > 0 and v_computed_streak % 7 = 0 then
-        v_legacy_streak_key := 'streak7:' || p_date_key || ':' || v_computed_streak::text;
-        v_streak_key := 'streak7:' || v_user_id::text || ':' || p_date_key || ':' || v_computed_streak::text;
+        v_legacy_streak_key := 'streak7:' || v_date_key || ':' || v_computed_streak::text;
+        v_streak_key := 'streak7:' || v_user_id::text || ':' || v_date_key || ':' || v_computed_streak::text;
         if not exists (
             select 1 from public.fish_ledger
             where user_id = v_user_id
@@ -6039,7 +6173,8 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_event_id text := btrim(coalesce(p_event_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_existing_ledger_user uuid;
     v_event public.seasonal_events%rowtype;
@@ -6057,7 +6192,14 @@ begin
     if v_user_id is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if p_track not in ('free', 'pro') or length(v_idem_key) < 4 then
+    if p_event_id is null
+       or p_event_id ~ E'[\\x00-\\x1f\\x7f]'
+       or v_event_id = ''
+       or p_tier is null
+       or p_track is null
+       or p_track not in ('free', 'pro')
+       or length(v_idem_key) < 4
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'INVALID_EVENT_CLAIM';
     end if;
 
@@ -6083,7 +6225,7 @@ begin
 
     select * into v_event
     from public.seasonal_events
-    where id = p_event_id
+    where id = v_event_id
       and is_active = true
       and now() between available_from and available_until;
 
@@ -6114,13 +6256,13 @@ begin
       and created_at <= v_event.available_until;
 
     insert into public.user_event_progress (user_id, event_id, points)
-    values (v_user_id, p_event_id, coalesce(v_ledger_points, 0))
+    values (v_user_id, v_event_id, coalesce(v_ledger_points, 0))
     on conflict (user_id, event_id) do update
         set points = greatest(public.user_event_progress.points, excluded.points);
 
     select * into v_progress
     from public.user_event_progress
-    where user_id = v_user_id and event_id = p_event_id
+    where user_id = v_user_id and event_id = v_event_id
     for update;
 
     v_points_req := coalesce((v_tier_obj->>'points_required')::integer, 0);
@@ -6136,8 +6278,8 @@ begin
         v_item_id := v_tier_obj->>'free_reward_item_id';
         update public.user_event_progress
         set claimed_free_tiers = array_append(claimed_free_tiers, p_tier)
-        where user_id = v_user_id and event_id = p_event_id;
-    else
+        where user_id = v_user_id and event_id = v_event_id;
+    elsif p_track = 'pro' then
         if p_tier = any(v_progress.claimed_pro_tiers) then
             return jsonb_build_object('status', 'already_claimed', 'fish_balance', v_profile.fish_balance);
         end if;
@@ -6145,12 +6287,14 @@ begin
         v_item_id := v_tier_obj->>'pro_reward_item_id';
         update public.user_event_progress
         set claimed_pro_tiers = array_append(claimed_pro_tiers, p_tier)
-        where user_id = v_user_id and event_id = p_event_id;
+        where user_id = v_user_id and event_id = v_event_id;
+    else
+        raise exception 'INVALID_EVENT_CLAIM';
     end if;
 
     if v_fish > 0 then
         v_balance := public.apply_fish_delta(
-            v_user_id, v_fish, 'seasonal_event', v_idem_key, p_event_id || ':' || p_track || ':' || p_tier, null
+            v_user_id, v_fish, 'seasonal_event', v_idem_key, v_event_id || ':' || p_track || ':' || p_tier, null
         );
     else
         v_balance := v_profile.fish_balance;
@@ -6169,7 +6313,7 @@ begin
                     when v_item_stackable then
                         case
                             when v_item_max_owned is not null
-                            then least(v_item_max_owned, public.user_items.quantity + 1)
+                            then greatest(public.user_items.quantity, least(v_item_max_owned, public.user_items.quantity + 1))
                             else public.user_items.quantity + 1
                         end
                     else greatest(1, public.user_items.quantity)
@@ -6225,7 +6369,8 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_item_id text := btrim(coalesce(p_item_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_existing_log public.item_purchase_log%rowtype;
     v_existing_ledger_user uuid;
@@ -6250,8 +6395,12 @@ begin
         raise exception 'INVALID_QUANTITY';
     end if;
 
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    if v_item_id = '' or coalesce(p_item_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'ITEM_UNAVAILABLE';
     end if;
 
     select * into v_profile
@@ -6273,7 +6422,7 @@ begin
             raise exception 'IDEMPOTENCY_CONFLICT';
         end if;
         select coalesce(quantity, 0) into v_owned
-        from public.user_items where user_id = v_user_id and item_id = p_item_id;
+        from public.user_items where user_id = v_user_id and item_id = v_item_id;
         return jsonb_build_object(
             'status', 'replay',
             'fish_balance', v_profile.fish_balance,
@@ -6291,7 +6440,7 @@ begin
             raise exception 'IDEMPOTENCY_CONFLICT';
         end if;
         select coalesce(quantity, 0) into v_owned
-        from public.user_items where user_id = v_user_id and item_id = p_item_id;
+        from public.user_items where user_id = v_user_id and item_id = v_item_id;
         return jsonb_build_object(
             'status', 'replay',
             'fish_balance', v_profile.fish_balance,
@@ -6301,7 +6450,7 @@ begin
 
     select * into v_item
     from public.shop_items
-    where id = p_item_id and is_available = true;
+    where id = v_item_id and is_available = true;
 
     if not found then
         raise exception 'ITEM_UNAVAILABLE';
@@ -6313,7 +6462,7 @@ begin
 
     select quantity into v_owned
     from public.user_items
-    where user_id = v_user_id and item_id = p_item_id
+    where user_id = v_user_id and item_id = v_item_id
     for update;
     v_owned := coalesce(v_owned, 0);
 
@@ -6376,7 +6525,7 @@ begin
     v_total_price := v_unit_price * p_quantity;
     if v_total_price > 0 then
         v_new_balance := public.apply_fish_delta(
-            v_user_id, -v_total_price, 'item_purchase', v_idem_key, p_item_id, v_acquired_via
+            v_user_id, -v_total_price, 'item_purchase', v_idem_key, v_item_id, v_acquired_via
         );
     else
         v_new_balance := v_profile.fish_balance;
@@ -6385,11 +6534,15 @@ begin
     insert into public.item_purchase_log (
         idempotency_key, user_id, item_id, quantity, paid_fish, acquired_via
     ) values (
-        v_idem_key, v_user_id, p_item_id, p_quantity, v_total_price, v_acquired_via
-    );
+        v_idem_key, v_user_id, v_item_id, p_quantity, v_total_price, v_acquired_via
+    )
+    on conflict (idempotency_key) do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     insert into public.user_items (user_id, item_id, quantity)
-    values (v_user_id, p_item_id, p_quantity)
+    values (v_user_id, v_item_id, p_quantity)
     on conflict (user_id, item_id) do update
         set quantity = public.user_items.quantity + excluded.quantity
     returning quantity into v_new_quantity;
@@ -6418,7 +6571,7 @@ begin
                         on conflict (user_id, item_id) do update
                             set quantity = case
                                 when v_child_item.max_owned is not null
-                                then least(v_child_item.max_owned, public.user_items.quantity + p_quantity)
+                                then greatest(public.user_items.quantity, least(v_child_item.max_owned, public.user_items.quantity + p_quantity))
                                 else public.user_items.quantity + p_quantity
                             end;
                     else
@@ -6478,7 +6631,7 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_existing_log public.sticker_pack_purchase_log%rowtype;
     v_existing_ledger_user uuid;
@@ -6493,7 +6646,7 @@ begin
         raise exception 'UNAUTHORIZED';
     end if;
 
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
     end if;
 
@@ -6580,7 +6733,11 @@ begin
         idempotency_key, user_id, pack_id, paid_fish, acquired_via
     ) values (
         v_idem_key, v_user_id, p_pack_id, v_final_price, v_acquired_via
-    );
+    )
+    on conflict (idempotency_key) do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish)
     values (v_user_id, p_pack_id, v_acquired_via, v_final_price);
@@ -6608,8 +6765,8 @@ set search_path = public
 as $$
 declare
     v_me uuid := auth.uid();
-    v_code text := upper(trim(coalesce(p_friend_display_code, '')));
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_code text := upper(btrim(coalesce(p_friend_display_code, ''), E' \t\n\r\f\v'));
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_recipient_id uuid;
     v_profile public.user_profiles%rowtype;
     v_recipient public.user_profiles%rowtype;
@@ -6626,10 +6783,10 @@ begin
     if v_me is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if v_code = '' then
+    if v_code = '' or coalesce(p_friend_display_code, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'INVALID_DISPLAY_CODE';
     end if;
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
     end if;
 
@@ -6736,7 +6893,11 @@ begin
     end if;
 
     insert into public.sticker_pack_gifts (sender_id, recipient_id, pack_id, paid_fish, idempotency_key)
-    values (v_me, v_recipient.id, p_pack_id, v_final_price, v_idem_key);
+    values (v_me, v_recipient.id, p_pack_id, v_final_price, v_idem_key)
+    on conflict (idempotency_key) do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
 
     return jsonb_build_object(
         'status', 'gifted',
@@ -6770,6 +6931,7 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
+    v_month_key text := btrim(coalesce(p_month_key, ''), E' \t\n\r\f\v');
     v_idem_key text;
     v_current_month text := to_char(now() at time zone 'UTC', 'YYYY-MM');
     v_profile public.user_profiles%rowtype;
@@ -6782,13 +6944,16 @@ begin
         raise exception 'UNAUTHORIZED';
     end if;
 
-    if p_month_key is null or p_month_key !~ '^\d{4}-(0[1-9]|1[0-2])$' or p_month_key <> v_current_month then
+    if p_month_key is null
+       or p_month_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_month_key !~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+       or v_month_key <> v_current_month then
         raise exception 'BAD_MONTH';
     end if;
 
     if p_idempotency_key is not null then
-        v_idem_key := trim(p_idempotency_key);
-        if length(v_idem_key) < 4 then
+        v_idem_key := btrim(p_idempotency_key, E' \t\n\r\f\v');
+        if length(v_idem_key) < 4 or p_idempotency_key ~ E'[\\x00-\\x1f\\x7f]' then
             raise exception 'BAD_IDEMPOTENCY_KEY';
         end if;
     else
@@ -6830,13 +6995,13 @@ begin
 
     if exists (
         select 1 from public.pro_monthly_claims
-        where user_id = v_user_id and month_key = p_month_key
+        where user_id = v_user_id and month_key = v_month_key
     ) then
-        return jsonb_build_object('status', 'already_claimed', 'month_key', p_month_key);
+        return jsonb_build_object('status', 'already_claimed', 'month_key', v_month_key);
     end if;
 
     insert into public.pro_monthly_claims (user_id, month_key, idempotency_key)
-    values (v_user_id, p_month_key, v_idem_key);
+    values (v_user_id, v_month_key, v_idem_key);
 
     insert into public.user_items (user_id, item_id, quantity)
     values (v_user_id, 'pro_monthly_gift_item', 1)
@@ -6851,13 +7016,13 @@ begin
         insert into public.user_items (user_id, item_id, quantity)
         values (v_user_id, 'item_streak_freeze', 1)
         on conflict (user_id, item_id) do update
-            set quantity = least(2, public.user_items.quantity + 1);
+            set quantity = greatest(public.user_items.quantity, least(2, public.user_items.quantity + 1));
         v_granted_freeze := true;
     end if;
 
     return jsonb_build_object(
         'status', 'claimed',
-        'month_key', p_month_key,
+        'month_key', v_month_key,
         'gift_item_id', 'pro_monthly_gift_item',
         'granted_freeze', v_granted_freeze
     );
@@ -6887,7 +7052,8 @@ set search_path = public
 as $$
 declare
     v_user_id uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_day_key text := btrim(coalesce(p_day_key, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_day date;
     v_today_utc date;
     v_existing_freeze public.streak_freezes%rowtype;
@@ -6896,19 +7062,21 @@ begin
     if v_user_id is null then
         raise exception 'UNAUTHORIZED';
     end if;
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
     end if;
-    if p_day_key is null or p_day_key !~ '^\d{4}-\d{2}-\d{2}$' then
+    if p_day_key is null
+       or p_day_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_day_key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
         raise exception 'BAD_DATE';
     end if;
 
     begin
-        v_day := p_day_key::date;
+        v_day := v_day_key::date;
     exception when others then
         raise exception 'BAD_DATE';
     end;
-    if to_char(v_day, 'YYYY-MM-DD') <> p_day_key then
+    if to_char(v_day, 'YYYY-MM-DD') <> v_day_key then
         raise exception 'BAD_DATE';
     end if;
 
@@ -6943,14 +7111,14 @@ begin
 
     if exists (
         select 1 from public.streak_freezes
-        where user_id = v_user_id and day_key = p_day_key
+        where user_id = v_user_id and day_key = v_day_key
     ) then
         select coalesce(quantity, 0) into v_remaining
         from public.user_items
         where user_id = v_user_id and item_id = 'item_streak_freeze';
         return jsonb_build_object(
             'status', 'already_frozen',
-            'day_key', p_day_key,
+            'day_key', v_day_key,
             'remaining', coalesce(v_remaining, 0)
         );
     end if;
@@ -6967,11 +7135,11 @@ begin
     end if;
 
     insert into public.streak_freezes (user_id, day_key, idempotency_key)
-    values (v_user_id, p_day_key, v_idem_key);
+    values (v_user_id, v_day_key, v_idem_key);
 
     return jsonb_build_object(
         'status', 'frozen',
-        'day_key', p_day_key,
+        'day_key', v_day_key,
         'remaining', v_remaining
     );
 end;
@@ -7009,6 +7177,11 @@ alter table public.analytics_events
     add constraint analytics_events_properties_size_check
     check (octet_length(properties::text) <= 4096) not valid;
 
+-- Force all client analytics through record_analytics_events() so created_at clamping,
+-- PII key stripping, and properties byte bounds cannot be bypassed by direct INSERT.
+revoke insert on public.analytics_events from public, anon, authenticated;
+drop policy if exists analytics_insert_own on public.analytics_events;
+
 create or replace function public.record_analytics_events(
     p_events jsonb
 ) returns integer
@@ -7044,8 +7217,8 @@ begin
             continue;
         end if;
 
-        v_name := coalesce(trim(v_item->>'event_name'), '');
-        if char_length(v_name) between 1 and 80 then
+        v_name := btrim(coalesce(v_item->>'event_name', ''), E' \t\n\r\f\v');
+        if char_length(v_name) between 1 and 80 and v_name !~ E'[\\x00-\\x1f\\x7f]' then
             v_props := coalesce(v_item->'properties', '{}'::jsonb);
             if jsonb_typeof(v_props) <> 'object' then
                 v_props := '{}'::jsonb;
@@ -7063,7 +7236,7 @@ begin
             end;
 
             v_created_at := v_now;
-            if nullif(trim(coalesce(v_item->>'created_at', '')), '') is not null then
+            if nullif(btrim(coalesce(v_item->>'created_at', ''), E' \t\n\r\f\v'), '') is not null then
                 begin
                     v_created_at := (v_item->>'created_at')::timestamptz;
                 exception when others then
@@ -7255,7 +7428,7 @@ set search_path = public
 as $$
 declare
     v_me uuid := auth.uid();
-    v_idem_key text := trim(coalesce(p_idempotency_key, ''));
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
     v_profile public.user_profiles%rowtype;
     v_existing_ledger_user uuid;
     v_low uuid;
@@ -7277,7 +7450,7 @@ begin
         raise exception 'INVALID_FRIEND';
     end if;
 
-    if length(v_idem_key) < 4 then
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
         raise exception 'BAD_IDEMPOTENCY_KEY';
     end if;
 
@@ -7415,7 +7588,7 @@ begin
     from public.user_items ui
     left join public.shop_items si on si.id = ui.item_id
     where ui.quantity > 0
-      and ui.item_id like 'gacha_%'
+      and left(ui.item_id, 6) = 'gacha_'
       and coalesce(si.kind, 'gacha') <> 'gacha';
 
     select count(*)
@@ -7561,9 +7734,10 @@ security definer
 set search_path = public
 as $$
 declare
-    v_event_id text := nullif(trim(coalesce(p_event_id, '')), '');
-    v_event_type text := upper(trim(coalesce(p_event_type, '')));
-    v_app_user_id text := nullif(trim(coalesce(p_app_user_id, '')), '');
+    v_event_id text := nullif(btrim(coalesce(p_event_id, ''), E' \t\n\r\f\v'), '');
+    v_event_type text := upper(btrim(coalesce(p_event_type, ''), E' \t\n\r\f\v'));
+    v_app_user_id text := nullif(btrim(coalesce(p_app_user_id, ''), E' \t\n\r\f\v'), '');
+    v_product_id text := btrim(coalesce(p_product_id, ''), E' \t\n\r\f\v');
     v_event_ms bigint := case
         when p_event_timestamp_ms is not null and p_event_timestamp_ms > 0 then p_event_timestamp_ms
         else 0
@@ -7576,8 +7750,10 @@ declare
     v_is_lifetime_now boolean;
     v_has_active_admin_grant boolean;
     v_incoming_lifetime boolean;
-    v_source_had_lifetime boolean := false;
+    v_revoked_rc_source boolean := false;
+    v_stale_source_skipped boolean := false;
     v_source_expires_at timestamptz := null;
+    v_target_expires_at timestamptz := null;
     v_applied_ids uuid[] := array[]::uuid[];
     v_status text := 'applied';
 begin
@@ -7603,7 +7779,7 @@ begin
     from (
         select v_app_user_id as val where v_app_user_id is not null
         union all
-        select nullif(trim(x), '') as val from unnest(coalesce(p_aliases, array[]::text[])) as x
+        select nullif(btrim(x, E' \t\n\r\f\v'), '') as val from unnest(coalesce(p_aliases, array[]::text[])) as x
     ) s
     where val is not null;
 
@@ -7612,17 +7788,22 @@ begin
         select coalesce(array_agg(distinct val), array[]::text[])
         into v_from_ids
         from (
-            select nullif(trim(x), '') as val from unnest(coalesce(p_transferred_from, array[]::text[])) as x
+            select nullif(btrim(x, E' \t\n\r\f\v'), '') as val from unnest(coalesce(p_transferred_from, array[]::text[])) as x
         ) s
         where val is not null;
 
+        -- Only fall back v_to_ids to v_candidates when BOTH p_transferred_to AND p_transferred_from are empty,
+        -- and never place any source ID from v_from_ids into v_to_ids via fallback.
         select coalesce(array_agg(distinct val), array[]::text[])
         into v_to_ids
         from (
-            select nullif(trim(x), '') as val from unnest(coalesce(p_transferred_to, array[]::text[])) as x
+            select nullif(btrim(x, E' \t\n\r\f\v'), '') as val from unnest(coalesce(p_transferred_to, array[]::text[])) as x
             union all
             select x as val from unnest(v_candidates) as x
             where coalesce(array_length(p_transferred_to, 1), 0) = 0
+              and coalesce(array_length(p_transferred_from, 1), 0) = 0
+              and coalesce(array_length(v_from_ids, 1), 0) = 0
+              and not (x = any(v_from_ids))
         ) s
         where val is not null;
 
@@ -7634,7 +7815,7 @@ begin
         order by id
         for update;
 
-        -- Revoke transferred_from accounts (skip accounts also present in transferred_to, protected lifetime, active admin grants, or stale timestamps).
+        -- Revoke transferred_from accounts (check stale guard, admin_grant, and lifetime BEFORE touching source expiry).
         for v_row in
             select *
             from public.user_profiles
@@ -7642,28 +7823,42 @@ begin
               and not (revenuecat_app_user_id = any(v_to_ids) or id::text = any(v_to_ids))
             order by id
         loop
-            v_is_lifetime_now := coalesce(v_row.pro_source, '') = 'lifetime'
-                or (v_row.is_pro = true and v_row.pro_expires_at is null);
+            if v_event_ms > 0 and coalesce(v_row.last_rc_event_ms, 0) > v_event_ms then
+                v_stale_source_skipped := true;
+                continue;
+            end if;
+
             v_has_active_admin_grant := coalesce(v_row.pro_source, '') = 'admin_grant'
                 and v_row.is_pro = true
                 and (v_row.pro_expires_at is null or v_row.pro_expires_at > now());
 
-            if v_is_lifetime_now then
-                v_source_had_lifetime := true;
-            elsif v_row.is_pro = true and v_row.pro_expires_at is not null then
-                if v_source_expires_at is null or v_row.pro_expires_at > v_source_expires_at then
-                    v_source_expires_at := v_row.pro_expires_at;
-                end if;
-            end if;
-
-            if v_event_ms > 0 and v_row.last_rc_event_ms > v_event_ms then
-                continue;
-            end if;
-            if v_is_lifetime_now or v_has_active_admin_grant then
-                if v_event_ms > v_row.last_rc_event_ms then
+            if v_has_active_admin_grant then
+                if v_event_ms > coalesce(v_row.last_rc_event_ms, 0) then
                     update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_row.id;
                 end if;
                 continue;
+            end if;
+
+            v_is_lifetime_now := v_row.is_pro = true
+                and coalesce(v_row.pro_source, '') <> 'admin_grant'
+                and (coalesce(v_row.pro_source, '') = 'lifetime' or v_row.pro_expires_at is null);
+
+            if v_is_lifetime_now then
+                if v_event_ms > coalesce(v_row.last_rc_event_ms, 0) then
+                    update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_row.id;
+                end if;
+                continue;
+            end if;
+
+            -- Only active RevenueCat subscription rows contribute transferable expiry.
+            if v_row.is_pro = true
+               and coalesce(v_row.pro_source, '') = 'subscription'
+               and v_row.pro_expires_at is not null
+               and v_row.pro_expires_at > now() then
+                if v_source_expires_at is null or v_row.pro_expires_at > v_source_expires_at then
+                    v_source_expires_at := v_row.pro_expires_at;
+                end if;
+                v_revoked_rc_source := true;
             end if;
 
             update public.user_profiles
@@ -7683,20 +7878,28 @@ begin
             where revenuecat_app_user_id = any(v_to_ids) or id::text = any(v_to_ids)
             order by id
         loop
-            if v_event_ms > 0 and v_row.last_rc_event_ms > v_event_ms then
+            if v_event_ms > 0 and coalesce(v_row.last_rc_event_ms, 0) > v_event_ms then
                 continue;
             end if;
 
-            v_is_lifetime_now := coalesce(v_row.pro_source, '') = 'lifetime'
-                or (v_row.is_pro = true and v_row.pro_expires_at is null);
+            v_is_lifetime_now := v_row.is_pro = true
+                and coalesce(v_row.pro_source, '') <> 'admin_grant'
+                and (coalesce(v_row.pro_source, '') = 'lifetime' or v_row.pro_expires_at is null);
             if v_is_lifetime_now then
-                if v_event_ms > v_row.last_rc_event_ms then
+                if v_event_ms > coalesce(v_row.last_rc_event_ms, 0) then
                     update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_row.id;
                 end if;
                 continue;
             end if;
 
-            if coalesce(p_product_id, '') = 'peelpage.pro.lifetime' or (p_expires_at is null and v_source_had_lifetime) then
+            v_has_active_admin_grant := coalesce(v_row.pro_source, '') = 'admin_grant'
+                and v_row.is_pro = true
+                and (v_row.pro_expires_at is null or v_row.pro_expires_at > now());
+
+            if v_product_id = 'peelpage.pro.lifetime' then
+                if v_stale_source_skipped and not v_revoked_rc_source then
+                    continue;
+                end if;
                 update public.user_profiles
                 set is_pro = true,
                     pro_source = 'lifetime',
@@ -7704,26 +7907,30 @@ begin
                     last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
                 where id = v_row.id;
                 v_applied_ids := array_append(v_applied_ids, v_row.id);
-            elsif coalesce(p_expires_at, v_source_expires_at) is not null then
-                update public.user_profiles
-                set is_pro = (
-                        coalesce(p_expires_at, v_source_expires_at) > now()
-                        or (pro_source = 'admin_grant' and is_pro = true and (pro_expires_at is null or pro_expires_at > now()))
-                    ),
-                    pro_source = case
-                        when pro_source = 'admin_grant' and is_pro = true and pro_expires_at is not null
-                             and pro_expires_at > coalesce(p_expires_at, v_source_expires_at)
-                            then 'admin_grant'
-                        when coalesce(p_expires_at, v_source_expires_at) > now()
-                            then 'subscription'
-                        else 'none'
-                    end,
-                    pro_expires_at = greatest(
-                        coalesce(case when pro_source = 'admin_grant' then pro_expires_at else null end, '-infinity'::timestamptz),
-                        coalesce(p_expires_at, v_source_expires_at)
-                    ),
-                    last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
-                where id = v_row.id;
+            elsif (p_expires_at is not null and not (v_stale_source_skipped and not v_revoked_rc_source))
+               or (v_revoked_rc_source and v_source_expires_at is not null) then
+                v_target_expires_at := coalesce(p_expires_at, v_source_expires_at);
+                if v_has_active_admin_grant
+                   and (v_row.pro_expires_at is null or v_row.pro_expires_at > v_target_expires_at) then
+                    update public.user_profiles
+                    set last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+                    where id = v_row.id;
+                else
+                    update public.user_profiles
+                    set is_pro = (v_target_expires_at > now() or v_has_active_admin_grant),
+                        pro_source = case
+                            when v_target_expires_at > now() then 'subscription'
+                            when v_has_active_admin_grant then 'admin_grant'
+                            else 'none'
+                        end,
+                        pro_expires_at = case
+                            when v_has_active_admin_grant and v_row.pro_expires_at is not null
+                                then greatest(v_row.pro_expires_at, v_target_expires_at)
+                            else v_target_expires_at
+                        end,
+                        last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+                    where id = v_row.id;
+                end if;
                 v_applied_ids := array_append(v_applied_ids, v_row.id);
             end if;
         end loop;
@@ -7765,7 +7972,7 @@ begin
     end if;
 
     -- Out-of-order timestamp guard: drop events strictly older than last applied event timestamp.
-    if v_event_ms > 0 and v_profile.last_rc_event_ms > v_event_ms then
+    if v_event_ms > 0 and coalesce(v_profile.last_rc_event_ms, 0) > v_event_ms then
         if v_event_id is not null then
             update public.revenuecat_webhook_events
             set status = 'stale',
@@ -7775,10 +7982,11 @@ begin
         return jsonb_build_object('status', 'stale', 'user_id', v_profile.id);
     end if;
 
-    v_is_lifetime_now := coalesce(v_profile.pro_source, '') = 'lifetime'
-        or (v_profile.is_pro = true and v_profile.pro_expires_at is null);
+    v_is_lifetime_now := v_profile.is_pro = true
+        and coalesce(v_profile.pro_source, '') <> 'admin_grant'
+        and (coalesce(v_profile.pro_source, '') = 'lifetime' or v_profile.pro_expires_at is null);
     if v_is_lifetime_now then
-        if v_event_ms > v_profile.last_rc_event_ms then
+        if v_event_ms > coalesce(v_profile.last_rc_event_ms, 0) then
             update public.user_profiles set last_rc_event_ms = v_event_ms where id = v_profile.id;
         end if;
         if v_event_id is not null then
@@ -7794,25 +8002,42 @@ begin
         and v_profile.is_pro = true
         and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
 
-    v_incoming_lifetime := p_expires_at is null or coalesce(p_product_id, '') = 'peelpage.pro.lifetime';
+    v_incoming_lifetime := v_product_id = 'peelpage.pro.lifetime'
+        or (v_event_type = 'NON_RENEWING_PURCHASE' and p_expires_at is null);
 
     if v_event_type in ('INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'NON_RENEWING_PURCHASE', 'PRODUCT_CHANGE') then
-        update public.user_profiles
-        set is_pro = true,
-            pro_source = case when v_incoming_lifetime then 'lifetime' else 'subscription' end,
-            pro_expires_at = case
-                when v_incoming_lifetime then null
-                when v_has_active_admin_grant and v_profile.pro_expires_at is not null and p_expires_at is not null
-                    then greatest(v_profile.pro_expires_at, p_expires_at)
-                else p_expires_at
-            end,
-            last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
-        where id = v_profile.id;
+        if v_incoming_lifetime then
+            update public.user_profiles
+            set is_pro = true,
+                pro_source = 'lifetime',
+                pro_expires_at = null,
+                last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+            where id = v_profile.id;
+        elsif p_expires_at is null then
+            -- Recurring subscription event without expiry timestamp: never promote to lifetime.
+            update public.user_profiles
+            set last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+            where id = v_profile.id;
+            v_status := 'no_expiry_preserved';
+        elsif v_has_active_admin_grant
+          and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > p_expires_at) then
+            -- Preserve active indefinite or longer admin_grant so subsequent EXPIRATION cannot wipe it.
+            update public.user_profiles
+            set last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+            where id = v_profile.id;
+        else
+            update public.user_profiles
+            set is_pro = true,
+                pro_source = 'subscription',
+                pro_expires_at = p_expires_at,
+                last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
+            where id = v_profile.id;
+        end if;
         v_applied_ids := array[v_profile.id];
     elsif v_event_type in ('CANCELLATION', 'SUBSCRIPTION_PAUSED') then
         if p_expires_at is not null and p_expires_at > now() then
             -- Auto-renew cancelled or paused at period end: retain access until period expires.
-            if v_has_active_admin_grant and v_profile.pro_expires_at is not null and v_profile.pro_expires_at > p_expires_at then
+            if v_has_active_admin_grant and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > p_expires_at) then
                 update public.user_profiles
                 set last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
                 where id = v_profile.id;
@@ -7844,7 +8069,7 @@ begin
     elsif v_event_type = 'BILLING_ISSUE' then
         if p_expires_at is not null and p_expires_at > now() then
             -- Preserve grace period access through p_expires_at without shortening active admin grant.
-            if v_has_active_admin_grant and v_profile.pro_expires_at is not null and v_profile.pro_expires_at > p_expires_at then
+            if v_has_active_admin_grant and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > p_expires_at) then
                 update public.user_profiles
                 set last_rc_event_ms = greatest(last_rc_event_ms, v_event_ms)
                 where id = v_profile.id;

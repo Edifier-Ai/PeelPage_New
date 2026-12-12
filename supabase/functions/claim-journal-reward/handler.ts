@@ -13,15 +13,18 @@ export interface ClaimJournalRewardDeps {
   createRpcClient: (url: string, anonKey: string, authHeader: string) => RpcInvoker;
 }
 
+const MAX_INT32 = 2_147_483_647;
+
 const DOMAIN_ERROR_STATUS: Record<string, number> = {
   UNAUTHORIZED: 401,
   BAD_DATE: 400,
   REWARD_EXPIRED: 400,
   USER_NOT_FOUND: 400,
+  IDEMPOTENCY_CONFLICT: 409,
 };
 
 const DOMAIN_ERROR_PATTERN =
-  /^(?:ERROR:\s*)?(UNAUTHORIZED|BAD_DATE|REWARD_EXPIRED|USER_NOT_FOUND)$/;
+  /^(?:ERROR:\s*)?(UNAUTHORIZED|BAD_DATE|REWARD_EXPIRED|USER_NOT_FOUND|IDEMPOTENCY_CONFLICT)$/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -84,7 +87,8 @@ export async function handleClaimJournalReward(
       typeof body.streak_days !== "number" ||
       !Number.isFinite(body.streak_days) ||
       !Number.isInteger(body.streak_days) ||
-      body.streak_days < 0
+      body.streak_days < 0 ||
+      body.streak_days > MAX_INT32
     ) {
       return Response.json({ error: "BAD_BODY" }, { status: 400 });
     }

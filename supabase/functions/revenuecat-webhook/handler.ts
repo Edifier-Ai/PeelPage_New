@@ -65,14 +65,36 @@ function readStringArray(value: unknown): string[] {
   return out;
 }
 
-function readPositiveTimestampMs(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+const MAX_JS_DATE_MS = 8_640_000_000_000_000;
+
+type OptionalMsResult = { ok: true; value: number | null } | { ok: false };
+
+function parseOptionalPositiveTimestampMs(value: unknown): OptionalMsResult {
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return { ok: false };
+  }
   const truncated = Math.trunc(value);
-  return truncated > 0 ? truncated : null;
+  if (!Number.isSafeInteger(truncated) || truncated <= 0) {
+    return { ok: false };
+  }
+  return { ok: true, value: truncated };
 }
 
-function readFiniteMs(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+function parseOptionalDateMs(value: unknown): OptionalMsResult {
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_JS_DATE_MS) {
+    return { ok: false };
+  }
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    return { ok: false };
+  }
+  return { ok: true, value };
 }
 
 export async function handleRevenueCatWebhook(
@@ -121,13 +143,12 @@ export async function handleRevenueCatWebhook(
     }
   }
 
+  // For TRANSFER events, NEVER fall back resolvedAppUserID to transferredFrom[0]
+  // so source-only revocations (transferred_to = []) are not accidentally treated as targets.
   const resolvedAppUserID =
-    appUserID ||
-    originalAppUserID ||
-    aliases[0] ||
-    transferredTo[0] ||
-    transferredFrom[0] ||
-    "";
+    type === "TRANSFER"
+      ? appUserID || transferredTo[0] || ""
+      : appUserID || originalAppUserID || aliases[0] || "";
 
   if (type === "TRANSFER") {
     if (transferredFrom.length === 0 && transferredTo.length === 0) {
@@ -138,19 +159,37 @@ export async function handleRevenueCatWebhook(
   }
 
   const eventId = readTrimmedString(event.id) || null;
-  const eventTimestampMs = readPositiveTimestampMs(event.event_timestamp_ms);
+  const parsedEventTimestampMs = parseOptionalPositiveTimestampMs(event.event_timestamp_ms);
+  if (!parsedEventTimestampMs.ok) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
+  const eventTimestampMs = parsedEventTimestampMs.value;
 
-  let effectiveExpiresMs = readFiniteMs(event.expiration_at_ms);
-  if (type === "BILLING_ISSUE") {
-    const graceMs = readFiniteMs(event.grace_period_expiration_at_ms);
-    if (graceMs !== null) {
-      effectiveExpiresMs =
-        effectiveExpiresMs === null ? graceMs : Math.max(effectiveExpiresMs, graceMs);
-    }
+  const parsedExpiresMs = parseOptionalDateMs(event.expiration_at_ms);
+  if (!parsedExpiresMs.ok) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
+  let effectiveExpiresMs = parsedExpiresMs.value;
+
+  const parsedGraceMs = parseOptionalDateMs(event.grace_period_expiration_at_ms);
+  if (!parsedGraceMs.ok) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
+  if (type === "BILLING_ISSUE" && parsedGraceMs.value !== null) {
+    effectiveExpiresMs =
+      effectiveExpiresMs === null
+        ? parsedGraceMs.value
+        : Math.max(effectiveExpiresMs, parsedGraceMs.value);
   }
 
-  const expiresAt =
-    effectiveExpiresMs !== null ? new Date(effectiveExpiresMs).toISOString() : null;
+  let expiresAt: string | null = null;
+  if (effectiveExpiresMs !== null) {
+    const expiresDate = new Date(effectiveExpiresMs);
+    if (Number.isNaN(expiresDate.getTime())) {
+      return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+    }
+    expiresAt = expiresDate.toISOString();
+  }
   const productID = readTrimmedString(event.product_id);
 
   const supabaseUrl = (deps.getEnv("SUPABASE_URL") ?? "").trim();

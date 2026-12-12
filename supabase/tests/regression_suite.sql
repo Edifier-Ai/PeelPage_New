@@ -136,11 +136,44 @@ begin
     perform pg_temp.assert_true(v_res->>'status' = 'protected_lifetime', 'existing lifetime must stay protected');
     perform pg_temp.assert_true((v_res->>'is_pro')::boolean = true and v_res->>'pro_source' = 'lifetime', 'lifetime fields preserved');
 
-    -- Reset u1 back to free for subsequent tests
+    -- Item 9a: Indefinite admin_grant (pro_expires_at IS NULL) must NEVER be rewritten to 'lifetime'
     reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'admin_grant', pro_expires_at = null
+    where id = v_u1;
+
+    perform pg_temp.set_jwt('authenticated', v_u1);
+    set local role authenticated;
+    v_res := public.sync_client_pro_status(false, false, null, null);
+    perform pg_temp.assert_true(v_res->>'status' = 'server_authoritative', 'indefinite admin_grant must return server_authoritative, got ' || v_res::text);
+    perform pg_temp.assert_true((v_res->>'is_pro')::boolean = true and v_res->>'pro_source' = 'admin_grant', 'indefinite admin_grant must preserve pro_source=admin_grant');
+    v_res := public.sync_client_pro_status(true, true, null, 'peelpage.pro.lifetime');
+    perform pg_temp.assert_true(v_res->>'status' = 'server_verification_required' and v_res->>'pro_source' = 'admin_grant', 'indefinite admin_grant must refuse client lifetime rewrite');
+
+    reset role;
+    select * into v_prof from public.user_profiles where id = v_u1;
+    perform pg_temp.assert_true(v_prof.is_pro = true and v_prof.pro_source = 'admin_grant' and v_prof.pro_expires_at is null, 'DB must preserve indefinite admin_grant intact');
+
+    -- Item 9b: Manually revoked lifetime row (is_pro = false, pro_source = 'lifetime') must NEVER self-revive
+    update public.user_profiles
+    set is_pro = false, pro_source = 'lifetime', pro_expires_at = null
+    where id = v_u1;
+
+    perform pg_temp.set_jwt('authenticated', v_u1);
+    set local role authenticated;
+    v_res := public.sync_client_pro_status(false, false, null, null);
+    perform pg_temp.assert_true((v_res->>'is_pro')::boolean = false, 'manually revoked lifetime must stay is_pro=false, got ' || v_res::text);
+    v_res := public.sync_client_pro_status(true, true, null, 'peelpage.pro.lifetime');
+    perform pg_temp.assert_true(v_res->>'status' = 'server_verification_required' and (v_res->>'is_pro')::boolean = false, 'manually revoked lifetime must not self-revive on client request');
+
+    reset role;
+    select * into v_prof from public.user_profiles where id = v_u1;
+    perform pg_temp.assert_true(v_prof.is_pro = false, 'DB must keep manually revoked lifetime as is_pro=false');
+
+    -- Reset u1 back to free for subsequent tests
     update public.user_profiles set is_pro = false, pro_source = 'none', pro_expires_at = null where id = v_u1;
 
-    raise notice 'PASS: TEST 1 - sync_client_pro_status privilege escalation blocked';
+    raise notice 'PASS: TEST 1 - sync_client_pro_status privilege escalation, indefinite admin_grant & revoked lifetime guards';
 end $$;
 commit;
 
@@ -152,21 +185,27 @@ do $$
 declare
     v_u1 uuid := '11111111-1111-4111-8111-111111111111'::uuid;
     v_u2 uuid := '22222222-2222-4222-8222-222222222222'::uuid;
+    v_today_date date := (now() at time zone 'UTC')::date;
+    v_today text := to_char((now() at time zone 'UTC')::date, 'YYYY-MM-DD');
+    v_day_old text := to_char((now() at time zone 'UTC')::date - 15, 'YYYY-MM-DD');
+    v_day_fut text := to_char((now() at time zone 'UTC')::date + 2, 'YYYY-MM-DD');
     v_reason text;
+    v_bad_quest text;
     v_err text;
     v_res jsonb;
 begin
     perform pg_temp.set_jwt('authenticated', v_u1);
     set local role authenticated;
 
-    -- 2a. Internal reward reasons MUST raise INTERNAL_REWARD_REASON
+    -- 2a. Internal reward reasons (including uppercase & control-whitespace padded) MUST raise INTERNAL_REWARD_REASON
     foreach v_reason in array array[
         'gacha_refund', 'seasonal_event', 'friend_greeting',
-        'penguin_level_gift', 'penguin_level_gift_double'
+        'penguin_level_gift', 'penguin_level_gift_double',
+        'GACHA_REFUND', 'SEASONAL_EVENT', E'  gacha_refund\t'
     ] loop
         v_err := '';
         begin
-            perform public.claim_reward(v_reason, 'ref1', 'idem_internal_' || v_reason);
+            perform public.claim_reward(v_reason, 'ref1', 'idem_internal_' || md5(v_reason));
         exception when others then
             v_err := sqlerrm;
         end;
@@ -182,7 +221,26 @@ begin
     end;
     perform pg_temp.assert_true(v_err = 'UNKNOWN_REWARD_REASON', 'unknown reason must raise UNKNOWN_REWARD_REASON, got: ' || v_err);
 
-    -- 2c. adventure_return / adventure_reward requires non-empty ref and deduplicates across aliases
+    -- 2c. Control-whitespace bypasses rejected on idempotency_key and ref_id (Item 6)
+    v_err := '';
+    begin
+        perform public.claim_reward('ad_fish_topup', 'r1', E'\t\t\t\t');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'BAD_REWARD_INPUT', 'tab-only idempotency_key must raise BAD_REWARD_INPUT, got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.claim_reward('adventure_return', E'\t', 'idem_adv_tab_only');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'BAD_REWARD_INPUT', 'tab-only adventure ref must raise BAD_REWARD_INPUT, got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.claim_reward('adventure_reward', E'adv-1\n', 'idem_adv_newline');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'BAD_REWARD_INPUT', 'newline-suffixed adventure ref must raise BAD_REWARD_INPUT, got: ' || v_err);
+
+    -- 2d. adventure_return / adventure_reward requires non-empty ref and deduplicates across aliases
     v_err := '';
     begin
         perform public.claim_reward('adventure_return', '', 'idem_adv_empty');
@@ -205,11 +263,11 @@ begin
     v_res := public.claim_reward('adventure_reward', 'adv_trip_04', 'idem_adv_05');
     perform pg_temp.assert_true((v_res->>'delta')::int = 0, 'fourth adventure trip across aliases must hit shared 60-fish daily cap');
 
-    -- 2d. mood_jar validates YYYY-MM (01..12) and deduplicates
-    foreach v_reason in array array['', '2026-00', '2026-13', '2026-1', 'bad'] loop
+    -- 2e. mood_jar validates YYYY-MM (01..12), rejects control chars, and deduplicates
+    foreach v_reason in array array['', '2026-00', '2026-13', '2026-1', 'bad', E'2026-01\n', E'\n2026-01'] loop
         v_err := '';
         begin
-            perform public.claim_reward('mood_jar', v_reason, 'idem_mj_bad_' || coalesce(nullif(v_reason,''), 'empty'));
+            perform public.claim_reward('mood_jar', v_reason, 'idem_mj_bad_' || md5(coalesce(v_reason, 'null')));
         exception when others then
             v_err := sqlerrm;
         end;
@@ -221,7 +279,7 @@ begin
     v_res := public.claim_reward('mood_jar', '2026-12', 'idem_mj_ok_2');
     perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'duplicate mood_jar month must replay');
 
-    -- 2e. achievement validates active achievement_definitions and deduplicates
+    -- 2f. achievement validates active achievement_definitions and deduplicates
     v_err := '';
     begin
         perform public.claim_reward('achievement', 'nonexistent_ach', 'idem_ach_bad_1');
@@ -235,32 +293,60 @@ begin
     v_res := public.claim_reward('achievement', 'first_page', 'idem_ach_ok_2');
     perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'duplicate achievement must replay');
 
-    -- 2f. quest validates active 5-quest pool and deduplicates
-    v_err := '';
-    begin
-        perform public.claim_reward('quest', '2026-12-12:bogus_quest', 'idem_q_bad_1');
-    exception when others then
-        v_err := sqlerrm;
-    end;
-    perform pg_temp.assert_true(v_err = 'INVALID_QUEST', 'unknown quest must raise INVALID_QUEST, got: ' || v_err);
+    -- 2g. quest validates strict format, real calendar date, UTC window, and bare<->prefixed dedup (Item 2)
+    foreach v_bad_quest in array array[
+        v_today || ':bogus_quest',
+        v_today || ':write_journal:extra',
+        'garbage_prefix:write_journal',
+        '2026-02-31:write_journal',
+        v_day_old || ':write_journal',
+        v_day_fut || ':write_journal',
+        E'write_journal\n'
+    ] loop
+        v_err := '';
+        begin
+            perform public.claim_reward('quest', v_bad_quest, 'idem_q_bad_' || md5(v_bad_quest));
+        exception when others then
+            v_err := sqlerrm;
+        end;
+        perform pg_temp.assert_true(v_err = 'INVALID_QUEST', 'invalid quest ref ' || v_bad_quest || ' must raise INVALID_QUEST, got: ' || v_err);
+    end loop;
 
-    v_res := public.claim_reward('quest', '2026-12-12:mood_checkin', 'idem_q_ok_1');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 10, 'mood_checkin quest grants 10');
-    v_res := public.claim_reward('quest', '2026-12-12:mood_checkin', 'idem_q_ok_2');
-    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'duplicate quest ref must replay');
+    -- Prefixed -> Prefixed dedup AND Prefixed -> Bare same-day dedup
+    v_res := public.claim_reward('quest', v_today || ':mood_checkin', 'idem_q_ok_1');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 10, 'prefixed mood_checkin quest grants 10');
+    v_res := public.claim_reward('quest', v_today || ':mood_checkin', 'idem_q_ok_2');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'duplicate prefixed quest ref must replay');
+    v_res := public.claim_reward('quest', 'mood_checkin', 'idem_q_ok_3_bare');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'prefixed-then-bare same-day quest must replay');
 
-    -- 2g. Cross-user idempotency key conflict
+    -- Bare -> Prefixed same-day dedup (reverse order)
+    v_res := public.claim_reward('quest', 'place_sticker', 'idem_q_bare_1');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 10, 'bare place_sticker quest grants 10');
+    v_res := public.claim_reward('quest', v_today || ':place_sticker', 'idem_q_bare_2_pref');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'bare-then-prefixed same-day quest must replay');
+
+    -- Legacy pre-0013 bare fish_ledger row today UTC must also block prefixed claim
+    reset role;
+    insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, created_at)
+    values (v_u1, 15, 200, 'quest', 'extra_journal', 'legacy_bare_quest_01', date_trunc('day', now(), 'UTC') + interval '1 minute');
+    perform pg_temp.set_jwt('authenticated', v_u1);
+    set local role authenticated;
+    v_res := public.claim_reward('quest', v_today || ':extra_journal', 'idem_q_legacy_pref');
+    perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'legacy bare row must block prefixed same-day quest');
+
+    -- 2h. Cross-user idempotency key conflict
     perform pg_temp.set_jwt('authenticated', v_u2);
     v_err := '';
     begin
-        perform public.claim_reward('quest', '2026-12-12:write_journal', 'idem_q_ok_1');
+        perform public.claim_reward('quest', v_today || ':write_journal', 'idem_q_ok_1');
     exception when others then
         v_err := sqlerrm;
     end;
     perform pg_temp.assert_true(v_err = 'IDEMPOTENCY_CONFLICT', 'User B reusing User A key must raise IDEMPOTENCY_CONFLICT, got: ' || v_err);
 
     reset role;
-    raise notice 'PASS: TEST 2 - claim_reward hardening, allowlist, dedup, cross-user isolation';
+    raise notice 'PASS: TEST 2 - claim_reward hardening, quest dedup, control-whitespace guards & cross-user isolation';
 end $$;
 commit;
 
@@ -391,8 +477,15 @@ begin
     end;
     perform pg_temp.assert_true(v_err = 'INSUFFICIENT_ITEMS', 'voucher pull without voucher must raise INSUFFICIENT_ITEMS, got: ' || v_err);
 
-    -- 4f. 200 draws verify 0012 items are in active rotation & all draws valid
+    -- 4f. Control-whitespace idempotency key rejected
     perform pg_temp.set_jwt('authenticated', v_u1);
+    v_err := '';
+    begin
+        perform public.pull_gacha(E'\t\t\t\t', false);
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'BAD_IDEMPOTENCY_KEY', 'tab-only gacha key must raise BAD_IDEMPOTENCY_KEY, got: ' || v_err);
+
+    -- 4g. 200 draws verify 0012 items are in active rotation & all draws valid
     for v_i in 1..200 loop
         v_res := public.pull_gacha('gacha_dist_' || v_i::text, false);
         perform pg_temp.assert_true((v_res->>'item_id') = any(v_all_16), 'draw must be in canonical 16-item pool');
@@ -402,8 +495,45 @@ begin
     end loop;
     perform pg_temp.assert_true(v_drawn_0012 > 20, 'expected substantial draws from 8 new 0012 prizes, got ' || v_drawn_0012);
 
+    -- 4h. Item 3: Cross-user ':refund' collision must NOT leak User B's balance or drop User A's duplicate refund
     reset role;
-    raise notice 'PASS: TEST 4 - pull_gacha 16-item pool (0012 hits=%/200), voucher consumption, user-scoped replay', v_drawn_0012;
+    -- Ensure User A owns all 16 gacha prizes so next pull is guaranteed duplicate, and has 1 voucher + balance 50000
+    insert into public.user_items (user_id, item_id, quantity)
+    select v_u1, unnest(v_all_16), 1
+    on conflict (user_id, item_id) do update set quantity = greatest(1, public.user_items.quantity);
+    update public.user_profiles set fish_balance = 50000 where id = v_u1;
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_u1, 'item_gacha_voucher', 1)
+    on conflict (user_id, item_id) do update set quantity = 1;
+
+    -- User B pre-claims '<k>:refund' with distinctive private balance 77777
+    update public.user_profiles set fish_balance = 77777 where id = v_u2;
+    perform pg_temp.set_jwt('authenticated', v_u2);
+    set local role authenticated;
+    perform public.claim_reward('ad_fish_topup', 'ad_collide', 'gacha_collide_probe:refund');
+
+    -- User A pulls with key 'gacha_collide_probe' -> must receive true refund and true balance (50000 + refund), NEVER User B's 77797
+    perform pg_temp.set_jwt('authenticated', v_u1);
+    v_res := public.pull_gacha('gacha_collide_probe', true);
+    perform pg_temp.assert_true((v_res->>'is_duplicate')::boolean = true and (v_res->>'refund_fish')::int > 0,
+        'duplicate pull must credit refund_fish > 0, got ' || v_res::text);
+    perform pg_temp.assert_true((v_res->>'fish_balance')::int = 50000 + (v_res->>'refund_fish')::int,
+        'pull_gacha must return User A true balance (not User B balance), got ' || v_res::text);
+
+    reset role;
+    select fish_balance into v_bal_after from public.user_profiles where id = v_u1;
+    perform pg_temp.assert_true(v_bal_after = 50000 + (v_res->>'refund_fish')::int,
+        'User A DB balance must include duplicate refund, got ' || v_bal_after);
+
+    -- 4i. Item 3b: apply_fish_delta directly raises IDEMPOTENCY_CONFLICT on cross-user key reuse
+    perform public.apply_fish_delta(v_u1, 10, 'admin_adjust', 'afd_cross_user_probe', null, 'probe');
+    v_err := '';
+    begin
+        perform public.apply_fish_delta(v_u2, 10, 'admin_adjust', 'afd_cross_user_probe', null, 'probe');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'IDEMPOTENCY_CONFLICT', 'apply_fish_delta cross-user reuse must raise IDEMPOTENCY_CONFLICT, got: ' || v_err);
+
+    raise notice 'PASS: TEST 4 - pull_gacha 16-item pool (0012 hits=%/200), voucher consumption, refund collision & apply_fish_delta isolation', v_drawn_0012;
 end $$;
 commit;
 
@@ -418,10 +548,13 @@ declare
     v_today text := to_char(now() at time zone 'UTC', 'YYYY-MM-DD');
     v_pts integer;
     v_res jsonb;
+    v_err text;
     v_qty integer;
     v_freeze_qty integer;
+    v_u2_bal_before integer;
+    v_u2_bal_after integer;
 begin
-    -- Create active test seasonal event with both unlimited stackable (food_cocoa) and capped stackable (item_streak_freeze max_owned=2)
+    -- Create active test seasonal event with Pro rewards on tier 1 + stackables (food_cocoa, item_streak_freeze max_owned=2)
     insert into public.seasonal_events (
         id, slug, title_i18n, description_i18n, available_from, available_until, tiers, is_active
     ) values (
@@ -429,7 +562,7 @@ begin
         '{"en":"Test Event"}'::jsonb, '{"en":"Test"}'::jsonb,
         now() - interval '2 days', now() + interval '5 days',
         '[
-          {"tier":1,"points_required":20,"free_reward_fish":15,"free_reward_item_id":"food_cocoa"},
+          {"tier":1,"points_required":20,"free_reward_fish":15,"free_reward_item_id":"food_cocoa","pro_reward_fish":250,"pro_reward_item_id":"decor_wallpaper_aurora"},
           {"tier":2,"points_required":40,"free_reward_fish":20,"free_reward_item_id":"item_streak_freeze"}
         ]'::jsonb,
         true
@@ -439,7 +572,9 @@ begin
         available_until = excluded.available_until,
         tiers = excluded.tiers;
 
-    -- Seed u2 with existing food_cocoa qty=2 and item_streak_freeze qty=2
+    -- Seed u2 as FREE user with existing food_cocoa qty=2 and item_streak_freeze qty=2
+    update public.user_profiles set is_pro = false, pro_source = 'none', pro_expires_at = null where id = v_u2;
+    delete from public.user_items where user_id = v_u2 and item_id = 'decor_wallpaper_aurora';
     insert into public.user_items (user_id, item_id, quantity) values
         (v_u2, 'food_cocoa', 2),
         (v_u2, 'item_streak_freeze', 2)
@@ -454,21 +589,57 @@ begin
     select points into v_pts from public.user_event_progress where user_id = v_u2 and event_id = 'evt_test_hardening';
     perform pg_temp.assert_true(v_pts = 20, 'journal claim + replay must yield exactly 20 event points, got ' || coalesce(v_pts::text, 'null'));
 
-    -- 5b. Claim tier 1 -> food_cocoa must increment from 2 to 3 (NOT get reduced to 1!)
+    -- 5b. Item 1 (CRITICAL): NULL p_track / p_tier / p_event_id MUST raise INVALID_EVENT_CLAIM (never bypass Pro!)
+    select fish_balance into v_u2_bal_before from public.user_profiles where id = v_u2;
+    v_err := '';
+    begin
+        perform public.claim_event_tier('evt_test_hardening', 1, 'pro', 'idem_evt_pro_free_user');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'PRO_REQUIRED', 'free user claiming pro track must raise PRO_REQUIRED, got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.claim_event_tier('evt_test_hardening', 1, null, 'idem_evt_null_track_bypass');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'INVALID_EVENT_CLAIM', 'NULL p_track must raise INVALID_EVENT_CLAIM (no Pro bypass!), got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.claim_event_tier('evt_test_hardening', null, 'free', 'idem_evt_null_tier');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'INVALID_EVENT_CLAIM', 'NULL p_tier must raise INVALID_EVENT_CLAIM, got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.claim_event_tier(null, 1, 'free', 'idem_evt_null_event');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'INVALID_EVENT_CLAIM', 'NULL p_event_id must raise INVALID_EVENT_CLAIM, got: ' || v_err);
+
+    select fish_balance into v_u2_bal_after from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_u2_bal_after = v_u2_bal_before, 'rejected NULL p_track must not alter balance');
+    perform pg_temp.assert_true(
+        not exists (select 1 from public.user_items where user_id = v_u2 and item_id = 'decor_wallpaper_aurora'),
+        'rejected NULL p_track must not grant pro item'
+    );
+
+    -- 5c. Claim tier 1 -> food_cocoa must increment from 2 to 3 (NOT get reduced to 1!)
     v_res := public.claim_event_tier('evt_test_hardening', 1, 'free', 'idem_evt_t1');
     perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'tier 1 claim must succeed');
     select quantity into v_qty from public.user_items where user_id = v_u2 and item_id = 'food_cocoa';
     perform pg_temp.assert_true(v_qty = 3, 'stackable reward food_cocoa must increment 2 -> 3, got ' || v_qty);
 
-    -- 5c. Second journal entry adds another +20 (total 40) -> claim tier 2 -> item_streak_freeze stays capped at max_owned=2!
+    -- 5d. Second journal entry adds another +20 (total 40) -> claim tier 2 -> item_streak_freeze stays capped at max_owned=2!
     perform public.claim_journal_reward(v_today, 'evt_entry_002', 1);
     v_res := public.claim_event_tier('evt_test_hardening', 2, 'free', 'idem_evt_t2');
     perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'tier 2 claim must succeed');
     select quantity into v_freeze_qty from public.user_items where user_id = v_u2 and item_id = 'item_streak_freeze';
     perform pg_temp.assert_true(v_freeze_qty = 2, 'capped stackable item_streak_freeze must stay at max_owned=2, got ' || v_freeze_qty);
 
-    -- 5d. Retroactive reconciliation: u3 has 2 historical journal_reward ledger rows inside window, 0 user_event_progress rows
+    -- 5e. Retroactive reconciliation + Item 8 over-cap preservation: u3 starts with item_streak_freeze qty=5 (max_owned=2)
     reset role;
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_u3, 'item_streak_freeze', 5)
+    on conflict (user_id, item_id) do update set quantity = 5;
     insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, created_at) values
         (v_u3, 30, 80, 'journal_reward', 'day:retro1', 'retro_j_1', now() - interval '1 day'),
         (v_u3, 30, 110, 'journal_reward', 'day:retro2', 'retro_j_2', now() - interval '12 hours');
@@ -478,9 +649,11 @@ begin
     v_res := public.claim_event_tier('evt_test_hardening', 2, 'free', 'idem_evt_u3_t2');
     perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'retroactive ledger reconciliation must allow claiming tier 2 (40 pts)');
     perform pg_temp.assert_true((v_res->>'points')::int >= 40, 'reconciled points must be >= 40');
+    select quantity into v_freeze_qty from public.user_items where user_id = v_u3 and item_id = 'item_streak_freeze';
+    perform pg_temp.assert_true(v_freeze_qty = 5, 'over-cap item_streak_freeze qty=5 must stay 5 (never shrink to max_owned=2!), got ' || v_freeze_qty);
 
     reset role;
-    raise notice 'PASS: TEST 5 - claim_journal_reward event points, reconciliation & stackable cap fix';
+    raise notice 'PASS: TEST 5 - claim_journal_reward event points, NULL track guard, reconciliation & over-cap stackable preservation';
 end $$;
 commit;
 
@@ -509,7 +682,7 @@ begin
     perform pg_temp.set_jwt('authenticated', v_u1);
     set local role authenticated;
 
-    -- 6a. Short/empty idempotency key rejected
+    -- 6a. Short/empty & tab-only idempotency key rejected
     v_err := '';
     begin
         perform public.purchase_item('food_dried_fish', 1, '  ');
@@ -517,6 +690,14 @@ begin
         v_err := sqlerrm;
     end;
     perform pg_temp.assert_true(v_err = 'BAD_IDEMPOTENCY_KEY', 'empty purchase_item key must raise BAD_IDEMPOTENCY_KEY, got: ' || v_err);
+
+    v_err := '';
+    begin
+        perform public.purchase_item('food_dried_fish', 1, E'\t\t\t\t');
+    exception when others then
+        v_err := sqlerrm;
+    end;
+    perform pg_temp.assert_true(v_err = 'BAD_IDEMPOTENCY_KEY', 'tab-only purchase_item key must raise BAD_IDEMPOTENCY_KEY, got: ' || v_err);
 
     -- 6b. pro_monthly_gift_item blocked from direct purchase
     v_err := '';
@@ -537,6 +718,19 @@ begin
     perform pg_temp.assert_true(v_q_matcha = 4, 'food_matcha_latte must increment 2 + 2 = 4, got ' || v_q_matcha);
     perform pg_temp.assert_true(v_q_cake = 2 and v_q_pancake = 2 and v_q_pudding = 2, 'other 3 tea foods must be 2 each');
 
+    -- 6c2. Item 8: Over-cap stackable child (qty=12 > max_owned=10) must NOT shrink on bundle_afternoon_tea purchase!
+    reset role;
+    update public.shop_items set max_owned = 10 where id = 'food_strawberry_cake';
+    update public.user_items set quantity = 12 where user_id = v_u1 and item_id = 'food_strawberry_cake';
+    perform pg_temp.set_jwt('authenticated', v_u1);
+    set local role authenticated;
+    v_res := public.purchase_item('bundle_afternoon_tea', 1, 'idem_tea_bundle_overcap');
+    perform pg_temp.assert_true(v_res->>'status' = 'purchased', 'over-cap bundle purchase must succeed');
+    select quantity into v_q_cake from public.user_items where user_id = v_u1 and item_id = 'food_strawberry_cake';
+    perform pg_temp.assert_true(v_q_cake = 12, 'over-cap food_strawberry_cake qty=12 must stay 12 (never shrink to max_owned=10!), got ' || v_q_cake);
+    reset role;
+    update public.shop_items set max_owned = null where id = 'food_strawberry_cake';
+
     -- 6d. 0-fish stackable purchase idempotency (item_purchase_log) + cross-user isolation
     reset role;
     update public.shop_items set sale_price_fish = 0, sale_until = now() + interval '1 day' where id = 'food_dried_fish';
@@ -547,8 +741,8 @@ begin
     v_res := public.purchase_item('food_dried_fish', 3, 'idem_zero_fish_stack');
     perform pg_temp.assert_true(v_res->>'status' = 'purchased' and (v_res->>'paid_fish')::int = 0, '0-fish sale purchase must succeed');
 
-    -- Replay same key -> MUST NOT grant another 3!
-    v_res := public.purchase_item('food_dried_fish', 3, 'idem_zero_fish_stack');
+    -- Replay same key (including space-padded) -> MUST NOT grant another 3!
+    v_res := public.purchase_item('food_dried_fish', 3, '  idem_zero_fish_stack  ');
     perform pg_temp.assert_true(v_res->>'status' = 'replay', '0-fish replay must return replay');
     select quantity into v_q_free from public.user_items where user_id = v_u1 and item_id = 'food_dried_fish';
     perform pg_temp.assert_true(v_q_free = 3, '0-fish replay must keep qty=3, got ' || v_q_free);
@@ -565,7 +759,7 @@ begin
 
     reset role;
     update public.shop_items set sale_price_fish = null, sale_until = null where id = 'food_dried_fish';
-    raise notice 'PASS: TEST 6 - purchase_item bundle unpacking, 0-fish idempotency, pro_monthly_gift_item guard';
+    raise notice 'PASS: TEST 6 - purchase_item bundle unpacking, over-cap preservation, 0-fish idempotency & pro_monthly_gift_item guard';
 end $$;
 commit;
 
@@ -742,12 +936,18 @@ begin
         perform pg_temp.assert_true(v_err = 'BAD_DATE', 'invalid/out-of-window date ' || v_bad || ' must raise BAD_DATE, got: ' || v_err);
     end loop;
 
-    -- Short key rejected
+    -- Short & tab-only keys rejected
     v_err := '';
     begin
         perform public.apply_streak_freeze(v_day_ok, 'x');
     exception when others then v_err := sqlerrm; end;
     perform pg_temp.assert_true(v_err = 'BAD_IDEMPOTENCY_KEY', 'short freeze key must raise BAD_IDEMPOTENCY_KEY');
+
+    v_err := '';
+    begin
+        perform public.apply_streak_freeze(v_day_ok, E'\t\t\t\t');
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err = 'BAD_IDEMPOTENCY_KEY', 'tab-only freeze key must raise BAD_IDEMPOTENCY_KEY, got: ' || v_err);
 
     -- Valid freeze
     v_res := public.apply_streak_freeze(v_day_ok, 'idem_sf_u1_001');
@@ -786,6 +986,7 @@ do $$
 declare
     v_u1 uuid := '11111111-1111-4111-8111-111111111111'::uuid;
     v_cnt integer;
+    v_err text;
     v_big text := repeat('a', 6000);
     v_row public.analytics_events%rowtype;
 begin
@@ -793,6 +994,14 @@ begin
 
     perform pg_temp.set_jwt('authenticated', v_u1);
     set local role authenticated;
+
+    -- Item 7: Direct INSERT on public.analytics_events must be denied to authenticated
+    v_err := '';
+    begin
+        insert into public.analytics_events (user_id, event_name, properties, platform, created_at)
+        values (v_u1, 'ts_spoof_direct', '{"diary":"secret_bypass"}'::jsonb, 'android', '2099-01-01T00:00:00Z'::timestamptz);
+    exception when others then v_err := sqlerrm; end;
+    perform pg_temp.assert_true(v_err <> '', 'authenticated direct INSERT on analytics_events must be blocked');
 
     v_cnt := public.record_analytics_events(jsonb_build_array(
         jsonb_build_object(
@@ -823,6 +1032,11 @@ begin
     perform pg_temp.assert_true(v_cnt = 4, 'expected 4 inserted analytics events, got ' || v_cnt);
 
     reset role;
+    perform pg_temp.assert_true(
+        not exists (select 1 from public.analytics_events where event_name = 'ts_spoof_direct'),
+        'no spoofed direct analytics_events row may exist'
+    );
+
     select * into v_row from public.analytics_events where user_id = v_u1 and event_name = 'android_launch';
     perform pg_temp.assert_true(v_row.platform = 'android', 'android platform must be preserved, got ' || v_row.platform);
     perform pg_temp.assert_true(not (v_row.properties ? 'diary'), 'forbidden diary key must be stripped');
@@ -838,7 +1052,7 @@ begin
     perform pg_temp.assert_true(octet_length(v_row.properties::text) <= 4096, 'properties must be bounded <= 4096 bytes');
     perform pg_temp.assert_true((v_row.properties->>'_truncated')::boolean = true, 'oversized properties should mark _truncated=true');
 
-    raise notice 'PASS: TEST 10 - analytics_events Android platform, timestamp clamping & 4096B properties bound';
+    raise notice 'PASS: TEST 10 - analytics_events direct INSERT blocked, Android platform, timestamp clamping & 4096B bound';
 end $$;
 commit;
 
@@ -993,11 +1207,23 @@ begin
     exception when others then v_err := sqlerrm; end;
     perform pg_temp.assert_true(v_err <> '', 'authenticated must be blocked from service_analytics_overview()');
 
-    -- Ensure gacha_antarctic_box is owned too, to prove it is NOT counted in total_gacha_prizes_issued
+    -- Ensure gacha_antarctic_box AND a non-gacha_ 'gachaX_probe' item are owned to verify literal 'gacha_' prefix (Item 11)
     reset role;
+    insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json)
+    values ('gachaX_wildcard_probe', 'decor', '{"en":"Probe"}'::jsonb, '{"en":"Probe"}'::jsonb, 'stk_probe', 100, 100, false, false, false, 1, 999, '{}')
+    on conflict (id) do update set is_available = false;
     insert into public.user_items (user_id, item_id, quantity)
-    values (v_u1, 'gacha_antarctic_box', 5)
-    on conflict (user_id, item_id) do update set quantity = 5;
+    values (v_u1, 'gacha_antarctic_box', 5), (v_u1, 'gachaX_wildcard_probe', 7)
+    on conflict (user_id, item_id) do update set quantity = excluded.quantity;
+
+    -- anon must NOT see unavailable 'gachaX_wildcard_probe' via unescaped '_' wildcard
+    perform pg_temp.set_jwt('anon', null);
+    set local role anon;
+    perform pg_temp.assert_true(
+        not exists (select 1 from public.shop_items where id = 'gachaX_wildcard_probe'),
+        'shop_items_read_available must match literal gacha_ prefix, not gachaX_'
+    );
+    reset role;
 
     perform pg_temp.set_jwt('service_role', null);
     set local role service_role;
@@ -1026,30 +1252,33 @@ begin
     -- Verify non-purchased owned items (e.g. gacha prize) also appear in item_sales via FULL OUTER JOIN
     select elem into v_item_row
     from jsonb_array_elements(v_overview->'item_sales') elem
-    where elem->>'item_id' like 'gacha_%' and elem->>'item_id' <> 'gacha_antarctic_box'
+    where left(elem->>'item_id', 6) = 'gacha_' and elem->>'item_id' <> 'gacha_antarctic_box'
     limit 1;
     perform pg_temp.assert_true(v_item_row is not null and (v_item_row->>'owned_users')::bigint >= 1,
         'item_sales FULL OUTER JOIN must include owned gacha prizes even with 0 item_purchase ledger rows');
 
-    -- Verify exact total_gacha_prizes_issued excludes gacha_antarctic_box
+    -- Verify exact total_gacha_prizes_issued excludes BOTH gacha_antarctic_box AND gachaX_wildcard_probe
     reset role;
     select coalesce(sum(ui.quantity), 0) into v_expected_prizes
     from public.user_items ui
     join public.shop_items si on si.id = ui.item_id
-    where ui.quantity > 0 and ui.item_id like 'gacha_%' and si.kind <> 'gacha';
+    where ui.quantity > 0 and left(ui.item_id, 6) = 'gacha_' and si.kind <> 'gacha';
     perform pg_temp.assert_true((v_overview->>'total_gacha_prizes_issued')::bigint = v_expected_prizes,
         'total_gacha_prizes_issued mismatch: got ' || (v_overview->>'total_gacha_prizes_issued') || ', expected ' || v_expected_prizes);
+
+    delete from public.user_items where item_id = 'gachaX_wildcard_probe';
+    delete from public.shop_items where id = 'gachaX_wildcard_probe';
 
     select coalesce(sum(abs(delta)), 0) into v_expected_spent
     from public.fish_ledger where reason_type = 'item_purchase';
     perform pg_temp.assert_true((v_overview->>'total_item_fish_spent')::bigint = v_expected_spent,
         'total_item_fish_spent mismatch');
 
-    -- Verify voucher pull is included in total_gacha_pulls (201 fish pulls + 1 voucher pull = 202)
+    -- Verify voucher pull is included in total_gacha_pulls (201 fish pulls + 2 voucher pulls = 203)
     perform pg_temp.assert_true((v_overview->>'total_gacha_pulls')::bigint >= 202,
         'total_gacha_pulls must include both fish pulls and voucher pulls, got ' || (v_overview->>'total_gacha_pulls'));
 
-    raise notice 'PASS: TEST 13 - service_analytics_overview() M3 contract verified';
+    raise notice 'PASS: TEST 13 - service_analytics_overview() M3 contract & literal gacha_ prefix verified';
 end $$;
 commit;
 
@@ -1140,7 +1369,114 @@ begin
     select * into v_p2 from public.user_profiles where id = v_u2;
     perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'admin_grant', 'u2 retains active admin_grant');
 
+    -- 14i. Item 4A: Source-only TRANSFER (transferred_to = NULL) MUST revoke source even if p_app_user_id = '' or = source!
     reset role;
-    raise notice 'PASS: TEST 14 - service_apply_revenuecat dedup, timestamp guard, aliases, transfer & protections';
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '20 days', last_rc_event_ms = 0
+    where id = v_u1;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat('', 'TRANSFER', null, '', 'rc_evt_4a_src_only', 5000, null, array[v_u1::text], null);
+    perform pg_temp.assert_true(v_res->>'status' = 'applied', 'source-only TRANSFER (empty app_user_id) must apply, got ' || v_res::text);
+    select * into v_p from public.user_profiles where id = v_u1;
+    perform pg_temp.assert_true(v_p.is_pro = false and v_p.pro_source = 'none', 'source-only TRANSFER must revoke u1');
+
+    -- Belt-and-suspenders: even if caller passed p_app_user_id = source with p_transferred_to = NULL, still revokes u1!
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '20 days', last_rc_event_ms = 0
+    where id = v_u1;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u1::text, 'TRANSFER', null, '', 'rc_evt_4a_src_only_2', 5100, null, array[v_u1::text], null);
+    perform pg_temp.assert_true(v_res->>'status' = 'applied', 'source-only TRANSFER (p_app_user_id=source) must apply');
+    select * into v_p from public.user_profiles where id = v_u1;
+    perform pg_temp.assert_true(v_p.is_pro = false and v_p.pro_source = 'none', 'source-only TRANSFER with p_app_user_id=source must revoke u1');
+
+    -- 14j. Item 4B: Stale TRANSFER MUST NOT clone Pro to target user
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '60 days', last_rc_event_ms = 9000
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u2::text, 'TRANSFER', null, '', 'rc_evt_4b_stale_transfer', 8000, null, array[v_u1::text], array[v_u2::text]);
+    perform pg_temp.assert_true(v_res->>'status' = 'no_change', 'stale TRANSFER must return no_change, got ' || v_res::text);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p2.is_pro = false, 'stale TRANSFER must keep u1 Pro and u2 free');
+
+    -- 14k. Item 4C: TRANSFER from admin_grant or lifetime MUST NOT clone entitlement to target
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'admin_grant', pro_expires_at = now() + interval '60 days', last_rc_event_ms = 0
+    where id = v_u1;
+    update public.user_profiles
+    set is_pro = false, pro_source = 'none', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u2::text, 'TRANSFER', null, '', 'rc_evt_4c_admin_tr', 9100, null, array[v_u1::text], array[v_u2::text]);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'admin_grant', 'TRANSFER must preserve u1 admin_grant');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'TRANSFER must NOT clone u1 admin_grant to u2');
+
+    -- TRANSFER from protected lifetime (no lifetime product_id) must NOT clone lifetime to u2
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'lifetime', pro_expires_at = null, last_rc_event_ms = 0
+    where id = v_u1;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u2::text, 'TRANSFER', null, '', 'rc_evt_4c_life_tr', 9200, null, array[v_u1::text], array[v_u2::text]);
+    select * into v_p from public.user_profiles where id = v_u1;
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p.is_pro = true and v_p.pro_source = 'lifetime', 'TRANSFER must preserve u1 lifetime');
+    perform pg_temp.assert_true(v_p2.is_pro = false and v_p2.pro_source = 'none', 'TRANSFER must NOT clone unrevoked u1 lifetime to u2');
+
+    -- 14l. Item 4D: PRODUCT_CHANGE / RENEWAL / UNCANCELLATION with p_expires_at IS NULL must NEVER promote monthly to lifetime
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'subscription', pro_expires_at = now() + interval '30 days', last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u2::text, 'PRODUCT_CHANGE', null, 'peelpage.pro.monthly', 'rc_evt_4d_pc_null', 9300);
+    perform pg_temp.assert_true(v_res->>'status' = 'no_expiry_preserved', 'PRODUCT_CHANGE with NULL expiry must return no_expiry_preserved, got ' || v_res::text);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'subscription' and v_p2.pro_expires_at is not null,
+        'PRODUCT_CHANGE with NULL expiry must NOT promote monthly subscription to lifetime');
+
+    v_res := public.service_apply_revenuecat(v_u2::text, 'RENEWAL', null, 'peelpage.pro.monthly', 'rc_evt_4d_ren_null', 9350);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.pro_source = 'subscription' and v_p2.pro_expires_at is not null, 'RENEWAL with NULL expiry must NOT promote to lifetime');
+
+    v_res := public.service_apply_revenuecat(v_u2::text, 'UNCANCELLATION', null, 'peelpage.pro.monthly', 'rc_evt_4d_unc_null', 9360);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.pro_source = 'subscription' and v_p2.pro_expires_at is not null, 'UNCANCELLATION with NULL expiry must NOT promote to lifetime');
+
+    -- 14m. Item 4E: INITIAL_PURCHASE / RENEWAL with shorter expiry must preserve active longer admin_grant so EXPIRATION cannot wipe it
+    reset role;
+    update public.user_profiles
+    set is_pro = true, pro_source = 'admin_grant', pro_expires_at = now() + interval '60 days', last_rc_event_ms = 0
+    where id = v_u2;
+    perform pg_temp.set_jwt('service_role', null);
+    set local role service_role;
+    v_res := public.service_apply_revenuecat(v_u2::text, 'INITIAL_PURCHASE', now() + interval '7 days', 'peelpage.pro.weekly', 'rc_evt_4e_init', 9400);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'admin_grant' and v_p2.pro_expires_at > now() + interval '50 days',
+        'shorter INITIAL_PURCHASE must keep pro_source=admin_grant and 60d expiry');
+
+    v_res := public.service_apply_revenuecat(v_u2::text, 'EXPIRATION', now() - interval '1 hour', 'peelpage.pro.weekly', 'rc_evt_4e_exp', 9500);
+    perform pg_temp.assert_true(v_res->>'status' = 'protected_admin_grant', 'EXPIRATION after shorter sub must protect remaining admin_grant, got ' || v_res::text);
+    select * into v_p2 from public.user_profiles where id = v_u2;
+    perform pg_temp.assert_true(v_p2.is_pro = true and v_p2.pro_source = 'admin_grant', 'remaining admin_grant must survive sub EXPIRATION');
+
+    reset role;
+    raise notice 'PASS: TEST 14 - service_apply_revenuecat dedup, timestamp guard, aliases, transfer & billing integrity (4A-4E)';
 end $$;
 commit;

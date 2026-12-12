@@ -254,6 +254,28 @@ test("revenuecat-webhook forwards event_id, event_timestamp_ms, aliases, origina
   assert.deepEqual(calls[3].params.p_transferred_to, ["new_user_2"]);
   assert.equal(calls[3].params.p_app_user_id, "new_user_2");
 
+  // Source-only TRANSFER (transferred_to = []) MUST pass p_app_user_id = "" (NEVER fall back to transferred_from[0])
+  const srcOnlyTransfer = await handleRevenueCatWebhook(
+    new Request("https://fn.local/rc", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        event: {
+          id: "evt_rc_105_src_only",
+          type: "TRANSFER",
+          transferred_from: ["old_user_only"],
+          transferred_to: [],
+          event_timestamp_ms: 1765540004000,
+        },
+      }),
+    }),
+    deps,
+  );
+  assert.equal(srcOnlyTransfer.status, 200);
+  assert.equal(calls[4].params.p_app_user_id, "");
+  assert.deepEqual(calls[4].params.p_transferred_from, ["old_user_only"]);
+  assert.equal(calls[4].params.p_transferred_to, null);
+
   // TRANSFER missing both arrays returns 400
   const badTransfer = await handleRevenueCatWebhook(
     new Request("https://fn.local/rc", {
@@ -265,6 +287,41 @@ test("revenuecat-webhook forwards event_id, event_timestamp_ms, aliases, origina
   );
   assert.equal(badTransfer.status, 400);
   assert.deepEqual(await badTransfer.json(), { error: "MISSING_TRANSFER_USERS" });
+});
+
+test("revenuecat-webhook rejects out-of-range expiration_at_ms, grace_period_expiration_at_ms, and event_timestamp_ms with 400 BAD_PAYLOAD", async () => {
+  const auth = { Authorization: "Bearer super-secret-rc-token" };
+  const deps = {
+    getEnv: makeEnv(),
+    createRpcClient: () => {
+      throw new Error("should not call rpc for invalid timestamps");
+    },
+  };
+
+  const invalidEvents = [
+    { id: "e1", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: 1e20 },
+    { id: "e2", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: -1e20 },
+    { id: "e3", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: 9e15 },
+    { id: "e4", type: "RENEWAL", app_user_id: "u1", expiration_at_ms: "2026-12-12" },
+    { id: "e5", type: "BILLING_ISSUE", app_user_id: "u1", grace_period_expiration_at_ms: 9e15 },
+    { id: "e6", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: 1e20, expiration_at_ms: 1798761600000 },
+    { id: "e7", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: 0, expiration_at_ms: 1798761600000 },
+    { id: "e8", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: -100, expiration_at_ms: 1798761600000 },
+    { id: "e9", type: "RENEWAL", app_user_id: "u1", event_timestamp_ms: "1765540000000" },
+  ];
+
+  for (const event of invalidEvents) {
+    const res = await handleRevenueCatWebhook(
+      new Request("https://fn.local/rc", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ event }),
+      }),
+      deps,
+    );
+    assert.equal(res.status, 400, `event ${event.id} must return 400`);
+    assert.deepEqual(await res.json(), { error: "BAD_PAYLOAD" });
+  }
 });
 
 test("revenuecat-webhook sanitizes database and thrown errors without leaking internals", async () => {
@@ -374,8 +431,8 @@ test("claim-journal-reward guards non-object JSON and invalid field types", asyn
     assert.deepEqual(await res.json(), { error: "BAD_ENTRY_ID" });
   }
 
-  // Invalid streak_days types
-  for (const streak of ["7", -1, 1.5, {}]) {
+  // Invalid streak_days types & int32 overflow (> 2147483647)
+  for (const streak of ["7", -1, 1.5, {}, 2147483648, 9007199254740991]) {
     const res = await handleClaimJournalReward(
       new Request("https://fn.local/journal", {
         method: "POST",
@@ -414,11 +471,31 @@ test("claim-journal-reward forwards valid payload and sanitizes unexpected DB er
     p_streak_days: 3,
   });
 
-  // Allowlisted domain errors map accurately
+  // Allowlisted domain errors map accurately (including IDEMPOTENCY_CONFLICT -> 409)
   assert.deepEqual(mapDomainError("UNAUTHORIZED"), { code: "UNAUTHORIZED", status: 401 });
   assert.deepEqual(mapDomainError("BAD_DATE"), { code: "BAD_DATE", status: 400 });
   assert.deepEqual(mapDomainError("REWARD_EXPIRED"), { code: "REWARD_EXPIRED", status: 400 });
   assert.deepEqual(mapDomainError("ERROR: USER_NOT_FOUND"), { code: "USER_NOT_FOUND", status: 400 });
+  assert.deepEqual(mapDomainError("IDEMPOTENCY_CONFLICT"), { code: "IDEMPOTENCY_CONFLICT", status: 409 });
+  assert.deepEqual(mapDomainError("ERROR: IDEMPOTENCY_CONFLICT"), { code: "IDEMPOTENCY_CONFLICT", status: 409 });
+
+  // End-to-end IDEMPOTENCY_CONFLICT returns HTTP 409
+  const conflictRes = await handleClaimJournalReward(
+    new Request("https://fn.local/journal", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ date_key: "2026-12-12", entry_id: "entry-1234", streak_days: 2147483647 }),
+    }),
+    {
+      getEnv: makeEnv(),
+      createRpcClient: () => async () => ({
+        data: null,
+        error: { message: "IDEMPOTENCY_CONFLICT" },
+      }),
+    },
+  );
+  assert.equal(conflictRes.status, 409);
+  assert.deepEqual(await conflictRes.json(), { error: "IDEMPOTENCY_CONFLICT" });
 
   // Unexpected DB error MUST NOT leak raw message even if it contains a keyword substring
   const leakRes = await handleClaimJournalReward(
