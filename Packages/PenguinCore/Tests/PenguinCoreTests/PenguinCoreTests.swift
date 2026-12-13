@@ -40,7 +40,7 @@ final class PenguinCoreTests: XCTestCase {
                 isPro: false
             )
         )
-        XCTAssertEqual(streak14.grants.map(\.reasonType), ["journal_entry", "streak_bonus"])
+        XCTAssertEqual(streak14.grants.map(\.reasonType), [RewardCalculator.journalReason, RewardCalculator.streakReason])
         XCTAssertEqual(streak14.totalFish, 130)
 
         let streakAlreadyGranted = RewardCalculator.decide(
@@ -56,7 +56,7 @@ final class PenguinCoreTests: XCTestCase {
                 isPro: false
             )
         )
-        XCTAssertEqual(streakAlreadyGranted.grants.map(\.reasonType), ["journal_entry"])
+        XCTAssertEqual(streakAlreadyGranted.grants.map(\.reasonType), [RewardCalculator.journalReason])
         XCTAssertEqual(streakAlreadyGranted.totalFish, 30)
 
         // Fractional Pro multiplier rounding
@@ -106,11 +106,11 @@ final class PenguinCoreTests: XCTestCase {
         XCTAssertEqual(item.detail(language: "zh-Hant"), "暖呼呼的热可可")
         XCTAssertEqual(item.detail(language: "de"), "Steaming mug")
 
-        // Open-ended free sale (salePriceFish == 0, saleUntil == nil)
+        // Open-ended free sale (salePriceFish == 0, saleUntil == nil) resolves to free_claim
         let freeSale = ItemPricing.quote(item: item, quantity: 2, isPro: false, balance: 0, currentOwned: 0, now: now)
         XCTAssertTrue(freeSale.canPurchase)
         XCTAssertEqual(freeSale.totalPrice, 0)
-        XCTAssertEqual(freeSale.acquiredVia, "sale")
+        XCTAssertEqual(freeSale.acquiredVia, "free_claim")
 
         // Invalid quantity <= 0
         let zeroQty = ItemPricing.quote(item: item, quantity: 0, isPro: false, balance: 100, currentOwned: 0, now: now)
