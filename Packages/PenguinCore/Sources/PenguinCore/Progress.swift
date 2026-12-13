@@ -859,7 +859,8 @@ public enum GachaEngine {
             }
         }
 
-        let isDuplicate = ownedIDs.contains(chosen.id)
+        let normalizedOwned = Set(ownedIDs.map(Self.canonicalPrizeID))
+        let isDuplicate = normalizedOwned.contains(Self.canonicalPrizeID(chosen.id))
         let refund = isDuplicate ? chosen.rarity.duplicateRefundFish : 0
         return GachaDrawResult(entry: chosen, isDuplicate: isDuplicate, refundFish: refund)
     }

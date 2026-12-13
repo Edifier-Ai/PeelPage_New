@@ -14,6 +14,7 @@ import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
 import com.peelpage.penguinjournal.core.domain.penguin.BeakExpression
 import com.peelpage.penguinjournal.core.domain.penguin.BoneTransform
 import com.peelpage.penguinjournal.core.domain.penguin.EyeExpression
+import com.peelpage.penguinjournal.core.domain.penguin.IsoTimestamps
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinBoneID
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinCare
@@ -41,6 +42,7 @@ import com.peelpage.penguinjournal.core.domain.pricing.PackPrice
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
 import com.peelpage.penguinjournal.core.domain.pricing.PurchaseBlock
 import com.peelpage.penguinjournal.core.domain.pricing.SalePricing
+import com.peelpage.penguinjournal.core.domain.progress.DailyQuestKind
 import com.peelpage.penguinjournal.core.domain.progress.GachaEngine
 import com.peelpage.penguinjournal.core.domain.progress.QuestCatalog
 import com.peelpage.penguinjournal.core.domain.progress.StreakCalculator
@@ -481,5 +483,29 @@ class PenguinCoreChecksTest {
 
         val danglePose = SkeletonClipEvaluator.evaluate(PenguinAnimState.DRAGGED_DANGLE, 0.06, enableBlink = false)
         assertEquals(BeakExpression.O_MOUTH, danglePose.beak)
+    }
+
+    @Test
+    fun checkCrossPlatformParityFixes() {
+        // 1. IsoTimestamps.format truncates milliseconds for iOS JSONDecoder(.iso8601) compatibility
+        val formatted = IsoTimestamps.format(1_797_107_445_987L)
+        assertFalse("formatted timestamp must not contain fractional seconds: $formatted", formatted.contains("."))
+        assertTrue(formatted.endsWith("Z"))
+        // 2. IsoTimestamps.parseOrNull accepts fractional seconds and +00:00 offsets
+        assertNotNull(IsoTimestamps.parseOrNull("2026-12-12T20:30:45.123Z"))
+        assertNotNull(IsoTimestamps.parseOrNull("2026-12-12T20:30:45+00:00"))
+        // 3. DailyQuestKind.resolve trims whitespace matching Swift
+        assertEquals(DailyQuestKind.CARE_PENGUIN, DailyQuestKind.resolve("  penguin_care \n"))
+        // 4. AntarcticaLandmark subtitleKey / detailKey point to real .sub copy key
+        val landmark = AdventureCatalog.landmark("glacier_post")!!
+        assertEquals("world.landmark.glacier_post.sub", landmark.subtitleKey)
+        assertEquals("world.landmark.glacier_post.sub", landmark.detailKey)
+        // 5. Invalid calendar date rejected consistently
+        assertNull(DateKeys.parse("2026-02-31"))
+        // 6. Legacy alias gacha_aurora_tea deduplicates against gacha_ice_tea
+        val singlePool = listOf(GachaEngine.defaultPool.first { it.id == "gacha_ice_tea" })
+        val draw = GachaEngine.draw(pool = singlePool, ownedIDs = setOf("gacha_aurora_tea"), seed = 1uL)!!
+        assertTrue(draw.isDuplicate)
+        assertEquals(15, draw.refundFish)
     }
 }

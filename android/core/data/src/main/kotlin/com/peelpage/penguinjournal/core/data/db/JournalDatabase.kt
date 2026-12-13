@@ -13,6 +13,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
 import com.peelpage.penguinjournal.core.domain.canvas.CanvasDocument
 import com.peelpage.penguinjournal.core.domain.catalog.WordCounter
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
@@ -260,12 +261,14 @@ interface JournalDao {
         StickerJarRecordEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
 
     companion object {
+        val ALL_MIGRATIONS: List<Migration> = emptyList()
+
         fun build(context: Context, inMemory: Boolean = false): JournalDatabase =
             if (inMemory) {
                 Room.inMemoryDatabaseBuilder(context, JournalDatabase::class.java)
@@ -273,7 +276,7 @@ abstract class JournalDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, JournalDatabase::class.java, "PenguinJournal.db")
-                    .fallbackToDestructiveMigration()
+                    .apply { ALL_MIGRATIONS.forEach { addMigrations(it) } }
                     .build()
             }
     }

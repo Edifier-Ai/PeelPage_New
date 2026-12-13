@@ -194,8 +194,11 @@ data class AntarcticaLandmark(
     val titleKey: String
         get() = "world.landmark.$id.title"
 
+    val subtitleKey: String
+        get() = "world.landmark.$id.sub"
+
     val detailKey: String
-        get() = "world.landmark.$id.detail"
+        get() = subtitleKey
 
     val mapAssetKey: String
         get() = "stk_map_$id"
@@ -278,7 +281,8 @@ data class SeasonalEvent(
     @SerialName("badge_asset_key") val badgeAssetKey: String = "stk_ui_event_lantern",
     @SerialName("available_from") val availableFromEpochMillis: Long,
     @SerialName("available_until") val availableUntilEpochMillis: Long,
-    val tiers: List<SeasonalEventTier> = emptyList()
+    val tiers: List<SeasonalEventTier> = emptyList(),
+    @SerialName("description_i18n") val descriptionI18n: Map<String, String> = emptyMap()
 ) {
     fun isActive(nowEpochMillis: Long): Boolean =
         nowEpochMillis in availableFromEpochMillis..availableUntilEpochMillis
@@ -291,6 +295,9 @@ data class SeasonalEvent(
 
     fun title(language: String): String =
         ShopItem.resolveLocalized(titleI18n, language) ?: slug
+
+    fun detail(language: String): String =
+        ShopItem.resolveLocalized(descriptionI18n, language) ?: ""
 }
 
 @Serializable
@@ -317,12 +324,21 @@ object SeasonalEventEngine {
             slug = "aurora-lantern",
             titleI18n = mapOf(
                 "en" to "Aurora Lantern Festival",
-                "zh" to "极光灯笼季",
                 "ja" to "オーロラランタン祭",
-                "ko" to "오로라 랜턴 축제",
-                "de" to "Aurora-Laternenfest",
-                "fr" to "Festival des Lanternes Boréales",
-                "es" to "Festival de Linternas Aurorales"
+                "ko" to "오로라 등불 축제",
+                "de" to "Polarlicht-Laternenfest",
+                "fr" to "Festival des Lanternes Aurores",
+                "es" to "Festival de Linternas Aurora",
+                "zh" to "极光灯笼节"
+            ),
+            descriptionI18n = mapOf(
+                "en" to "Journal daily during the 14-day festival to earn lantern points and cozy cottage rewards.",
+                "ja" to "14日間のフェスティバル中に日記を書いて報酬を集めよう。",
+                "ko" to "14일간의 축제 동안 매일 일기를 쓰고 보상을 모아보세요.",
+                "de" to "Schreibe 14 Tage lang Tagebuch, um Laternenpunkte und Deko zu sammeln.",
+                "fr" to "Écrivez chaque jour pendant 14 jours pour débloquer des récompenses d'aurore.",
+                "es" to "Escribe cada día durante 14 días para desbloquear recompensas de aurora.",
+                "zh" to "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。"
             ),
             badgeAssetKey = "stk_ui_event_lantern",
             availableFromEpochMillis = startOfMonth.toInstant().toEpochMilli(),

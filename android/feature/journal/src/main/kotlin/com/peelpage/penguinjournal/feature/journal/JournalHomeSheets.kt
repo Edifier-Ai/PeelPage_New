@@ -566,7 +566,7 @@ internal fun CloudInfoSheet(
                         )
                     }
                     Text(
-                        text = L10n.text("cloud.body", lang),
+                        text = L10n.text("android.cloud.body", lang),
                         style = PeelTypography.body(sizeSp = 15f),
                         color = colors.inkSecondary
                     )

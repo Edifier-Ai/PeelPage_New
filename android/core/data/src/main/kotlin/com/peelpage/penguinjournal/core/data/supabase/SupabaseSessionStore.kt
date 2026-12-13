@@ -1,6 +1,8 @@
 package com.peelpage.penguinjournal.core.data.supabase
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -19,7 +21,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 data class SupabaseAuthSession(
     val accessToken: String,
@@ -33,6 +40,65 @@ interface SupabaseTokenStorage {
     fun lastRemoteUserId(): String
     fun saveLastRemoteUserId(userId: String)
     fun clearTokens()
+}
+
+interface TokenCipher {
+    fun encrypt(plaintext: String): String
+    fun decrypt(ciphertext: String): String?
+}
+
+class AndroidKeyStoreTokenCipher(
+    private val keyAlias: String = DEFAULT_KEY_ALIAS
+) : TokenCipher {
+    override fun encrypt(plaintext: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        return ENCRYPTED_PREFIX + Base64.getEncoder().encodeToString(combined)
+    }
+
+    override fun decrypt(ciphertext: String): String? = runCatching {
+        if (!ciphertext.startsWith(ENCRYPTED_PREFIX)) return@runCatching null
+        val raw = Base64.getDecoder().decode(ciphertext.removePrefix(ENCRYPTED_PREFIX))
+        if (raw.size <= GCM_IV_LENGTH_BYTES) return@runCatching null
+        val iv = raw.copyOfRange(0, GCM_IV_LENGTH_BYTES)
+        val payload = raw.copyOfRange(GCM_IV_LENGTH_BYTES, raw.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+        String(cipher.doFinal(payload), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        (ks.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        keyGen.init(
+            KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(AES_KEY_SIZE_BITS)
+                .build()
+        )
+        return keyGen.generateKey()
+    }
+
+    companion object {
+        const val ENCRYPTED_PREFIX = "enc:v1:"
+        private const val DEFAULT_KEY_ALIAS = "peelpage_supabase_token_aes_key"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_IV_LENGTH_BYTES = 12
+        private const val GCM_TAG_LENGTH_BITS = 128
+        private const val AES_KEY_SIZE_BITS = 256
+    }
 }
 
 class InMemorySupabaseTokenStorage : SupabaseTokenStorage {
@@ -59,42 +125,109 @@ class InMemorySupabaseTokenStorage : SupabaseTokenStorage {
     }
 }
 
-class PrefsSupabaseTokenStorage(context: Context) : SupabaseTokenStorage {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+interface KeyValuePreferences {
+    fun getString(key: String): String?
+    fun putStrings(entries: Map<String, String>)
+    fun removeKeys(keys: List<String>)
+}
+
+private class AndroidKeyValuePreferences(context: Context, prefsName: String) : KeyValuePreferences {
+    private val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+
+    override fun getString(key: String): String? = prefs.getString(key, null)
+
+    override fun putStrings(entries: Map<String, String>) {
+        val editor = prefs.edit()
+        for ((key, value) in entries) {
+            editor.putString(key, value)
+        }
+        editor.apply()
+    }
+
+    override fun removeKeys(keys: List<String>) {
+        val editor = prefs.edit()
+        for (key in keys) {
+            editor.remove(key)
+        }
+        editor.apply()
+    }
+}
+
+class PrefsSupabaseTokenStorage internal constructor(
+    private val kv: KeyValuePreferences,
+    private val cipher: TokenCipher
+) : SupabaseTokenStorage {
+    constructor(
+        context: Context,
+        cipher: TokenCipher = AndroidKeyStoreTokenCipher()
+    ) : this(AndroidKeyValuePreferences(context, PREFS_NAME), cipher)
 
     override fun load(): SupabaseAuthSession? {
-        val access = prefs.getString(KEY_ACCESS_TOKEN, null).orEmpty()
-        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null).orEmpty()
-        val uid = prefs.getString(KEY_USER_ID, null).orEmpty()
-        if (access.isBlank() || uid.isBlank()) return null
-        return SupabaseAuthSession(
+        val storedAccess = kv.getString(KEY_ACCESS_TOKEN).orEmpty()
+        val storedRefresh = kv.getString(KEY_REFRESH_TOKEN).orEmpty()
+        val uid = kv.getString(KEY_USER_ID).orEmpty()
+        if (storedAccess.isBlank() || uid.isBlank()) return null
+
+        var needsReencrypt = false
+        val access = decodeToken(storedAccess) { needsReencrypt = true } ?: run {
+            clearTokens()
+            return null
+        }
+        val refresh = if (storedRefresh.isBlank()) {
+            ""
+        } else {
+            decodeToken(storedRefresh) { needsReencrypt = true } ?: run {
+                clearTokens()
+                return null
+            }
+        }
+        if (access.isBlank()) return null
+
+        val session = SupabaseAuthSession(
             accessToken = access,
             refreshToken = refresh,
             userId = uid
         )
+        if (needsReencrypt) {
+            save(session)
+        }
+        return session
     }
 
     override fun save(session: SupabaseAuthSession) {
-        prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
-            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
-            .putString(KEY_USER_ID, session.userId)
-            .apply()
+        val encryptedAccess = cipher.encrypt(session.accessToken)
+        val encryptedRefresh = if (session.refreshToken.isBlank()) {
+            ""
+        } else {
+            cipher.encrypt(session.refreshToken)
+        }
+        kv.putStrings(
+            mapOf(
+                KEY_ACCESS_TOKEN to encryptedAccess,
+                KEY_REFRESH_TOKEN to encryptedRefresh,
+                KEY_USER_ID to session.userId
+            )
+        )
     }
 
     override fun lastRemoteUserId(): String =
-        prefs.getString(KEY_LAST_REMOTE_UID, null).orEmpty()
+        kv.getString(KEY_LAST_REMOTE_UID).orEmpty()
 
     override fun saveLastRemoteUserId(userId: String) {
-        prefs.edit().putString(KEY_LAST_REMOTE_UID, userId).apply()
+        kv.putStrings(mapOf(KEY_LAST_REMOTE_UID to userId))
     }
 
     override fun clearTokens() {
-        prefs.edit()
-            .remove(KEY_ACCESS_TOKEN)
-            .remove(KEY_REFRESH_TOKEN)
-            .remove(KEY_USER_ID)
-            .apply()
+        kv.removeKeys(listOf(KEY_ACCESS_TOKEN, KEY_REFRESH_TOKEN, KEY_USER_ID))
+    }
+
+    private fun decodeToken(stored: String, onLegacyPlaintext: () -> Unit): String? {
+        if (stored.startsWith(AndroidKeyStoreTokenCipher.ENCRYPTED_PREFIX)) {
+            return cipher.decrypt(stored)
+        }
+        // Seamless one-time migration for pre-v2.2.1 plaintext tokens.
+        onLegacyPlaintext()
+        return stored
     }
 
     companion object {

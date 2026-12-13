@@ -119,14 +119,16 @@ public struct CanvasItem: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension CanvasDocument {
-    public func normalized() -> CanvasDocument {
+    public static let maxLongStripNormalizedY: Double = 40.0
+
+    public func normalized(maxNormalizedY: Double = 1.0) -> CanvasDocument {
         var copy = self
         if copy.version == 0 { copy.version = 1 }
         if copy.canvasReferenceWidth <= 0 { copy.canvasReferenceWidth = 390 }
         copy.items = items.map { item in
             var next = item
             next.x = min(1, max(0, item.x))
-            next.y = min(1, max(0, item.y))
+            next.y = min(maxNormalizedY, max(0, item.y))
             next.widthRatio = min(1, max(0.08, item.widthRatio))
             if let size = item.fontSize {
                 next.fontSize = min(48, max(10, size))
@@ -134,5 +136,27 @@ extension CanvasDocument {
             return next
         }
         return copy
+    }
+
+    public func normalizedForLongStrip() -> CanvasDocument {
+        normalized(maxNormalizedY: Self.maxLongStripNormalizedY)
+    }
+
+    public static func decodeLongStrip(_ raw: String) -> CanvasDocument {
+        guard let data = raw.data(using: .utf8),
+              let document = try? JSONDecoder().decode(CanvasDocument.self, from: data) else {
+            return .empty
+        }
+        return document.normalizedForLongStrip()
+    }
+
+    public static func encodeLongStrip(_ document: CanvasDocument) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(document.normalizedForLongStrip()),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{\"version\":1,\"canvasReferenceWidth\":390,\"items\":[]}"
+        }
+        return text
     }
 }
