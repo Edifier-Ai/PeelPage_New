@@ -1346,28 +1346,33 @@ struct CottageWindowSkyView: View {
             (Palette.lavenderSoft.opacity(0.55), 0.26, 0.06, 3.2, size.height * 0.12)
         ]
 
-        context.drawLayer { layer in
-            layer.addFilter(.blur(radius: max(5, size.width * 0.045)))
-            for ribbon in ribbonConfigs {
-                var path = Path()
-                let steps = 16
-                for i in 0...steps {
-                    let frac = CGFloat(i) / CGFloat(steps)
-                    let x = frac * size.width
-                    let wave1 = sin(Double(frac) * 4.2 + time * 0.55 + ribbon.phase)
-                    let wave2 = cos(Double(frac) * 2.4 - time * 0.35 + ribbon.phase * 0.7)
-                    let y = size.height * (ribbon.yBase - frac * 0.16) + CGFloat(wave1 * 0.65 + wave2 * 0.35) * size.height * ribbon.amp
-                    if i == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
-                    }
+        let blurRadius: CGFloat = max(5, size.width * 0.045)
+        var renderedRibbons: [(path: Path, color: Color, thickness: CGFloat)] = []
+        let steps = 16
+        for ribbon in ribbonConfigs {
+            var path = Path()
+            for i in 0...steps {
+                let frac = CGFloat(i) / CGFloat(steps)
+                let x = frac * size.width
+                let wave1 = sin(Double(frac) * 4.2 + time * 0.55 + ribbon.phase)
+                let wave2 = cos(Double(frac) * 2.4 - time * 0.35 + ribbon.phase * 0.7)
+                let baseY = size.height * (ribbon.yBase - frac * 0.16)
+                let waveOffset = CGFloat(wave1 * 0.65 + wave2 * 0.35) * size.height * ribbon.amp
+                let point = CGPoint(x: x, y: baseY + waveOffset)
+                if i == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
                 }
-                layer.stroke(
-                    path,
-                    with: .color(ribbon.color),
-                    style: StrokeStyle(lineWidth: ribbon.thickness, lineCap: .round, lineJoin: .round)
-                )
+            }
+            renderedRibbons.append((path, ribbon.color, ribbon.thickness))
+        }
+
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: blurRadius))
+            for item in renderedRibbons {
+                let style = StrokeStyle(lineWidth: item.thickness, lineCap: .round, lineJoin: .round)
+                layer.stroke(item.path, with: .color(item.color), style: style)
             }
         }
     }
