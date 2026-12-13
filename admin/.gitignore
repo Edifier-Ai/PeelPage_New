@@ -1,0 +1,10 @@
+node_modules/
+.next/
+data/store.json
+data/uploads/
+playwright-report/
+test-results/
+coverage/
+*.tsbuildinfo
+.env
+.env.local

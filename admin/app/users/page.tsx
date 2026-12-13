@@ -78,7 +78,8 @@ export default async function UsersPage({
                     const kindLabel = def ? SHOP_ITEM_KIND_LABELS[def.kind] : null;
                     const gacha = def
                       ? isGachaPoolPrize(def)
-                      : owned.item_id.startsWith("gacha_");
+                      : owned.item_id.startsWith("gacha_") &&
+                        owned.item_id !== "gacha_antarctic_box";
                     return (
                       <li
                         key={owned.item_id}

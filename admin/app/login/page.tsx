@@ -7,6 +7,9 @@ function resolveLoginErrorMessage(code: string | undefined): string | null {
   if (code === "config") {
     return "服务端尚未配置 ADMIN_PASSWORD 环境变量，请先完成配置。";
   }
+  if (code === "secret") {
+    return "服务端尚未配置独立的 ADMIN_SESSION_SECRET 环境变量，请先完成配置。";
+  }
   if (code === "rate") {
     return "登录尝试次数过多，请 10 分钟后再试。";
   }
