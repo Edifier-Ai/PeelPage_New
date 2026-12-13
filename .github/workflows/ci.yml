@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify cross-platform contracts
-        run: python3 scripts/verify-contracts.py
+      - name: Verify cross-platform contracts (strict dead keys + Android security/branding)
+        run: python3 scripts/verify-contracts.py --strict-dead-keys
 
   android:
     name: Android (detekt + unit tests + assembleDebug)
@@ -57,9 +57,9 @@ jobs:
         working-directory: android
         run: ./gradlew :core:domain:testDebugUnitTest testDebugUnitTest --no-daemon
 
-      - name: Assemble debug APK
+      - name: Assemble debug & release (R8) APKs
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
 
       - name: Upload Android test reports on failure
         if: failure()
@@ -70,7 +70,7 @@ jobs:
           if-no-files-found: ignore
 
   admin:
-    name: Admin (tsc + tests + Next.js build)
+    name: Admin (tsc + lint + audit + tests + Next.js build)
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -89,9 +89,17 @@ jobs:
         working-directory: admin
         run: npm ci
 
+      - name: Production dependency security audit
+        working-directory: admin
+        run: npm audit --omit=dev --audit-level=high
+
       - name: TypeScript typecheck
         working-directory: admin
         run: npm run typecheck
+
+      - name: ESLint check
+        working-directory: admin
+        run: npm run lint
 
       - name: Run unit tests
         working-directory: admin
@@ -122,12 +130,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Ensure psql client is installed
         run: |
           if ! command -v psql >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y postgresql-client
           fi
+
+      - name: Run Edge Function handler unit tests
+        run: node --test supabase/tests/edge_functions.test.mjs
 
       - name: Verify incremental migrations, seed.sql, and 2x bootstrap.sql idempotency
         env:

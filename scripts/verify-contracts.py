@@ -1059,6 +1059,80 @@ def check_domain_golden(repo: pathlib.Path) -> CheckResult:
     return res
 
 
+def check_android_branding_and_security_hygiene(repo: pathlib.Path) -> CheckResult:
+    res = CheckResult("android_branding_and_security_hygiene")
+    shared_dir = repo / "shared" / "copy"
+    copy_rows: dict[str, list[str]] = {}
+    for p in sorted(shared_dir.glob("*.tsv")):
+        lines = p.read_text("utf-8").splitlines()
+        for line in lines[1:]:
+            cols = line.split("\t")
+            if len(cols) == 8:
+                copy_rows[cols[0]] = cols[1:]
+
+    apple_strict_re = re.compile(
+        r"\b(iCloud|App Store|Face ID|Touch ID|Apple Intelligence|Sign in with Apple|Apple ID|StoreKit|WidgetKit)\b"
+    )
+    device_re = re.compile(r"\b(iPhone|iPad)\b")
+
+    android_kt_files = [
+        p
+        for p in sorted((repo / "android").glob("**/src/main/**/*.kt"))
+        if "/build/" not in str(p)
+    ]
+
+    checked_calls = 0
+    for kt in android_kt_files:
+        text = kt.read_text("utf-8", errors="ignore")
+        rel = kt.relative_to(repo)
+        for m in re.finditer(
+            r'(L10n\.(?:text|format|deviceAdaptedText)\s*\(\s*|PaywallPerkItem\([^)]*,\s*)"([a-zA-Z0-9_.-]+)"',
+            text,
+        ):
+            call_kind = m.group(1)
+            key = m.group(2)
+            vals = copy_rows.get(key)
+            if not vals:
+                continue
+            checked_calls += 1
+            joined = " | ".join(vals)
+            if apple_strict_re.search(joined):
+                line_no = text[: m.start()].count("\n") + 1
+                res.errors.append(
+                    f"{rel}:{line_no} references Apple-branded copy key '{key}' in Android UI"
+                )
+            if "deviceAdaptedText" not in call_kind and device_re.search(joined):
+                line_no = text[: m.start()].count("\n") + 1
+                res.errors.append(
+                    f"{rel}:{line_no} references iPhone/iPad copy key '{key}' without L10n.deviceAdaptedText"
+                )
+
+        if "fallbackToDestructiveMigration" in text:
+            res.errors.append(f"{rel} uses fallbackToDestructiveMigration() (risk of silent local diary wipe)")
+
+    manifest_path = repo / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+    manifest = manifest_path.read_text("utf-8") if manifest_path.is_file() else ""
+    if 'android:allowBackup="false"' not in manifest:
+        res.errors.append('android/app/src/main/AndroidManifest.xml must set android:allowBackup="false"')
+    if "android:dataExtractionRules=" not in manifest:
+        res.errors.append("android/app/src/main/AndroidManifest.xml must declare android:dataExtractionRules")
+    if "android:fullBackupContent=" not in manifest:
+        res.errors.append("android/app/src/main/AndroidManifest.xml must declare android:fullBackupContent")
+
+    gradle_path = repo / "android" / "app" / "build.gradle.kts"
+    gradle_txt = gradle_path.read_text("utf-8") if gradle_path.is_file() else ""
+    if "isMinifyEnabled = true" not in gradle_txt:
+        res.errors.append("android/app/build.gradle.kts must enable isMinifyEnabled = true for release builds")
+    if "isShrinkResources = true" not in gradle_txt:
+        res.errors.append("android/app/build.gradle.kts must enable isShrinkResources = true for release builds")
+
+    res.details = {
+        "android_kt_files": len(android_kt_files),
+        "checked_l10n_calls": checked_calls,
+    }
+    return res
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify PeelPage cross-platform contracts.")
     parser.add_argument(
@@ -1089,6 +1163,7 @@ def main() -> int:
         check_colors_consistency(repo),
         check_supabase_bootstrap_sync(repo),
         check_domain_golden(repo),
+        check_android_branding_and_security_hygiene(repo),
     ]
 
     failed = [r for r in results if not r.ok]

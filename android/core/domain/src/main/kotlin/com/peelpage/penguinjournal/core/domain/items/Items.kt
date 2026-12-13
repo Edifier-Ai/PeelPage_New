@@ -39,7 +39,9 @@ data class ShopItem(
 ) {
     val saleUntilEpochMillis: Long?
         get() = saleUntilIso?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+            runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+                .recoverCatching { Instant.parse(raw).toEpochMilli() }
+                .getOrNull()
         }
 
     fun title(language: String): String =

@@ -2583,7 +2583,7 @@ class PeelAppStore(
         _state.update {
             it.copy(
                 cloudSyncEnabled = enabled && ok,
-                cloudSyncError = if (ok) null else "shelf.syncFailed"
+                cloudSyncError = if (ok) null else "android.shelf.syncFailed"
             )
         }
         ok

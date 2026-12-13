@@ -19,4 +19,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.jbox2d)
+
+    testImplementation(libs.junit)
 }

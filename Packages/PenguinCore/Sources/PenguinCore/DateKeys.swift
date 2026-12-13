@@ -32,6 +32,9 @@ public enum DateKeys {
         components.year = year
         components.month = month
         components.day = day
+        guard components.isValidDate else {
+            return nil
+        }
         return components
     }
 

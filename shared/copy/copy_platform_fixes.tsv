@@ -1,8 +1,6 @@
 key	en	ja	ko	de	fr	es	zh
 shelf.analyticsAllowTitle	Allow anonymous usage stats	匿名の利用統計を許可	익명 사용 통계 허용	Anonyme Nutzungsstatistik erlauben	Autoriser les statistiques anonymes	Permitir estadísticas anónimas	允许匿名体验统计
-shelf.analyticsAllowBody	Never collects text or photos	本文や写真は一切収集しません	일기 본문·사진 수집 안 함	Keine Texte oder Fotos	Aucun texte ni photo	Sin textos ni fotos	绝不采集日记与照片
 shelf.storeRecoveredBackup	A damaged local store was safely backed up in Application Support, and a fresh store was opened.	破損したローカルデータを安全にバックアップし、新しい保存領域を開きました。	손상된 로컬 저장소를 안전하게 백업하고 새 저장소를 열었어요.	Ein beschädigter lokaler Speicher wurde sicher gesichert und neu angelegt.	Une base locale endommagée a été sauvegardée en toute sécurité.	Se respaldó de forma segura una base local dañada y se abrió una nueva.	检测到本地数据库异常，已安全保留原备份并开启新账本。
-lock.subtitle	Tucked safely inside	ページを安全に保護中	안전하게 보관 중	Sicher verwahrt	Bien à l'abri	Guardado a salvo	安静守护你的手账
 lock.deleteDigit	Delete digit	1文字消す	한 자리 지우기	Ziffer löschen	Effacer un chiffre	Borrar dígito	删除一位
 lock.clearDigits	Clear PIN	クリア	지우기	Löschen	Effacer	Limpiar	清空
 widget.memoryFallback	Ready for today's small moment	今日の小さな瞬間を残そう	오늘의 작은 순간을 남겨봐요	Bereit für deinen Moment	Prêt pour ton moment	Listo para tu momento	留一页记下今日小确幸
@@ -13,3 +11,14 @@ privacy.saved	PIN lock saved	PINロックを保存しました	PIN 잠금이 저
 privacy.activeBadge	PIN active	オン	켜짐	Aktiv	Actif	Activo	已开启
 privacy.pinEnabledChange	PIN enabled (editable)	PIN設定済み（変更可）	PIN 사용 중 (변경 가능)	PIN aktiv (änderbar)	Code PIN actif (modifiable)	PIN activo (editable)	已启用 PIN（可修改）
 privacy.verifyToDisable	Verify current PIN to turn off	オフにするには現在のPINを入力	잠금을 끄려면 현재 PIN을 입력하세요	Aktuelle PIN zum Deaktivieren eingeben	Entrez le PIN actuel pour désactiver	Ingresa el PIN actual para desactivar	请输入当前 PIN 以关闭隐私锁
+android.paywall.unavailable	Google Play has no prices for this build yet.	このビルドには Google Play の価格がまだありません。	이 빌드에는 아직 Google Play 가격이 없어요.	Für diesen Build gibt es noch keine Google-Play-Preise.	Google Play n'a pas encore de tarifs pour cette version.	Google Play aún no tiene precios para esta versión.	这个安装包还没有 Google Play 价格。
+android.paywallv2.perk.sync	Private Cloud Backup	プライベートバックアップ	개인 클라우드 백업	Privates Backup	Sauvegarde privée	Respaldo privado	私有云备份
+android.cloud.body	Private encrypted backup with Pro	Proで暗号化プライベートバックアップ	Pro로 개인 암호화 백업 켜기	Privates verschlüsseltes Backup mit Pro	Sauvegarde chiffrée privée avec Pro	Respaldo cifrado privado con Pro	升级 Pro 开启私密加密云备份
+android.shelf.cloudBackup	Private cloud backup	プライベートバックアップ	개인 클라우드 백업	Privates Cloud-Backup	Sauvegarde cloud privée	Respaldo privado en la nube	私有云备份
+android.shelf.syncFailed	Cloud backup unavailable right now	バックアップを切り替えられませんでした	백업 전환에 실패했어요	Cloud-Backup derzeit nicht verfügbar	Sauvegarde cloud indisponible	Error al cambiar el respaldo en la nube	云备份暂未切换成功
+android.social.friends.privacySheetBody	Friends can only view your penguin's outfit and cottage decor. Your journal pages, moods, and photos stay strictly on your device (and your private encrypted backup if enabled).	フレンドに表示されるのはペンギンのコーデと小屋の模様替えだけです。日記の本文・気分・写真は端末内（および暗号化バックアップ）のみに安全に保たれます。	친구에게는 펭귄의 의상과 오두막 인테리어만 공개됩니다. 일기 본문, 기분, 사진은 오직 내 기기(및 개인 암호화 백업)에만 안전하게 보관됩니다.	Freunde sehen ausschließlich das Outfit deines Pinguins und deine Hüttendeko. Tagebuchseiten, Stimmungen und Fotos bleiben privat auf deinem Gerät (und in deinem verschlüsselten Backup).	Les amis voient uniquement la tenue de ton pingouin et ta cabane. Tes pages de journal, humeurs et photos restent strictement sur ton appareil (et ta sauvegarde chiffrée privée si activée).	Tus amigos solo pueden ver el atuendo de tu pingüino y tu cabaña. Tus páginas, estados de ánimo y fotos permanecen privados en tu dispositivo (y en tu respaldo cifrado privado si está activado).	好友仅能看到你的小企鹅穿搭与小屋布置；所有日记正文、标题、心情记录与照片均严格保存在你的设备（及私密加密云备份）中，绝不对外公开。
+android.privacy.biometric	Unlock with biometrics	生体認証で開く	생체 인증으로 열기	Biometrisch entsperren	Déverrouiller par biométrie	Desbloquear con biometría	用生物识别解锁
+android.privacy.reason	PeelPage uses biometrics to open your journal.	日記を開くために生体認証を使います。	일기를 열 때 생체 인증을 사용해요.	PeelPage nutzt Biometrie, um dein Tagebuch zu öffnen.	PeelPage utilise la biométrie pour ouvrir le journal.	PeelPage usa la biometría para abrir tu diario.	PeelPage 使用生物识别打开你的日记。
+android.shelf.penguinNoteAi	On-device penguin note	端末内ペンギンひとこと	기기 내 펭귄 메모	Lokale Pinguin-Notiz	Note locale du pingouin	Nota local del pingüino	端侧企鹅小记
+android.shelf.accountLink	Link cloud account	クラウドアカウントを連携	클라우드 계정 연결	Cloud-Konto verknüpfen	Lier un compte cloud	Vincular cuenta en la nube	绑定云端账号
+android.shelf.accountLinked	Cloud account linked	クラウドアカウント連携済み	클라우드 계정 연결됨	Cloud-Konto verknüpft	Compte cloud lié	Cuenta en la nube vinculada	已绑定云端账号

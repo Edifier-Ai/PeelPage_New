@@ -365,10 +365,15 @@ data class PenguinState(
 }
 
 object IsoTimestamps {
-    fun format(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).toString()
+    fun format(epochMillis: Long): String =
+        Instant.ofEpochMilli(epochMillis)
+            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            .toString()
 
     fun parseOrNull(iso: String): Long? =
-        runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+        runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
+            .recoverCatching { Instant.parse(iso).toEpochMilli() }
+            .getOrNull()
 
     fun parseOrZero(iso: String): Long = parseOrNull(iso) ?: 0L
 }

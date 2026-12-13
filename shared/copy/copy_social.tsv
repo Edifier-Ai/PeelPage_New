@@ -25,7 +25,6 @@ social.friends.privacyNote	Outfit & cottage only	コーデとおうちのみ公�
 social.friends.offlineTitle	Friends Offline	オフライン中	오프라인 상태	Offline	Hors ligne	Sin conexión	好友功能暂未联网
 social.friends.offlineBody	Journal works 100% offline	日記と小屋はオフライン対応	일기와 오두막은 오프라인 지원	Tagebuch läuft offline	Journal 100% hors ligne	Diario 100% sin conexión	手账与小屋支持纯离线
 social.friends.visitTitle	Visiting Your Cottage	おうちに遊びに来ました	집에 놀러 왔어요	Zu Besuch im Iglu	En visite au chalet	De visita en tu cabaña	正在你的小屋做客
-social.friends.visitSubtitle	Outfit and cottage vibe shared	コーデとお部屋の雰囲気を表示	펭귄 코디와 오두막 분위기	Outfit & Hütten-Stil geteilt	Tenue et ambiance partagées	Atuendo y ambiente compartidos	仅展示企鹅装扮与氛围
 social.gift.title	Gift a Sticker Pack	ステッカーパックを贈る	스티커 팩 선물하기	Stickerpaket schenken	Offrir un pack d'autocollants	Regalar paquete de stickers	赠送贴纸包
 social.gift.subtitle	Pick a pack for %@	%@へ贈るパックを選択	%@에게 보낼 팩 선택	Wähle ein Paket für %@	Choisis un pack pour %@	Elige un pack para %@	挑一份贴纸包送给%@
 social.gift.send	Send Gift (%d)	贈る (%d)	선물하기 (%d)	Schenken (%d)	Offrir (%d)	Regalar (%d)	赠送 (%d 小鱼干)
@@ -39,20 +38,15 @@ social.share.cardMoodJar	Mood Jar	気分ジャー	기분 유리병	Stimmungsglas
 social.share.cardPage	Journal Page	日記ページ	일기 페이지	Tagebuchseite	Page de journal	Página del diario	手账单页
 social.share.blurText	Blur private text	本文にぼかしを入れる	일기 텍스트 흐리게	Privaten Text verwischen	Flouter le texte privé	Difuminar texto privado	模糊隐私正文
 social.share.shareButton	Share Card	カードをシェア	카드 공유하기	Karte teilen	Partager la carte	Compartir tarjeta	分享卡片
-social.share.savePhoto	Save Image	画像を保存	이미지 저장	Bild speichern	Enregistrer l'image	Guardar imagen	保存图片
-social.share.savedToast	Saved to Photos	写真に保存しました	사진첩에 저장됨	In Fotos gespeichert	Enregistré dans Photos	Guardado en Fotos	已保存到相册
 social.share.outfitCaption	Cozy days with %@	%@ とほっこり毎日	%@와 포근한 하루	Gemütlich mit %@	Douceur avec %@	Días con %@	与 %@ 的温暖日常
 social.share.moodJarCaption	Monthly Mood Jar	今月の気分ジャー	이달의 기분 유리병	Monatliches Stimmungsglas	Bocal d'humeur du mois	Frasco de ánimo mensual	本月心情罐收藏
 social.share.watermark	PeelPage • Cozy Penguin Journal	PeelPage • ペンギン手帳	PeelPage • 펭귄 다이어리	PeelPage • Gemütliches Tagebuch	PeelPage • Journal Pingouin	PeelPage • Diario Pingüino	PeelPage • 企鹅手账
 social.export.title	Export & Print	書き出しと印刷	내보내기 및 인쇄	Exportieren & Drucken	Exporter et imprimer	Exportar e imprimir	导出与阅读
 social.export.pageImage	Export Page Image	ページ画像を書き出す	페이지 이미지 내보내기	Seitenbild exportieren	Exporter l'image de la page	Exportar imagen de página	导出高清单页图片
-social.export.pageImageDesc	High-res PNG with stickers	シール付き高画質PNG	스티커 포함 고화질 PNG	Hochauflösendes PNG	PNG HD avec stickers	PNG HD con pegatinas	含贴纸与纹理高清长图
 social.export.notebookPDF	Export Full Notebook PDF	ノート全体をPDF書き出し	노트 전체 PDF 내보내기	Gesamtes Notizbuch als PDF	Exporter tout le carnet en PDF	Exportar cuaderno completo en PDF	导出整本手账 PDF
-social.export.notebookPDFDesc	Printable multi-page PDF (Pro)	全ページ印刷用PDF (Pro)	전체 페이지 PDF (Pro)	Druckfertiges PDF (Pro)	PDF multipage (Pro)	PDF imprimible (Pro)	可打印多页PDF·Pro
 social.export.proBadge	PRO	PRO	PRO	PRO	PRO	PRO	PRO
 social.export.generating	Rendering…	作成中…	생성 중…	Wird erstellt…	Génération…	Generando…	正在生成…
 social.export.emptyNotebook	No recorded pages yet	記録されたページがありません	기록된 페이지가 없어요	Noch keine Seiten	Aucune page enregistrée	Sin páginas guardadas	暂无可导出的手账页
-social.reading.title	Reading Mode	読書モード	읽기 모드	Lesemodus	Mode lecture	Modo lectura	翻页阅读模式
 social.reading.pageOf	Page %d of %d	%d / %d ページ	%d / %d 페이지	Seite %d von %d	Page %d sur %d	Página %d de %d	第 %d / %d 页
 social.reading.empty	Write a page to start reading	1ページ書くとめくれます	첫 페이지를 쓰면 열려요	Schreibe zuerst eine Seite	Écris une première page	Escribe tu primera página	写下首篇即可翻页阅读
 social.reading.prev	Previous	前へ	이전	Zurück	Précédent	Anterior	上一页

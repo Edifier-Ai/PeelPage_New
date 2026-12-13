@@ -1,5 +1,4 @@
 key	en	ja	ko	de	fr	es	zh
-journal.checkin.cta	10s Check-in	10秒記録	10초 체크인	10s Check-in	Check-in 10s	Check-in 10s	10秒打卡
 journal.checkin.title	Quick Check-in	クイック記録	빠른 체크인	Schnell-Check-in	Check-in rapide	Check-in rápido	快速心情打卡
 journal.checkin.moodPrompt	Today's mood (multi-select)	今の気分は？（複数可）	오늘 기분은? (복수 선택)	Stimmung wählen (Mehrfach)	Tes humeurs (multi-choix)	Tu ánimo (opción múltiple)	今天心情如何？（可多选）
 journal.checkin.activityPrompt	Activities (up to 3)	何をした？（3つまで）	오늘 한 일 (최대 3개)	Aktivitäten (max. 3)	Activités (3 max)	Actividades (máx. 3)	做了什么（最多3项）
@@ -33,7 +32,6 @@ journal.filter.clear	Clear	クリア	초기화	Zurücksetzen	Effacer	Limpiar	清
 journal.tags.title	Tags	タグ	태그	Tags	Tags	Etiquetas	标签
 journal.tags.add	Add #tag...	#タグを追加...	#태그 추가...	#Tag hinzufügen...	Ajouter #tag...	Añadir #etiqueta...	添加 #标签...
 journal.tags.edit	Edit Tags	タグを編集	태그 편집	Tags bearbeiten	Modifier les tags	Editar etiquetas	编辑标签
-journal.view.list	List	リスト	목록	Liste	Liste	Lista	列表
 journal.view.timeline	Timeline	タイムライン	타임라인	Zeitleiste	Chronologie	Línea de tiempo	时间轴
 journal.memory.title	On This Day	あの日の記憶	그날의 기억	An diesem Tag	Ce jour-là	En este día	那年今日
 journal.memory.lastYear	1 Year Ago	1年前	1년 전	Vor 1 Jahr	Il y a 1 an	Hace 1 año	去年今天
@@ -52,7 +50,6 @@ journal.report.words	Words	文字数	글자 수	Wörter	Mots	Palabras	字数
 journal.report.moodMix	Mood Breakdown	気分の内訳	기분 분포	Stimmungsmix	Répartition	Resumen de ánimo	心情分布
 journal.report.topStickers	Top Stickers	よく使うシール	자주 쓴 스티커	Top-Sticker	Stickers favoris	Stickers más usados	常用贴纸
 journal.report.empty	Write notes to unlock report	書くとレポートが開きます	기록하면 리포트가 열려요	Schreibe für deinen Bericht	Écris pour voir le bilan	Escribe para ver el informe	写几篇即可解锁报告
-journal.report.pixelsHint	One square per daily mood	1マスが1日の気分	한 칸은 하루의 기분	Ein Feld pro Tag	Un carré par humeur	Un cuadro por día	每格代表一天心情
 journal.jar.tapHint	Tap a sticker to peek	シールをタップして見る	스티커를 눌러 보기	Sticker zum Ansehen tippen	Touche un sticker	Toca un sticker	轻点贴纸查看心情
 journal.jar.dropMood	Drop Mood	気分を入れる	기분 담기	Stimmung einwerfen	Ajouter humeur	Añadir ánimo	投颗心情
 journal.jar.removeDrop	Remove	取り出す	꺼내기	Entfernen	Retirer	Quitar	取出
@@ -63,4 +60,3 @@ journal.jar.claimed	Monthly Bonus Claimed	受取済み	수령 완료	Eingelöst	
 journal.jar.openEntry	Open Full Entry	全文を開く	전체 일기 열기	Eintrag öffnen	Ouvrir la note	Abrir nota completa	打开完整日记
 journal.jar.count	%d moods collected	%d個の気分を収集	%d개의 기분 수집	%d Stimmungen gesammelt	%d humeurs collectées	%d ánimos guardados	已收集 %d 颗心情
 journal.cal.emptyTitle	A quiet month so far	今月はまだ静かです	아직 조용한 달이에요	Ein ruhiger Monat bisher	Un mois calme jusqu'ici	Un mes tranquilo por ahora	这个月还很安静
-journal.cal.writeToday	Write Today's Note	今日のメモを書く	오늘 일기 쓰기	Heutige Notiz schreiben	Écrire la note du jour	Escribir nota de hoy	补写今天

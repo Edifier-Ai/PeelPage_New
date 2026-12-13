@@ -4,13 +4,11 @@ cottage.charm.feed	Feed	ごはん	밥 주기	Füttern	Nourrir	Alimentar	喂食
 cottage.charm.dressUp	Dress Up	おきがえ	꾸미기	Anziehen	Habiller	Vestir	换装
 cottage.charm.decorate	Decorate	もようがえ	인테리어	Dekorieren	Décorer	Decorar	装修
 cottage.charm.worldMap	World Map	世界マップ	세계 지도	Weltkarte	Carte	Mapa	地图
-cottage.stallBadge	Stall	お店	가판대	Stand	Étal	Puesto	小摊
 cottage.door.title	Cottage Door	小屋のドア	오두막 문	Hüttentür	Porte du chalet	Puerta	小屋木门
 cottage.door.mailbox	Mailbox	郵便受け	우체통	Briefkasten	Boîte aux lettres	Buzón	信箱
 cottage.door.friends	Friends	ともだち	친구들	Freunde	Amis	Amigos	好友
 cottage.profile.title	Companion Notes	ペンギン手帳	펭귄 수첩	Begleiter-Info	Carnet compagnon	Notas	小企鹅档案
 cottage.profile.quietMode	Quiet Mode	おやすみモード	조용한 모드	Ruhemodus	Mode calme	Modo tranquilo	静谧模式
-cottage.profile.quietHint	Less motion, sound & haptics	動き・音・振動を控えめに	움직임, 소리, 진동 줄이기	Weniger Bewegung, Ton & Haptik	Moins de sons et mouvements	Menos movimiento y sonido	减弱动画、音效与震动
 cottage.a11y.window	Cottage window	小屋の窓	오두막 창문	Hüttenfenster	Fenêtre du chalet	Ventana de la cabaña	小屋拱窗
 cottage.a11y.lamp	Mushroom lamp	きのこランプ	버섯 램프	Pilzlampe	Lampe champignon	Lámpara seta	蘑菇台灯
 cottage.a11y.moodJar	Open this month's mood jar	今月の気分瓶を開く	이달의 기분 병 열기	Stimmungsglas öffnen	Ouvrir le bocal d'humeur	Abrir frasco de ánimo	打开本月心情罐
@@ -32,24 +30,15 @@ cottage.feed.tapToToss	Tap a treat for %@	おやつを選んで%@へ	간식을 �
 home.greeting.morning	Good morning	おはよう	좋은 아침이에요	Guten Morgen	Bonjour	Buenos días	早上好
 home.greeting.afternoon	Good afternoon	こんにちは	좋은 오후예요	Guten Tag	Bon après-midi	Buenas tardes	下午好
 home.greeting.evening	Good evening	こんばんは	좋은 저녁이에요	Guten Abend	Bonsoir	Buenas noches	晚上好
-home.peek.warmSpot	%@ saved you a warm spot by the lamp →	%@がランプのそばを温めて待ってるよ →	%@가 램프 옆 따뜻한 자리를 비워뒀어요 →	%@ hält dir ein Plätzchen am Licht frei →	%@ t'a gardé une place près de la lampe →	%@ te guardó un rincón junto a la lámpara →	%@ 在蘑菇灯旁给你留了暖位置 →
-home.peek.hungry	%@ is peeking out for a snack →	%@がおやつを待ってのぞいてるよ →	%@가 간식을 기다리며 빼꼼 보고 있어요 →	%@ schaut nach einem Snack aus →	%@ attend un goûter près de la porte →	%@ espera un bocadillo en la cabaña →	%@ 探出小脑袋等你投喂呢 →
-home.openToday	Open Today's Page	今日のページを開く	오늘의 페이지 열기	Heutige Seite öffnen	Ouvrir la page du jour	Abrir la página de hoy	打开今日手账
-home.writeToday	Write Today's Page	今日のページを書く	오늘의 페이지 쓰기	Heutige Seite schreiben	Écrire la page du jour	Escribir hoy	写下今日手账
-home.resumeToday	Continue Today's Page	今日の続きを書く	오늘 페이지 이어쓰기	Seite weiterschreiben	Continuer la page	Seguir escribiendo	继续今日手账
-home.quickMood	10s Mood	10秒気分	10초 기분	10s Laune	Humeur 10s	Ánimo 10s	10秒心情
 home.myJournal	My Journal	わたしの手帳	나의 일기	Mein Tagebuch	Mon journal	Mi diario	我的手账
 home.pagesTab	Pages	ページ	페이지	Seiten	Pages	Páginas	日记
 home.searchPages	Search pages...	ページを検索...	페이지 검색...	Seiten durchsuchen...	Chercher des pages...	Buscar páginas...	搜索手账...
-home.promptTitle	A quiet moment to keep	しまっておきたい小さな瞬間	간직하고 싶은 작은 순간	Ein ruhiger Moment zum Behalten	Un doux moment à garder	Un momento tranquilo para guardar	记下一个温柔的小瞬间
 cottage.profile.shareOutfit	Share Outfit Card	コーデカードを共有	코디 카드 공유	Outfit-Karte teilen	Partager la tenue	Compartir atuendo	分享企鹅穿搭卡
 cottage.wardrobe.stageTitle	Live Try-On Stage	きせかえ試着ステージ	실시간 피팅 무대	Live-Anprobe	Cabine d'essayage	Probador en vivo	实时试穿小舞台
 cottage.wardrobe.previewBadge	Previewing	試着プレビュー中	시착 미리보기	Anprobe aktiv	Essayage	Probando	试穿预览
 cottage.wardrobe.currentBadge	Current Outfit	現在のコーデ	현재 착용 중	Aktuelles Outfit	Tenue actuelle	Atuendo actual	当前穿搭
 cottage.wardrobe.tryOn	Try On	試着する	입어보기	Anprobieren	Essayer	Probar	试穿
 cottage.wardrobe.tryingOn	Trying On	試着中	시착 중	Anprobiert	En essai	Puesto	试穿中
-cottage.wardrobe.previewHint	Tap an outfit to try	タップして試着しよう	의상을 눌러 입혀보세요	Tippen zum Anprobieren	Touche pour essayer	Toca para probar	点按服饰即可试穿
-cottage.wardrobe.previewSpeech	How does this look on me? ✨	えへへ、似合ってるかな？ ✨	헤헤, 잘 어울리나요? ✨	Steht mir das gut? ✨	Ça me va bien ? ✨	¿Qué tal me queda? ✨	嘿嘿，这身好看吗？✨
 cottage.balanceLabel	Dried Fish Pouch	小魚ポケット	보유 생선	Fischbeutel	Bourse de poissons	Bolsa de peces	小鱼干袋
 cottage.feed.drawerTitle	Feed %@	%@にごはん	%@ 밥 주기	%@ füttern	Nourrir %@	Alimentar a %@	投喂%@
 cottage.speech.peckish	Shall we share a little treat soon?	そろそろ一緒におやつにしない？	이제 같이 간식 하나 먹을까요?	Teilen wir bald einen kleinen Snack?	On partage un petit goûter bientôt ?	¿Compartimos pronto un bocadito?	写完手账要不要一起吃点心？

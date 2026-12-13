@@ -1,10 +1,4 @@
 key	en	ja	ko	de	fr	es	zh
-progress.shop.tab.stickers	Stickers	ステッカー	스티커	Sticker	Stickers	Pegatinas	贴纸
-progress.shop.tab.food	Food	おやつ	간식	Futter	Nourriture	Comida	食物
-progress.shop.tab.outfits	Outfits	きせかえ	의상	Outfits	Tenues	Ropa	装扮
-progress.shop.tab.decor	Decor	もようがえ	가구	Deko	Déco	Decoración	装饰
-progress.shop.tab.items	Items	アイテム	아이템	Items	Objets	Objetos	道具
-progress.shop.tab.gacha	Gacha	ガチャ	가챠	Gacha	Gacha	Gacha	扭蛋
 progress.shop.sale	SALE	セール	세일	ANGEBOT	PROMO	OFERTA	限时特惠
 progress.shop.saleEnds	Ends in %@	残り%@	%@ 남음	Noch %@	Fin dans %@	Termina en %@	剩 %@
 progress.shop.ownedCount	Owned: %lld	所持: %lld	보유: %lld	Besitz: %lld	Possédé: %lld	Tienes: %lld	已拥有: %lld
@@ -44,9 +38,7 @@ progress.ach.night_owl.title	Night Owl Penguin	夜ふかしペンギン	올빼�
 progress.ach.night_owl.detail	Write after midnight	深夜0時以降に書こう	자정 이후에 일기 쓰기	Nach Mitternacht schreiben	Écris après minuit	Escribe tras medianoche	在午夜后写一篇手账
 progress.ach.collector.title	Cottage Collector	コレクター	수집가	Sammler	Collectionneur	Coleccionista	小屋收藏家
 progress.ach.collector.detail	Own 5 packs or items	アイテムを5つ集めよう	아이템 5개 모으기	5 Pakete oder Items	Possède 5 objets	Ten 5 artículos	拥有5件物品或贴纸包
-progress.gacha.title	Antarctic Gacha	南極ガチャ	남극 가챠	Antarktis-Gacha	Gacha antarctique	Gacha antártico	南极扭蛋机
 progress.gacha.subtitle	Duplicates refund 15–20 fish	重複時は15〜20小魚を返還	중복 시 15~20 생선 환급	Duplikate: +15–20 Fische	Doublons : +15–20 poissons	Duplicados: +15–20 peces	重复返还15–20小鱼干
-progress.gacha.pull	Pull Gacha (60 fish)	ガチャを引く（60小魚）	뽑기 (60 물고기)	Ziehen (60 Fische)	Tirer (60 poissons)	Tirar (60 peces)	抽一次（60 小鱼干）
 progress.gacha.new	NEW!	NEW!	NEW!	NEU!	NOUVEAU !	¡NUEVO!	新获得！
 progress.gacha.duplicate	Duplicate · +%lld fish	重複 · +%lld 小魚返還	중복 · +%lld 생선 환급	Duplikat · +%lld Fische	Doublon · +%lld poissons	Duplicado · +%lld peces	重复 · 返还 +%lld 小鱼干
 progress.gacha.poolTitle	Prize Pool	ラインナップ	획득 가능 목록	Gewinnpool	Liste des prix	Premios posibles	奖池一览
@@ -69,7 +61,6 @@ progress.gacha.item.sailor_collar	Polar Sailor Collar	南極セーラー襟	남�
 progress.gacha.item.music_carousel	Penguin Carousel Box	ペンギン回転木馬	펭귄 회전목마	Pinguin-Karussell	Carrousel pingouin	Carrusel pingüino	企鹅旋转木马
 progress.gacha.item.celestial_orrery	Brass Celestial Globe	真鍮の天球儀	황동 천구의	Messing-Himmelsglobus	Sphère céleste	Esfera celeste	黄铜星象仪
 progress.gacha.item.aurora_wings	Aurora Ribbon Aura	オーロラリボンオーラ	오로라 리본 아우라	Polarlicht-Aura	Aura ruban aurore	Aura cinta aurora	极光流彩光环
-progress.freeze.banner	Streak protected (%lld left)	氷フリーズ保護中（残%lld）	보호권 적용 (%lld 남음)	Geschützt (%lld übrig)	Série protégée (%lld)	Racha protegida (%lld)	冻结卡护航·剩%lld张
 progress.reason.item_purchase	Shop item purchase	ショップアイテム購入	상점 아이템 구매	Item-Kauf	Achat d'objet	Compra de artículo	购买商店物品
 progress.reason.quest	Daily quest reward	デイリータスク報酬	일일 퀘스트 보상	Quest-Belohnung	Récompense de quête	Recompensa de misión	每日任务奖励
 progress.reason.achievement	Achievement badge	実績バッジ報酬	업적 배지 보상	Abzeichen-Belohnung	Badge d'étape	Insignia de logro	成就徽章奖励

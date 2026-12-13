@@ -577,6 +577,39 @@ func checkSkeletonRig() {
     expect(danglePose.beak == .oMouth && abs(danglePose.transform(for: .leftFoot).rotationDeg) > 15.0, "draggedDangle kicks feet")
 }
 
+func checkCrossPlatformParityFixes() {
+    // 1. Fractional-second ISO-8601 emitted by older Android builds must decode cleanly instead of resetting PenguinState
+    let androidJson = #"{"version":1,"name":"Pip","adoptedAt":"2026-12-12T20:30:45.123Z","hunger":88,"hungerUpdatedAt":"2026-12-12T20:30:45.999Z","affectionXP":120,"mood":"happy","lastOpenedAt":"2026-12-12T20:30:45.001Z"}"#
+    let decodedState = PenguinState.decodeJSON(androidJson)
+    expect(decodedState.name == "Pip", "fractional ISO-8601 PenguinState preserves name")
+    expect(decodedState.affectionXP == 120 && decodedState.hunger == 88, "fractional ISO-8601 PenguinState preserves XP and hunger")
+    expect(decodedState.adoptedAt != nil && decodedState.lastOpenedAt != nil, "fractional ISO-8601 PenguinState parses dates")
+
+    // 2. Legacy alias gacha_aurora_tea ownedID triggers duplicate refund when drawing gacha_ice_tea
+    let iceTeaOnlyPool = [
+        GachaPoolEntry(
+            id: "gacha_ice_tea",
+            assetKey: "stk_item_gacha_tea",
+            titleKey: "progress.gacha.item.ice_tea",
+            rarity: .common,
+            weight: 30,
+            rewardShopItemID: "food_cocoa"
+        )
+    ]
+    let aliasDraw = GachaEngine.draw(pool: iceTeaOnlyPool, ownedIDs: ["gacha_aurora_tea"], seed: 1)
+    expect(aliasDraw?.isDuplicate == true && aliasDraw?.refundFish == 15, "gacha_aurora_tea alias recognized as duplicate in Swift GachaEngine.draw")
+
+    // 3. Invalid Gregorian dates return nil matching Kotlin LocalDate.of
+    expect(DateKeys.parse("2026-02-31") == nil, "DateKeys.parse rejects Feb 31")
+    expect(DateKeys.parse("2025-02-29") == nil, "DateKeys.parse rejects non-leap Feb 29")
+    expect(DateKeys.parse("2024-02-29") != nil, "DateKeys.parse accepts leap Feb 29")
+
+    // 4. Long-strip CanvasDocument preserves y > 1.0 up to 40.0
+    let longStripJson = #"{"version":1,"canvasReferenceWidth":390,"items":[{"id":"ls1","type":"sticker","x":0.5,"y":2.5,"widthRatio":0.25,"rotationDeg":0,"zIndex":0},{"id":"ls2","type":"sticker","x":0.5,"y":55.0,"widthRatio":0.25,"rotationDeg":0,"zIndex":1}]}"#
+    let longDoc = CanvasDocument.decodeLongStrip(longStripJson)
+    expect(longDoc.items.count == 2 && longDoc.items[0].y == 2.5 && longDoc.items[1].y == 40.0, "CanvasDocument.decodeLongStrip clamps y to 40.0")
+}
+
 checkRewards()
 checkPrices()
 checkDatesAndCanvas()
@@ -587,6 +620,7 @@ checkWorld()
 checkProgress()
 checkPenguinCareAndLeveling()
 checkSkeletonRig()
+checkCrossPlatformParityFixes()
 
 if failures.isEmpty {
     print("PenguinCore checks passed")

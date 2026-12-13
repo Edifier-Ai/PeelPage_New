@@ -122,7 +122,7 @@ private fun FriendsPrivacyCardContent(languageCode: String) {
                 )
             }
             Text(
-                text = L10n.text("social.friends.privacySheetBody", languageCode),
+                text = L10n.text("android.social.friends.privacySheetBody", languageCode),
                 style = PeelTypography.body(sizeSp = 14.5f),
                 color = colors.inkSecondary
             )

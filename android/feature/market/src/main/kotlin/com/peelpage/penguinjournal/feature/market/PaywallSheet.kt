@@ -117,7 +117,7 @@ private data class PaywallPerkItem(
 )
 
 private val paywallPerks = listOf(
-    PaywallPerkItem("sync", "stk_ui_cloud_sync", "paywallv2.perk.sync"),
+    PaywallPerkItem("sync", "stk_ui_cloud_sync", "android.paywallv2.perk.sync"),
     PaywallPerkItem("shop", UIStickerAsset.BADGE_FISH_COIN.key, "paywallv2.perk.shop"),
     PaywallPerkItem("cottage", UIStickerAsset.NAV_PENGUIN_ROOM.key, "paywallv2.perk.cottage"),
     PaywallPerkItem("adventures", "stk_ui_world_map", "paywallv2.perk.adventures"),
@@ -173,7 +173,7 @@ fun PaywallSheet(
             val restored = billingWrapper.restorePurchases()
             appStore.syncOnForeground()
             isRestoring = false
-            val msgKey = if (restored) "paywall.current" else "paywall.unavailable"
+            val msgKey = if (restored) "paywall.current" else "android.paywall.unavailable"
             val sticker = if (restored) UIStickerAsset.BADGE_PRO_CROWN.key else null
             callbacks.onShowToast(L10n.text(msgKey, lang), sticker, null, null)
         }
@@ -213,7 +213,7 @@ fun PaywallSheet(
                     null
                 )
             } else {
-                callbacks.onShowToast(L10n.text("paywall.unavailable", lang), null, null, null)
+                callbacks.onShowToast(L10n.text("android.paywall.unavailable", lang), null, null, null)
             }
         }
     }
