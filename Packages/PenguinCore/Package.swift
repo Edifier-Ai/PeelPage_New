@@ -13,6 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "PenguinCore"),
-        .executableTarget(name: "PenguinCoreChecks", dependencies: ["PenguinCore"])
+        .executableTarget(name: "PenguinCoreChecks", dependencies: ["PenguinCore"]),
+        .testTarget(name: "PenguinCoreTests", dependencies: ["PenguinCore"])
     ]
 )

@@ -11,6 +11,10 @@
 		<key>UIColorName</key>
 		<string>bgCanvas</string>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>GOOGLE_ANALYTICS_AUTOMATIC_SCREEN_REPORTING_ENABLED</key>
 	<false/>
 	<key>GOOGLE_ANALYTICS_ADID_COLLECTION_ENABLED</key>

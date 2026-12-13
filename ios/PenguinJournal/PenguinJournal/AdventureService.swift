@@ -57,7 +57,10 @@ enum AdventureService {
 
         adventure.claimed = true
         app.penguin.state.adventure = nil
-        app.penguin.state.postcards.append(landmark.id)
+        let postcardCount = app.commerce.isPro ? 2 : 1
+        for _ in 0..<postcardCount {
+            app.penguin.state.postcards.append(landmark.id)
+        }
         app.penguin.save()
 
         NotificationScheduler.shared.cancelAdventureReturn()

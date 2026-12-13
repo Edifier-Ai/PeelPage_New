@@ -64,14 +64,16 @@ final class AppModel {
     @ObservationIgnored private var queuedPassiveToast: QueuedPassiveToast?
 
     init() {
-        let journalOpen = Self.makeContainer(sync: false, journal: true)
         let shopOpen = Self.makeContainer(sync: false, journal: false)
         let service = CommerceService(context: ModelContext(shopOpen.container))
+        let wantCloudSync = UserDefaults.standard.bool(forKey: "peel.icloud") && service.isPro
+        let journalOpen = Self.makeContainer(sync: wantCloudSync, journal: true)
         let penguinStore = PenguinStore(commerce: service)
         let stored = UserDefaults.standard.string(forKey: "peel.language")
         let code = stored ?? service.profile.locale
         journalContainer = journalOpen.container
         commerceContainer = shopOpen.container
+        cloudSyncOn = journalOpen.cloudSyncActive
         commerce = service
         penguin = penguinStore
         languageCode = code
@@ -89,6 +91,8 @@ final class AppModel {
             let message = L10n.text("shelf.storeRecoveredBackup", language: code)
             syncError = message
             showToast(message)
+        } else if journalOpen.fallbackToMemory || shopOpen.fallbackToMemory || (wantCloudSync && !journalOpen.cloudSyncActive) {
+            syncError = L10n.text("shelf.syncFailed", language: code)
         }
         refreshWidgetSnapshot()
     }
@@ -378,23 +382,45 @@ final class AppModel {
         }
     }
 
-    private static func makeContainer(sync: Bool, journal: Bool) -> (container: ModelContainer, recoveredFromBackup: Bool) {
+    private static func makeContainer(
+        sync: Bool,
+        journal: Bool
+    ) -> (container: ModelContainer, recoveredFromBackup: Bool, cloudSyncActive: Bool, fallbackToMemory: Bool) {
         let wantSync = sync && journal
         if let container = try? build(sync: wantSync, journal: journal) {
-            return (container, false)
+            return (container, false, wantSync, false)
         }
         if wantSync, let localContainer = try? build(sync: false, journal: journal) {
-            return (localContainer, false)
+            return (localContainer, false, false, false)
         }
 
         // Quarantine unreadable SQLite files into a timestamped backup in Application Support
         // so zero user data is ever destroyed, then open a fresh on-disk SQLite store.
         let quarantined = quarantineStoreFiles(journal: journal)
+        if let freshOnDisk = try? build(sync: false, journal: journal) {
+            return (freshOnDisk, quarantined, false, false)
+        }
+
+        // Last-resort in-memory fallback (e.g., disk full or pre-first-unlock) avoids crashing on launch.
+        let memContainer = buildInMemory(journal: journal)
+        return (memContainer, quarantined, false, true)
+    }
+
+    private static func buildInMemory(journal: Bool) -> ModelContainer {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
         do {
-            let freshOnDisk = try build(sync: false, journal: journal)
-            return (freshOnDisk, quarantined)
+            if journal {
+                return try ModelContainer(
+                    for: JournalFolder.self, JournalEntry.self, JournalMediaAttachment.self, StickerJarRecord.self,
+                    configurations: config
+                )
+            }
+            return try ModelContainer(
+                for: CommerceProfile.self, OwnedPackRecord.self, OwnedItemRecord.self, FishLedgerRecord.self,
+                configurations: config
+            )
         } catch {
-            fatalError("PeelPage could not open on-disk SQLite store: \(error.localizedDescription)")
+            preconditionFailure("Unable to initialize in-memory SwiftData container: \(error.localizedDescription)")
         }
     }
 

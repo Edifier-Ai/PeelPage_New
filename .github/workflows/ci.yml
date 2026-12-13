@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - "overnight/**"
   pull_request:
     branches:
       - main
@@ -171,6 +170,12 @@ jobs:
             --package-path Packages/PenguinCore \
             --scratch-path /tmp/peel-core-build \
             PenguinCoreChecks
+
+      - name: Run PenguinCore XCTest suite
+        run: |
+          swift test \
+            --package-path Packages/PenguinCore \
+            --scratch-path /tmp/peel-core-build
 
       - name: Cache SwiftPM source packages
         uses: actions/cache@v4
