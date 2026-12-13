@@ -151,7 +151,7 @@ abstract class CommerceDatabase : RoomDatabase() {
     abstract fun commerceDao(): CommerceDao
 
     companion object {
-        val ALL_MIGRATIONS: Array<Migration> = emptyArray()
+        val ALL_MIGRATIONS: List<Migration> = emptyList()
 
         fun build(context: Context, inMemory: Boolean = false): CommerceDatabase =
             if (inMemory) {
@@ -160,7 +160,7 @@ abstract class CommerceDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, CommerceDatabase::class.java, "PenguinCommerce.db")
-                    .addMigrations(*ALL_MIGRATIONS)
+                    .apply { ALL_MIGRATIONS.forEach { addMigrations(it) } }
                     .build()
             }
     }

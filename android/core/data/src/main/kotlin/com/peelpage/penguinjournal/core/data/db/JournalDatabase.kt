@@ -267,7 +267,7 @@ abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
 
     companion object {
-        val ALL_MIGRATIONS: Array<Migration> = emptyArray()
+        val ALL_MIGRATIONS: List<Migration> = emptyList()
 
         fun build(context: Context, inMemory: Boolean = false): JournalDatabase =
             if (inMemory) {
@@ -276,7 +276,7 @@ abstract class JournalDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, JournalDatabase::class.java, "PenguinJournal.db")
-                    .addMigrations(*ALL_MIGRATIONS)
+                    .apply { ALL_MIGRATIONS.forEach { addMigrations(it) } }
                     .build()
             }
     }
