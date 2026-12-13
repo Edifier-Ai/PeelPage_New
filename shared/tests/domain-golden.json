@@ -1,0 +1,852 @@
+{
+  "schemaVersion": 1,
+  "description": "Cross-platform shared domain golden test vectors shared between Swift PenguinCore and Kotlin :core:domain.",
+  "rewards": [
+    {
+      "name": "free_first_journal_of_day",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "entry_a",
+        "journalsRewardedToday": 0,
+        "fishEarnedFromJournalsToday": 0,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 1,
+        "streakBonusAlreadyGranted": false,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 30,
+        "grants": [
+          {
+            "delta": 30,
+            "reasonType": "journal_reward",
+            "idempotencyKey": "journal:2026-11-21:entry_a",
+            "refID": "day:2026-11-21"
+          }
+        ]
+      }
+    },
+    {
+      "name": "free_extra_journal_under_cap",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "entry_b",
+        "journalsRewardedToday": 1,
+        "fishEarnedFromJournalsToday": 30,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 1,
+        "streakBonusAlreadyGranted": false,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 10,
+        "grants": [
+          {
+            "delta": 10,
+            "reasonType": "journal_reward",
+            "idempotencyKey": "journal:2026-11-21:entry_b",
+            "refID": "day:2026-11-21"
+          }
+        ]
+      }
+    },
+    {
+      "name": "free_daily_cap_exhausted",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "entry_e",
+        "journalsRewardedToday": 4,
+        "fishEarnedFromJournalsToday": 60,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 3,
+        "streakBonusAlreadyGranted": false,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 0,
+        "grants": []
+      }
+    },
+    {
+      "name": "pro_first_journal_1_5x_multiplier",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "pro_a",
+        "journalsRewardedToday": 0,
+        "fishEarnedFromJournalsToday": 0,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 2,
+        "streakBonusAlreadyGranted": false,
+        "isPro": true
+      },
+      "expected": {
+        "totalFish": 45,
+        "grants": [
+          {
+            "delta": 45,
+            "reasonType": "journal_reward",
+            "idempotencyKey": "journal:2026-11-21:pro_a",
+            "refID": "day:2026-11-21"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pro_second_journal_clamped_to_cap",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "pro_b",
+        "journalsRewardedToday": 1,
+        "fishEarnedFromJournalsToday": 45,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 2,
+        "streakBonusAlreadyGranted": false,
+        "isPro": true
+      },
+      "expected": {
+        "totalFish": 15,
+        "grants": [
+          {
+            "delta": 15,
+            "reasonType": "journal_reward",
+            "idempotencyKey": "journal:2026-11-21:pro_b",
+            "refID": "day:2026-11-21"
+          }
+        ]
+      }
+    },
+    {
+      "name": "streak_7_outside_daily_cap_when_entry_already_claimed",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "entry_s7",
+        "journalsRewardedToday": 2,
+        "fishEarnedFromJournalsToday": 60,
+        "alreadyClaimedForThisEntry": true,
+        "streakDays": 7,
+        "streakBonusAlreadyGranted": false,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 100,
+        "grants": [
+          {
+            "delta": 100,
+            "reasonType": "streak_bonus",
+            "idempotencyKey": "streak7:2026-11-21:7",
+            "refID": "streak:7"
+          }
+        ]
+      }
+    },
+    {
+      "name": "first_journal_plus_streak_14_combined",
+      "input": {
+        "dateKey": "2026-11-28",
+        "entryID": "entry_s14",
+        "journalsRewardedToday": 0,
+        "fishEarnedFromJournalsToday": 0,
+        "alreadyClaimedForThisEntry": false,
+        "streakDays": 14,
+        "streakBonusAlreadyGranted": false,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 130,
+        "grants": [
+          {
+            "delta": 30,
+            "reasonType": "journal_reward",
+            "idempotencyKey": "journal:2026-11-28:entry_s14",
+            "refID": "day:2026-11-28"
+          },
+          {
+            "delta": 100,
+            "reasonType": "streak_bonus",
+            "idempotencyKey": "streak7:2026-11-28:14",
+            "refID": "streak:14"
+          }
+        ]
+      }
+    },
+    {
+      "name": "streak_bonus_already_granted_not_replayed",
+      "input": {
+        "dateKey": "2026-11-21",
+        "entryID": "entry_dup",
+        "journalsRewardedToday": 1,
+        "fishEarnedFromJournalsToday": 30,
+        "alreadyClaimedForThisEntry": true,
+        "streakDays": 7,
+        "streakBonusAlreadyGranted": true,
+        "isPro": false
+      },
+      "expected": {
+        "totalFish": 0,
+        "grants": []
+      }
+    }
+  ],
+  "dualPrice": [
+    {
+      "name": "regular_fish_purchase",
+      "pack": { "regularPriceFish": 300, "proPriceFish": 0, "isProExclusive": false, "isAvailable": true },
+      "isPro": false,
+      "balance": 320,
+      "alreadyOwned": false,
+      "expected": { "status": "purchased", "finalPrice": 300, "acquiredVia": "fish_regular", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "pro_free_unlock",
+      "pack": { "regularPriceFish": 300, "proPriceFish": 0, "isProExclusive": false, "isAvailable": true },
+      "isPro": true,
+      "balance": 0,
+      "alreadyOwned": false,
+      "expected": { "status": "purchased", "finalPrice": 0, "acquiredVia": "pro_free", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "pro_discount_purchase",
+      "pack": { "regularPriceFish": 300, "proPriceFish": 100, "isProExclusive": false, "isAvailable": true },
+      "isPro": true,
+      "balance": 100,
+      "alreadyOwned": false,
+      "expected": { "status": "purchased", "finalPrice": 100, "acquiredVia": "fish_pro_discount", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "insufficient_fish_blocked",
+      "pack": { "regularPriceFish": 300, "proPriceFish": 100, "isProExclusive": false, "isAvailable": true },
+      "isPro": false,
+      "balance": 10,
+      "alreadyOwned": false,
+      "expected": { "status": "blocked", "finalPrice": 300, "acquiredVia": "fish_regular", "block": "insufficientFish", "canPurchase": false }
+    },
+    {
+      "name": "pro_exclusive_blocked_for_free",
+      "pack": { "regularPriceFish": 0, "proPriceFish": 0, "isProExclusive": true, "isAvailable": true },
+      "isPro": false,
+      "balance": 999,
+      "alreadyOwned": false,
+      "expected": { "status": "blocked", "finalPrice": 0, "acquiredVia": "none", "block": "proRequired", "canPurchase": false }
+    },
+    {
+      "name": "pro_exclusive_claimed_by_pro",
+      "pack": { "regularPriceFish": 0, "proPriceFish": 0, "isProExclusive": true, "isAvailable": true },
+      "isPro": true,
+      "balance": 0,
+      "alreadyOwned": false,
+      "expected": { "status": "purchased", "finalPrice": 0, "acquiredVia": "pro_free", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "free_claim",
+      "pack": { "regularPriceFish": 0, "proPriceFish": 0, "isProExclusive": false, "isAvailable": true },
+      "isPro": false,
+      "balance": 0,
+      "alreadyOwned": false,
+      "expected": { "status": "purchased", "finalPrice": 0, "acquiredVia": "free_claim", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "already_owned",
+      "pack": { "regularPriceFish": 180, "proPriceFish": 0, "isProExclusive": false, "isAvailable": true },
+      "isPro": false,
+      "balance": 0,
+      "alreadyOwned": true,
+      "expected": { "status": "already_owned", "finalPrice": 0, "acquiredVia": "already_owned", "block": null, "canPurchase": false }
+    },
+    {
+      "name": "unavailable_pack",
+      "pack": { "regularPriceFish": 10, "proPriceFish": 0, "isProExclusive": false, "isAvailable": false },
+      "isPro": true,
+      "balance": 500,
+      "alreadyOwned": false,
+      "expected": { "status": "blocked", "finalPrice": 0, "acquiredVia": "none", "block": "unavailable", "canPurchase": false }
+    }
+  ],
+  "itemPricing": [
+    {
+      "name": "active_timed_sale_stackable_qty_2",
+      "item": {
+        "id": "food_salmon",
+        "kind": "food",
+        "regularPriceFish": 40,
+        "proPriceFish": 30,
+        "salePriceFish": 20,
+        "saleUntilIso": "2026-12-20T00:00:00Z",
+        "isProExclusive": false,
+        "isAvailable": true,
+        "stackable": true,
+        "maxOwned": 10
+      },
+      "quantity": 2,
+      "isPro": false,
+      "balance": 100,
+      "currentOwned": 1,
+      "nowIso": "2026-12-10T00:00:00Z",
+      "expected": { "status": "purchased", "unitPrice": 20, "totalPrice": 40, "acquiredVia": "sale", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "expired_sale_falls_back_to_pro_discount",
+      "item": {
+        "id": "food_salmon",
+        "kind": "food",
+        "regularPriceFish": 40,
+        "proPriceFish": 30,
+        "salePriceFish": 20,
+        "saleUntilIso": "2026-12-20T00:00:00Z",
+        "isProExclusive": false,
+        "isAvailable": true,
+        "stackable": true,
+        "maxOwned": 10
+      },
+      "quantity": 1,
+      "isPro": true,
+      "balance": 100,
+      "currentOwned": 0,
+      "nowIso": "2026-12-25T00:00:00Z",
+      "expected": { "status": "purchased", "unitPrice": 30, "totalPrice": 30, "acquiredVia": "fish_pro_discount", "block": null, "canPurchase": true }
+    },
+    {
+      "name": "max_owned_cap_blocks_excess_quantity",
+      "item": {
+        "id": "item_streak_freeze",
+        "kind": "consumable",
+        "regularPriceFish": 50,
+        "proPriceFish": 35,
+        "salePriceFish": null,
+        "saleUntilIso": null,
+        "isProExclusive": false,
+        "isAvailable": true,
+        "stackable": true,
+        "maxOwned": 2
+      },
+      "quantity": 2,
+      "isPro": false,
+      "balance": 500,
+      "currentOwned": 1,
+      "nowIso": "2026-12-10T00:00:00Z",
+      "expected": { "status": "blocked", "unitPrice": 0, "totalPrice": 0, "acquiredVia": "none", "block": "maxOwnedReached", "canPurchase": false }
+    },
+    {
+      "name": "non_stackable_quantity_gt_1_invalid",
+      "item": {
+        "id": "outfit_crown",
+        "kind": "outfit",
+        "regularPriceFish": 200,
+        "proPriceFish": 0,
+        "salePriceFish": null,
+        "saleUntilIso": null,
+        "isProExclusive": true,
+        "isAvailable": true,
+        "stackable": false,
+        "maxOwned": 1
+      },
+      "quantity": 2,
+      "isPro": true,
+      "balance": 500,
+      "currentOwned": 0,
+      "nowIso": "2026-12-10T00:00:00Z",
+      "expected": { "status": "blocked", "unitPrice": 0, "totalPrice": 0, "acquiredVia": "none", "block": "invalidQuantity", "canPurchase": false }
+    },
+    {
+      "name": "non_stackable_already_owned",
+      "item": {
+        "id": "outfit_crown",
+        "kind": "outfit",
+        "regularPriceFish": 200,
+        "proPriceFish": 0,
+        "salePriceFish": null,
+        "saleUntilIso": null,
+        "isProExclusive": true,
+        "isAvailable": true,
+        "stackable": false,
+        "maxOwned": 1
+      },
+      "quantity": 1,
+      "isPro": true,
+      "balance": 0,
+      "currentOwned": 1,
+      "nowIso": "2026-12-10T00:00:00Z",
+      "expected": { "status": "already_owned", "unitPrice": 0, "totalPrice": 0, "acquiredVia": "already_owned", "block": null, "canPurchase": false }
+    },
+    {
+      "name": "pro_exclusive_item_blocked_for_free",
+      "item": {
+        "id": "outfit_crown",
+        "kind": "outfit",
+        "regularPriceFish": 200,
+        "proPriceFish": 0,
+        "salePriceFish": null,
+        "saleUntilIso": null,
+        "isProExclusive": true,
+        "isAvailable": true,
+        "stackable": false,
+        "maxOwned": 1
+      },
+      "quantity": 1,
+      "isPro": false,
+      "balance": 500,
+      "currentOwned": 0,
+      "nowIso": "2026-12-10T00:00:00Z",
+      "expected": { "status": "blocked", "unitPrice": 0, "totalPrice": 0, "acquiredVia": "none", "block": "proRequired", "canPurchase": false }
+    }
+  ],
+  "rewardRules": [
+    {
+      "name": "quest_full_grant",
+      "reason": "quest",
+      "refID": "q_2026-12-12_write_journal",
+      "earnedTodayForReason": 0,
+      "alreadyClaimed": false,
+      "expectedDelta": 15,
+      "expectedIdempotencyKey": "reward:quest:q_2026-12-12_write_journal"
+    },
+    {
+      "name": "quest_clamped_by_daily_cap",
+      "reason": "quest",
+      "refID": "q_cap",
+      "earnedTodayForReason": 35,
+      "alreadyClaimed": false,
+      "expectedDelta": 10,
+      "expectedIdempotencyKey": "reward:quest:q_cap"
+    },
+    {
+      "name": "quest_cap_reached_returns_null",
+      "reason": "quest",
+      "refID": "q_over",
+      "earnedTodayForReason": 45,
+      "alreadyClaimed": false,
+      "expectedDelta": null,
+      "expectedIdempotencyKey": null
+    },
+    {
+      "name": "already_claimed_replay_returns_null",
+      "reason": "quest",
+      "refID": "q_replay",
+      "earnedTodayForReason": 0,
+      "alreadyClaimed": true,
+      "expectedDelta": null,
+      "expectedIdempotencyKey": null
+    },
+    {
+      "name": "energized_bonus_grant",
+      "reason": "penguin_energized_bonus",
+      "refID": "day:2026-12-12:e1",
+      "earnedTodayForReason": 10,
+      "alreadyClaimed": false,
+      "expectedDelta": 5,
+      "expectedIdempotencyKey": "reward:penguin_energized_bonus:day:2026-12-12:e1"
+    },
+    {
+      "name": "ad_fish_topup_grant",
+      "reason": "ad_fish_topup",
+      "refID": "ad:1",
+      "earnedTodayForReason": 40,
+      "alreadyClaimed": false,
+      "expectedDelta": 20,
+      "expectedIdempotencyKey": "reward:ad_fish_topup:ad:1"
+    }
+  ],
+  "streaks": [
+    {
+      "name": "continuous_ending_today",
+      "entryDates": ["2026-01-30", "2026-01-31", "2026-02-01", "2026-02-02"],
+      "frozenDates": [],
+      "availableFreezes": 0,
+      "today": "2026-02-02",
+      "expectedStreakDays": 4,
+      "expectedNewlyFrozen": []
+    },
+    {
+      "name": "continuous_ending_yesterday_alive",
+      "entryDates": ["2026-01-30", "2026-01-31", "2026-02-01", "2026-02-02"],
+      "frozenDates": [],
+      "availableFreezes": 0,
+      "today": "2026-02-03",
+      "expectedStreakDays": 4,
+      "expectedNewlyFrozen": []
+    },
+    {
+      "name": "gap_breaks_without_freeze",
+      "entryDates": ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-24"],
+      "frozenDates": [],
+      "availableFreezes": 0,
+      "today": "2026-11-24",
+      "expectedStreakDays": 1,
+      "expectedNewlyFrozen": []
+    },
+    {
+      "name": "gap_bridged_by_single_freeze",
+      "entryDates": ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-24"],
+      "frozenDates": [],
+      "availableFreezes": 1,
+      "today": "2026-11-24",
+      "expectedStreakDays": 5,
+      "expectedNewlyFrozen": ["2026-11-23"]
+    },
+    {
+      "name": "missed_yesterday_bridged_by_freeze",
+      "entryDates": ["2026-11-21", "2026-11-22"],
+      "frozenDates": [],
+      "availableFreezes": 1,
+      "today": "2026-11-24",
+      "expectedStreakDays": 3,
+      "expectedNewlyFrozen": ["2026-11-23"]
+    },
+    {
+      "name": "isolated_today_does_not_waste_freeze",
+      "entryDates": ["2026-11-24"],
+      "frozenDates": [],
+      "availableFreezes": 2,
+      "today": "2026-11-24",
+      "expectedStreakDays": 1,
+      "expectedNewlyFrozen": []
+    }
+  ],
+  "dailyQuests": [
+    {
+      "dateKey": "2026-11-24",
+      "expectedIDs": ["write_journal", "place_sticker", "care_penguin"]
+    },
+    {
+      "dateKey": "2026-12-12",
+      "expectedIDs": ["write_journal", "mood_checkin", "extra_journal"]
+    },
+    {
+      "dateKey": "2026-01-01",
+      "expectedIDs": ["write_journal", "mood_checkin", "extra_journal"]
+    },
+    {
+      "dateKey": "2027-02-28",
+      "expectedIDs": ["write_journal", "extra_journal", "place_sticker"]
+    }
+  ],
+  "gacha": [
+    {
+      "name": "seed_42_fresh_common",
+      "seed": 42,
+      "ownedIDs": [],
+      "expectedPrizeID": "gacha_igloo_teapot",
+      "expectedRarity": "common",
+      "expectedRewardShopItemID": "decor_shelf_books",
+      "expectedIsDuplicate": false,
+      "expectedRefundFish": 0
+    },
+    {
+      "name": "seed_42_duplicate_common_refund_15",
+      "seed": 42,
+      "ownedIDs": ["gacha_igloo_teapot"],
+      "expectedPrizeID": "gacha_igloo_teapot",
+      "expectedRarity": "common",
+      "expectedRewardShopItemID": "decor_shelf_books",
+      "expectedIsDuplicate": true,
+      "expectedRefundFish": 15
+    },
+    {
+      "name": "seed_1_duplicate_rare_refund_18",
+      "seed": 1,
+      "ownedIDs": ["gacha_star_lantern"],
+      "expectedPrizeID": "gacha_star_lantern",
+      "expectedRarity": "rare",
+      "expectedRewardShopItemID": "decor_lamp_warm",
+      "expectedIsDuplicate": true,
+      "expectedRefundFish": 18
+    },
+    {
+      "name": "seed_999999_fresh_epic",
+      "seed": 999999,
+      "ownedIDs": [],
+      "expectedPrizeID": "gacha_crystal_igloo",
+      "expectedRarity": "epic",
+      "expectedRewardShopItemID": "decor_window_arch",
+      "expectedIsDuplicate": false,
+      "expectedRefundFish": 0
+    },
+    {
+      "name": "seed_16_duplicate_epic_refund_20",
+      "seed": 16,
+      "ownedIDs": ["gacha_celestial_orrery"],
+      "expectedPrizeID": "gacha_celestial_orrery",
+      "expectedRarity": "epic",
+      "expectedRewardShopItemID": "decor_desk_walnut",
+      "expectedIsDuplicate": true,
+      "expectedRefundFish": 20
+    }
+  ],
+  "penguinLeveling": [
+    {
+      "xp": 0,
+      "expectedLevel": 1,
+      "expectedStage": "chick",
+      "expectedCurrentInLevel": 0,
+      "expectedNeededForNext": 25,
+      "expectedRemainingXP": 25,
+      "expectedIsCloseToLevelUp": false
+    },
+    {
+      "xp": 18,
+      "expectedLevel": 1,
+      "expectedStage": "chick",
+      "expectedCurrentInLevel": 18,
+      "expectedNeededForNext": 25,
+      "expectedRemainingXP": 7,
+      "expectedIsCloseToLevelUp": true
+    },
+    {
+      "xp": 25,
+      "expectedLevel": 2,
+      "expectedStage": "chick",
+      "expectedCurrentInLevel": 0,
+      "expectedNeededForNext": 40,
+      "expectedRemainingXP": 40,
+      "expectedIsCloseToLevelUp": false
+    },
+    {
+      "xp": 275,
+      "expectedLevel": 6,
+      "expectedStage": "junior",
+      "expectedCurrentInLevel": 0,
+      "expectedNeededForNext": 100,
+      "expectedRemainingXP": 100,
+      "expectedIsCloseToLevelUp": false
+    },
+    {
+      "xp": 1290,
+      "expectedLevel": 13,
+      "expectedStage": "explorer",
+      "expectedCurrentInLevel": 0,
+      "expectedNeededForNext": 205,
+      "expectedRemainingXP": 205,
+      "expectedIsCloseToLevelUp": false
+    },
+    {
+      "xp": 3040,
+      "expectedLevel": 20,
+      "expectedStage": "explorer",
+      "expectedCurrentInLevel": 0,
+      "expectedNeededForNext": 0,
+      "expectedRemainingXP": 0,
+      "expectedIsCloseToLevelUp": false
+    }
+  ],
+  "penguinCare": [
+    {
+      "name": "hungry_tier_lower_bound",
+      "hunger": 0,
+      "elapsedHours": 0,
+      "storedMood": "happy",
+      "daysAway": 0,
+      "expectedDecayedHunger": 0,
+      "expectedTier": "hungry",
+      "expectedPetXP": 5,
+      "expectedEffectiveMood": "hungry",
+      "expectedReturnGift": false
+    },
+    {
+      "name": "hungry_tier_upper_bound",
+      "hunger": 34,
+      "elapsedHours": 0,
+      "storedMood": "happy",
+      "daysAway": 2,
+      "expectedDecayedHunger": 34,
+      "expectedTier": "hungry",
+      "expectedPetXP": 5,
+      "expectedEffectiveMood": "hungry",
+      "expectedReturnGift": false
+    },
+    {
+      "name": "peckish_tier_boundary",
+      "hunger": 35,
+      "elapsedHours": 0,
+      "storedMood": "happy",
+      "daysAway": 3,
+      "expectedDecayedHunger": 35,
+      "expectedTier": "peckish",
+      "expectedPetXP": 5,
+      "expectedEffectiveMood": "calm",
+      "expectedReturnGift": true
+    },
+    {
+      "name": "cozy_tier_after_10h_decay",
+      "hunger": 80,
+      "elapsedHours": 10,
+      "storedMood": "happy",
+      "daysAway": 0,
+      "expectedDecayedHunger": 60,
+      "expectedTier": "cozy",
+      "expectedPetXP": 5,
+      "expectedEffectiveMood": "cozy",
+      "expectedReturnGift": false
+    },
+    {
+      "name": "energized_tier_bonus_pet_xp",
+      "hunger": 85,
+      "elapsedHours": 0,
+      "storedMood": "happy",
+      "daysAway": 0,
+      "expectedDecayedHunger": 85,
+      "expectedTier": "energized",
+      "expectedPetXP": 8,
+      "expectedEffectiveMood": "happy",
+      "expectedReturnGift": false
+    },
+    {
+      "name": "gentle_hunger_floor_never_starves",
+      "hunger": 80,
+      "elapsedHours": 168,
+      "storedMood": "happy",
+      "daysAway": 7,
+      "expectedDecayedHunger": 15,
+      "expectedTier": "hungry",
+      "expectedPetXP": 5,
+      "expectedEffectiveMood": "hungry",
+      "expectedReturnGift": true
+    }
+  ],
+  "worldAtmosphere": [
+    { "utcIso": "2026-12-12T06:00:00Z", "moodStickerID": null, "expectedPhase": "dawn", "expectedWeather": "clear" },
+    { "utcIso": "2026-12-12T10:00:00Z", "moodStickerID": "stk_mood_rainy", "expectedPhase": "morning", "expectedWeather": "snow" },
+    { "utcIso": "2026-12-12T10:00:00Z", "moodStickerID": "stk_mood_happy", "expectedPhase": "morning", "expectedWeather": "sunbeams" },
+    { "utcIso": "2026-12-12T14:00:00Z", "moodStickerID": "stk_mood_star", "expectedPhase": "afternoon", "expectedWeather": "sparkles" },
+    { "utcIso": "2026-12-12T18:00:00Z", "moodStickerID": null, "expectedPhase": "evening", "expectedWeather": "aurora" },
+    { "utcIso": "2026-12-12T21:00:00Z", "moodStickerID": "stk_mood_happy", "expectedPhase": "night", "expectedWeather": "aurora" }
+  ],
+  "adventures": [
+    {
+      "landmarkID": "glacier_post",
+      "isPro": false,
+      "seed": 42,
+      "expectedDurationSeconds": 7200.0,
+      "expectedRewardFish": 19
+    },
+    {
+      "landmarkID": "glacier_post",
+      "isPro": true,
+      "seed": 42,
+      "expectedDurationSeconds": 3600.0,
+      "expectedRewardFish": 29
+    },
+    {
+      "landmarkID": "iceberg_cafe",
+      "isPro": true,
+      "seed": 0,
+      "expectedDurationSeconds": 4500.0,
+      "expectedRewardFish": 20
+    },
+    {
+      "landmarkID": "starlight_cape",
+      "isPro": true,
+      "seed": 10,
+      "expectedDurationSeconds": 7200.0,
+      "expectedRewardFish": 30
+    }
+  ],
+  "policies": [
+    { "kind": "photo", "existingPhotoCount": 2, "isPro": false, "expectedAllowed": true },
+    { "kind": "photo", "existingPhotoCount": 3, "isPro": false, "expectedAllowed": false },
+    { "kind": "photo", "existingPhotoCount": 12, "isPro": true, "expectedAllowed": true },
+    { "kind": "prompt", "index": 3, "isPro": false, "expectedLocked": false },
+    { "kind": "prompt", "index": 4, "isPro": false, "expectedLocked": true },
+    { "kind": "prompt", "index": 10, "isPro": true, "expectedLocked": false },
+    { "kind": "paper", "themeID": "paper_cream_default", "isPro": false, "expectedLocked": false },
+    { "kind": "paper", "themeID": "paper_oat_ruled", "isPro": false, "expectedLocked": false },
+    { "kind": "paper", "themeID": "paper_blush_floral", "isPro": false, "expectedLocked": false },
+    { "kind": "paper", "themeID": "paper_glacier_lined", "isPro": false, "expectedLocked": false },
+    { "kind": "paper", "themeID": "paper_kraft", "isPro": false, "expectedLocked": true },
+    { "kind": "paper", "themeID": "paper_botanical_herb", "isPro": false, "expectedLocked": true },
+    { "kind": "paper", "themeID": "paper_botanical_herb", "isPro": true, "expectedLocked": false },
+    { "kind": "font", "fontID": "system", "isPro": false, "expectedLocked": false },
+    { "kind": "font", "fontID": "rounded", "isPro": false, "expectedLocked": false },
+    { "kind": "font", "fontID": "avenir", "isPro": false, "expectedLocked": false },
+    { "kind": "font", "fontID": "noteworthy", "isPro": false, "expectedLocked": true },
+    { "kind": "font", "fontID": "noteworthy", "isPro": true, "expectedLocked": false }
+  ],
+  "canvas": [
+    {
+      "name": "clamp_bounds_and_text_box_font_size",
+      "mode": "standard",
+      "rawJSON": "{\"version\":0,\"canvasReferenceWidth\":-5,\"items\":[{\"id\":\"t1\",\"type\":\"text_box\",\"stickerId\":\"stk_test\",\"x\":1.4,\"y\":-0.2,\"widthRatio\":0.02,\"rotationDeg\":-3,\"zIndex\":4,\"isPreviewLocked\":true,\"caption\":\"Hello\",\"fontSize\":64,\"textColorToken\":\"lavender\",\"textAlignment\":\"center\",\"isBold\":true,\"isItalic\":false}]}",
+      "expectedVersion": 1,
+      "expectedReferenceWidth": 390.0,
+      "expectedItemCount": 1,
+      "expectedFirst": {
+        "x": 1.0,
+        "y": 0.0,
+        "widthRatio": 0.08,
+        "fontSize": 48.0,
+        "isPreviewLocked": true
+      }
+    },
+    {
+      "name": "clamp_minimum_font_size_to_10",
+      "mode": "standard",
+      "rawJSON": "{\"version\":1,\"canvasReferenceWidth\":390,\"items\":[{\"id\":\"t2\",\"type\":\"text_box\",\"x\":0.5,\"y\":0.5,\"widthRatio\":0.4,\"fontSize\":4}]}",
+      "expectedVersion": 1,
+      "expectedReferenceWidth": 390.0,
+      "expectedItemCount": 1,
+      "expectedFirst": {
+        "x": 0.5,
+        "y": 0.5,
+        "widthRatio": 0.4,
+        "fontSize": 10.0,
+        "isPreviewLocked": null
+      }
+    },
+    {
+      "name": "long_strip_allows_y_up_to_40",
+      "mode": "longStrip",
+      "rawJSON": "{\"version\":1,\"canvasReferenceWidth\":390,\"items\":[{\"id\":\"s1\",\"type\":\"sticker\",\"x\":0.5,\"y\":15.5,\"widthRatio\":0.25}]}",
+      "expectedVersion": 1,
+      "expectedReferenceWidth": 390.0,
+      "expectedItemCount": 1,
+      "expectedFirst": {
+        "x": 0.5,
+        "y": 15.5,
+        "widthRatio": 0.25,
+        "fontSize": null,
+        "isPreviewLocked": null
+      }
+    },
+    {
+      "name": "malformed_json_falls_back_to_empty",
+      "mode": "standard",
+      "rawJSON": "not valid json",
+      "expectedVersion": 1,
+      "expectedReferenceWidth": 390.0,
+      "expectedItemCount": 0,
+      "expectedFirst": null
+    }
+  ],
+  "skeletonFK": [
+    {
+      "name": "rest_pose_anchors",
+      "overrides": {},
+      "checks": [
+        { "bone": "root", "x": 0.0, "y": 0.40, "rotationDeg": 0.0 },
+        { "bone": "pelvis", "x": 0.0, "y": 0.26, "rotationDeg": 0.0 },
+        { "bone": "torso", "x": 0.0, "y": 0.04, "rotationDeg": 0.0 },
+        { "bone": "head", "x": 0.0, "y": -0.14, "rotationDeg": 0.0 },
+        { "bone": "headSocket", "x": 0.0, "y": -0.372, "rotationDeg": 0.0 }
+      ]
+    },
+    {
+      "name": "torso_90deg_rotation_propagation",
+      "overrides": {
+        "torso": { "dx": 0.0, "dy": 0.0, "rotationDeg": 90.0, "scaleX": 1.0, "scaleY": 1.0 }
+      },
+      "checks": [
+        { "bone": "head", "x": 0.18, "y": 0.04, "rotationDeg": 90.0 },
+        { "bone": "headSocket", "x": 0.412, "y": 0.04, "rotationDeg": 90.0 }
+      ]
+    },
+    {
+      "name": "root_squash_pins_rug_and_lowers_head",
+      "overrides": {
+        "root": { "dx": 0.0, "dy": 0.0, "rotationDeg": 0.0, "scaleX": 1.15, "scaleY": 0.85 }
+      },
+      "checks": [
+        { "bone": "root", "x": 0.0, "y": 0.40, "rotationDeg": 0.0 },
+        { "bone": "torso", "x": 0.0, "y": 0.094, "rotationDeg": 0.0 },
+        { "bone": "head", "x": 0.0, "y": -0.059, "rotationDeg": 0.0 }
+      ]
+    }
+  ]
+}

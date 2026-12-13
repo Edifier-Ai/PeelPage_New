@@ -5,6 +5,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class SharedColorPair(
+    val light: String,
+    val dark: String
+)
 
 @Immutable
 data class PeelColors(
@@ -41,6 +49,37 @@ data class PeelColors(
     val buttonSage: Color,
     val buttonDanger: Color
 ) {
+    /** Canonical mapping matching every semantic token key in `shared/colors.json`. */
+    fun sharedTokenColors(): Map<String, Color> = linkedMapOf(
+        "accentCoralSoft" to coral,
+        "accentFishGold" to fish,
+        "accentLavender" to lavender,
+        "accentPolarBlue" to polar,
+        "accentSage" to sage,
+        "bgCanvas" to canvas,
+        "bgElevated" to elevated,
+        "bgSurface" to surface,
+        "borderSubtle" to line,
+        "butterSoft" to butterSoft,
+        "cottageGlow" to cottageGlow,
+        "glacierSoft" to glacierSoft,
+        "inkPrimary" to ink,
+        "inkSecondary" to inkSecondary,
+        "inkTertiary" to inkTertiary,
+        "lavenderSoft" to lavenderSoft,
+        "paperCream" to paperCream,
+        "paperKraft" to kraft,
+        "penguinEyeInk" to penguinEyeInk,
+        "sageSoft" to sageSoft,
+        "shadowWarm" to shadow,
+        "staticPaperInk" to staticPaperInk,
+        "stickerBorderWhite" to stickerWhite,
+        "stitchLine" to stitchLine,
+        "waxSage" to waxSage,
+        "woodDark" to woodDark,
+        "woodWarm" to woodWarm
+    )
+
     fun byTokenName(name: String): Color = when (name) {
         "accentCoralSoft", "coral" -> coral
         "accentFishGold", "fish" -> fish
@@ -70,6 +109,61 @@ data class PeelColors(
         "woodDark" -> woodDark
         "woodWarm", "wood" -> woodWarm
         else -> glacierSoft
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun parseSharedColorsJson(rawJson: String): Map<String, SharedColorPair> =
+            json.decodeFromString<Map<String, SharedColorPair>>(rawJson)
+
+        fun fromSharedColorsJson(rawJson: String, isDark: Boolean): PeelColors {
+            val tokens = parseSharedColorsJson(rawJson)
+            fun colorFor(token: String): Color {
+                val pair = requireNotNull(tokens[token]) {
+                    "Missing color token '$token' in shared/colors.json"
+                }
+                val hex = (if (isDark) pair.dark else pair.light)
+                    .removePrefix("0x")
+                    .removePrefix("0X")
+                return Color(hex.toLong(16))
+            }
+            val defaults = if (isDark) DarkPeelColors else LightPeelColors
+            return PeelColors(
+                isDark = isDark,
+                coral = colorFor("accentCoralSoft"),
+                fish = colorFor("accentFishGold"),
+                lavender = colorFor("accentLavender"),
+                polar = colorFor("accentPolarBlue"),
+                sage = colorFor("accentSage"),
+                canvas = colorFor("bgCanvas"),
+                elevated = colorFor("bgElevated"),
+                surface = colorFor("bgSurface"),
+                line = colorFor("borderSubtle"),
+                butterSoft = colorFor("butterSoft"),
+                cottageGlow = colorFor("cottageGlow"),
+                glacierSoft = colorFor("glacierSoft"),
+                ink = colorFor("inkPrimary"),
+                inkSecondary = colorFor("inkSecondary"),
+                inkTertiary = colorFor("inkTertiary"),
+                lavenderSoft = colorFor("lavenderSoft"),
+                paperCream = colorFor("paperCream"),
+                kraft = colorFor("paperKraft"),
+                penguinEyeInk = colorFor("penguinEyeInk"),
+                sageSoft = colorFor("sageSoft"),
+                shadow = colorFor("shadowWarm"),
+                staticPaperInk = colorFor("staticPaperInk"),
+                stickerWhite = colorFor("stickerBorderWhite"),
+                stitchLine = colorFor("stitchLine"),
+                waxSage = colorFor("waxSage"),
+                woodDark = colorFor("woodDark"),
+                woodWarm = colorFor("woodWarm"),
+                woodWalnut = defaults.woodWalnut,
+                buttonPrimary = defaults.buttonPrimary,
+                buttonSage = defaults.buttonSage,
+                buttonDanger = defaults.buttonDanger
+            )
+        }
     }
 }
 
