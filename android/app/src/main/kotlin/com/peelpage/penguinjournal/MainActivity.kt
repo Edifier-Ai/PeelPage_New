@@ -57,13 +57,14 @@ class MainActivity : AppCompatActivity() {
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> {
                             appStore.setPrivacyShield(false)
-                            appStore.syncOnForeground()
                             val optedOut = appStore.state.value.analyticsOptOut
                             analyticsService.track(
                                 eventName = "app_open",
                                 optedOut = optedOut
                             )
                             lifecycleOwner.lifecycleScope.launch {
+                                billingWrapper.restorePurchases()
+                                appStore.syncOnForeground()
                                 analyticsService.flush(appStore.remoteClient, optedOut)
                             }
                         }

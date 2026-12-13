@@ -7,7 +7,6 @@ shopv2.tab.decor	Decor	家具	가구	Möbel	Déco	Muebles	家具
 shopv2.tab.items	Items	アイテム	아이템	Items	Objets	Objetos	道具
 shopv2.tab.gacha	Gacha	ガチャ	가챠	Gacha	Gacha	Gacha	扭蛋
 shopv2.gachaBanner.title	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋
-shopv2.gachaBanner.subtitle	Rare stickers & keepsakes	限定シール＆小屋の記念品	한정 스티커 & 오두막 소장품	Seltene Sticker & Andenken	Stickers rares & souvenirs	Stickers raros y recuerdos	限定贴纸与小屋摆件
 shopv2.gachaBanner.price	%lld fish	%lld 小魚	%lld 물고기	%lld Fische	%lld poissons	%lld peces	%lld 小鱼干
 shopv2.gachaBanner.spin	Spin	まわす	돌리기	Drehen	Tourner	Girar	去转扭蛋
 shopv2.proOnlyShort	only	限定	전용	nur	seul	solo	限定
@@ -21,17 +20,13 @@ gachav2.cranking	Keep cranking…	もう少し回して…	조금만 더 돌려�
 gachav2.popping	A capsule dropped!	カプセルが落ちたよ！	캡슐이 나왔어요!	Eine Kapsel fällt!	Une capsule tombe !	¡Cayó una cápsula!	一颗扭蛋滚出来啦！
 gachav2.tapSpin	Tap to spin (60 fish)	タップで1回まわす（60小魚）	눌러서 돌리기 (60 물고기)	Tippen zum Drehen (60 Fische)	Toucher pour tourner (60)	Tocar para girar (60 peces)	轻点转一次（60 小鱼干）
 gachav2.capsuleTitle	Mystery Capsule	ひみつのカプセル	미스터리 캡슐	Überraschungskapsel	Capsule mystère	Cápsula misteriosa	神秘扭蛋机
-gachav2.collect	Collect Prize	受け取る	선물 받기	Einsammeln	Récupérer	Recoger premio	收下礼物
 paywallv2.headline	Make %@'s world even cozier	%@の世界をもっとあたたかく	%@의 세상을 더 포근하게	Mach %@s Welt noch gemütlicher	Rends le monde de %@ encore plus doux	Haz el mundo de %@ aún más acogedor	让%@的小世界更温暖
 paywallv2.restoreShort	Restore	復元	복원	Wiederherstellen	Restaurer	Restaurar	恢复购买
 paywallv2.bestValue	Best value	いちばんお得	최고 혜택	Bester Wert	Meilleure offre	Mejor valor	最划算
 paywallv2.trialSubtitle	7-day free trial	7日間無料トライアル	7일 무료 체험	7 Tage kostenlos testen	Essai gratuit 7 jours	Prueba gratis 7 días	7 天免费试用
-paywallv2.monthlySubtitle	Billed monthly	毎月更新	매월 결제	Monatlich	Par mois	Cada mes	按月订阅
-paywallv2.lifetimeSubtitle	Pay once, yours forever	一度きり、ずっと使える	한 번 결제로 평생 소장	Einmal zahlen, für immer	Un seul paiement, à vie	Un pago, tuyo siempre	一次买断，永久拥有
 paywallv2.ctaTrial	Start 7-Day Free Trial	7日間の無料体験を始める	7일 무료 체험 시작	7-Tage-Test starten	Démarrer l'essai 7 jours	Empezar prueba de 7 días	开启 7 天免费试用
 paywallv2.ctaMonthly	Continue Monthly	月額プランで始める	월간 플랜 시작하기	Monatlich starten	Continuer (mensuel)	Seguir mensual	开启月度会员
 paywallv2.ctaLifetime	Unlock Lifetime Pro	買い切り Pro を解放	평생 Pro 잠금 해제	Lebenslang freischalten	Débloquer Pro à vie	Desbloquear Pro vitalicio	解锁永久 Pro
-paywallv2.footerNote	Cancel anytime · Ad-free rewards	いつでも解約OK・広告なしで特典受取	언제든 해지 가능 · 광고 없이 보상	Jederzeit kündbar · Prämien ohne Werbung	Annulable à tout moment · Bonus sans pub	Cancela cuando quieras · Premios sin anuncios	随时可取消 · 免广告直领奖励
 paywallv2.perk.sync	iCloud Sync	iCloud 同期	iCloud 동기화	iCloud-Sync	Synchro iCloud	iCloud Sync	iCloud 同步
 paywallv2.perk.shop	Shop Discounts	お店メンバー割	상점 할인	Shop-Rabatte	Prix membres	Descuentos	商店会员折扣
 paywallv2.perk.cottage	Aurora Cottage	オーロラ小屋	오로라 오두막	Aurora-Hütte	Cabane Aurore	Cabaña Aurora	极光小屋
@@ -39,9 +34,6 @@ paywallv2.perk.adventures	2x Adventures	探検2倍速	2배 빠른 탐험	2x Aben
 paywallv2.perk.freeze	Streak Freeze	連続フリーズ	연속 보호권	Serienschutz	Gel de série	Hielo racha	连胜冰冻卡
 paywallv2.perk.stickers	Custom Stickers	自作シール	나만의 스티커	Eigene Sticker	Stickers perso	Stickers propios	自定义贴纸
 paywallv2.loadingToast	Connecting to the App Store… please try again in a moment.	App Store に接続中です。少し待ってからもう一度お試しください。	App Store에 연결 중이에요. 잠시 후 다시 시도해 주세요.	Verbindung zum App Store… bitte gleich erneut versuchen.	Connexion à l'App Store… réessaie dans un instant.	Conectando al App Store… inténtalo en un momento.	正在连接 App Store，请稍后再试。
-shelfv2.section.stationery	Journal & Cloud	手帳とクラウド	일기 및 클라우드	Tagebuch & Cloud	Journal & Cloud	Diario y nube	手账与云同步
-shelfv2.section.stall	Stall & Treasury	屋台と小魚	가판대와 생선	Stand & Fische	Étal & Poissons	Puesto y peces	小摊与小鱼干
-shelfv2.section.danger	Local Data	端末データ	기기 데이터	Lokale Daten	Données locales	Datos locales	本机数据
 ledgerv2.balanceLabel	Current Fish Pouch	いまの小魚ポケット	현재 보유한 생선	Aktueller Fischbeutel	Bourse de poissons	Bolsa de peces actual	当前小鱼干余额
 ledgerv2.entriesHeader	Ledger Entries	出入りの記録	장부 내역	Einträge	Écritures	Movimientos	收支明细
 ledgerv2.earned	Earned	獲得	획득	Verdient	Gagné	Ganado	收入

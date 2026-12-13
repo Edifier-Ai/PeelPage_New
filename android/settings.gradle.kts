@@ -1,26 +1,32 @@
 pluginManagement {
     includeBuild("build-logic")
+    val isCI = System.getenv("CI") == "true"
     repositories {
         google()
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
-        maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
+        if (!isCI) {
+            maven("https://maven.aliyun.com/repository/gradle-plugin")
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
+        }
     }
 }
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    val isCI = System.getenv("CI") == "true"
     repositories {
         google()
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
-        maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
+        if (!isCI) {
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
+        }
     }
 }
 

@@ -482,7 +482,12 @@ class PeelRemoteSyncCoordinator internal constructor(
 
     companion object {
         fun isAuthenticLinkedSub(authSub: String?): Boolean {
-            val normalized = authSub?.trim().orEmpty()
+            val normalized = authSub
+                .orEmpty()
+                .filterNot { ch ->
+                    Character.isISOControl(ch) || Character.getType(ch) == Character.FORMAT.toInt()
+                }
+                .trim()
             return normalized.isNotEmpty() && !normalized.startsWith("acct_", ignoreCase = true)
         }
     }

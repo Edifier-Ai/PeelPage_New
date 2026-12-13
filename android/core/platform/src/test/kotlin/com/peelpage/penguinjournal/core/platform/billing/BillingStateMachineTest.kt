@@ -23,14 +23,17 @@ class BillingStateMachineTest {
 
     private class FakeEntitlementSink : BillingEntitlementSink {
         val grants = mutableListOf<GrantedEntitlement>()
+        val authoritativeSyncFlags = mutableListOf<Boolean>()
         var revokeCount: Int = 0
 
         override suspend fun grantProEntitlement(
             proSource: String,
             expiresAtMillis: Long?,
-            productId: String
+            productId: String,
+            isAuthoritativeFullSync: Boolean
         ) {
             grants += GrantedEntitlement(proSource, expiresAtMillis, productId)
+            authoritativeSyncFlags += isAuthoritativeFullSync
         }
 
         override suspend fun revokeStoreProEntitlement() {
@@ -237,7 +240,8 @@ class BillingStateMachineTest {
                             purchaseToken = token,
                             productIds = listOf(offer.productId),
                             state = BillingPurchaseState.PURCHASED,
-                            isAcknowledged = false
+                            isAcknowledged = false,
+                            purchaseTimeMillis = fixedNow
                         )
                     )
                 )
@@ -363,7 +367,8 @@ class BillingStateMachineTest {
                 purchaseToken = "tok_existing_annual",
                 productIds = listOf(annualOffer.productId),
                 state = BillingPurchaseState.PURCHASED,
-                isAcknowledged = false
+                isAcknowledged = false,
+                purchaseTimeMillis = fixedNow
             )
         )
 
@@ -610,5 +615,103 @@ class BillingStateMachineTest {
         )
         assertEquals(BillingPurchaseOutcome.PURCHASED, nextJob.await())
         assertEquals(1, sink.grants.size)
+        assertEquals(listOf(false), sink.authoritativeSyncFlags)
+    }
+
+    @Test
+    fun cancelledRenewedAndPostTrialSubscriptionsRemainActiveWithinCurrentCycleAndGrace() = runTest {
+        val day0 = fixedNow
+
+        // Renewed monthly sub (Cycle 2: Day 30..60), cancelled on Day 35 -> Day 42 (bounded 7-day grace, > now)
+        val day35 = day0 + 35L * dayMillis
+        val expectedDay42 = day35 + BillingStateMachine.RENEWAL_OFFLINE_GRACE_DAYS * dayMillis
+        val (machineMonth2, gwMonth2, sinkMonth2) = createMachine(nowMillis = day35)
+        gwMonth2.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_m2_cancel",
+                productIds = listOf(monthlyOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = day0,
+                isAutoRenewing = false
+            )
+        )
+        assertTrue(machineMonth2.restorePurchases())
+        assertEquals(
+            listOf(GrantedEntitlement("subscription", expectedDay42, monthlyOffer.productId)),
+            sinkMonth2.grants
+        )
+        assertEquals(listOf(true), sinkMonth2.authoritativeSyncFlags)
+
+        // Renewed monthly sub on Day 59 (1 day before Cycle 2 end Day 60) -> exact Day 60 (non-sliding past cycle end)
+        val day59 = day0 + 59L * dayMillis
+        val expectedDay60 = day0 + 60L * dayMillis
+        val (machineMonth2End, gwMonth2End, sinkMonth2End) = createMachine(nowMillis = day59)
+        gwMonth2End.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_m2_end",
+                productIds = listOf(monthlyOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = day0,
+                isAutoRenewing = false
+            )
+        )
+        assertTrue(machineMonth2End.restorePurchases())
+        assertEquals(
+            listOf(GrantedEntitlement("subscription", expectedDay60, monthlyOffer.productId)),
+            sinkMonth2End.grants
+        )
+
+        // Renewed annual sub on Day 400 (original purchaseTime = Day 0, cancelled) -> Day 407 (> now, 7d grace)
+        val day400 = day0 + 400L * dayMillis
+        val expectedDay407 = day400 + BillingStateMachine.RENEWAL_OFFLINE_GRACE_DAYS * dayMillis
+        val (machineYear2, gwYear2, sinkYear2) = createMachine(nowMillis = day400)
+        gwYear2.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_y2_cancel",
+                productIds = listOf(annualOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = day0,
+                isAutoRenewing = false
+            )
+        )
+        assertTrue(machineYear2.restorePurchases())
+        assertEquals(
+            listOf(GrantedEntitlement("subscription", expectedDay407, annualOffer.productId)),
+            sinkYear2.grants
+        )
+
+        // Missing purchaseTimeMillis (0L) caps to 7-day offline grace instead of sliding a full 365 days
+        val (machineMissingTime, gwMissingTime, sinkMissingTime) = createMachine(nowMillis = day0)
+        gwMissingTime.activeSubPurchases = listOf(
+            BillingPurchaseRecord(
+                purchaseToken = "tok_zero_time",
+                productIds = listOf(annualOffer.productId),
+                state = BillingPurchaseState.PURCHASED,
+                isAcknowledged = true,
+                purchaseTimeMillis = 0L,
+                isAutoRenewing = false
+            )
+        )
+        assertTrue(machineMissingTime.restorePurchases())
+        assertEquals(
+            listOf(
+                GrantedEntitlement(
+                    "subscription",
+                    day0 + BillingStateMachine.RENEWAL_OFFLINE_GRACE_DAYS * dayMillis,
+                    annualOffer.productId
+                )
+            ),
+            sinkMissingTime.grants
+        )
+
+        // Partial restore (inApp query failed) marks isAuthoritativeFullSync = false
+        val (machinePartial, gwPartial, sinkPartial) = createMachine(nowMillis = day35)
+        gwPartial.inAppQueryOk = false
+        gwPartial.activeSubPurchases = gwMonth2.activeSubPurchases
+        assertTrue(machinePartial.restorePurchases())
+        assertEquals(listOf(false), sinkPartial.authoritativeSyncFlags)
     }
 }

@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "commerce_profile")
@@ -150,6 +151,8 @@ abstract class CommerceDatabase : RoomDatabase() {
     abstract fun commerceDao(): CommerceDao
 
     companion object {
+        val ALL_MIGRATIONS: List<Migration> = emptyList()
+
         fun build(context: Context, inMemory: Boolean = false): CommerceDatabase =
             if (inMemory) {
                 Room.inMemoryDatabaseBuilder(context, CommerceDatabase::class.java)
@@ -157,6 +160,7 @@ abstract class CommerceDatabase : RoomDatabase() {
                     .build()
             } else {
                 Room.databaseBuilder(context.applicationContext, CommerceDatabase::class.java, "PenguinCommerce.db")
+                    .apply { ALL_MIGRATIONS.forEach { addMigrations(it) } }
                     .build()
             }
     }

@@ -366,7 +366,10 @@ data class PenguinState(
 }
 
 object IsoTimestamps {
-    fun format(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).toString()
+    fun format(epochMillis: Long): String =
+        Instant.ofEpochMilli(epochMillis)
+            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            .toString()
 
     fun parseOrNull(iso: String?): Long? {
         val trimmed = iso?.trim().orEmpty()

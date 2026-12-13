@@ -149,13 +149,13 @@ class BillingStateMachine(
         if (!gateway.isConnected) return false
         val subsResult = gateway.queryActivePurchases(BillingProductType.SUBS)
         val inAppResult = gateway.queryActivePurchases(BillingProductType.INAPP)
+        val authoritativeFullSync = subsResult.ok && inAppResult.ok
         val combined = subsResult.purchases + inAppResult.purchases
-        val processed = processPurchases(combined)
+        val processed = processPurchases(combined, isAuthoritativeFullSync = authoritativeFullSync)
         if (processed.outcome == BillingPurchaseOutcome.PURCHASED) {
             return true
         }
-        val authoritativeEmpty = subsResult.ok &&
-            inAppResult.ok &&
+        val authoritativeEmpty = authoritativeFullSync &&
             processed.outcome != BillingPurchaseOutcome.PENDING &&
             !processed.sawAckFailure
         if (authoritativeEmpty) {
@@ -180,7 +180,10 @@ class BillingStateMachine(
         val sawAckFailure: Boolean
     )
 
-    private suspend fun processPurchases(purchases: List<BillingPurchaseRecord>): ProcessPurchasesResult {
+    private suspend fun processPurchases(
+        purchases: List<BillingPurchaseRecord>,
+        isAuthoritativeFullSync: Boolean = false
+    ): ProcessPurchasesResult {
         val verifiedMatches = ArrayList<VerifiedPurchaseMatch>()
         var sawPending = false
         var sawAckFailure = false
@@ -216,7 +219,8 @@ class BillingStateMachine(
             entitlementSink.grantProEntitlement(
                 proSource = proSource,
                 expiresAtMillis = expiresAtMillis,
-                productId = strongest.offer.productId
+                productId = strongest.offer.productId,
+                isAuthoritativeFullSync = isAuthoritativeFullSync
             )
             _hasPendingPurchase.value = false
             return ProcessPurchasesResult(BillingPurchaseOutcome.PURCHASED, sawAckFailure = false)
@@ -237,15 +241,21 @@ class BillingStateMachine(
         val durationDays = offer.durationDays ?: return null
         val durationMillis = durationDays.toLong() * DAY_MILLIS
         val now = clockMillis()
-        return if (!purchase.isAutoRenewing && purchase.purchaseTimeMillis > 0L) {
-            purchase.purchaseTimeMillis + durationMillis
-        } else if (purchase.isAutoRenewing && purchase.purchaseTimeMillis > 0L) {
-            maxOf(
-                purchase.purchaseTimeMillis + durationMillis,
-                now + RENEWAL_OFFLINE_GRACE_DAYS * DAY_MILLIS
-            )
+        val offlineGraceExpiry = now + RENEWAL_OFFLINE_GRACE_DAYS * DAY_MILLIS
+        if (purchase.purchaseTimeMillis <= 0L) {
+            return offlineGraceExpiry
+        }
+        val firstPeriodEnd = purchase.purchaseTimeMillis + durationMillis
+        return if (!purchase.isAutoRenewing) {
+            if (firstPeriodEnd > now) {
+                firstPeriodEnd
+            } else {
+                val elapsedCycles = ((now - purchase.purchaseTimeMillis) / durationMillis) + 1L
+                val currentCycleEnd = purchase.purchaseTimeMillis + elapsedCycles * durationMillis
+                minOf(currentCycleEnd, offlineGraceExpiry)
+            }
         } else {
-            now + durationMillis
+            maxOf(firstPeriodEnd, offlineGraceExpiry)
         }
     }
 

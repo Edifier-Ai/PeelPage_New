@@ -44,7 +44,7 @@ class CatalogModelsAndTimestampsTest {
         assertEquals(0L, IsoTimestamps.parseOrZero(null))
         assertEquals(0L, IsoTimestamps.parseOrZero("invalid"))
         assertEquals(expectedBase, IsoTimestamps.parseOrZero("2026-12-12T10:00:00+00:00"))
-        assertEquals(expectedMillis, IsoTimestamps.parseOrNull(IsoTimestamps.format(expectedMillis)))
+        assertEquals(expectedBase, IsoTimestamps.parseOrNull(IsoTimestamps.format(expectedMillis)))
     }
 
     @Test

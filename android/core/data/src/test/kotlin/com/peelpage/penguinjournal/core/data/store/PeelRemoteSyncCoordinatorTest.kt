@@ -581,6 +581,9 @@ class PeelRemoteSyncCoordinatorTest {
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("ACCT_123"))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub(" acct_123"))
         assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("\tAcCt_mixed "))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("\u200Bacct_123"))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("\uFEFFacct_123"))
+        assertFalse(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("\u200B"))
         assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("google-oauth2|10987654321"))
         assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("001234.abcdef.5678"))
         assertTrue(PeelRemoteSyncCoordinator.isAuthenticLinkedSub("  google_sub_123  "))
@@ -630,6 +633,62 @@ class PeelRemoteSyncCoordinatorTest {
         )
         assertEquals("google-oidc-verified-777", dao.getProfile()?.authSub)
         assertEquals(250, dao.getProfile()?.fishBalance)
+    }
+
+    @Test
+    fun mergeProEntitlementProfileDowngradesRefundedLifetimeOnFullSyncAndPreservesPermanentAdminGrant() {
+        val now = 1_700_000_000_000L
+        val weekLater = now + 7L * 86_400_000L
+        val lifetimeProfile = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-LIFE01",
+            isProFlag = true,
+            proSource = "lifetime",
+            proExpiresAtEpochMillis = null
+        )
+
+        // Authoritative full Play restore (SUBS + INAPP both OK, lifetime refunded, weekly sub active)
+        // must downgrade cleanly from stale lifetime to active subscription with real expiry.
+        val downgraded = PeelAppStore.mergeProEntitlementProfile(
+            profile = lifetimeProfile,
+            proSource = "subscription",
+            expiresAtMillis = weekLater,
+            isAuthoritativeFullSync = true,
+            nowEpochMillis = now
+        )
+        assertTrue(downgraded.isProFlag)
+        assertEquals("subscription", downgraded.proSource)
+        assertEquals(weekLater, downgraded.proExpiresAtEpochMillis)
+
+        // Non-authoritative partial update preserves existing lifetime stickiness
+        val sticky = PeelAppStore.mergeProEntitlementProfile(
+            profile = lifetimeProfile,
+            proSource = "subscription",
+            expiresAtMillis = weekLater,
+            isAuthoritativeFullSync = false,
+            nowEpochMillis = now
+        )
+        assertEquals("lifetime", sticky.proSource)
+        assertNull(sticky.proExpiresAtEpochMillis)
+
+        // Permanent admin_grant (expiresAt = null) must not be overwritten by a store subscription
+        val permanentAdmin = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-ADM02",
+            isProFlag = true,
+            proSource = "admin_grant",
+            proExpiresAtEpochMillis = null
+        )
+        val preservedAdmin = PeelAppStore.mergeProEntitlementProfile(
+            profile = permanentAdmin,
+            proSource = "subscription",
+            expiresAtMillis = weekLater,
+            isAuthoritativeFullSync = true,
+            nowEpochMillis = now
+        )
+        assertTrue(preservedAdmin.isProFlag)
+        assertEquals("admin_grant", preservedAdmin.proSource)
+        assertNull(preservedAdmin.proExpiresAtEpochMillis)
     }
 
     @Test

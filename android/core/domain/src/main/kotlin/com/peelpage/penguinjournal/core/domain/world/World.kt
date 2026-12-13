@@ -198,8 +198,11 @@ data class AntarcticaLandmark(
     val titleKey: String
         get() = "world.landmark.$id.title"
 
-    val detailKey: String
+    val subtitleKey: String
         get() = "world.landmark.$id.sub"
+
+    val detailKey: String
+        get() = subtitleKey
 
     val mapAssetKey: String
         get() = "stk_map_$id"
@@ -282,7 +285,8 @@ private data class SeasonalEventSurrogate(
     @SerialName("badge_asset_key") val badgeAssetKey: String = "stk_ui_event_lantern",
     @SerialName("available_from") val availableFromEpochMillis: Long,
     @SerialName("available_until") val availableUntilEpochMillis: Long,
-    val tiers: List<SeasonalEventTier> = emptyList()
+    val tiers: List<SeasonalEventTier> = emptyList(),
+    @SerialName("description_i18n") val descriptionI18n: Map<String, String> = emptyMap()
 )
 
 object SeasonalEventSerializer : KSerializer<SeasonalEvent> {
@@ -296,7 +300,8 @@ object SeasonalEventSerializer : KSerializer<SeasonalEvent> {
             badgeAssetKey = value.badgeAssetKey,
             availableFromEpochMillis = value.availableFromEpochMillis,
             availableUntilEpochMillis = value.availableUntilEpochMillis,
-            tiers = value.tiers
+            tiers = value.tiers,
+            descriptionI18n = value.descriptionI18n
         )
         encoder.encodeSerializableValue(SeasonalEventSurrogate.serializer(), surrogate)
     }
@@ -310,7 +315,8 @@ object SeasonalEventSerializer : KSerializer<SeasonalEvent> {
             badgeAssetKey = surrogate.badgeAssetKey,
             availableFromEpochMillis = surrogate.availableFromEpochMillis,
             availableUntilEpochMillis = surrogate.availableUntilEpochMillis,
-            tiers = surrogate.tiers
+            tiers = surrogate.tiers,
+            descriptionI18n = surrogate.descriptionI18n
         )
     }
 }
@@ -323,7 +329,8 @@ class SeasonalEvent(
     val badgeAssetKey: String = "stk_ui_event_lantern",
     val availableFromEpochMillis: Long,
     val availableUntilEpochMillis: Long,
-    tiers: List<SeasonalEventTier> = emptyList()
+    tiers: List<SeasonalEventTier> = emptyList(),
+    val descriptionI18n: Map<String, String> = emptyMap()
 ) {
     val tiers: List<SeasonalEventTier> = tiers.sortedBy { it.tier }
 
@@ -339,6 +346,9 @@ class SeasonalEvent(
     fun title(language: String): String =
         ShopItem.resolveLocalized(titleI18n, language) ?: slug
 
+    fun detail(language: String): String =
+        ShopItem.resolveLocalized(descriptionI18n, language) ?: ""
+
     fun copy(
         id: String = this.id,
         slug: String = this.slug,
@@ -346,7 +356,8 @@ class SeasonalEvent(
         badgeAssetKey: String = this.badgeAssetKey,
         availableFromEpochMillis: Long = this.availableFromEpochMillis,
         availableUntilEpochMillis: Long = this.availableUntilEpochMillis,
-        tiers: List<SeasonalEventTier> = this.tiers
+        tiers: List<SeasonalEventTier> = this.tiers,
+        descriptionI18n: Map<String, String> = this.descriptionI18n
     ): SeasonalEvent = SeasonalEvent(
         id = id,
         slug = slug,
@@ -354,7 +365,8 @@ class SeasonalEvent(
         badgeAssetKey = badgeAssetKey,
         availableFromEpochMillis = availableFromEpochMillis,
         availableUntilEpochMillis = availableUntilEpochMillis,
-        tiers = tiers
+        tiers = tiers,
+        descriptionI18n = descriptionI18n
     )
 
     override fun equals(other: Any?): Boolean {
@@ -366,7 +378,8 @@ class SeasonalEvent(
             badgeAssetKey == other.badgeAssetKey &&
             availableFromEpochMillis == other.availableFromEpochMillis &&
             availableUntilEpochMillis == other.availableUntilEpochMillis &&
-            tiers == other.tiers
+            tiers == other.tiers &&
+            descriptionI18n == other.descriptionI18n
     }
 
     override fun hashCode(): Int {
@@ -377,13 +390,15 @@ class SeasonalEvent(
         result = 31 * result + availableFromEpochMillis.hashCode()
         result = 31 * result + availableUntilEpochMillis.hashCode()
         result = 31 * result + tiers.hashCode()
+        result = 31 * result + descriptionI18n.hashCode()
         return result
     }
 
     override fun toString(): String =
         "SeasonalEvent(id=$id, slug=$slug, titleI18n=$titleI18n, badgeAssetKey=$badgeAssetKey, " +
             "availableFromEpochMillis=$availableFromEpochMillis, " +
-            "availableUntilEpochMillis=$availableUntilEpochMillis, tiers=$tiers)"
+            "availableUntilEpochMillis=$availableUntilEpochMillis, tiers=$tiers, " +
+            "descriptionI18n=$descriptionI18n)"
 }
 
 @Serializable
@@ -410,12 +425,21 @@ object SeasonalEventEngine {
             slug = "aurora-lantern",
             titleI18n = mapOf(
                 "en" to "Aurora Lantern Festival",
-                "zh" to "极光灯笼季",
                 "ja" to "オーロラランタン祭",
-                "ko" to "오로라 랜턴 축제",
-                "de" to "Aurora-Laternenfest",
-                "fr" to "Festival des Lanternes Boréales",
-                "es" to "Festival de Linternas Aurorales"
+                "ko" to "오로라 등불 축제",
+                "de" to "Polarlicht-Laternenfest",
+                "fr" to "Festival des Lanternes Aurores",
+                "es" to "Festival de Linternas Aurora",
+                "zh" to "极光灯笼节"
+            ),
+            descriptionI18n = mapOf(
+                "en" to "Journal daily during the 14-day festival to earn lantern points and cozy cottage rewards.",
+                "ja" to "14日間のフェスティバル中に日記を書いて報酬を集めよう。",
+                "ko" to "14일간의 축제 동안 매일 일기를 쓰고 보상을 모아보세요.",
+                "de" to "Schreibe 14 Tage lang Tagebuch, um Laternenpunkte und Deko zu sammeln.",
+                "fr" to "Écrivez chaque jour pendant 14 jours pour débloquer des récompenses d'aurore.",
+                "es" to "Escribe cada día durante 14 días para desbloquear recompensas de aurora.",
+                "zh" to "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。"
             ),
             badgeAssetKey = "stk_ui_event_lantern",
             availableFromEpochMillis = startOfMonth.toInstant().toEpochMilli(),

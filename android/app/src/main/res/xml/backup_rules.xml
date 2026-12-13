@@ -1,13 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="sharedpref" path="peel.supabase.auth.xml" />
-    <exclude domain="sharedpref" path="peel.supabase.auth.keyset.xml" />
-    <exclude domain="sharedpref" path="peel.app.prefs.xml" />
-    <exclude domain="sharedpref" path="peel.widget.prefs.xml" />
-    <exclude domain="sharedpref" path="peel.analytics.xml" />
-    <exclude domain="sharedpref" path="peel.rewarded.ads.xml" />
-    <!-- Excludes PenguinJournal.db, PenguinCommerce.db, and their -wal / -shm files -->
+    <!-- Android 8–11 legacy Auto Backup exclusions matching data_extraction_rules.xml. -->
     <exclude domain="database" path="." />
-    <!-- Excludes private_cloud_vault, JournalPhotos, CustomStickers, custom_stickers.json, collage_combos.json, widget_snapshot.json, and all private files -->
+    <exclude domain="sharedpref" path="." />
     <exclude domain="file" path="." />
+    <exclude domain="external" path="." />
 </full-backup-content>

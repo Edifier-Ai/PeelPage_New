@@ -68,12 +68,14 @@ class BillingClientWrapper(
         override suspend fun grantProEntitlement(
             proSource: String,
             expiresAtMillis: Long?,
-            productId: String
+            productId: String,
+            isAuthoritativeFullSync: Boolean
         ) {
             appStore.applyProEntitlement(
                 proSource = proSource,
                 expiresAtMillis = expiresAtMillis,
-                productId = productId
+                productId = productId,
+                isAuthoritativeFullSync = isAuthoritativeFullSync
             )
         }
 

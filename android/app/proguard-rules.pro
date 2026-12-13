@@ -1,11 +1,8 @@
 # PeelPage Android — R8 / ProGuard keep rules
 
-# Keep line numbers & source files for readable release crash stack traces
--keepattributes SourceFile,LineNumberTable
+# Preserve line numbers and source file names for crash diagnostics
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
 -renamesourcefileattribute SourceFile
-
-# Kotlin reflection / annotations / metadata
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
 -keep class kotlin.Metadata { *; }
 
 # kotlinx.serialization
@@ -34,12 +31,14 @@
 -keep class com.peelpage.penguinjournal.core.data.db.**_Impl { *; }
 -dontwarn androidx.room.paging.**
 
-# Ktor / OkHttp / Coroutines
+# Ktor / OkHttp / Coroutines / SLF4J
 -keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
+-dontwarn java.lang.management.**
+-dontwarn javax.naming.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
@@ -51,28 +50,31 @@
 -keep class com.google.crypto.tink.** { *; }
 -dontwarn com.google.crypto.tink.**
 -dontwarn com.google.errorprone.annotations.**
--dontwarn javax.annotation.**
 
-# Google Play Billing 7
+# Google Play Billing 7 & Firebase optional classes
 -keep class com.android.billingclient.api.** { *; }
 -keep class com.android.vending.billing.** { *; }
 -dontwarn com.android.billingclient.**
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
 
 # Jetpack Glance App Widgets & Receivers
--keep class * extends androidx.glance.appwidget.GlanceAppWidget
--keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver
+-keep public class * extends androidx.glance.appwidget.GlanceAppWidget
+-keep public class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver
 -keep class com.peelpage.penguinjournal.widget.** { *; }
 
 # AndroidX Biometric & WorkManager
 -keep class androidx.biometric.** { *; }
--keep class * extends androidx.work.CoroutineWorker {
+-keep public class * extends androidx.work.Worker
+-keep public class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 -keep class com.peelpage.penguinjournal.core.platform.notification.PeelNotificationWorker { *; }
 
-# Jetpack Compose
+# Jetpack Compose & Coil 3
 -keep class androidx.compose.runtime.** { *; }
 -dontwarn androidx.compose.**
-
-# Coil 3
 -dontwarn coil3.**
+
+# JBox2D physics engine
+-keep class org.jbox2d.** { *; }

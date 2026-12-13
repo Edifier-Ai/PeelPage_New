@@ -85,7 +85,7 @@ fun LockScreenOverlay(
         AppLockManager.authenticateBiometric(
             activity = activity,
             title = L10n.text("privacy.title", lang),
-            subtitle = L10n.text("privacy.reason", lang),
+            subtitle = L10n.text("android.privacy.reason", lang),
             negativeButtonText = L10n.text("common.cancel", lang),
             onSuccess = { appStore.unlockApp() }
         )
@@ -252,7 +252,7 @@ fun LockScreenOverlay(
                                                     Icons.Default.Close
                                                 },
                                                 contentDescription = L10n.text(
-                                                    if (appState.isBiometricEnabled) "privacy.face" else "lock.clearDigits",
+                                                    if (appState.isBiometricEnabled) "android.privacy.biometric" else "lock.clearDigits",
                                                     lang
                                                 ),
                                                 tint = colors.ink
@@ -276,7 +276,7 @@ fun LockScreenOverlay(
 
                     if (appState.isBiometricEnabled) {
                         StitchedPillButton(
-                            text = L10n.text("privacy.face", lang),
+                            text = L10n.text("android.privacy.biometric", lang),
                             onClick = { triggerBiometric() },
                             role = StitchedPillRole.CREAM,
                             compact = true

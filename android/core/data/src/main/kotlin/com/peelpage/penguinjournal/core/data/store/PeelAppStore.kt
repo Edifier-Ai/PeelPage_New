@@ -2488,45 +2488,28 @@ class PeelAppStore(
     suspend fun applyProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
-        productId: String? = null
+        productId: String? = null,
+        isAuthoritativeFullSync: Boolean = false
     ) = withContext(Dispatchers.IO) {
         val prof = commerceDao.getProfile() ?: return@withContext
         val now = System.currentTimeMillis()
-        val alreadyLifetime = prof.isProFlag && prof.proSource == "lifetime" && prof.proExpiresAtEpochMillis == null
-        val incomingLifetime = proSource == "lifetime" || expiresAtMillis == null
         localSubscriptionActive = true
         localSubscriptionProductId = productId
 
-        val nextSource: String
-        val nextExpires: Long?
-        if (alreadyLifetime || incomingLifetime) {
-            nextSource = "lifetime"
-            nextExpires = null
-        } else if (prof.proSource == "admin_grant" &&
-            prof.isProFlag &&
-            prof.proExpiresAtEpochMillis != null &&
-            prof.proExpiresAtEpochMillis > max(now, expiresAtMillis)
-        ) {
-            nextSource = "admin_grant"
-            nextExpires = prof.proExpiresAtEpochMillis
-        } else {
-            nextSource = proSource
-            nextExpires = expiresAtMillis
-        }
-
-        commerceDao.upsertProfile(
-            prof.copy(
-                isProFlag = true,
-                proSource = nextSource,
-                proExpiresAtEpochMillis = nextExpires
-            )
+        val updated = mergeProEntitlementProfile(
+            profile = prof,
+            proSource = proSource,
+            expiresAtMillis = expiresAtMillis,
+            isAuthoritativeFullSync = isAuthoritativeFullSync,
+            nowEpochMillis = now
         )
+        commerceDao.upsertProfile(updated)
 
         if (remoteClient.isConfigured) {
             val synced = remoteClient.syncClientProStatus(
                 isPro = true,
-                isLifetime = nextSource == "lifetime",
-                expiresAtEpochMillis = nextExpires,
+                isLifetime = updated.proSource == "lifetime",
+                expiresAtEpochMillis = updated.proExpiresAtEpochMillis,
                 productId = productId
             )
             if (synced) {
@@ -2606,7 +2589,7 @@ class PeelAppStore(
         _state.update {
             it.copy(
                 cloudSyncEnabled = enabled && ok,
-                cloudSyncError = if (ok) null else "shelf.syncFailed"
+                cloudSyncError = if (ok) null else "android.shelf.syncFailed"
             )
         }
         ok
@@ -3010,6 +2993,43 @@ class PeelAppStore(
         private const val KEY_REMINDER_ADVENTURE = "peel.notif.adventure"
         private const val KEY_ANALYTICS_OPT_OUT = "peel.analytics.optOut"
         private const val KEY_AI_NOTE_ON = "peel.ai.penguinNote.enabled"
+
+        fun mergeProEntitlementProfile(
+            profile: CommerceProfileEntity,
+            proSource: String,
+            expiresAtMillis: Long?,
+            isAuthoritativeFullSync: Boolean,
+            nowEpochMillis: Long
+        ): CommerceProfileEntity {
+            val alreadyLifetime = !isAuthoritativeFullSync &&
+                profile.isProFlag &&
+                profile.proSource == "lifetime" &&
+                profile.proExpiresAtEpochMillis == null
+            val incomingLifetime = proSource == "lifetime" || expiresAtMillis == null
+            val activeAdminGrantOutlives = profile.proSource == "admin_grant" &&
+                profile.isProFlag &&
+                (profile.proExpiresAtEpochMillis == null ||
+                    (expiresAtMillis != null && profile.proExpiresAtEpochMillis > max(nowEpochMillis, expiresAtMillis)))
+
+            val nextSource: String
+            val nextExpires: Long?
+            if (alreadyLifetime || incomingLifetime) {
+                nextSource = "lifetime"
+                nextExpires = null
+            } else if (activeAdminGrantOutlives) {
+                nextSource = "admin_grant"
+                nextExpires = profile.proExpiresAtEpochMillis
+            } else {
+                nextSource = proSource
+                nextExpires = expiresAtMillis
+            }
+
+            return profile.copy(
+                isProFlag = true,
+                proSource = nextSource,
+                proExpiresAtEpochMillis = nextExpires
+            )
+        }
 
         fun shouldRevokeLocalStorePro(proSource: String): Boolean {
             val normalized = proSource.trim().lowercase(Locale.US)

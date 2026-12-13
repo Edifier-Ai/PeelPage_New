@@ -459,7 +459,7 @@ private fun AccountAndCloudSection(
                 ) {
                     StickerArtwork(assetKey = "stk_ui_cloud_sync", size = 28.dp)
                     Text(
-                        text = L10n.text("shelf.icloud", languageCode),
+                        text = L10n.text("android.shelf.cloudBackup", languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
                         maxLines = 1,
@@ -475,8 +475,8 @@ private fun AccountAndCloudSection(
                 if (!appState.cloudSyncError.isNullOrBlank()) {
                     val rawErr = appState.cloudSyncError.orEmpty()
                     val resolvedErr = L10n.text(rawErr, languageCode).let {
-                        if (it == rawErr && rawErr != "shelf.syncFailed") rawErr
-                        else L10n.text("shelf.syncFailed", languageCode)
+                        if (it == rawErr && rawErr != "android.shelf.syncFailed") rawErr
+                        else L10n.text("android.shelf.syncFailed", languageCode)
                     }
                     Text(
                         text = resolvedErr,
@@ -508,7 +508,7 @@ private fun AccountLinkRow(
         ) {
             StickerImageView(asset = UIStickerAsset.BADGE_CLOUD_SYNCED, size = 28.dp)
             Text(
-                text = L10n.text("shelf.appleOn", languageCode),
+                text = L10n.text("android.shelf.accountLinked", languageCode),
                 style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                 color = colors.ink,
                 maxLines = 1,
@@ -543,7 +543,7 @@ private fun AccountLinkRow(
                 .clickable(onClick = onLinkAccount)
         ) {
             Text(
-                text = L10n.text("shelf.apple", languageCode),
+                text = L10n.text("android.shelf.accountLink", languageCode),
                 style = PeelTypography.body(sizeSp = 15f, weight = FontWeight.SemiBold),
                 color = btnFg,
                 maxLines = 1,
@@ -619,7 +619,7 @@ private fun PreferencesAndRemindersSection(
                 ) {
                     StickerArtwork(assetKey = "stk_mood_writing", size = 28.dp)
                     Text(
-                        text = L10n.text("platform.shelf.appleIntelligence", languageCode),
+                        text = L10n.text("android.shelf.penguinNoteAi", languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
                         maxLines = 1,

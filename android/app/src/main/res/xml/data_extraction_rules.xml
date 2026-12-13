@@ -1,25 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="peel.supabase.auth.xml" />
-        <exclude domain="sharedpref" path="peel.supabase.auth.keyset.xml" />
-        <exclude domain="sharedpref" path="peel.app.prefs.xml" />
-        <exclude domain="sharedpref" path="peel.widget.prefs.xml" />
-        <exclude domain="sharedpref" path="peel.analytics.xml" />
-        <exclude domain="sharedpref" path="peel.rewarded.ads.xml" />
-        <!-- Excludes PenguinJournal.db, PenguinCommerce.db, and their -wal / -shm files -->
+        <!-- Keep local private diaries, commerce ledger, PIN hashes, and auth tokens strictly on-device. -->
         <exclude domain="database" path="." />
-        <!-- Excludes private_cloud_vault, JournalPhotos, CustomStickers, custom_stickers.json, collage_combos.json, widget_snapshot.json, and all private files -->
+        <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="peel.supabase.auth.xml" />
-        <exclude domain="sharedpref" path="peel.supabase.auth.keyset.xml" />
-        <exclude domain="sharedpref" path="peel.app.prefs.xml" />
-        <exclude domain="sharedpref" path="peel.widget.prefs.xml" />
-        <exclude domain="sharedpref" path="peel.analytics.xml" />
-        <exclude domain="sharedpref" path="peel.rewarded.ads.xml" />
         <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="." />
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

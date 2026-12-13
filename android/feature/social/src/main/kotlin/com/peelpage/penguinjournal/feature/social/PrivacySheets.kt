@@ -107,7 +107,7 @@ fun PrivacyLockSheet(
             AppLockManager.authenticateBiometric(
                 activity = activity,
                 title = L10n.text("privacy.title", lang),
-                subtitle = L10n.text("privacy.reason", lang),
+                subtitle = L10n.text("android.privacy.reason", lang),
                 negativeButtonText = L10n.text("common.cancel", lang),
                 onSuccess = { confirmDisableLock() },
                 onFailure = {
@@ -390,7 +390,7 @@ private fun PinSetupFormSection(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = L10n.text("privacy.face", languageCode),
+                    text = L10n.text("android.privacy.biometric", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.Medium),
                     color = colors.ink,
                     modifier = Modifier.weight(1f)

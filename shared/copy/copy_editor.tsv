@@ -17,7 +17,6 @@ editor.dictation.denied	Allow Mic & Speech in Settings	設定でマイクと音�
 editor.dictation.onDeviceOnly	Offline speech model loading	音声モデルを準備中です	오프라인 음성 모델 준비 중	Sprachmodell wird geladen	Modèle vocal en préparation	Preparando modelo de voz	离线语音模型准备中
 editor.ai.toggle	Penguin's Note (On-Device)	ペンギンのひとこと（端末内）	펭귄의 한마디 (온디바이스)	Pinguin-Notiz (Lokal)	Mot du pingouin (Local)	Nota del pingüino (Local)	企鹅回应（端侧 AI）
 editor.ai.noteTitle	Penguin's Note	ペンギンのひとこと	펭귄의 한마디	Pinguin-Notiz	Mot du pingouin	Nota del pingüino	企鹅的小纸条
-editor.ceremony.saved	Page tucked into your journal!	ページを保存しました！	일기장에 저장했어요!	Seite im Tagebuch gespeichert!	Page rangée dans ton journal !	¡Página guardada en tu diario!	这一页已收进手账本！
 editor.sound.title	Ambient Sounds	環境サウンド	배경 사운드	Klänge & Natur	Sons d'ambiance	Sonidos suaves	环境音效
 editor.sound.ambient	Ambient Sounds	環境音	배경 사운드	Umgebungsgeräusche	Sons d'ambiance	Sonidos ambientales	专注环境音
 editor.sound.sfx	Tactile sound effects	効果音	효과음	Soundeffekte	Effets sonores	Efectos de sonido	贴纸与翻页音效

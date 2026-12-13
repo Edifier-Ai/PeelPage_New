@@ -597,10 +597,10 @@ final class AppToastWindowPresenter {
     private init() {}
 
     func attachIfNeeded(app: AppModel) {
-        let activeScene = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let windowScenes: [UIWindowScene] = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene: UIWindowScene? = windowScenes.first {
+            $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive
+        } ?? windowScenes.first
 
         guard let scene = activeScene else { return }
 
@@ -616,8 +616,8 @@ final class AppToastWindowPresenter {
         attachedApp = app
 
         let window = PassThroughToastWindow(windowScene: scene)
-        window.windowLevel = .alert + 20
-        window.backgroundColor = .clear
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 20)
+        window.backgroundColor = UIColor.clear
         window.isOpaque = false
 
         let rootView = AppToastOverlayRootView { [weak window] rect in
@@ -626,7 +626,7 @@ final class AppToastWindowPresenter {
         .environment(app)
 
         let hosting = UIHostingController(rootView: rootView)
-        hosting.view.backgroundColor = .clear
+        hosting.view.backgroundColor = UIColor.clear
         hosting.view.isOpaque = false
         window.rootViewController = hosting
         window.isHidden = false

@@ -59,7 +59,8 @@ interface BillingEntitlementSink {
     suspend fun grantProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
-        productId: String
+        productId: String,
+        isAuthoritativeFullSync: Boolean = false
     )
 
     suspend fun revokeStoreProEntitlement()
