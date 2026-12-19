@@ -45,3 +45,21 @@ Android 离线用券改为按原请求标识重放一次抽奖，避免另发扣
 5. 继续复现审计页偶发的 React #418。对历史大日记库、图片与录音、备份恢复、断网跨设备同步和全部语言进行扩展回归。现有验证不能保证所有边界行为完全一致。
 
 原工作区、私密配置与签名文件另有受限本地备份。后台隔离测试未载入原有 .env.local。没有推送远端、部署生产服务或向商店发布。
+
+## 复测入口
+
+在干净的隔离副本中运行。以下命令不包含本机的离线依赖镜像路径。Android 仪器测试会重置应用数据，只连接测试模拟器，移除线上服务配置。后台不载入正式环境文件。数据库脚本只连接临时 PostgreSQL 实例。iOS 的完整工程构建仍需要获取 Firebase。
+
+```bash
+python3 scripts/verify-contracts.py --strict-dead-keys
+swift run --package-path Packages/PenguinCore PenguinCoreChecks
+swift test --package-path Packages/PenguinCore
+node --test supabase/tests/edge_functions.test.mjs
+bash scripts/verify-supabase-migrations.sh
+# 仓库自带的数据库全套回归入口依赖 Docker
+python3 supabase/tests/run_tests.py
+(cd android && ./gradlew detekt testDebugUnitTest :app:assembleDebug :app:connectedDebugAndroidTest)
+(cd admin && npm ci && npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e)
+```
+
+本次数据库测试使用本机临时 PostgreSQL 16，直接执行 SQL 回归套件和测试脚本内的三组并发用例，未跑 Docker 容器编排。macOS 运行后台浏览器测试时可通过 `CHROME_EXECUTABLE` 指定本机 Chrome 路径。

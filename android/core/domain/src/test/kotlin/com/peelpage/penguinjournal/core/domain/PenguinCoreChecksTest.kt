@@ -1054,4 +1054,3 @@ class PenguinCoreChecksTest {
         assertEquals(15, draw.refundFish)
     }
 }
-
