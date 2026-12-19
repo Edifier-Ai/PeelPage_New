@@ -200,16 +200,12 @@ internal fun GachaMachineSection(
 
     fun checkCanAffordPull(): Boolean {
         val voucherCount = appState.ownedItemQuantities["item_gacha_voucher"] ?: 0
-        if (voucherCount > 0 || appState.fishBalance >= GachaEngine.PULL_PRICE_FISH) {
+        val pullPrice = GachaEngine.effectivePullPrice(appState.isPro)
+        if (voucherCount > 0 || appState.fishBalance >= pullPrice) {
             return true
         }
         PeelHaptics.soft(context)
-        callbacks.onShowToast(
-            L10n.text("shop.notEnoughFish", lang),
-            UIStickerAsset.BADGE_FISH_COIN.key,
-            null,
-            null
-        )
+        callbacks.onRequestShortfallSheet(max(1, pullPrice - appState.fishBalance))
         return false
     }
 
@@ -328,10 +324,11 @@ private fun InteractiveGachaMachineCard(
         else ->
             L10n.text("gachav2.crankHint", lang)
     }
+    val pullPrice = GachaEngine.effectivePullPrice(appState.isPro)
     val spinButtonLabel = if (voucherCount > 0) {
         "${L10n.text("shopv2.item.useVoucher", lang)} (×$voucherCount)"
     } else {
-        L10n.text("gachav2.tapSpin", lang)
+        L10n.format("gacha.pullPrice", lang, pullPrice)
     }
 
     Box(
@@ -393,9 +390,30 @@ private fun InteractiveGachaMachineCard(
             )
 
             GachaStatusPriceRow(
+                pullPrice = GachaEngine.effectivePullPrice(appState.isPro),
                 statusPrompt = statusPrompt,
                 languageCode = lang
             )
+
+            val hasUnownedPrizes = remember(appState.gachaOwnedIds) {
+                GachaEngine.defaultPool.any { !appState.gachaOwnedIds.contains(it.canonicalId) }
+            }
+            if (hasUnownedPrizes) {
+                val pullsUntilPity = max(1, GachaEngine.PITY_UNOWNED_THRESHOLD - appState.gachaConsecutiveDuplicates)
+                val pityText = if (pullsUntilPity <= 1) {
+                    L10n.text("gacha.pityReady", lang)
+                } else {
+                    L10n.format("gacha.pityCounter", lang, pullsUntilPity)
+                }
+                Text(
+                    text = pityText,
+                    style = PeelTypography.caption(sizeSp = 11.5f, weight = FontWeight.SemiBold),
+                    color = if (pullsUntilPity <= 1) colors.lavender else colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
 
             StitchedPillButton(
                 text = spinButtonLabel,
@@ -410,6 +428,7 @@ private fun InteractiveGachaMachineCard(
 
 @Composable
 private fun GachaStatusPriceRow(
+    pullPrice: Int,
     statusPrompt: String,
     languageCode: String
 ) {
@@ -429,7 +448,7 @@ private fun GachaStatusPriceRow(
         ) {
             StickerImageView(asset = UIStickerAsset.BADGE_FISH_COIN, size = 18.dp)
             Text(
-                text = L10n.format("shopv2.gachaBanner.price", languageCode, GachaEngine.PULL_PRICE_FISH),
+                text = L10n.format("shopv2.gachaBanner.price", languageCode, pullPrice),
                 style = PeelTypography.fishDigits.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
                 color = colors.ink,
                 maxLines = 1

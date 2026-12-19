@@ -109,6 +109,7 @@ import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.canvas.CanvasItem
 import com.peelpage.penguinjournal.core.domain.catalog.MoodCatalog
 import com.peelpage.penguinjournal.core.domain.catalog.StickerItem
+import com.peelpage.penguinjournal.core.domain.world.AdventureCatalog
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -161,14 +162,20 @@ internal fun buildQuickPeelEntries(appState: PeelAppState): List<QuickPeelPayloa
         )
     }
     val allCatalog = appState.catalogPacks.flatMap { it.items }.distinctBy { it.itemKey }
+    val seenKeys = HashSet<String>()
     for (item in allCatalog) {
-        if (owned.contains(item.itemKey)) {
+        if (owned.contains(item.itemKey) && seenKeys.add(item.itemKey)) {
             list += QuickPeelPayload.Catalog(item = item, isLocked = false)
         }
     }
-    for (item in allCatalog) {
-        if (!owned.contains(item.itemKey)) {
-            list += QuickPeelPayload.Catalog(item = item, isLocked = true)
+    for (postcard in appState.penguinState.postcards) {
+        val landmarkId = postcard.substringBefore(":")
+        val assetKey = AdventureCatalog.landmark(landmarkId)?.postcardAssetKey ?: continue
+        if (seenKeys.add(assetKey)) {
+            list += QuickPeelPayload.Catalog(
+                item = StickerItem(itemKey = assetKey, sortOrder = 999),
+                isLocked = false
+            )
         }
     }
     return list
@@ -1042,6 +1049,37 @@ internal fun QuickPeelStickerTray(
                         onPeelMove = onPeelMove,
                         onPeelEnd = onPeelEnd
                     )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(colors.lavenderSoft.copy(alpha = 0.65f))
+                        .border(0.9.dp, colors.lavender.copy(alpha = 0.55f), RoundedCornerShape(13.dp))
+                        .clickable {
+                            PeelHaptics.selection(context)
+                            onOpenAllStickers()
+                        }
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GridView,
+                            contentDescription = null,
+                            tint = colors.ink,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = L10n.text("editor.tray.tryMarket", lang),
+                            style = PeelTypography.body(sizeSp = 12f, weight = FontWeight.SemiBold),
+                            color = colors.ink,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

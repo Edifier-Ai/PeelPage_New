@@ -60,17 +60,63 @@ func checkRewards() {
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proSecond.totalFish == 15, "pro second fills the cap")
-    let proThird = RewardCalculator.decide(
+    expect(proSecond.totalFish == 15, "pro second earns 15")
+    let proFourth = RewardCalculator.decide(
         rules: rules,
         input: JournalRewardInput(
-            dateKey: "2026-11-21", entryID: "c",
-            journalsRewardedToday: 2, fishEarnedFromJournalsToday: 60,
+            dateKey: "2026-11-21", entryID: "d",
+            journalsRewardedToday: 3, fishEarnedFromJournalsToday: 75,
             alreadyClaimedForThisEntry: false, streakDays: 2,
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proThird.totalFish == 0, "pro third is capped")
+    expect(proFourth.totalFish == 15, "pro fourth reaches cap 90")
+    let proFifth = RewardCalculator.decide(
+        rules: rules,
+        input: JournalRewardInput(
+            dateKey: "2026-11-21", entryID: "e",
+            journalsRewardedToday: 4, fishEarnedFromJournalsToday: 90,
+            alreadyClaimedForThisEntry: false, streakDays: 2,
+            streakBonusAlreadyGranted: false, isPro: true
+        )
+    )
+    expect(proFifth.totalFish == 0, "pro fifth is capped at 90")
+
+    // Quick check-in shares first-entry daily quota and full journal tops up the difference
+    let checkIn = RewardCalculator.decide(
+        rules: rules,
+        input: JournalRewardInput(
+            dateKey: "2026-11-21", entryID: "c1",
+            journalsRewardedToday: 0, fishEarnedFromJournalsToday: 0,
+            alreadyClaimedForThisEntry: false, streakDays: 1,
+            streakBonusAlreadyGranted: false, isPro: false,
+            entryKind: .quickCheckIn
+        )
+    )
+    expect(checkIn.totalFish == 10, "first quick check-in pays 10, got \(checkIn.totalFish)")
+    let secondCheckIn = RewardCalculator.decide(
+        rules: rules,
+        input: JournalRewardInput(
+            dateKey: "2026-11-21", entryID: "c2",
+            journalsRewardedToday: 1, fishEarnedFromJournalsToday: 10,
+            alreadyClaimedForThisEntry: false, streakDays: 1,
+            streakBonusAlreadyGranted: false, isPro: false,
+            entryKind: .quickCheckIn
+        )
+    )
+    expect(secondCheckIn.totalFish == 0, "second quick check-in pays 0")
+    let topUpJournal = RewardCalculator.decide(
+        rules: rules,
+        input: JournalRewardInput(
+            dateKey: "2026-11-21", entryID: "j1",
+            journalsRewardedToday: 1, fishEarnedFromJournalsToday: 10,
+            alreadyClaimedForThisEntry: false, streakDays: 1,
+            streakBonusAlreadyGranted: false, isPro: false,
+            entryKind: .fullJournal,
+            fullJournalsRewardedToday: 0
+        )
+    )
+    expect(topUpJournal.totalFish == 20, "first full journal after check-in tops up 20 to reach 30, got \(topUpJournal.totalFish)")
 
     let streak = RewardCalculator.decide(
         rules: rules,
@@ -171,6 +217,12 @@ func checkPolicies() {
     expect(PaperPolicy.isLocked(themeID: "paper_botanical_herb", isPro: false), "botanical herb locked for free")
     expect(!PaperPolicy.isLocked(themeID: "paper_botanical_herb", isPro: true), "botanical herb unlocked for pro")
     expect(!FontPolicy.isLocked(fontID: "rounded", isPro: false) && FontPolicy.isLocked(fontID: "noteworthy", isPro: false), "fonts")
+    expect(MoodStickerPolicy.freeMoodStickerIDs.count == 7, "7 free mood stickers")
+    expect(MoodStickerPolicy.defaultOnboardingGiftStickerID == "stk_mood_happy", "onboarding gift is free mood happy")
+    expect(MoodStickerPolicy.isFreeMood("stk_mood_happy") && !MoodStickerPolicy.isFreeMood("stk_mood_cozy"), "free vs paid mood gate")
+    expect(!JournalContentPolicy.isFullJournalEligible(title: "", body: "hi", photoCount: 0, freeTextBoxCount: 0), "short body is quick check-in")
+    expect(JournalContentPolicy.isFullJournalEligible(title: "", body: "今天和企鹅一起散步了很开心", photoCount: 0, freeTextBoxCount: 0), "10+ chars is full journal")
+    expect(JournalContentPolicy.isFullJournalEligible(title: "", body: "", photoCount: 1, freeTextBoxCount: 0), "photo makes full journal")
 
     var generator = SplitMix64(seed: 7)
     let code = DisplayCode.make(random: &generator)
@@ -220,6 +272,41 @@ func checkItemsAndRewardRules() {
     let rewardJSON = #"{"quest":{"amount":15,"daily_cap":45},"friend_greeting":{"amount":5,"daily_cap":15}}"#
     let rewardRules = try! JSONDecoder().decode(RewardRules.self, from: Data(rewardJSON.utf8))
     expect(rewardRules["quest"]?.amount == 15 && rewardRules["quest"]?.dailyCap == 45, "reward rules decode")
+    expect(RewardRules.p0Default["quest"]?.dailyCap == 35, "p0Default quest daily cap is 35")
+    expect(RewardRules.p0Default["penguin_energized_bonus"]?.amount == 10, "p0Default energized bonus is 10")
+    expect(RewardRules.p0Default["ad_fish_topup"]?.amount == 15 && RewardRules.p0Default["ad_fish_topup"]?.dailyCap == 15, "p0Default ad topup 15/15")
+
+    // Bundle proportional owned-item deduction
+    let childA = ShopItem(id: "decor_a", kind: .decor, regularPriceFish: 100, proPriceFish: 60, stackable: false)
+    let childB = ShopItem(id: "decor_b", kind: .decor, regularPriceFish: 200, proPriceFish: 120, stackable: false)
+    let bundle = ShopItem(
+        id: "bundle_ab",
+        kind: .bundle,
+        regularPriceFish: 240,
+        proPriceFish: 150,
+        stackable: false,
+        metadataJSON: #"{"item_ids":["decor_a","decor_b"]}"#
+    )
+    let bqPartial = ItemPricing.quoteBundle(
+        bundle: bundle,
+        catalog: [childA, childB, bundle],
+        ownedItemIDs: ["decor_a"],
+        isPro: false,
+        balance: 500,
+        currentOwned: 0,
+        now: now
+    )
+    expect(bqPartial.ownedChildCount == 1 && bqPartial.quote.totalPrice == 160, "bundle deducts owned child proportionally, got \(bqPartial.quote.totalPrice)")
+    let bqAllOwned = ItemPricing.quoteBundle(
+        bundle: bundle,
+        catalog: [childA, childB, bundle],
+        ownedItemIDs: ["decor_a", "decor_b"],
+        isPro: false,
+        balance: 500,
+        currentOwned: 0,
+        now: now
+    )
+    expect(bqAllOwned.quote.status == "already_owned", "bundle with all children owned is already_owned")
 
     let q1 = rewardRules.decide(reason: "quest", refID: "q1", earnedTodayForReason: 35, alreadyClaimed: false)
     expect(q1?.delta == 10, "reward rule clamps to daily cap, got \(String(describing: q1?.delta))")
@@ -275,6 +362,7 @@ func checkWorld() {
     expect(!AdventureEngine.isReadyToClaim(adventure: advPro, now: morning.addingTimeInterval(1800)), "not ready before return")
     expect(AdventureEngine.isReadyToClaim(adventure: advPro, now: morning.addingTimeInterval(3600)), "ready at return")
     expect(AdventureEngine.collectedLandmarkCount(postcards: ["glacier_post", "glacier_post:2", "whale_bay"]) == 2, "landmark count")
+    expect(AdventureEngine.postcardsCount(isPro: false) == 1 && AdventureEngine.postcardsCount(isPro: true) == 2, "pro double postcards")
 
     let event = SeasonalEventEngine.defaultActiveEvent(anchorDate: morning, calendar: cal)
     expect(event.isActive(at: morning), "seasonal event active")
@@ -310,7 +398,9 @@ func checkPenguinCareAndLeveling() {
 
     let now = Date(timeIntervalSince1970: 1_700_000_000)
     let tenHoursAgo = now.addingTimeInterval(-10 * 3600)
-    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: tenHoursAgo, now: now) == 60, "gentle hunger decay 2/hr")
+    expect(PenguinCare.decayedHunger(current: 80, lastUpdated: tenHoursAgo, now: now) == 70, "gentle hunger decay 1/hr")
+    expect(PenguinCare.energizedJournalBonusFish == 10, "energized journal bonus is 10")
+    expect(PenguinCare.hungryThreshold == 30, "hungry threshold is 30")
 
     let weekAgo = now.addingTimeInterval(-168 * 3600)
     expect(PenguinCare.decayedHunger(current: 80, lastUpdated: weekAgo, now: now) == PenguinCare.minimumGentleHunger, "never starves below floor")
@@ -352,11 +442,11 @@ struct SplitMix64: RandomNumberGenerator {
 }
 
 func checkProgress() {
-    // B4: Daily 3 quests (10-15 fish each, <= 45/day) & achievements
+    // B4: Daily 3 quests (10-15 fish each, == 35/day) & achievements
     let quests = QuestCatalog.dailyQuests(for: "2026-11-24")
     expect(quests.count == 3, "daily quests count is 3")
     expect(quests.allSatisfy { (10...15).contains($0.rewardFish) }, "quest rewards 10-15")
-    expect(quests.reduce(0) { $0 + $1.rewardFish } <= 45, "quest daily sum <= 45")
+    expect(quests.reduce(0) { $0 + $1.rewardFish } == 35, "quest daily sum == 35")
     expect(QuestCatalog.allDailyPool.map(\.id) == ["write_journal", "place_sticker", "care_penguin", "mood_checkin", "extra_journal"], "5 canonical daily quest IDs")
     expect(QuestCatalog.achievements.map(\.id) == ["first_page", "ten_pages", "fifty_pages", "hundred_pages", "five_moods", "streak_7", "streak_30", "night_owl", "collector"], "9 canonical achievement IDs")
     expect(GachaEngine.canonicalPrizeID("gacha_aurora_tea") == "gacha_ice_tea", "canonical gacha_ice_tea ID")
@@ -401,11 +491,15 @@ func checkProgress() {
     )
     expect(backfilled.streakDays == 3, "yesterday backfill counts")
 
-    // B6: Gacha draw + duplicate refund (15-20 fish) + shop inventory mapping
+    // B6: Gacha draw + duplicate refund (15-20 fish) + Pro 45 price + 10-pull pity
+    expect(GachaEngine.effectivePullPrice(isPro: false) == 60 && GachaEngine.effectivePullPrice(isPro: true) == 45, "gacha Pro 45 / Free 60")
     let firstDraw = GachaEngine.draw(ownedIDs: [], seed: 42)
-    expect(firstDraw != nil && !firstDraw!.isDuplicate && firstDraw!.refundFish == 0, "fresh gacha draw")
+    expect(firstDraw != nil && !firstDraw!.isDuplicate && firstDraw!.refundFish == 0 && !firstDraw!.pityTriggered, "fresh gacha draw")
     let dupDraw = GachaEngine.draw(ownedIDs: [firstDraw!.entry.id], seed: 42)
     expect(dupDraw != nil && dupDraw!.isDuplicate && (15...20).contains(dupDraw!.refundFish), "duplicate gacha refund 15-20")
+    let allExceptOne = Set(GachaEngine.defaultPool.dropLast().map(\.id))
+    let pityDraw = GachaEngine.draw(ownedIDs: allExceptOne, consecutiveDuplicates: GachaEngine.pityUnownedThreshold - 1, seed: 42)
+    expect(pityDraw != nil && !pityDraw!.isDuplicate && pityDraw!.pityTriggered && pityDraw!.entry.id == GachaEngine.defaultPool.last!.id, "10-pull pity forces unowned prize")
 
     let legacyEntry = GachaPoolEntry(id: "gacha_legacy", assetKey: "stk_test", titleKey: "test", rarity: .common, weight: 10)
     expect(legacyEntry.rewardShopItemID == nil, "backward-compatible GachaPoolEntry init defaults rewardShopItemID to nil")

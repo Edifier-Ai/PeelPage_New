@@ -332,8 +332,8 @@
         "es": "Muestra tus frascos de ánimo."
       },
       "asset_key": "stk_decor_shelf_jar",
-      "regular_price_fish": 520,
-      "pro_price_fish": 360,
+      "regular_price_fish": 280,
+      "pro_price_fish": 190,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,
@@ -642,8 +642,8 @@
         "es": "Conjunto completo Cabaña Aurora."
       },
       "asset_key": "stk_decor_wallpaper_aurora",
-      "regular_price_fish": 980,
-      "pro_price_fish": 800,
+      "regular_price_fish": 780,
+      "pro_price_fish": 520,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,
@@ -673,8 +673,8 @@
         "es": "Conjunto completo Cabaña Hygge."
       },
       "asset_key": "stk_decor_wallpaper_cozy_wood",
-      "regular_price_fish": 880,
-      "pro_price_fish": 800,
+      "regular_price_fish": 755,
+      "pro_price_fish": 515,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,
@@ -735,8 +735,8 @@
         "zh": "整套含星月夜色编织毯、黄铜极光煤油灯与黄铜小留声机。"
       },
       "asset_key": "stk_bundle_starlight_nook",
-      "regular_price_fish": 420,
-      "pro_price_fish": 295,
+      "regular_price_fish": 380,
+      "pro_price_fish": 260,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,

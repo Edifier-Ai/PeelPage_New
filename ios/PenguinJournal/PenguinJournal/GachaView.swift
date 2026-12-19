@@ -63,24 +63,35 @@ final class ShopSoundFX {
 
 enum GachaLocalStore {
     private static let ownedKeyPrefix = "peel.progress.gacha.owned"
+    private static let pityKeyPrefix = "peel.progress.gacha.pity"
 
-    private static func scopedKey(userID: String) -> String {
-        userID.isEmpty ? ownedKeyPrefix : "\(ownedKeyPrefix).\(userID)"
+    private static func scopedKey(prefix: String, userID: String) -> String {
+        userID.isEmpty ? prefix : "\(prefix).\(userID)"
     }
 
     static func ownedIDs(userID: String = "") -> Set<String> {
         let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let primary = UserDefaults.standard.stringArray(forKey: scopedKey(userID: trimmed)) ?? []
+        let primary = UserDefaults.standard.stringArray(forKey: scopedKey(prefix: ownedKeyPrefix, userID: trimmed)) ?? []
         return Set(primary.map(GachaEngine.canonicalPrizeID))
     }
 
     static func markOwned(_ id: String, userID: String = "") {
         let canonical = GachaEngine.canonicalPrizeID(id)
         let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = scopedKey(userID: trimmed)
+        let key = scopedKey(prefix: ownedKeyPrefix, userID: trimmed)
         var set = Set((UserDefaults.standard.stringArray(forKey: key) ?? []).map(GachaEngine.canonicalPrizeID))
         set.insert(canonical)
         UserDefaults.standard.set(Array(set), forKey: key)
+    }
+
+    static func consecutiveDuplicates(userID: String = "") -> Int {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return max(0, UserDefaults.standard.integer(forKey: scopedKey(prefix: pityKeyPrefix, userID: trimmed)))
+    }
+
+    static func setConsecutiveDuplicates(_ value: Int, userID: String = "") {
+        let trimmed = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(max(0, value), forKey: scopedKey(prefix: pityKeyPrefix, userID: trimmed))
     }
 
     struct InventoryUnlockSpec {
@@ -149,6 +160,7 @@ struct GachaView: View {
     @State private var ownedIDs: Set<String> = []
     @State private var lastResult: GachaDrawResult?
     @State private var pulling = false
+    @State private var shortfallContext: FishShortfallContext? = nil
 
     // Rotary brass crank state
     @State private var crankAngle: Double = 0
@@ -209,6 +221,11 @@ struct GachaView: View {
                 withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                     hintPulse = true
                 }
+            }
+        }
+        .sheet(item: $shortfallContext) { ctx in
+            FishShortfallReplenishSheet(context: ctx) {
+                shortfallContext = nil
             }
         }
     }
@@ -279,10 +296,14 @@ struct GachaView: View {
             .frame(height: 248)
 
             // Status hint + price chip
+            let pullPrice = GachaEngine.effectivePullPrice(isPro: app.commerce.isPro)
+            let hasUnowned = GachaEngine.defaultPool.contains { !ownedIDs.contains($0.id) }
+            let pityDups = GachaLocalStore.consecutiveDuplicates(userID: app.commerce.currentUserId)
+            let remainingToPity = max(1, GachaEngine.pityUnownedThreshold - pityDups)
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 18, height: 18))
-                    Text(app.format("shopv2.gachaBanner.price", GachaEngine.pullPriceFish))
+                    Text(app.format("shopv2.gachaBanner.price", pullPrice))
                         .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
                         .foregroundStyle(Palette.ink)
                 }
@@ -298,10 +319,21 @@ struct GachaView: View {
                     .minimumScaleFactor(0.82)
             }
 
+            if hasUnowned {
+                Text(
+                    remainingToPity <= 1
+                        ? app.text("gacha.pityReady")
+                        : app.format("gacha.pityCounter", remainingToPity)
+                )
+                .font(PeelTypography.caption)
+                .foregroundStyle(remainingToPity <= 1 ? Palette.lavender : Palette.inkSecondary)
+                .lineLimit(1)
+            }
+
             // Accessibility & single-tap fallback button (uses Golden Gacha Token first when owned)
             let voucherCount = app.commerce.quantity(of: "item_gacha_voucher")
             StitchedPillButton(
-                voucherCount > 0 ? "\(app.text("shopv2.item.useVoucher")) (×\(voucherCount))" : app.text("gachav2.tapSpin"),
+                voucherCount > 0 ? "\(app.text("shopv2.item.useVoucher")) (×\(voucherCount))" : app.format("gacha.pullPrice", pullPrice),
                 role: .primary,
                 fullWidth: true,
                 action: { triggerTapSpin() }
@@ -747,9 +779,13 @@ struct GachaView: View {
 
     private func triggerTapSpin() {
         guard !pulling else { return }
+        let pullPrice = GachaEngine.effectivePullPrice(isPro: app.commerce.isPro)
         let hasVoucher = app.commerce.quantity(of: "item_gacha_voucher") > 0
-        guard hasVoucher || app.commerce.balance >= GachaEngine.pullPriceFish else {
-            app.showToast(app.text("shop.notEnoughFish"))
+        guard hasVoucher || app.commerce.balance >= pullPrice else {
+            shortfallContext = FishShortfallContext(
+                itemTitle: app.text("progress.gacha.title"),
+                shortfall: max(1, pullPrice - app.commerce.balance)
+            )
             PeelHaptics.soft(quietMode: quietMode)
             return
         }
@@ -777,9 +813,13 @@ struct GachaView: View {
 
     private func executeCrankDraw() {
         guard !pulling else { return }
+        let pullPrice = GachaEngine.effectivePullPrice(isPro: app.commerce.isPro)
         let hasVoucher = app.commerce.quantity(of: "item_gacha_voucher") > 0
-        guard hasVoucher || app.commerce.balance >= GachaEngine.pullPriceFish else {
-            app.showToast(app.text("shop.notEnoughFish"))
+        guard hasVoucher || app.commerce.balance >= pullPrice else {
+            shortfallContext = FishShortfallContext(
+                itemTitle: app.text("progress.gacha.title"),
+                shortfall: max(1, pullPrice - app.commerce.balance)
+            )
             PeelHaptics.soft(quietMode: quietMode)
             PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
                 crankAngle = 0
@@ -808,7 +848,11 @@ struct GachaView: View {
                 lastTickStep = 0
             }
             if outcome.insufficientFish {
-                app.showToast(app.text("shop.notEnoughFish"))
+                let pullPrice = GachaEngine.effectivePullPrice(isPro: app.commerce.isPro)
+                shortfallContext = FishShortfallContext(
+                    itemTitle: app.text("progress.gacha.title"),
+                    shortfall: max(1, pullPrice - app.commerce.balance)
+                )
             } else {
                 app.showToast(app.text("shop.offline"))
             }

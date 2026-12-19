@@ -6,7 +6,7 @@ zero host port bindings (communicating via `docker exec`), and guaranteed `try/f
 cleanup (`docker rm -f`) so parallel verifiers never collide.
 
 Proves:
-  1. Fresh `0001..0013` migrations + `seed.sql` apply cleanly (`ON_ERROR_STOP=1`).
+  1. Fresh `0001..0014` migrations + `seed.sql` apply cleanly (`ON_ERROR_STOP=1`).
   2. `bootstrap.sql` applies cleanly on a fresh DB AND is 100% idempotent when re-executed
      a second time on the same DB.
   3. Full SQL regression suite passes on BOTH the migrated DB and the double-bootstrapped DB.
@@ -631,15 +631,15 @@ def main() -> int:
         print("PostgreSQL 16 is ready.")
 
         # ------------------------------------------------------------
-        # Step 1: Fresh migrations 0001..0013 + seed.sql
+        # Step 1: Fresh migrations 0001..0014 + seed.sql
         # ------------------------------------------------------------
-        print("\n=== Step 1: Fresh Migrations (0001..0013 + seed.sql) ===")
+        print("\n=== Step 1: Fresh Migrations (0001..0014 + seed.sql) ===")
         psql_exec_sql(container, "postgres", "create database db_migrated;")
         psql_exec_file(container, "db_migrated", SHIM_SQL)
 
         migrations = sorted(MIGRATIONS_DIR.glob("00*.sql"))
-        assert len(migrations) == 13, f"Expected 13 migrations (0001..0013), found {len(migrations)}"
-        for mig in migrations[:-1]:
+        assert len(migrations) == 14, f"Expected 14 migrations (0001..0014), found {len(migrations)}"
+        for mig in migrations[:12]:
             psql_exec_file(container, "db_migrated", mig)
             print(f"  Applied {mig.name}")
 
@@ -662,7 +662,7 @@ def main() -> int:
             """,
         )
 
-        mig13 = migrations[-1]
+        mig13 = migrations[12]
         psql_exec_file(container, "db_migrated", mig13)
         print(f"  Applied {mig13.name} (Pass 1)")
         psql_exec_file(container, "db_migrated", mig13)
@@ -682,6 +682,10 @@ def main() -> int:
         assert backfill_ok == "true", f"0013 friendship backfill failed: {backfill_ok}"
         print("  PASS: pre-0013 blocked friendship backfill verified")
 
+        for mig in migrations[13:]:
+            psql_exec_file(container, "db_migrated", mig)
+            psql_exec_file(container, "db_migrated", mig)
+            print(f"  Applied {mig.name} twice")
         psql_exec_file(container, "db_migrated", SEED_SQL)
         print(f"  Applied {SEED_SQL.name}")
 
@@ -699,7 +703,7 @@ def main() -> int:
         # ------------------------------------------------------------
         # Step 3: Regression suite on BOTH migrated DB and double-bootstrapped DB
         # ------------------------------------------------------------
-        print("\n=== Step 3A: SQL Regression Suite on db_migrated (0001..0013 + seed) ===")
+        print("\n=== Step 3A: SQL Regression Suite on db_migrated (0001..0014 + seed) ===")
         out_mig = psql_exec_file(container, "db_migrated", REGRESSION_SQL)
         for line in out_mig.splitlines():
             if "PASS:" in line:

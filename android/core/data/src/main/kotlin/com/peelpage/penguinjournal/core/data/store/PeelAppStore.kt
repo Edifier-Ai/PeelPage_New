@@ -40,10 +40,12 @@ import com.peelpage.penguinjournal.core.domain.catalog.StickerPack
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.economy.EconomyRules
 import com.peelpage.penguinjournal.core.domain.economy.FishGrant
+import com.peelpage.penguinjournal.core.domain.economy.JournalEntryKind
 import com.peelpage.penguinjournal.core.domain.economy.JournalRewardInput
 import com.peelpage.penguinjournal.core.domain.economy.RewardCalculator
 import com.peelpage.penguinjournal.core.domain.items.ItemPricing
 import com.peelpage.penguinjournal.core.domain.items.ItemPurchaseQuote
+import com.peelpage.penguinjournal.core.domain.items.RewardRule
 import com.peelpage.penguinjournal.core.domain.items.RewardRules
 import com.peelpage.penguinjournal.core.domain.items.ShopItem
 import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
@@ -57,6 +59,8 @@ import com.peelpage.penguinjournal.core.domain.penguin.PenguinLeveling
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinOutfitSlot
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinState
 import com.peelpage.penguinjournal.core.domain.policy.DisplayCode
+import com.peelpage.penguinjournal.core.domain.policy.JournalContentPolicy
+import com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy
 import com.peelpage.penguinjournal.core.domain.pricing.DualPrice
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
 import com.peelpage.penguinjournal.core.domain.pricing.PurchaseQuote
@@ -73,6 +77,7 @@ import com.peelpage.penguinjournal.core.domain.progress.StreakCalculator
 import com.peelpage.penguinjournal.core.domain.world.AdventureCatalog
 import com.peelpage.penguinjournal.core.domain.world.AdventureEngine
 import com.peelpage.penguinjournal.core.domain.world.RoomBundleMetadata
+import com.peelpage.penguinjournal.core.domain.world.RoomDecorMetadata
 import com.peelpage.penguinjournal.core.domain.world.RoomLayoutHelper
 import com.peelpage.penguinjournal.core.domain.world.RoomSlot
 import com.peelpage.penguinjournal.core.domain.world.SeasonalEvent
@@ -103,6 +108,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 @Serializable
@@ -140,7 +146,9 @@ data class FeedFeedbackResult(
 data class SaveEntryResult(
     val totalFishEarned: Int,
     val streakBonusEarned: Int,
-    val energizedBonusEarned: Int
+    val energizedBonusEarned: Int,
+    val shortEntryTopUpHint: Int = 0,
+    val claimableRewardCount: Int = 0
 )
 
 data class QuickCheckInResult(
@@ -173,6 +181,8 @@ data class PeelAppState(
     val ownedStickerKeys: Set<String> = emptySet(),
     val ownedItemQuantities: Map<String, Int> = emptyMap(),
     val gachaOwnedIds: Set<String> = emptySet(),
+    val gachaConsecutiveDuplicates: Int = 0,
+    val day1GuideDismissed: Boolean = false,
     val ledger: List<FishLedgerEntity> = emptyList(),
     val folders: List<JournalFolderEntity> = emptyList(),
     val entries: List<JournalEntryEntity> = emptyList(),
@@ -393,6 +403,8 @@ class PeelAppStore(
                 dailyQuests = QuestCatalog.dailyQuests(today, activeQuestPool),
                 achievements = activeAchievements.filter { it.isActive },
                 gachaOwnedIds = loadStringSet(KEY_GACHA_OWNED),
+                gachaConsecutiveDuplicates = max(0, prefs.getInt(KEY_GACHA_PITY, 0)),
+                day1GuideDismissed = prefs.getBoolean(KEY_DAY1_GUIDE_DISMISSED, false),
                 frozenDates = loadStringSet(KEY_FROZEN_DATES),
                 claimedDailyQuestIdsToday = loadStringSet("$KEY_CLAIMED_DAILY_PREFIX$today"),
                 claimedAchievementIds = loadStringSet(KEY_CLAIMED_ACHIEVEMENTS),
@@ -566,7 +578,7 @@ class PeelAppStore(
         isPro: Boolean
     ): Set<String> {
         val keys = HashSet<String>()
-        com.peelpage.penguinjournal.core.domain.catalog.MoodCatalog.all.forEach { keys += it.stickerId }
+        MoodStickerPolicy.freeMoodStickerIDs.forEach { keys += it }
         for (pack in packs) {
             val unlocked = ownedPackIds.contains(pack.id) ||
                 (!pack.isProExclusive && pack.regularPriceFish == 0) ||
@@ -670,12 +682,7 @@ class PeelAppStore(
             if (session != null) {
                 remoteSync.alignLocalUserWithSession(session.userId)
                 if (localSubscriptionActive) {
-                    val curProf = commerceDao.getProfile()
-                    val isLifetime = curProf?.proSource == "lifetime" && curProf.proExpiresAtEpochMillis == null
                     remoteClient.syncClientProStatus(
-                        isPro = true,
-                        isLifetime = isLifetime,
-                        expiresAtEpochMillis = if (isLifetime) null else curProf?.proExpiresAtEpochMillis,
                         productId = localSubscriptionProductId
                     )
                 }
@@ -995,8 +1002,8 @@ class PeelAppStore(
         val label = if (language.lowercase().startsWith("zh")) "爱心加餐" else "Treat"
         val res = applyFeedingInternal(
             itemTitle = label,
-            hungerGain = 25,
-            affectionGain = 15,
+            hungerGain = PenguinCare.FREE_TREAT_HUNGER_GAIN,
+            affectionGain = PenguinCare.freeTreatAffectionGain(_state.value.isPro),
             lineKey = "penguin.feed.line.default"
         )
         val lvl = res.leveledUpTo ?: PenguinLeveling.level(_state.value.penguinState.clampedAffectionXP)
@@ -1223,11 +1230,14 @@ class PeelAppStore(
         val now = System.currentTimeMillis()
         if (!AdventureEngine.isReadyToClaim(adv, now)) return@withContext null
 
-        val fish = claimRuleRewardInternal("adventure_return", "${adv.destinationID}:${adv.startedAt}")
+        val isPro = _state.value.isPro
+        val rewardAmount = AdventureEngine.rewardFishRange(adv.seed, isPro)
+        val fish = claimRuleRewardInternal("adventure_return", "${adv.destinationID}:${adv.startedAt}", rewardAmount)
+        val newPostcards = List(AdventureEngine.postcardsCount(isPro)) { adv.destinationID }
         updatePenguinState { cur ->
             cur.copy(
                 adventure = null,
-                postcards = cur.postcards + adv.destinationID
+                postcards = cur.postcards + newPostcards
             )
         }
         emitAnalytics(
@@ -1369,13 +1379,31 @@ class PeelAppStore(
         var journalAndStreakFish = 0
         var streakBonus = 0
         var energizedBonus = 0
+        var shortEntryTopUpHint = 0
 
         if (finalized.entryDateKey == today && !finalized.rewardClaimed) {
-            val grantResult = settleDailyRecordReward(today, finalized.id)
+            val activePhotoCount = unlockedDoc.items.count { it.attachmentId != null && it.isPreviewLocked != true }
+            val activeFreeTextCount = unlockedDoc.items.count {
+                (it.type == "text_box" || it.type == "sticky_note") && !it.caption.isNullOrBlank()
+            }
+            val isFullEligible = JournalContentPolicy.isFullJournalEligible(
+                title = finalized.title,
+                body = finalized.bodyText,
+                photoCount = activePhotoCount,
+                freeTextBoxCount = activeFreeTextCount
+            )
+            val kind = if (isFullEligible) JournalEntryKind.FULL_JOURNAL else JournalEntryKind.QUICK_CHECK_IN
+            val grantResult = settleDailyRecordReward(today, finalized.id, kind)
             journalAndStreakFish = grantResult.first
             streakBonus = grantResult.second
             energizedBonus = grantResult.third
-            journalDao.upsertEntry(finalized.copy(rewardClaimed = true))
+            if (isFullEligible) {
+                journalDao.upsertEntry(finalized.copy(rewardClaimed = true))
+            } else {
+                val topUpBase = max(0, economyRules.dailyFirstJournalFish - economyRules.quickCheckInFish)
+                val mult = if (_state.value.isPro) economyRules.proFishMultiplier else 1.0
+                shortEntryTopUpHint = min(remainingJournalFishToday(today), (topUpBase.toDouble() * mult).roundToInt())
+            }
         }
 
         if (_state.value.cloudSyncEnabled && _state.value.isPro) {
@@ -1395,7 +1423,9 @@ class PeelAppStore(
         SaveEntryResult(
             totalFishEarned = totalEarned,
             streakBonusEarned = streakBonus,
-            energizedBonusEarned = energizedBonus
+            energizedBonusEarned = energizedBonus,
+            shortEntryTopUpHint = shortEntryTopUpHint,
+            claimableRewardCount = unclaimedRewardCount()
         )
     }
 
@@ -1411,6 +1441,12 @@ class PeelAppStore(
         val monthKey = DateKeys.month(today)
         val trimmedNote = quickNote.trim()
         val shouldCreateEntry = !pureJarDropOnly && (activities.isNotEmpty() || trimmedNote.isNotEmpty())
+        val isFullNote = shouldCreateEntry && JournalContentPolicy.isFullJournalEligible(
+            title = "",
+            body = trimmedNote,
+            photoCount = 0,
+            freeTextBoxCount = 0
+        )
 
         var createdEntryId: String? = null
         val jarRecordsToInsert = ArrayList<StickerJarRecordEntity>(moodIds.size)
@@ -1429,7 +1465,7 @@ class PeelAppStore(
                 moodStickerId = moodIds.first(),
                 activitiesJson = JournalEntryEntity.encodeStringList(activities),
                 isDraft = false,
-                rewardClaimed = true
+                rewardClaimed = isFullNote
             )
             journalDao.upsertEntry(entry)
             jarRecordsToInsert += StickerJarRecordEntity(
@@ -1471,7 +1507,8 @@ class PeelAppStore(
 
         journalDao.upsertJarRecords(jarRecordsToInsert)
         val rewardRefId = createdEntryId ?: jarRecordsToInsert.first().id
-        val (baseAndStreak, _, energized) = settleDailyRecordReward(today, rewardRefId)
+        val kind = if (isFullNote) JournalEntryKind.FULL_JOURNAL else JournalEntryKind.QUICK_CHECK_IN
+        val (baseAndStreak, _, energized) = settleDailyRecordReward(today, rewardRefId, kind)
 
         if (_state.value.cloudSyncEnabled && _state.value.isPro) {
             backupManager.syncToPrivateVault(journalDao)
@@ -1494,12 +1531,49 @@ class PeelAppStore(
         )
     }
 
-    private suspend fun settleDailyRecordReward(todayKey: String, recordId: String): Triple<Int, Int, Int> {
+    fun remainingJournalFishToday(todayKey: String = DateKeys.day(System.currentTimeMillis())): Int {
+        val s = _state.value
+        val earned = s.ledger
+            .filter { it.reasonType == RewardCalculator.JOURNAL_REASON && it.refID == "day:$todayKey" }
+            .sumOf { max(0, it.delta) }
+        return max(0, s.economyRules.effectiveDailyCap(s.isPro) - earned)
+    }
+
+    fun nextFullJournalRewardEstimate(todayKey: String = DateKeys.day(System.currentTimeMillis())): Int {
+        val s = _state.value
+        val todayGrants = s.ledger.filter {
+            it.reasonType == RewardCalculator.JOURNAL_REASON && it.refID == "day:$todayKey"
+        }
+        val earned = todayGrants.sumOf { max(0, it.delta) }
+        val fullCount = todayGrants.count { it.idempotencyKey.startsWith("journal:") }
+        return RewardCalculator.decide(
+            s.economyRules,
+            JournalRewardInput(
+                dateKey = todayKey,
+                entryID = "preview",
+                journalsRewardedToday = todayGrants.size,
+                fishEarnedFromJournalsToday = earned,
+                alreadyClaimedForThisEntry = false,
+                streakDays = 1,
+                streakBonusAlreadyGranted = true,
+                isPro = s.isPro,
+                entryKind = JournalEntryKind.FULL_JOURNAL,
+                fullJournalsRewardedToday = fullCount
+            )
+        ).totalFish
+    }
+
+    private suspend fun settleDailyRecordReward(
+        todayKey: String,
+        recordId: String,
+        entryKind: JournalEntryKind = JournalEntryKind.FULL_JOURNAL
+    ): Triple<Int, Int, Int> {
         val allLedger = commerceDao.getAllLedgerSnapshot()
         val todayJournalGrants = allLedger.filter {
             it.reasonType == RewardCalculator.JOURNAL_REASON && it.refID == "day:$todayKey"
         }
         val journalsToday = todayJournalGrants.size
+        val fullJournalsToday = todayJournalGrants.count { it.idempotencyKey.startsWith("journal:") }
         val fishToday = todayJournalGrants.sumOf { max(0, it.delta) }
 
         val entries = journalDao.getAllEntriesSnapshot().filter { !it.isDeletedSoft && !it.isDraft && it.hasContent() }
@@ -1514,7 +1588,13 @@ class PeelAppStore(
 
         val streakKey = "streak7:$todayKey:$streak"
         val streakAlready = allLedger.any { it.idempotencyKey == streakKey || it.refID == "streak:$streak" }
-        val alreadyClaimed = allLedger.any { it.idempotencyKey == "journal:$todayKey:$recordId" }
+        val fullKey = "journal:$todayKey:$recordId"
+        val checkInKey = "checkin:$todayKey:$recordId"
+        val alreadyClaimed = if (entryKind == JournalEntryKind.QUICK_CHECK_IN) {
+            allLedger.any { it.idempotencyKey == checkInKey || it.idempotencyKey == fullKey }
+        } else {
+            allLedger.any { it.idempotencyKey == fullKey }
+        }
 
         val decision = RewardCalculator.decide(
             economyRules,
@@ -1526,7 +1606,9 @@ class PeelAppStore(
                 alreadyClaimedForThisEntry = alreadyClaimed,
                 streakDays = streak,
                 streakBonusAlreadyGranted = streakAlready,
-                isPro = _state.value.isPro
+                isPro = _state.value.isPro,
+                entryKind = entryKind,
+                fullJournalsRewardedToday = fullJournalsToday
             )
         )
 
@@ -1722,7 +1804,23 @@ class PeelAppStore(
         )
     }
 
+    fun bundleQuote(item: ShopItem): ItemPricing.BundleQuote {
+        val s = _state.value
+        val ownedIds = s.ownedItemQuantities.filterValues { it > 0 }.keys
+        return ItemPricing.quoteBundle(
+            bundle = item,
+            catalog = s.shopItems,
+            ownedItemIDs = ownedIds,
+            isPro = s.isPro,
+            balance = s.fishBalance,
+            currentOwned = s.ownedItemQuantities[item.id] ?: 0
+        )
+    }
+
     fun quoteItem(item: ShopItem, quantity: Int = 1): ItemPurchaseQuote {
+        if (item.kind == ShopItemKind.BUNDLE && !item.stackable && quantity == 1) {
+            return bundleQuote(item).quote
+        }
         val s = _state.value
         val owned = s.ownedItemQuantities[item.id] ?: 0
         return ItemPricing.quote(
@@ -1846,7 +1944,22 @@ class PeelAppStore(
             precheckProf.proExpiresAtEpochMillis,
             System.currentTimeMillis()
         )
-        val preQuote = ItemPricing.quote(item, quantity, prePro, precheckProf.fishBalance, preOwned)
+        val ownedIdsSnapshot = commerceDao.getOwnedItemsSnapshot()
+            .filter { (it.userId.isBlank() || it.userId == precheckProf.revenuecatAppUserId) && it.quantity > 0 }
+            .map { it.itemID }
+            .toSet()
+        val preQuote = if (item.kind == ShopItemKind.BUNDLE && !item.stackable && quantity == 1) {
+            ItemPricing.quoteBundle(
+                bundle = item,
+                catalog = _state.value.shopItems,
+                ownedItemIDs = ownedIdsSnapshot,
+                isPro = prePro,
+                balance = precheckProf.fishBalance,
+                currentOwned = preOwned
+            ).quote
+        } else {
+            ItemPricing.quote(item, quantity, prePro, precheckProf.fishBalance, preOwned)
+        }
         if (!preQuote.canPurchase) return@withContext false
 
         val idempotencyKey = "item:${item.id}:${UUID.randomUUID()}"
@@ -1873,7 +1986,7 @@ class PeelAppStore(
                         }
                         if (targetQty > 0) {
                             commerceDao.upsertOwnedItem(OwnedItemEntity(uid, item.id, targetQty, now))
-                            unpackBundleIfNeededInternal(uid, item, now)
+                            unpackBundleIfNeededInternal(uid, item, now, quantity)
                         }
                     }
                     remoteClient.fetchUserLedger()?.let { rows ->
@@ -1905,7 +2018,22 @@ class PeelAppStore(
             val prof = commerceDao.getProfile() ?: return@withLock false
             val curOwned = commerceDao.getOwnedItem(prof.revenuecatAppUserId, item.id)?.quantity ?: 0
             val isPro = DualPrice.isProActive(prof.isProFlag, prof.proExpiresAtEpochMillis, System.currentTimeMillis())
-            val quote = ItemPricing.quote(item, quantity, isPro, prof.fishBalance, curOwned)
+            val ownedIdsNow = commerceDao.getOwnedItemsSnapshot()
+                .filter { (it.userId.isBlank() || it.userId == prof.revenuecatAppUserId) && it.quantity > 0 }
+                .map { it.itemID }
+                .toSet()
+            val quote = if (item.kind == ShopItemKind.BUNDLE && !item.stackable && quantity == 1) {
+                ItemPricing.quoteBundle(
+                    bundle = item,
+                    catalog = _state.value.shopItems,
+                    ownedItemIDs = ownedIdsNow,
+                    isPro = isPro,
+                    balance = prof.fishBalance,
+                    currentOwned = curOwned
+                ).quote
+            } else {
+                ItemPricing.quote(item, quantity, isPro, prof.fishBalance, curOwned)
+            }
             if (!quote.canPurchase) return@withLock false
 
             val now = System.currentTimeMillis()
@@ -1933,7 +2061,7 @@ class PeelAppStore(
                     updatedAtEpochMillis = now
                 )
             )
-            unpackBundleIfNeededInternal(prof.revenuecatAppUserId, item, now)
+            unpackBundleIfNeededInternal(prof.revenuecatAppUserId, item, now, quantity)
             emitAnalytics(
                 "market_purchase_item",
                 mapOf(
@@ -1947,14 +2075,20 @@ class PeelAppStore(
         }
     }
 
-    private suspend fun unpackBundleIfNeededInternal(userId: String, item: ShopItem, nowMillis: Long) {
+    private suspend fun unpackBundleIfNeededInternal(
+        userId: String,
+        item: ShopItem,
+        nowMillis: Long,
+        quantity: Int = 1
+    ) {
         if (item.kind != ShopItemKind.BUNDLE && !item.id.startsWith("bundle_")) return
         val meta = RoomBundleMetadata.parse(item.metadataJSON) ?: return
         val catalogById = _state.value.shopItems.associateBy { it.id }
+        val step = max(1, quantity)
         for (subId in meta.itemIDs) {
             val subItem = catalogById[subId]
             val cur = commerceDao.getOwnedItem(userId, subId)?.quantity ?: 0
-            val next = if (subItem?.stackable == true) cur + 1 else max(1, cur)
+            val next = if (subItem?.stackable == true) cur + step else max(1, cur)
             commerceDao.upsertOwnedItem(
                 OwnedItemEntity(
                     userId = userId,
@@ -1979,7 +2113,7 @@ class PeelAppStore(
                     s.copy(
                         hunger = 100,
                         hungerUpdatedAt = IsoTimestamps.format(now),
-                        affectionXP = s.clampedAffectionXP + 35,
+                        affectionXP = s.clampedAffectionXP + 55,
                         mood = "happy"
                     )
                 }
@@ -1989,7 +2123,7 @@ class PeelAppStore(
                 consumeOwnedItemAndSync(prof.revenuecatAppUserId, itemId, 1, "musicbox_use")
                 updatePenguinState { s ->
                     s.copy(
-                        affectionXP = s.clampedAffectionXP + 45,
+                        affectionXP = s.clampedAffectionXP + 90,
                         mood = "happy"
                     )
                 }
@@ -2064,19 +2198,26 @@ class PeelAppStore(
         val preProf = commerceDao.getProfile() ?: return@withContext null
         val uid = preProf.revenuecatAppUserId
         val voucherCount = commerceDao.getOwnedItem(uid, "item_gacha_voucher")?.quantity ?: 0
-        val idempotencyKey = "gacha:${UUID.randomUUID()}"
+        val useVoucher = voucherCount > 0
+        val pullPrice = GachaEngine.effectivePullPrice(_state.value.isPro)
+        val idempotencyKey = if (useVoucher) "gacha_voucher:${UUID.randomUUID()}" else "gacha:${UUID.randomUUID()}"
 
-        if (voucherCount <= 0 && remoteClient.isConfigured) {
-            if (preProf.fishBalance < GachaEngine.PULL_PRICE_FISH) return@withContext null
+        if (remoteClient.isConfigured) {
+            if (!useVoucher && preProf.fishBalance < pullPrice) return@withContext null
             remoteSync.flushPendingLedger { prizeId ->
                 grantLocalGachaPrizeInventory(uid, prizeId, System.currentTimeMillis(), true)
             }
-            val res = remoteClient.pullGacha(idempotencyKey)
+            val res = remoteClient.pullGacha(idempotencyKey = idempotencyKey, useVoucher = useVoucher)
             if (res.isSuccess && res.body != null) {
                 val dto = runCatching {
                     remoteClient.json.decodeFromString<GachaPullRpcResponseDto>(res.body)
                 }.getOrNull()
                 if (dto != null) {
+                    val now = System.currentTimeMillis()
+                    if (useVoucher) {
+                        val remVouchers = max(0, voucherCount - 1)
+                        commerceDao.upsertOwnedItem(OwnedItemEntity(uid, "item_gacha_voucher", remVouchers, now))
+                    }
                     val prizeId = GachaEngine.canonicalPrizeID(dto.itemId)
                     val rarity = GachaRarity.entries.firstOrNull {
                         it.rawValue.equals(dto.rarity, ignoreCase = true)
@@ -2088,11 +2229,18 @@ class PeelAppStore(
                             weight = 10,
                             assetKey = _state.value.shopItems.firstOrNull { it.id == prizeId }?.assetKey ?: "stk_item_gacha_seal"
                         )
+                    val nextPity = dto.consecutiveDuplicates ?: if (dto.isDuplicate) {
+                        max(0, prefs.getInt(KEY_GACHA_PITY, 0)) + 1
+                    } else {
+                        0
+                    }
+                    prefs.edit().putInt(KEY_GACHA_PITY, nextPity).apply()
+                    _state.update { it.copy(gachaConsecutiveDuplicates = nextPity) }
                     remoteSync.updateReconciledBalance(dto.fishBalance)
                     grantLocalGachaPrizeInventory(
                         userId = uid,
                         prizeId = prizeId,
-                        nowMillis = System.currentTimeMillis(),
+                        nowMillis = now,
                         includeStackableFood = !dto.isDuplicate
                     )
                     remoteClient.fetchUserLedger()?.let { rows ->
@@ -2104,13 +2252,14 @@ class PeelAppStore(
                             "prize_id" to entry.canonicalId,
                             "rarity" to entry.rarity.rawValue,
                             "is_duplicate" to dto.isDuplicate.toString(),
-                            "via_voucher" to "false"
+                            "via_voucher" to useVoucher.toString()
                         )
                     )
                     return@withContext GachaDrawResult(
                         prize = entry,
                         isDuplicate = dto.isDuplicate,
-                        refundFish = dto.refundFish
+                        refundFish = dto.refundFish,
+                        pityTriggered = dto.pityTriggered
                     )
                 }
             }
@@ -2128,15 +2277,31 @@ class PeelAppStore(
 
             var currentBal = prof.fishBalance
             if (curVouchers > 0) {
-                consumeOwnedItemAndSync(prof.revenuecatAppUserId, "item_gacha_voucher", 1, "gacha_voucher_spin")
+                // Retry the original pull, never a separate consume operation. The server may
+                // already have spent this voucher before the first response was lost.
+                consumeOwnedItemInternal(prof.revenuecatAppUserId, "item_gacha_voucher", 1)
+                if (!syncedFlag) {
+                    commerceDao.insertLedgerIgnore(
+                        FishLedgerEntity(
+                            idempotencyKey = idempotencyKey,
+                            userId = prof.revenuecatAppUserId,
+                            delta = 0,
+                            balanceAfter = currentBal,
+                            reasonType = "gacha_voucher_pull",
+                            refID = "item_gacha_voucher",
+                            createdAtEpochMillis = now,
+                            remoteSynced = false
+                        )
+                    )
+                }
             } else {
-                if (currentBal < GachaEngine.PULL_PRICE_FISH) return@withLock null
-                currentBal -= GachaEngine.PULL_PRICE_FISH
+                if (currentBal < pullPrice) return@withLock null
+                currentBal -= pullPrice
                 commerceDao.insertLedgerIgnore(
                     FishLedgerEntity(
                         idempotencyKey = idempotencyKey,
                         userId = prof.revenuecatAppUserId,
-                        delta = -GachaEngine.PULL_PRICE_FISH,
+                        delta = -pullPrice,
                         balanceAfter = currentBal,
                         reasonType = "gacha_pull",
                         refID = GachaEngine.PULL_ITEM_ID,
@@ -2148,15 +2313,20 @@ class PeelAppStore(
             }
 
             val ownedGacha = loadStringSet(KEY_GACHA_OWNED)
+            val pityBefore = max(0, prefs.getInt(KEY_GACHA_PITY, 0))
             val result = GachaEngine.draw(
                 pool = GachaEngine.defaultPool,
                 ownedIDs = ownedGacha,
+                consecutiveDuplicates = pityBefore,
                 seed = Random.nextLong().toULong()
             ) ?: return@withLock null
 
             if (result.isDuplicate && result.refundFish > 0) {
+                val nextPity = pityBefore + 1
+                prefs.edit().putInt(KEY_GACHA_PITY, nextPity).apply()
+                _state.update { it.copy(gachaConsecutiveDuplicates = nextPity) }
                 val refundBal = currentBal + result.refundFish
-                val refundKey = if (curVouchers > 0) "gacha_voucher:${UUID.randomUUID()}:refund" else "$idempotencyKey:refund"
+                val refundKey = "$idempotencyKey:refund"
                 commerceDao.insertLedgerIgnore(
                     FishLedgerEntity(
                         idempotencyKey = refundKey,
@@ -2171,6 +2341,8 @@ class PeelAppStore(
                 )
                 commerceDao.upsertProfile(prof.copy(fishBalance = refundBal))
             } else {
+                prefs.edit().putInt(KEY_GACHA_PITY, 0).apply()
+                _state.update { it.copy(gachaConsecutiveDuplicates = 0) }
                 grantLocalGachaPrizeInventory(
                     userId = prof.revenuecatAppUserId,
                     prizeId = result.prize.canonicalId,
@@ -2213,22 +2385,12 @@ class PeelAppStore(
                     updatedAtEpochMillis = nowMillis
                 )
             )
-            val bonusShopId = GachaEngine.fallbackRewardItemID(canonical)
-            if (bonusShopId.isNotBlank() && bonusShopId != canonical) {
-                val shopItem = _state.value.shopItems.firstOrNull { it.id == bonusShopId }
-                val bonusCur = commerceDao.getOwnedItem(userId, bonusShopId)?.quantity ?: 0
-                val bonusNext = if (shopItem?.stackable == true) bonusCur + 1 else max(1, bonusCur)
-                commerceDao.upsertOwnedItem(OwnedItemEntity(userId, bonusShopId, bonusNext, nowMillis))
-            }
         }
 
-        val autoKeepsakes = setOf(
-            "gacha_aurora_seal",
-            "gacha_snow_globe",
-            "gacha_polaroid_aurora",
-            "gacha_star_lantern"
-        )
-        if (autoKeepsakes.contains(canonical)) {
+        val prizeItem = _state.value.shopItems.firstOrNull { it.id == canonical }
+        val isKeepsake = prizeItem?.kind == ShopItemKind.DECOR &&
+            RoomDecorMetadata.parse(prizeItem.metadataJSON)?.resolvedSlot == RoomSlot.KEEPSAKE
+        if (isKeepsake) {
             updatePenguinState { p ->
                 if (RoomLayoutHelper.equippedItem(p.room, RoomSlot.KEEPSAKE).isBlank()) {
                     p.copy(room = RoomLayoutHelper.equip(p.room, RoomSlot.KEEPSAKE, canonical))
@@ -2282,15 +2444,22 @@ class PeelAppStore(
         }
     }
 
-    fun hasAnyUnclaimedQuestOrAchievement(): Boolean {
+    fun unclaimedRewardCount(): Int {
         val s = _state.value
-        val hasDaily = s.dailyQuests.any { q ->
+        val dailyCount = s.dailyQuests.count { q ->
             !s.claimedDailyQuestIdsToday.contains(q.id) && evaluateDailyQuestProgress(q) >= q.targetCount
         }
-        if (hasDaily) return true
-        return s.achievements.any { a ->
+        val achCount = s.achievements.count { a ->
             !s.claimedAchievementIds.contains(a.id) && evaluateAchievementProgress(a) >= a.targetCount
         }
+        return dailyCount + achCount
+    }
+
+    fun hasAnyUnclaimedQuestOrAchievement(): Boolean = unclaimedRewardCount() > 0
+
+    fun dismissDay1Guide() {
+        prefs.edit().putBoolean(KEY_DAY1_GUIDE_DISMISSED, true).apply()
+        _state.update { it.copy(day1GuideDismissed = true) }
     }
 
     suspend fun claimDailyQuest(quest: DailyQuestDefinition): Int = withContext(Dispatchers.IO) {
@@ -2507,9 +2676,6 @@ class PeelAppStore(
 
         if (remoteClient.isConfigured) {
             val synced = remoteClient.syncClientProStatus(
-                isPro = true,
-                isLifetime = updated.proSource == "lifetime",
-                expiresAtEpochMillis = updated.proExpiresAtEpochMillis,
                 productId = productId
             )
             if (synced) {
@@ -2767,7 +2933,11 @@ class PeelAppStore(
         }
     }
 
-    private suspend fun claimRuleRewardInternal(reason: String, refID: String): Int {
+    private suspend fun claimRuleRewardInternal(
+        reason: String,
+        refID: String,
+        customAmount: Int? = null
+    ): Int {
         val today = DateKeys.day(System.currentTimeMillis())
         val curUid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
         val allLedger = commerceDao.getAllLedgerSnapshot().filter {
@@ -2780,7 +2950,15 @@ class PeelAppStore(
         val key = if (isOneTimePerRef) "reward:$reason:$refID" else "reward:$reason:$today:$refID"
         val already = allLedger.any { it.idempotencyKey == key } ||
             (isOneTimePerRef && refID.isNotBlank() && allLedger.any { it.refID == refID && it.delta > 0 })
-        val grant = rewardRules.decide(reason, refID, earnedToday, already, key) ?: return 0
+        val effectiveRules = if (customAmount != null && customAmount > 0) {
+            val copy = rewardRules.rules.toMutableMap()
+            val existingCap = copy[reason]?.dailyCap ?: max(customAmount, 500)
+            copy[reason] = RewardRule(amount = customAmount, dailyCap = max(existingCap, customAmount))
+            RewardRules(copy)
+        } else {
+            rewardRules
+        }
+        val grant = effectiveRules.decide(reason, refID, earnedToday, already, key) ?: return 0
         val granted = applyFishGrantInternal(grant)
         if (granted > 0) {
             flushPendingRewardsAsync()
@@ -2968,6 +3146,8 @@ class PeelAppStore(
         private const val APP_VERSION_NUMBER = "2.2.0"
         private const val KEY_LANGUAGE = "peel.language"
         private const val KEY_GACHA_OWNED = "peel.progress.gacha.owned"
+        private const val KEY_GACHA_PITY = "peel.progress.gacha.pity"
+        private const val KEY_DAY1_GUIDE_DISMISSED = "peel.home.day1GuideDismissed"
         private const val KEY_FROZEN_DATES = "peel.progress.streak.frozenDates"
         private const val KEY_CLAIMED_DAILY_PREFIX = "peel.quests.daily."
         private const val KEY_CLAIMED_ACHIEVEMENTS = "peel.quests.achievements"

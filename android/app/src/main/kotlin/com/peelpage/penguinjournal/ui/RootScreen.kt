@@ -44,7 +44,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +74,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -110,6 +115,8 @@ import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.platform.ads.RewardedAdService
+import com.peelpage.penguinjournal.core.platform.ads.TopOnInterstitialAdManager
+import com.peelpage.penguinjournal.core.platform.ads.UmpConsentManager
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
 import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
 import com.peelpage.penguinjournal.feature.calendar.CalendarScreen
@@ -171,7 +178,9 @@ fun RootScreen(
     rewardedAdService: RewardedAdService,
     pendingDeepLink: PeelDeepLink?,
     onConsumeDeepLink: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interstitialAdManager: TopOnInterstitialAdManager? = null,
+    umpConsentManager: UmpConsentManager? = null
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -197,21 +206,43 @@ fun RootScreen(
 
     var activeToast by remember { mutableStateOf<AppToastData?>(null) }
     var queuedPassiveToast by remember { mutableStateOf<AppToastData?>(null) }
+    var checkInDropsAtOpen by remember { mutableIntStateOf(0) }
+    val isPrivacyOptionsRequired by (
+        umpConsentManager?.isPrivacyOptionsRequired?.collectAsState()
+            ?: remember { mutableStateOf(false) }
+        )
 
     val isModalBlocking = !appState.isInitialized || appState.needsOnboarding || appState.isLocked
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val isKeyboardVisible = imeBottomPx > with(density) { 100.dp.toPx() }
 
     fun dismissCurrentModalAndQueueNext() {
+        val closingModal = activeRootModal
         val next = queuedRootModal
         queuedRootModal = null
         activeRootModal = next
+        if (next != null || closingModal == null) return
+        val scenario = when (closingModal) {
+            is RootModalRoute.QuickCheckIn ->
+                if (appState.standaloneJarDrops.size > checkInDropsAtOpen) "quick_checkin_complete" else null
+            is RootModalRoute.Report -> "report_close"
+            is RootModalRoute.ReadingMode -> "reading_mode_close"
+            RootModalRoute.Quests -> "quests_close"
+            is RootModalRoute.MoodJar -> "mood_jar_close"
+            else -> null
+        }
+        if (scenario != null) {
+            interstitialAdManager?.showIfReady(scenario = scenario, isPro = appState.isPro)
+        }
     }
 
     fun requestRootModal(target: RootModalRoute) {
         if (isModalBlocking) return
         showComposeMenu = false
         if (activeRootModal == target) return
+        if (target is RootModalRoute.QuickCheckIn) {
+            checkInDropsAtOpen = appState.standaloneJarDrops.size
+        }
         if (activeRootModal != null) {
             queuedRootModal = target
             activeRootModal = null
@@ -490,6 +521,15 @@ fun RootScreen(
             onOpenShop = { initialTab ->
                 requestRootModal(RootModalRoute.ShopModal(initialTab))
             },
+            onOpenShopItem = { itemId ->
+                showComposeMenu = false
+                activeRootModal = null
+                shopHighlightItemId = itemId
+                activeTab = PeelDockTab.SHELF
+            },
+            onRequestShortfallSheet = { shortfall ->
+                requestRootModal(RootModalRoute.Shortfall(shortfall))
+            },
             onOpenMoodJar = { monthKey ->
                 val resolved = monthKey ?: DateKeys.month(DateKeys.day(System.currentTimeMillis()))
                 requestRootModal(RootModalRoute.MoodJar(resolved))
@@ -653,11 +693,20 @@ fun RootScreen(
                         appState = appState,
                         callbacks = callbacks,
                         onClose = {
+                            val closedEntryId = currentEditor.entryId
                             openEditorRequest = null
                             rootFocusManager.clearFocus(force = true)
                             val imm = context.getSystemService(InputMethodManager::class.java)
                             imm?.hideSoftInputFromWindow(rootView.windowToken, 0)
                             appStore.syncOnForeground()
+                            val closedEntry = appStore.state.value.entries.firstOrNull { it.id == closedEntryId }
+                            val attachmentCount = appStore.state.value.attachmentsByEntry[closedEntryId]?.size ?: 0
+                            if (closedEntry != null && closedEntry.hasContent(attachmentCount)) {
+                                interstitialAdManager?.showIfReady(
+                                    scenario = "journal_editor_close",
+                                    isPro = appStore.state.value.isPro
+                                )
+                            }
                         }
                     )
                 }
@@ -693,6 +742,11 @@ fun RootScreen(
                         appState = appState,
                         billingWrapper = billingWrapper,
                         rewardedAdService = rewardedAdService,
+                        isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                        onOpenPrivacyOptions = {
+                            val activity = context.findHostActivity() ?: return@RootModalSheetsHost
+                            umpConsentManager?.showPrivacyOptionsForm(activity)
+                        },
                         callbacks = callbacks,
                         onDismiss = ::dismissCurrentModalAndQueueNext
                     )
@@ -769,6 +823,8 @@ private fun RootModalSheetsHost(
     appState: PeelAppState,
     billingWrapper: BillingClientWrapper,
     rewardedAdService: RewardedAdService,
+    isPrivacyOptionsRequired: Boolean,
+    onOpenPrivacyOptions: () -> Unit,
     callbacks: PeelRootCallbacks,
     onDismiss: () -> Unit
 ) {
@@ -796,6 +852,8 @@ private fun RootModalSheetsHost(
             appStore = appStore,
             appState = appState,
             callbacks = callbacks,
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+            onOpenPrivacyOptions = onOpenPrivacyOptions,
             onDismiss = onDismiss
         )
         RootModalRoute.Quests -> QuestSheet(
@@ -1495,4 +1553,13 @@ private fun ComposeFloatingCard(
             }
         }
     }
+}
+
+private fun Context.findHostActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }

@@ -34,6 +34,38 @@ object FontPolicy {
         !isPro && !freeFontIDs.contains(fontID)
 }
 
+object MoodStickerPolicy {
+    const val DEFAULT_ONBOARDING_GIFT_STICKER_ID = "stk_mood_happy"
+    val freeMoodStickerIDs: Set<String> = setOf(
+        "stk_mood_calm",
+        "stk_mood_happy",
+        "stk_mood_sleepy",
+        "stk_mood_writing",
+        "stk_mood_fish",
+        "stk_mood_rainy",
+        "stk_mood_pancake"
+    )
+
+    fun isFreeMood(stickerID: String): Boolean = freeMoodStickerIDs.contains(stickerID)
+}
+
+object JournalContentPolicy {
+    const val MIN_FULL_JOURNAL_CHARACTERS = 10
+
+    fun effectiveCharacterCount(title: String, body: String): Int =
+        (title + body).count { !it.isWhitespace() }
+
+    fun isFullJournalEligible(
+        title: String,
+        body: String,
+        photoCount: Int,
+        freeTextBoxCount: Int
+    ): Boolean =
+        effectiveCharacterCount(title, body) >= MIN_FULL_JOURNAL_CHARACTERS ||
+            photoCount > 0 ||
+            freeTextBoxCount > 0
+}
+
 object DisplayCode {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 

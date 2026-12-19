@@ -18,14 +18,14 @@ function attachStrictErrorMonitor(page: Page) {
   const issues: string[] = [];
 
   page.on("pageerror", (error) => {
-    issues.push(`[pageerror] ${error.message}`);
+    issues.push(`[pageerror] ${page.url()} ${error.message}`);
   });
 
   page.on("console", (msg) => {
     const type = msg.type();
     const text = msg.text();
     if (type === "error") {
-      issues.push(`[console.error] ${text}`);
+      issues.push(`[console.error] ${page.url()} ${msg.location().url} ${text}`);
     } else if (type === "warning" && HYDRATION_WARNING_PATTERN.test(text)) {
       issues.push(`[hydration.warning] ${text}`);
     }
@@ -43,19 +43,21 @@ async function signIn(page: Page) {
   await page.locator('input[name="email"]').fill(ADMIN_EMAIL);
   await page.locator('input[name="password"]').fill(ADMIN_PASSWORD);
   await Promise.all([
-    page.waitForURL(/\/packs/),
+    page.waitForURL((url) => url.pathname === "/"),
     page.locator('button[type="submit"]').click(),
   ]);
-  await expect(page.getByRole("heading", { level: 1, name: "贴纸商店" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "运营概览" })).toBeVisible();
 }
 
 test.describe.serial("PeelPage Admin E2E hardening verification", () => {
   test("unauthenticated GET /icon.png returns 200 without redirecting to /login", async ({
     request,
   }) => {
-    const iconRes = await request.get("/icon.png", { maxRedirects: 0 });
-    expect(iconRes.status()).toBe(200);
-    expect(iconRes.headers()["content-type"]).toContain("image/png");
+    for (const path of ["/icon.png", "/favicon.ico"]) {
+      const iconRes = await request.get(path, { maxRedirects: 0 });
+      expect(iconRes.status()).toBe(200);
+      expect(iconRes.headers()["content-type"]).toContain("image/png");
+    }
 
     const packsRes = await request.get("/packs", { maxRedirects: 0 });
     expect(packsRes.status()).toBe(307);
@@ -93,21 +95,21 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
     await page.locator('input[name="email"]').fill(ADMIN_EMAIL);
     await page.locator('input[name="password"]').fill(ADMIN_PASSWORD);
     await Promise.all([
-      page.waitForURL(/\/packs/),
+      page.waitForURL((url) => url.pathname === "/"),
       page.locator('button[type="submit"]').click(),
     ]);
-    await expect(page.getByRole("heading", { level: 1, name: "贴纸商店" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "运营概览" })).toBeVisible();
 
     // Visit ALL 9 existing admin pages + new /audit page
     const pages: Array<{ path: string; heading: string }> = [
-      { path: "/packs", heading: "贴纸商店" },
+      { path: "/packs", heading: "贴纸包" },
       { path: "/items", heading: "商品目录" },
       { path: "/economy", heading: "经济数值" },
       { path: "/quests", heading: "任务与成就" },
       { path: "/events", heading: "季节活动" },
-      { path: "/announcements", heading: "公告与企鹅来信" },
+      { path: "/announcements", heading: "公告与来信" },
       { path: "/templates", heading: "精选模板" },
-      { path: "/analytics", heading: "数据概览" },
+      { path: "/analytics", heading: "数据分析" },
       { path: "/users", heading: "用户与资产" },
       { path: "/audit", heading: "审计日志" },
     ];
@@ -120,7 +122,7 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
 
     // Verify /templates placeholder is stk_act_movie (not stk_tpl_movie)
     await page.goto("/templates", { waitUntil: "networkidle" });
-    await page.locator("details summary", { hasText: "+ 新增精选模板" }).click();
+    await page.getByRole("link", { name: "新增模板" }).click();
     const previewInput = page.locator('input[name="preview_asset_key"]').first();
     await expect(previewInput).toHaveAttribute("placeholder", "stk_act_movie");
 
@@ -135,8 +137,26 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
 
     // 1. Pack update: reject javascript: URL server-side, then accept valid https: URL
     await page.goto("/packs", { waitUntil: "networkidle" });
-    const firstPackCard = page.locator("article").first();
-    const packForm = firstPackCard.locator("form").first();
+    const drawer = page.getByRole("dialog");
+    const form = drawer.locator("form").first();
+    const submit = async () => {
+      await form.locator('button[type="submit"]').first().click();
+      await expect(drawer).toHaveCount(0);
+    };
+    const openNew = async (path: string) => {
+      await page.goto(path);
+      await page.locator('a[href*="new=1"]').first().click();
+      await expect(drawer).toBeVisible();
+    };
+    const bilingual = async (zh: string, en: string, body = false) => {
+      await form.locator('[name="title_zh"]').fill(zh);
+      if (body) await form.locator('[name="body_zh"]').fill("来自端到端测试的问候");
+      await form.getByRole("tab", { name: /English/ }).click();
+      await form.locator('[name="title_en"]').fill(en);
+      if (body) await form.locator('[name="body_en"]').fill("Hello from E2E");
+    };
+    await page.locator('a[href*="edit="]').first().click();
+    const packForm = form;
     const firstPackId = await packForm.locator('input[name="id"]').inputValue();
     expect(firstPackId.length).toBeGreaterThan(0);
 
@@ -145,98 +165,58 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
       (form as HTMLFormElement).noValidate = true;
     });
     await packForm.locator('input[name="author_url"]').fill("javascript:alert(1)");
-    await Promise.all([
-      page.waitForURL(/\/packs\?error=/),
-      packForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.locator('p[role="alert"]')).toContainText("http:// 或 https://");
+    await form.locator('button[type="submit"]').first().click();
+    await expect(form.getByRole("alert")).toContainText("http:// 或 https://");
+    await form.locator('[name="author_url"]').fill("https://artist.peelpage.app");
+    await submit();
+    await page.locator('a[href*="edit="]').first().click();
+    await expect(form.locator('[name="author_url"]')).toHaveValue("https://artist.peelpage.app");
 
-    const updatedCard = page.locator("article").first();
-    const updatedPackForm = updatedCard.locator("form").first();
-    await updatedPackForm.locator('input[name="author_url"]').fill("https://artist.peelpage.app");
-    await Promise.all([
-      page.waitForURL(/\/packs\?saved=1/),
-      updatedPackForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.getByText("已保存")).toBeVisible();
-    await expect(
-      page.locator("article").first().locator('input[name="author_url"]')
-    ).toHaveValue("https://artist.peelpage.app");
-
-    // 2. /items?kind=decor preserves filter across create & delete
-    await page.goto("/items?kind=decor", { waitUntil: "networkidle" });
-    const newItemDetails = page.locator("details", { hasText: "+ 新增商品" }).first();
-    await newItemDetails.locator("summary").first().click();
-    const newItemForm = newItemDetails.locator("form");
+    await openNew("/items?kind=decor");
+    const newItemForm = form;
+    await expect(form.locator('[name="kind"]')).toHaveValue("decor");
     await newItemForm.locator('input[name="id"]').fill("decor_e2e_lantern");
     await newItemForm.locator('input[name="asset_key"]').fill("stk_act_movie");
     await newItemForm.locator('input[name="regular_price_fish"]').fill("30");
     await newItemForm.locator('input[name="pro_price_fish"]').fill("20");
-    await newItemForm.locator('input[name="title_en"]').fill("E2E Lantern");
-    await newItemForm.locator('input[name="title_zh"]').fill("测试灯笼");
-    await Promise.all([
-      page.waitForURL(/\/items\?kind=decor&saved=1/),
-      newItemForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.getByRole("heading", { level: 2, name: "测试灯笼" })).toBeVisible();
+    await bilingual("测试灯笼", "E2E Lantern");
+    await submit();
+    await expect(page).toHaveURL(/items\?kind=decor/);
+    const newRow = page.getByRole("row").filter({ hasText: "decor_e2e_lantern" });
+    await expect(newRow).toContainText("测试灯笼");
+    await newRow.getByRole("link").first().click();
+    await drawer.getByRole("button", { name: "删除" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "删除" }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(/items\?kind=decor/);
+    await expect(newRow).toHaveCount(0);
 
-    page.once("dialog", (dialog) => dialog.accept());
-    const createdItemCard = page.locator("article", { hasText: "decor_e2e_lantern" });
-    await Promise.all([
-      page.waitForURL(/\/items\?kind=decor&saved=1/),
-      createdItemCard.locator('button:has-text("删除")').click(),
-    ]);
-    await expect(page.locator("article", { hasText: "decor_e2e_lantern" })).toHaveCount(0);
-
-    // 3. Announcement creation validates client-generated IdempotencyKeyField
-    await page.goto("/announcements", { waitUntil: "networkidle" });
-    const newAnnDetails = page.locator("details", { hasText: "+ 新建公告 / 企鹅来信" }).first();
-    await newAnnDetails.locator("summary").first().click();
-    const newAnnForm = newAnnDetails.locator("form");
+    await openNew("/announcements");
+    const newAnnForm = form;
     const idempotencyInput = newAnnForm.locator('input[name="idempotency_key"]');
     await expect(idempotencyInput).toHaveValue(/^[0-9a-f-]{8,}$/i);
     await newAnnForm.locator('input[name="gift_fish"]').fill("15");
-    await newAnnForm.locator('input[name="title_en"]').fill("E2E Penguin Letter");
-    await newAnnForm.locator('input[name="title_zh"]').fill("测试企鹅来信");
-    await newAnnForm.locator('textarea[name="body_en"]').fill("Hello from E2E");
-    await newAnnForm.locator('textarea[name="body_zh"]').fill("来自端到端测试的问候");
-    await Promise.all([
-      page.waitForURL(/\/announcements\?saved=1/),
-      newAnnForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.getByRole("heading", { level: 2, name: "测试企鹅来信" })).toBeVisible();
-
-    // 4. Event creation & duplicate slug rejection
-    await page.goto("/events", { waitUntil: "networkidle" });
-    const newEventDetails = page.locator("details", { hasText: "+ 新增季节活动" }).first();
-    await newEventDetails.locator("summary").first().click();
-    const newEventForm = newEventDetails.locator("form");
-    await newEventForm.locator('input[name="id"]').fill("evt_e2e_1");
-    await newEventForm.locator('input[name="slug"]').fill("e2e-aurora-fest");
-    await newEventForm.getByLabel("开始时间（本地时区）").fill("2026-12-01T10:00");
-    await newEventForm.getByLabel("结束时间（本地时区）").fill("2026-12-31T10:00");
-    await newEventForm.locator('input[name="title_en"]').fill("E2E Aurora Fest");
-    await newEventForm.locator('input[name="title_zh"]').fill("测试极光节");
-    await Promise.all([
-      page.waitForURL(/\/events\?saved=1/),
-      newEventForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.getByRole("heading", { level: 2, name: "测试极光节" })).toBeVisible();
-
-    const dupEventDetails = page.locator("details", { hasText: "+ 新增季节活动" }).first();
-    await dupEventDetails.locator("summary").first().click();
-    const dupEventForm = dupEventDetails.locator("form");
-    await dupEventForm.locator('input[name="id"]').fill("evt_e2e_2");
-    await dupEventForm.locator('input[name="slug"]').fill("e2e-aurora-fest");
-    await dupEventForm.getByLabel("开始时间（本地时区）").fill("2026-12-02T10:00");
-    await dupEventForm.getByLabel("结束时间（本地时区）").fill("2026-12-30T10:00");
-    await dupEventForm.locator('input[name="title_en"]').fill("Duplicate Event");
-    await dupEventForm.locator('input[name="title_zh"]').fill("重复活动");
-    await Promise.all([
-      page.waitForURL(/\/events\?error=/),
-      dupEventForm.locator('button[type="submit"]').click(),
-    ]);
-    await expect(page.locator('p[role="alert"]')).toContainText("已被其他活动使用");
+    await bilingual("测试企鹅来信", "E2E Penguin Letter", true);
+    await form.locator('button[type="submit"]').click();
+    await page.getByRole("alertdialog").getByRole("button", {name: "发布"}).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator("main")).toContainText("测试企鹅来信");
+    for (const id of ["evt_e2e_1", "evt_e2e_2"]) {
+      await openNew("/events");
+      await form.locator('[name="id"]').fill(id);
+      await form.locator('[name="slug"]').fill("e2e-aurora-fest");
+      const dates = form.locator('input[type="datetime-local"]');
+      await dates.nth(0).fill("2026-12-01T10:00");
+      await dates.nth(1).fill("2026-12-31T10:00");
+      await bilingual("测试极光节", "E2E Aurora Fest");
+      if (id === "evt_e2e_1") {
+        await submit();
+        await expect(page.locator("main")).toContainText("测试极光节");
+      } else {
+        await form.locator('button[type="submit"]').click();
+        await expect(form.getByRole("alert")).toContainText("已被其他活动使用");
+      }
+    }
 
     // 5. Upload magic-byte rejection & orphan prevention via POST /api/uploads
     const uploadsDir = E2E_DATA_DIR ? path.join(E2E_DATA_DIR, "uploads") : "";
@@ -357,25 +337,20 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
 
       const userPageRes = await page.goto("/users?q=PG-E2E01", { waitUntil: "networkidle" });
       expect(userPageRes?.status()).toBe(200);
-      await expect(page.getByRole("heading", { level: 2, name: "PG-E2E01" })).toBeVisible();
-
-      const keyInputs = page.locator('input[name="idempotency_key"]');
-      await expect(keyInputs).toHaveCount(3);
+      await expect(page.locator("main")).toContainText("PG-E2E01");
       const keyValues: string[] = [];
-      for (let i = 0; i < 3; i += 1) {
-        await expect(keyInputs.nth(i)).toHaveValue(/^[0-9a-f-]{8,}$/i);
-        keyValues.push(await keyInputs.nth(i).inputValue());
+      for (const tab of ["赠予贴纸包","发放 Pro","调整小鱼干"]) {
+        await page.getByRole("tab", {name: tab}).click();
+        const key = page.locator('input[name="idempotency_key"]');
+        await expect(key).toHaveValue(/^[0-9a-f-]{8,}$/i);
+        keyValues.push(await key.inputValue());
       }
       expect(new Set(keyValues).size).toBe(3);
-
-      // Submit a fish adjustment and confirm balance updates cleanly with zero hydration warnings
-      const adjustForm = page.locator("form", { hasText: "调整小鱼干" }).first();
-      await adjustForm.locator('input[name="delta"]').fill("25");
-      await adjustForm.locator('input[name="reason"]').fill("端到端补发测试");
-      await Promise.all([
-        page.waitForURL(/\/users\?q=PG-E2E01&saved=1/),
-        adjustForm.locator('button[type="submit"]').click(),
-      ]);
+      const adjustForm = page.locator("form").filter({ has: page.locator('[name="delta"]') });
+      await adjustForm.locator('[name="delta"]').fill("25");
+      await adjustForm.locator('[name="reason"]').fill("端到端补发测试");
+      await adjustForm.locator('button[type="submit"]').click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "确认调整" }).click();
       await expect(page.locator("main")).toContainText("525");
     }
 

@@ -1,4 +1,5 @@
 import { Shell } from "@/components/Shell";
+import { Badge, PageHeader, StatCard } from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
 import { loadAnalyticsOverview } from "@/lib/backend";
 import { formatNumber, reasonLabel, SHOP_ITEM_KIND_LABELS } from "@/lib/types";
@@ -9,164 +10,205 @@ export default async function AnalyticsPage() {
   await requireAdminSession();
   const data = await loadAnalyticsOverview();
   const proRate = data.totalUsers > 0 ? Math.round((data.proUsers / data.totalUsers) * 100) : 0;
+  const maxLedger = Math.max(1, ...data.ledgerByReason.map((r) => Math.abs(r.total_delta)));
+  const maxEvents = Math.max(1, ...data.eventCounts.map((r) => r.count));
+  const maxPack = Math.max(1, ...data.packSales.map((r) => r.count));
 
   return (
     <Shell>
-      <h1 className="text-3xl font-semibold">数据概览</h1>
+      <PageHeader title="数据分析" />
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <KpiCard
-          label="注册用户"
-          value={formatNumber(data.totalUsers)}
-          metric={`Pro ${formatNumber(data.proUsers)} (${proRate}%)`}
-        />
-        <KpiCard label="流通小鱼干总量" value={formatNumber(data.totalFishCirculation)} />
-        <KpiCard
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <StatCard label="注册用户" value={formatNumber(data.totalUsers)} sub={`Pro ${formatNumber(data.proUsers)}（${proRate}%）`} />
+        <StatCard label="流通小鱼干" value={formatNumber(data.totalFishCirculation)} />
+        <StatCard
           label="贴纸包与道具获取"
           value={formatNumber(data.totalPackPurchases + data.totalItemPurchases)}
-          metric={`包 ${formatNumber(data.totalPackPurchases)} · 道具 ${formatNumber(data.totalItemPurchases)}`}
+          sub={`贴纸包 ${formatNumber(data.totalPackPurchases)} · 道具 ${formatNumber(data.totalItemPurchases)}`}
         />
-        <KpiCard
-          label="扭蛋抽取次数"
+        <StatCard
+          label="扭蛋抽取"
           value={formatNumber(data.gachaStats.pullCount)}
-          metric={`净消耗 ${formatNumber(data.gachaStats.netFishSpent)} 小鱼干`}
+          sub={`净消耗 ${formatNumber(data.gachaStats.netFishSpent)} 小鱼干`}
         />
-        <KpiCard label="近 7 天行为事件" value={formatNumber(data.totalEvents7d)} />
+        <StatCard label="近 7 天行为事件" value={formatNumber(data.totalEvents7d)} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4">
-          <h2 className="text-lg font-semibold">小鱼干产出与消耗分布</h2>
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <Panel title="小鱼干产出与消耗">
           {data.ledgerByReason.length === 0 ? (
-            <p className="mt-2 text-sm text-mute">暂无流水数据</p>
+            <Empty>暂无流水数据</Empty>
           ) : (
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className="space-y-2.5">
               {data.ledgerByReason.map((row) => (
-                <li key={row.reason_type} className="flex items-center justify-between gap-2 border-b border-line py-2">
-                  <span>
-                    <span className="font-medium">{reasonLabel(row.reason_type)}</span>
-                    <span className="ml-2 text-xs text-mute">({formatNumber(row.tx_count)} 笔)</span>
-                  </span>
-                  <span className="font-semibold">
-                    {row.total_delta > 0
-                      ? `+${formatNumber(row.total_delta)}`
-                      : formatNumber(row.total_delta)}
-                  </span>
-                </li>
+                <BarRow
+                  key={row.reason_type}
+                  label={reasonLabel(row.reason_type)}
+                  sub={`${formatNumber(row.tx_count)} 笔`}
+                  value={row.total_delta > 0 ? `+${formatNumber(row.total_delta)}` : formatNumber(row.total_delta)}
+                  ratio={Math.abs(row.total_delta) / maxLedger}
+                  color={row.total_delta >= 0 ? "bg-sage" : "bg-coral"}
+                />
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
 
-        <section className="rounded-card border border-line bg-surface p-4">
-          <h2 className="text-lg font-semibold">近 7 天行为事件分布</h2>
+        <Panel title="近 7 天行为事件">
           {data.eventCounts.length === 0 ? (
-            <p className="mt-2 text-sm text-mute">暂无埋点数据</p>
+            <Empty>暂无埋点数据</Empty>
           ) : (
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className="space-y-2.5">
               {data.eventCounts.map((row) => (
-                <li key={row.event_name} className="flex items-center justify-between border-b border-line py-2">
-                  <span className="font-mono text-xs">{row.event_name}</span>
-                  <span className="font-semibold">{formatNumber(row.count)}</span>
-                </li>
+                <BarRow
+                  key={row.event_name}
+                  label={row.event_name}
+                  mono
+                  value={formatNumber(row.count)}
+                  ratio={row.count / maxEvents}
+                  color="bg-lavender"
+                />
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
       </div>
 
-      <section className="mt-6 rounded-card border border-line bg-surface p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">神秘扭蛋经济汇总</h2>
-          <span className="text-xs text-mute">
-            已发放奖品 {formatNumber(data.gachaStats.totalPrizesIssued)} 件
-          </span>
+      <Panel title="扭蛋经济" className="mt-5" extra={`已发放奖品 ${formatNumber(data.gachaStats.totalPrizesIssued)} 件`}>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <MiniStat label="总抽取次数" value={`${formatNumber(data.gachaStats.pullCount)} 次`} />
+          <MiniStat label="抽取总消耗" value={`${formatNumber(data.gachaStats.grossFishSpent)} 小鱼干`} />
+          <MiniStat
+            label={`重复返还（${formatNumber(data.gachaStats.refundCount)} 次）`}
+            value={`+${formatNumber(data.gachaStats.refundFish)} 小鱼干`}
+          />
+          <MiniStat label="净消耗" value={`${formatNumber(data.gachaStats.netFishSpent)} 小鱼干`} />
         </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl bg-elevated/60 p-3">
-            <p className="text-xs text-mute">总抽取次数</p>
-            <p className="mt-1 text-lg font-semibold">{formatNumber(data.gachaStats.pullCount)} 次</p>
-          </div>
-          <div className="rounded-2xl bg-elevated/60 p-3">
-            <p className="text-xs text-mute">抽取总消耗</p>
-            <p className="mt-1 text-lg font-semibold">{formatNumber(data.gachaStats.grossFishSpent)} 小鱼干</p>
-          </div>
-          <div className="rounded-2xl bg-elevated/60 p-3">
-            <p className="text-xs text-mute">重复返还（{formatNumber(data.gachaStats.refundCount)} 次）</p>
-            <p className="mt-1 text-lg font-semibold">+{formatNumber(data.gachaStats.refundFish)} 小鱼干</p>
-          </div>
-          <div className="rounded-2xl bg-elevated/60 p-3">
-            <p className="text-xs text-mute">扭蛋净消耗</p>
-            <p className="mt-1 text-lg font-semibold">{formatNumber(data.gachaStats.netFishSpent)} 小鱼干</p>
-          </div>
-        </div>
-      </section>
+      </Panel>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4">
-          <h2 className="text-lg font-semibold">贴纸包销量排行</h2>
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <Panel title="贴纸包销量排行">
           {data.packSales.length === 0 ? (
-            <p className="mt-2 text-sm text-mute">暂无贴纸包销量数据</p>
+            <Empty>暂无贴纸包销量数据</Empty>
           ) : (
-            <ul className="mt-3 space-y-2 text-sm">
+            <ul className="space-y-2.5">
               {data.packSales.map((row) => (
-                <li key={row.pack_id} className="flex items-center justify-between gap-2 border-b border-line py-2">
-                  <span>{row.title}</span>
-                  <span className="text-mute">
-                    {formatNumber(row.count)} 次 · {formatNumber(row.total_fish)} 小鱼干
-                  </span>
-                </li>
+                <BarRow
+                  key={row.pack_id}
+                  label={row.title}
+                  sub={`${formatNumber(row.total_fish)} 小鱼干`}
+                  value={`${formatNumber(row.count)} 次`}
+                  ratio={row.count / maxPack}
+                  color="bg-[#d9b48b]"
+                />
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
 
-        <section className="rounded-card border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">市集道具与扭蛋奖品销量</h2>
-            <span className="text-xs text-mute">
-              市集直购消耗 {formatNumber(data.totalItemFishSpent)} 小鱼干
-            </span>
-          </div>
+        <Panel title="市集道具与扭蛋奖品" extra={`直购消耗 ${formatNumber(data.totalItemFishSpent)} 小鱼干`}>
           {data.itemSales.length === 0 ? (
-            <p className="mt-2 text-sm text-mute">暂无市集道具与扭蛋持有数据</p>
+            <Empty>暂无市集道具与扭蛋持有数据</Empty>
           ) : (
-            <ul className="mt-3 space-y-2 text-sm">
-              {data.itemSales.map((row) => (
-                <li key={row.item_id} className="flex items-center justify-between gap-2 border-b border-line py-2">
-                  <div className="min-w-0">
-                    <span className="font-medium">{row.title}</span>
-                    <span className="ml-1.5 text-xs text-mute">
-                      ({SHOP_ITEM_KIND_LABELS[row.kind] || row.kind})
-                    </span>
-                    {row.is_gacha_prize ? (
-                      <span className="ml-1.5 inline-flex items-center rounded-full bg-coral/20 px-2 py-0.5 text-[11px] font-semibold text-ink">
-                        扭蛋专属
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="shrink-0 text-right text-xs text-mute">
-                    {row.purchase_count > 0
-                      ? `直购 ${formatNumber(row.purchase_count)} 次 (${formatNumber(row.total_fish)} 小鱼干) · `
-                      : ""}
-                    持有 {formatNumber(row.owned_users)} 人 / {formatNumber(row.total_quantity)} 件
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="-mx-4 overflow-x-auto">
+              <table className="data-table min-w-[480px]">
+                <thead>
+                  <tr>
+                    <th>道具</th>
+                    <th className="text-right">直购</th>
+                    <th className="text-right">持有人数</th>
+                    <th className="text-right">持有件数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.itemSales.map((row) => (
+                    <tr key={row.item_id}>
+                      <td>
+                        <span className="flex items-center gap-1.5 font-medium">
+                          {row.title}
+                          {row.is_gacha_prize ? <Badge tone="purple">扭蛋</Badge> : null}
+                        </span>
+                        <span className="text-xs text-mute">{SHOP_ITEM_KIND_LABELS[row.kind] || row.kind}</span>
+                      </td>
+                      <td className="text-right tabular-nums">
+                        {row.purchase_count > 0 ? formatNumber(row.purchase_count) : "—"}
+                      </td>
+                      <td className="text-right tabular-nums">{formatNumber(row.owned_users)}</td>
+                      <td className="text-right tabular-nums">{formatNumber(row.total_quantity)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </section>
+        </Panel>
       </div>
     </Shell>
   );
 }
 
-function KpiCard({ label, value, metric }: { label: string; value: string; metric?: string }) {
+function Panel({
+  title,
+  extra,
+  className = "",
+  children,
+}: {
+  title: string;
+  extra?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="rounded-card border border-line bg-surface p-4">
+    <section className={`rounded-2xl border border-line bg-surface ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {extra ? <span className="text-xs text-mute">{extra}</span> : null}
+      </div>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function BarRow({
+  label,
+  sub,
+  value,
+  ratio,
+  color,
+  mono = false,
+}: {
+  label: string;
+  sub?: string;
+  value: string;
+  ratio: number;
+  color: string;
+  mono?: boolean;
+}) {
+  return (
+    <li>
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className={`min-w-0 truncate ${mono ? "font-mono text-xs" : "font-medium"}`}>
+          {label}
+          {sub ? <span className="ml-1.5 text-xs font-normal text-mute">{sub}</span> : null}
+        </span>
+        <span className="shrink-0 font-semibold tabular-nums">{value}</span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
+        <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.max(2, Math.round(ratio * 100))}%` }} />
+      </div>
+    </li>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-elevated/60 p-3">
       <p className="text-xs text-mute">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
-      {metric ? <p className="mt-1 text-xs font-medium text-mute">{metric}</p> : null}
+      <p className="mt-1 text-base font-semibold tabular-nums">{value}</p>
     </div>
   );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <p className="py-4 text-center text-sm text-mute">{children}</p>;
 }

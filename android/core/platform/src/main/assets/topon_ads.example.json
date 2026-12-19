@@ -1,0 +1,18 @@
+{
+  "appId": "YOUR_TOPON_APP_ID",
+  "appKey": "YOUR_TOPON_APP_KEY",
+  "splashPlacementId": "YOUR_TOPON_SPLASH_PLACEMENT_ID",
+  "interstitialPlacementId": "YOUR_TOPON_INTERSTITIAL_PLACEMENT_ID",
+  "defaultRewardedPlacementId": "YOUR_TOPON_REWARDED_PLACEMENT_ID",
+  "rewardedPlacementIds": {
+    "daily_free_treat": "YOUR_DAILY_FREE_TREAT_PLACEMENT_ID",
+    "fish_shortfall_topup": "YOUR_FISH_SHORTFALL_PLACEMENT_ID",
+    "level_up_double_gift": "YOUR_LEVEL_UP_DOUBLE_PLACEMENT_ID"
+  },
+  "adjustAppToken": "YOUR_ADJUST_APP_TOKEN",
+  "splashTimeoutMillis": 8000,
+  "hotStartSplashCooldownSeconds": 60,
+  "interstitialCooldownSeconds": 60,
+  "enableUmpConsent": true,
+  "enableNetworkLogDebug": false
+}

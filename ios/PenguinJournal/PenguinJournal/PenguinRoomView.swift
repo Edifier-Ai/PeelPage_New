@@ -424,7 +424,7 @@ struct PenguinRoomView: View {
                 showProfileSheet = true
             }
 
-            if hasActiveFestival {
+            if hasActiveFestival && !showFeed {
                 HStack {
                     Spacer(minLength: 4)
                     compactWallBadge(
@@ -728,7 +728,11 @@ struct PenguinRoomView: View {
                 userID: app.commerce.currentUserId
             )
             guard case .rewarded = outcome else { return }
-            let result = app.penguin.feedDailyBonusTreat()
+            let treatXP = RewardedAdPlacement.freeTreatAffectionGain(isPro: app.commerce.isPro)
+            let result = app.penguin.feedDailyBonusTreat(
+                hungerGain: RewardedAdPlacement.freeTreatHungerGain,
+                affectionGain: treatXP
+            )
             launchInlineFeedingFlight(
                 assetKey: "stk_deco_coral_heart",
                 sourceAnchor: sourceAnchor,
@@ -838,12 +842,9 @@ struct PenguinRoomView: View {
     }
 
     private func autoEquipNewGachaKeepsakeIfNeeded() {
-        let keepsakeIDs = [
-            "gacha_aurora_seal",
-            "gacha_snow_globe",
-            "gacha_polaroid_aurora",
-            "gacha_star_lantern"
-        ]
+        let keepsakeIDs = app.commerce.items
+            .filter { ($0.id.hasPrefix("gacha_") || $0.id == ProPerks.monthlyGiftItemID || $0.id == "item_aurora_snow_charm") && RoomLayoutHelper.slot(for: $0) == .keepsake }
+            .map(\.id)
         let uid = app.commerce.currentUserId
         let seenKey = uid.isEmpty ? "peel.cottage.seenKeepsakeIDs" : "peel.cottage.seenKeepsakeIDs.\(uid)"
         var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
@@ -864,7 +865,7 @@ struct PenguinRoomView: View {
 
     private func refreshActiveFestivalState() async {
         guard let remote = app.commerce.remote else {
-            hasActiveFestival = false
+            hasActiveFestival = true
             return
         }
         try? await app.commerce.ensureAuthenticatedSession()
@@ -872,7 +873,7 @@ struct PenguinRoomView: View {
             ? remote.baseURL.absoluteString
             : remote.baseURL.absoluteString + "/"
         guard var components = URLComponents(string: baseStr + "rest/v1/seasonal_events") else {
-            hasActiveFestival = false
+            hasActiveFestival = true
             return
         }
         components.queryItems = [
@@ -882,7 +883,7 @@ struct PenguinRoomView: View {
             URLQueryItem(name: "limit", value: "5")
         ]
         guard let url = components.url else {
-            hasActiveFestival = false
+            hasActiveFestival = true
             return
         }
         var req = URLRequest(url: url)
@@ -895,7 +896,7 @@ struct PenguinRoomView: View {
         do {
             let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: true)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                hasActiveFestival = false
+                hasActiveFestival = true
                 return
             }
             let decoder = JSONDecoder()
@@ -909,9 +910,9 @@ struct PenguinRoomView: View {
                 throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "Invalid date"))
             }
             let events = try decoder.decode([SeasonalEvent].self, from: data)
-            hasActiveFestival = events.contains(where: { $0.isActive() })
+            hasActiveFestival = events.contains(where: { $0.isActive() }) || SeasonalEventEngine.defaultActiveEvent().isActive()
         } catch {
-            hasActiveFestival = false
+            hasActiveFestival = true
         }
     }
 }

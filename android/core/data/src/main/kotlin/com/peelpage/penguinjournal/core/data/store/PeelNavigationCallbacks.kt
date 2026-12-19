@@ -23,6 +23,8 @@ data class PeelRootCallbacks(
     val onOpenSettings: () -> Unit = {},
     val onOpenQuests: () -> Unit = {},
     val onOpenShop: (initialTab: String?) -> Unit = {},
+    val onOpenShopItem: (itemId: String) -> Unit = {},
+    val onRequestShortfallSheet: (shortfall: Int) -> Unit = {},
     val onOpenMoodJar: (monthKey: String?) -> Unit = {},
     val onOpenReport: () -> Unit = {},
     val onOpenCottageSheet: (sheetName: String) -> Unit = {},

@@ -100,7 +100,7 @@ object QuestCatalog {
         DailyQuestDefinition(
             id = "care_penguin",
             kind = DailyQuestKind.CARE_PENGUIN,
-            rewardFish = 15,
+            rewardFish = 10,
             targetCount = 1,
             titleKey = "progress.quest.care_penguin"
         ),
@@ -114,7 +114,7 @@ object QuestCatalog {
         DailyQuestDefinition(
             id = "extra_journal",
             kind = DailyQuestKind.EXTRA_JOURNAL,
-            rewardFish = 15,
+            rewardFish = 10,
             targetCount = 2,
             titleKey = "progress.quest.extra_journal"
         )
@@ -330,12 +330,18 @@ data class GachaPoolEntry(
 data class GachaDrawResult(
     val prize: GachaPoolEntry,
     val isDuplicate: Boolean,
-    val refundFish: Int
+    val refundFish: Int,
+    val pityTriggered: Boolean = false
 )
 
 object GachaEngine {
     const val PULL_ITEM_ID = "gacha_antarctic_box"
     const val PULL_PRICE_FISH = 60
+    const val PRO_PULL_PRICE_FISH = 45
+    const val PITY_UNOWNED_THRESHOLD = 10
+
+    fun effectivePullPrice(isPro: Boolean): Int =
+        if (isPro) PRO_PULL_PRICE_FISH else PULL_PRICE_FISH
 
     fun canonicalPrizeID(id: String): String =
         if (id == "gacha_aurora_tea") "gacha_ice_tea" else id
@@ -365,10 +371,15 @@ object GachaEngine {
     fun draw(
         pool: List<GachaPoolEntry> = defaultPool,
         ownedIDs: Set<String>,
+        consecutiveDuplicates: Int = 0,
         seed: ULong
     ): GachaDrawResult? {
         if (pool.isEmpty()) return null
-        val totalWeight = pool.sumOf { max(1, it.weight) }
+        val normalizedOwned = ownedIDs.map { canonicalPrizeID(it) }.toSet()
+        val unownedPool = pool.filter { !normalizedOwned.contains(it.canonicalId) }
+        val pityTriggered = consecutiveDuplicates >= (PITY_UNOWNED_THRESHOLD - 1) && unownedPool.isNotEmpty()
+        val activePool = if (pityTriggered) unownedPool else pool
+        val totalWeight = activePool.sumOf { max(1, it.weight) }
         if (totalWeight <= 0) return null
 
         val z0 = seed + 0x9E3779B97F4A7C15uL
@@ -378,17 +389,16 @@ object GachaEngine {
         val roll = (z3 % totalWeight.toULong()).toInt()
 
         var cumulative = 0
-        var chosen = pool.last()
-        for (entry in pool) {
+        var chosen = activePool.last()
+        for (entry in activePool) {
             cumulative += max(1, entry.weight)
             if (roll < cumulative) {
                 chosen = entry
                 break
             }
         }
-        val normalizedOwned = ownedIDs.map { canonicalPrizeID(it) }.toSet()
         val isDuplicate = normalizedOwned.contains(chosen.canonicalId)
         val refund = if (isDuplicate) chosen.rarity.duplicateRefundFish else 0
-        return GachaDrawResult(chosen, isDuplicate, refund)
+        return GachaDrawResult(chosen, isDuplicate, refund, pityTriggered)
     }
 }

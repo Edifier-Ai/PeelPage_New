@@ -431,7 +431,9 @@ data class GachaPullRpcResponseDto(
     val rarity: String = "common",
     @SerialName("is_duplicate") val isDuplicate: Boolean = false,
     @SerialName("refund_fish") val refundFish: Int = 0,
-    @SerialName("fish_balance") val fishBalance: Int
+    @SerialName("fish_balance") val fishBalance: Int,
+    @SerialName("pity_triggered") val pityTriggered: Boolean = false,
+    @SerialName("consecutive_duplicates") val consecutiveDuplicates: Int? = null
 )
 
 @Serializable

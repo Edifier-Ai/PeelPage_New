@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
@@ -77,6 +79,7 @@ import com.peelpage.penguinjournal.core.designsystem.feedback.SoundPlayer
 import com.peelpage.penguinjournal.core.designsystem.l10n.L10n
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
+import com.peelpage.penguinjournal.core.platform.ads.TopOnAdConfig
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
 import com.peelpage.penguinjournal.core.platform.notification.ReminderScheduler
 import kotlinx.coroutines.launch
@@ -91,7 +94,9 @@ fun SettingsSheet(
     appStore: PeelAppStore,
     appState: PeelAppState,
     callbacks: PeelRootCallbacks,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = Palette.current
@@ -190,6 +195,7 @@ fun SettingsSheet(
         SettingsSheetScrollBody(
             appState = appState,
             notificationsDenied = notificationsDenied,
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
             languageCode = lang,
             onClose = onDismiss,
             onOpenPaywall = {
@@ -226,6 +232,10 @@ fun SettingsSheet(
             onOpenPrivacyLock = {
                 PeelHaptics.soft(context)
                 showPrivacyLockSheet = true
+            },
+            onOpenPrivacyOptions = {
+                PeelHaptics.soft(context)
+                onOpenPrivacyOptions()
             },
             onOpenAnalyticsInfo = {
                 PeelHaptics.soft(context)
@@ -309,6 +319,7 @@ fun SettingsSheet(
 private fun SettingsSheetScrollBody(
     appState: PeelAppState,
     notificationsDenied: Boolean,
+    isPrivacyOptionsRequired: Boolean,
     languageCode: String,
     onClose: () -> Unit,
     onOpenPaywall: () -> Unit,
@@ -321,6 +332,7 @@ private fun SettingsSheetScrollBody(
     onToggleAiNote: (Boolean) -> Unit,
     onSelectLanguage: (String) -> Unit,
     onOpenPrivacyLock: () -> Unit,
+    onOpenPrivacyOptions: () -> Unit,
     onOpenAnalyticsInfo: () -> Unit,
     onToggleAnalyticsAllow: (Boolean) -> Unit,
     onRequestEraseAll: () -> Unit,
@@ -370,8 +382,10 @@ private fun SettingsSheetScrollBody(
 
                 PrivacyAndDataSection(
                     appState = appState,
+                    isPrivacyOptionsRequired = isPrivacyOptionsRequired,
                     languageCode = languageCode,
                     onOpenPrivacyLock = onOpenPrivacyLock,
+                    onOpenPrivacyOptions = onOpenPrivacyOptions,
                     onOpenAnalyticsInfo = onOpenAnalyticsInfo,
                     onToggleAnalyticsAllow = onToggleAnalyticsAllow,
                     onRequestEraseAll = onRequestEraseAll
@@ -879,8 +893,10 @@ private fun LanguageOptionsMenu(
 @Composable
 private fun PrivacyAndDataSection(
     appState: PeelAppState,
+    isPrivacyOptionsRequired: Boolean,
     languageCode: String,
     onOpenPrivacyLock: () -> Unit,
+    onOpenPrivacyOptions: () -> Unit,
     onOpenAnalyticsInfo: () -> Unit,
     onToggleAnalyticsAllow: (Boolean) -> Unit,
     onRequestEraseAll: () -> Unit
@@ -964,6 +980,35 @@ private fun PrivacyAndDataSection(
                 )
             }
 
+            if (isPrivacyOptionsRequired) {
+                StationeryGroupDivider()
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clickable(onClick = onOpenPrivacyOptions)
+                ) {
+                    StickerArtwork(assetKey = "stk_ui_world_map", size = 28.dp)
+                    Text(
+                        text = resolveAdPrivacyOptionsTitle(languageCode),
+                        style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             StationeryGroupDivider()
 
             Row(
@@ -1006,6 +1051,7 @@ private fun SettingsSupportFooter(
 ) {
     val colors = Palette.current
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val versionLabel = remember(context) {
         val versionName = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0)?.versionName
@@ -1044,6 +1090,49 @@ private fun SettingsSupportFooter(
             }
         }
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable {
+                        runCatching { uriHandler.openUri(TopOnAdConfig.PRIVACY_POLICY_URL) }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = L10n.text("paywallv2.privacyLink", languageCode),
+                    style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                    color = colors.inkSecondary
+                )
+            }
+
+            Text(
+                text = "·",
+                style = PeelTypography.caption(),
+                color = colors.inkTertiary
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable {
+                        runCatching { uriHandler.openUri(TopOnAdConfig.TERMS_OF_SERVICE_URL) }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = L10n.text("paywallv2.termsLink", languageCode),
+                    style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                    color = colors.inkSecondary
+                )
+            }
+        }
+
         Text(
             text = versionLabel,
             style = PeelTypography.caption(),
@@ -1051,6 +1140,17 @@ private fun SettingsSupportFooter(
         )
     }
 }
+
+private fun resolveAdPrivacyOptionsTitle(languageCode: String): String =
+    when (languageCode.take(2).lowercase()) {
+        "zh" -> "广告隐私选项"
+        "ja" -> "広告プライバシー設定"
+        "ko" -> "광고 개인정보 옵션"
+        "de" -> "Werbe-Datenschutz"
+        "fr" -> "Options de confidentialité"
+        "es" -> "Privacidad de anuncios"
+        else -> "Ad Privacy Options"
+    }
 
 @Composable
 private fun SettingsSectionHeader(text: String) {

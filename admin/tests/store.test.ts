@@ -162,7 +162,7 @@ describe("local store hardening", () => {
         assert: () => {
           const s = loadStore();
           expect(Object.hasOwn(s.rewardRules, "0")).toBe(false);
-          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 45 });
+          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 35 });
         },
       },
       {
@@ -175,7 +175,7 @@ describe("local store hardening", () => {
         }),
         assert: () => {
           const s = loadStore();
-          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 45 });
+          expect(s.rewardRules.quest).toEqual({ amount: 15, daily_cap: 35 });
           expect(s.rewardRules.custom_bonus).toEqual({ amount: 25, daily_cap: 75 });
         },
       },

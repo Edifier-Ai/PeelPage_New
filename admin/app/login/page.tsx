@@ -16,51 +16,36 @@ function resolveLoginErrorMessage(code: string | undefined): string | null {
   return "邮箱或密码错误。";
 }
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>;
-}) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const params = await searchParams;
   const errorMessage = resolveLoginErrorMessage(params.error);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-      <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-3xl font-semibold">PeelPage 运营后台</h1>
-        <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-medium text-mute">
-          v{ADMIN_VERSION}
-        </span>
+    <main className="flex min-h-screen items-center justify-center bg-canvas px-6">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icon.png" alt="" className="h-9 w-9 rounded-xl" />
+          <h1 className="text-xl font-semibold">PeelPage 运营后台</h1>
+          <span className="text-xs text-faint">v{ADMIN_VERSION}</span>
+        </div>
+        <form action={login} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
+          {errorMessage ? (
+            <p role="alert" className="rounded-xl border border-coral bg-coral/10 px-3.5 py-2.5 text-sm text-ink">
+              {errorMessage}
+            </p>
+          ) : null}
+          <label className="field">
+            <span className="field-label">管理员邮箱</span>
+            <input name="email" type="email" autoComplete="username" required defaultValue="admin@peelpage.app" />
+          </label>
+          <label className="field">
+            <span className="field-label">登录密码</span>
+            <input name="password" type="password" autoComplete="current-password" required autoFocus />
+          </label>
+          <SubmitButton pendingText="验证中…">登录</SubmitButton>
+        </form>
       </div>
-      {errorMessage ? (
-        <p role="alert" className="mt-4 rounded-card border border-coral bg-coral/10 px-4 py-3 text-sm text-ink">
-          {errorMessage}
-        </p>
-      ) : null}
-      <form action={login} className="mt-6 space-y-3 rounded-card border border-line bg-surface p-5">
-        <label className="block text-sm">
-          管理员邮箱
-          <input
-            className="mt-1"
-            name="email"
-            type="email"
-            autoComplete="username"
-            required
-            defaultValue="admin@peelpage.app"
-          />
-        </label>
-        <label className="block text-sm">
-          登录密码
-          <input
-            className="mt-1"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        <SubmitButton pendingText="验证中...">进入后台</SubmitButton>
-      </form>
     </main>
   );
 }

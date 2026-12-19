@@ -38,6 +38,42 @@ public enum FontPolicy {
     }
 }
 
+public enum MoodStickerPolicy {
+    public static let defaultOnboardingGiftStickerID = "stk_mood_happy"
+    public static let freeMoodStickerIDs: Set<String> = [
+        "stk_mood_calm",
+        "stk_mood_happy",
+        "stk_mood_sleepy",
+        "stk_mood_writing",
+        "stk_mood_fish",
+        "stk_mood_rainy",
+        "stk_mood_pancake"
+    ]
+
+    public static func isFreeMood(_ stickerID: String) -> Bool {
+        freeMoodStickerIDs.contains(stickerID)
+    }
+}
+
+public enum JournalContentPolicy {
+    public static let minFullJournalCharacters = 10
+
+    public static func effectiveCharacterCount(title: String, body: String) -> Int {
+        (title + body).filter { !$0.isWhitespace && !$0.isNewline }.count
+    }
+
+    public static func isFullJournalEligible(
+        title: String,
+        body: String,
+        photoCount: Int,
+        freeTextBoxCount: Int
+    ) -> Bool {
+        effectiveCharacterCount(title: title, body: body) >= minFullJournalCharacters
+            || photoCount > 0
+            || freeTextBoxCount > 0
+    }
+}
+
 public enum DisplayCode {
     public static func make(random: inout some RandomNumberGenerator) -> String {
         let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")

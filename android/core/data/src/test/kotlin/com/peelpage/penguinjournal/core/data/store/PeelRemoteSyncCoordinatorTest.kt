@@ -183,6 +183,29 @@ class PeelRemoteSyncCoordinatorTest {
     }
 
     @Test
+    fun offlineVoucherReplaysOneAtomicPullWithoutSpendingFish() = runBlocking {
+        val dao = FakeCommerceDao()
+        seedProfile(dao, fishBalance = 150)
+        val key = "gacha_voucher:offline_qa"
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = key, userId = testUserId, delta = 0, balanceAfter = 150,
+                reasonType = "gacha_voucher_pull", refID = "item_gacha_voucher",
+                createdAtEpochMillis = 1000L, remoteSynced = false
+            )
+        )
+        val coordinator = newCoordinator(dao)
+        val prizes = mutableListOf<String>()
+        repeat(2) { coordinator.flushPendingLedger { prizes.add(it) } }
+        val request = recordedRequests.single { it.path == "/rest/v1/rpc/pull_gacha" }
+        assertTrue(request.body.contains(key))
+        assertTrue(request.body.contains("\"p_use_voucher\":true"))
+        assertEquals(listOf("gacha_ice_tea"), prizes)
+        assertTrue(dao.getUnsyncedLedger().isEmpty())
+        assertEquals(150, dao.getProfile()?.fishBalance)
+    }
+
+    @Test
     fun flushGenericRewardHttp200MarksRowSyncedAndUpdatesBalance() = runBlocking {
         val dao = FakeCommerceDao()
         seedProfile(dao, fishBalance = 150)
@@ -805,6 +828,8 @@ class PeelRemoteSyncCoordinatorTest {
             recordedClaimRewardPayloads += req.body
             claimRewardResponder.get().invoke(req)
         }
+        req.path == "/rest/v1/rpc/pull_gacha" ->
+            200 to """{"status":"pulled","item_id":"gacha_ice_tea","fish_balance":150,"used_voucher":true}"""
         req.path == "/rest/v1/rpc/claim_journal_reward" -> claimJournalResponder.get().invoke(req)
         req.path.startsWith("/rest/v1/announcements") -> announcementsResponder.get().invoke(req)
         else -> 404 to """{"error":"unhandled:${req.path}"}"""

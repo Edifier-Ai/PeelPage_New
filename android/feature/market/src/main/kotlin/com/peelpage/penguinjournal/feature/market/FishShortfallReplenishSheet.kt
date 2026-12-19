@@ -19,6 +19,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,17 +122,33 @@ private fun FishShortfallCardBody(
     val lang = appState.languageCode
     val scope = rememberCoroutineScope()
     val userId = appState.profile.revenuecatAppUserId
-    val limit = RewardedAdPlacement.FISH_SHORTFALL_TOP_UP.dailyLimit ?: 3
+    val limit = RewardedAdPlacement.FISH_SHORTFALL_TOP_UP.dailyLimit ?: 1
 
     var adQuotaTick by remember { mutableIntStateOf(0) }
     var isWatching by remember { mutableStateOf(false) }
+    val adReadinessVersion by rewardedAdService.adReadinessVersion.collectAsState()
 
     val remaining = remember(userId, adQuotaTick) {
         rewardedAdService.remainingToday(userId, RewardedAdPlacement.FISH_SHORTFALL_TOP_UP)
     }
+    val adReady = remember(adReadinessVersion, appState.isPro) {
+        rewardedAdService.isPlacementReady(
+            placement = RewardedAdPlacement.FISH_SHORTFALL_TOP_UP,
+            isPro = appState.isPro
+        )
+    }
+    LaunchedEffect(adReady, appState.isPro) {
+        if (!adReady && !appState.isPro) {
+            rewardedAdService.preload(RewardedAdPlacement.FISH_SHORTFALL_TOP_UP)
+        }
+    }
+    val nextJournalFish = remember(appState.entries, appState.isPro, appState.fishBalance) {
+        appStore.nextFullJournalRewardEstimate()
+    }
 
     val adButtonLabel = when {
         remaining <= 0 -> L10n.format("fish.shortfall.adExhausted", lang, limit, limit)
+        !adReady -> L10n.text("ad.unavailableShort", lang)
         isWatching -> L10n.text("ad.watchingShort", lang)
         appState.isPro -> L10n.format(
             "fish.shortfall.proClaim",
@@ -155,7 +173,7 @@ private fun FishShortfallCardBody(
     }
 
     fun handleWatchOrClaimTopUp() {
-        if (remaining <= 0 || isWatching) return
+        if (remaining <= 0 || isWatching || !adReady) return
         isWatching = true
         scope.launch {
             val outcome = rewardedAdService.presentOrBypass(
@@ -165,6 +183,10 @@ private fun FishShortfallCardBody(
             )
             isWatching = false
             adQuotaTick += 1
+            if (outcome is RewardedAdOutcome.AdUnavailable) {
+                callbacks.onShowToast(L10n.text("ad.unavailableShort", lang), null, null, null)
+                return@launch
+            }
             if (outcome !is RewardedAdOutcome.Rewarded) return@launch
             val granted = appStore.grantAdFishTopUp()
             if (granted <= 0) return@launch
@@ -200,26 +222,27 @@ private fun FishShortfallCardBody(
                 StitchedPillButton(
                     text = adButtonLabel,
                     onClick = ::handleWatchOrClaimTopUp,
-                    role = if (remaining > 0) StitchedPillRole.PRIMARY else StitchedPillRole.CREAM,
+                    role = if (remaining > 0 && adReady) StitchedPillRole.PRIMARY else StitchedPillRole.CREAM,
                     fullWidth = true,
-                    enabled = remaining > 0 && !isWatching,
+                    enabled = remaining > 0 && adReady && !isWatching,
                     leadingSticker = leadingSticker,
                     trailingSticker = UIStickerAsset.BADGE_FISH_COIN.key
                 )
 
                 StitchedPillButton(
-                    text = L10n.format(
-                        "fish.shortfall.writeJournal",
-                        lang,
-                        appStore.economyRules.dailyFirstJournalFish
-                    ),
+                    text = if (nextJournalFish > 0) {
+                        L10n.format("fish.shortfall.writeJournal", lang, nextJournalFish)
+                    } else {
+                        L10n.text("fish.shortfall.dailyCapReached", lang)
+                    },
                     onClick = {
                         onDismiss()
                         callbacks.onOpenTodayCompose(null, null)
                     },
-                    role = StitchedPillRole.WARM,
+                    role = if (nextJournalFish > 0) StitchedPillRole.WARM else StitchedPillRole.CREAM,
                     compact = true,
                     fullWidth = true,
+                    enabled = nextJournalFish > 0,
                     trailingSticker = UIStickerAsset.NAV_JOURNAL.key
                 )
 

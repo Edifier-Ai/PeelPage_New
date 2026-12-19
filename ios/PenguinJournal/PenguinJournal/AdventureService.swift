@@ -53,11 +53,12 @@ enum AdventureService {
         }
 
         let ref = "adv:\(adventure.destinationID):\(adventure.seed)"
-        let grant = await app.commerce.claimReward(reason: "adventure_return", ref: ref)
+        let rewardAmount = AdventureEngine.rewardFishRange(seed: adventure.seed, isPro: app.commerce.isPro)
+        let grant = await app.commerce.claimReward(reason: "adventure_return", ref: ref, customAmount: rewardAmount)
 
         adventure.claimed = true
         app.penguin.state.adventure = nil
-        let postcardCount = app.commerce.isPro ? 2 : 1
+        let postcardCount = AdventureEngine.postcardsCount(isPro: app.commerce.isPro)
         for _ in 0..<postcardCount {
             app.penguin.state.postcards.append(landmark.id)
         }

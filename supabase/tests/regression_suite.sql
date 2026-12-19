@@ -250,18 +250,18 @@ begin
     perform pg_temp.assert_true(v_err = 'BAD_REWARD_INPUT', 'empty adventure ref must fail, got: ' || v_err);
 
     v_res := public.claim_reward('adventure_return', 'adv_trip_01', 'idem_adv_01');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 20, 'first adventure_return grants 20');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 30, 'first adventure_return grants 30');
 
     v_res := public.claim_reward('adventure_reward', 'adv_trip_01', 'idem_adv_02');
     perform pg_temp.assert_true(v_res->>'status' = 'replay' and (v_res->>'delta')::int = 0, 'adventure_reward alias with same ref must dedup as replay');
 
-    -- Shared 60-fish daily cap across both aliases (20 + 20 + 20 = 60, 4th capped to 0)
+    -- Shared 90-fish daily cap across both aliases (30 + 30 + 30 = 90, 4th capped to 0)
     v_res := public.claim_reward('adventure_reward', 'adv_trip_02', 'idem_adv_03');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 20, 'second adventure trip grants 20');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 30, 'second adventure trip grants 30');
     v_res := public.claim_reward('adventure_return', 'adv_trip_03', 'idem_adv_04');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 20, 'third adventure trip grants 20');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 30, 'third adventure trip grants 30');
     v_res := public.claim_reward('adventure_reward', 'adv_trip_04', 'idem_adv_05');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 0, 'fourth adventure trip across aliases must hit shared 60-fish daily cap');
+    perform pg_temp.assert_true((v_res->>'delta')::int = 0, 'fourth adventure trip across aliases must hit shared 90-fish daily cap');
 
     -- 2e. mood_jar validates YYYY-MM (01..12), rejects control chars, and deduplicates
     foreach v_reason in array array['', '2026-00', '2026-13', '2026-1', 'bad', E'2026-01\n', E'\n2026-01'] loop
@@ -409,7 +409,7 @@ begin
     -- Under Asia/Tokyo (UTC+9), yesterday's -2h UTC entry MUST NOT block today's claim!
     set local time zone 'Asia/Tokyo';
     v_res := public.claim_reward('penguin_energized_bonus', 'tz_tokyo_today', 'idem_tz_tokyo_bonus');
-    perform pg_temp.assert_true((v_res->>'delta')::int = 5, 'Asia/Tokyo: yesterday UTC-2h entry must not block today claim, got ' || v_res::text);
+    perform pg_temp.assert_true((v_res->>'delta')::int = 10, 'Asia/Tokyo: yesterday UTC-2h entry must not block today claim, got ' || v_res::text);
 
     reset time zone;
     reset role;
@@ -645,8 +645,8 @@ begin
     select quantity into v_qty from public.user_items where user_id = v_u2 and item_id = 'food_cocoa';
     perform pg_temp.assert_true(v_qty = 3, 'stackable reward food_cocoa must increment 2 -> 3, got ' || v_qty);
 
-    -- 5d. Second journal entry adds another +20 (total 40) -> claim tier 2 -> item_streak_freeze stays capped at max_owned=2!
-    perform public.claim_journal_reward(v_today, 'evt_entry_002', 1);
+    -- 5d. Second day adds another +20 (total 40) -> claim tier 2 -> item_streak_freeze stays capped at max_owned=2!
+    perform public.claim_journal_reward((v_today::date - 1)::text, 'evt_entry_002', 1);
     v_res := public.claim_event_tier('evt_test_hardening', 2, 'free', 'idem_evt_t2');
     perform pg_temp.assert_true(v_res->>'status' = 'claimed', 'tier 2 claim must succeed');
     select quantity into v_freeze_qty from public.user_items where user_id = v_u2 and item_id = 'item_streak_freeze';
@@ -1630,3 +1630,41 @@ begin
     raise notice 'PASS: TEST 14 - service_apply_revenuecat dedup, timestamp guard, aliases, transfer & billing integrity (4A-4E + 14n-14s)';
 end $$;
 commit;
+
+-- 0014 integration: both app clients use the same quota, voucher and pity state.
+begin;
+do $$
+declare
+    uid uuid := '77777777-7777-4777-8777-777777777777';
+    today text := to_char(now() at time zone 'UTC','YYYY-MM-DD');
+    res jsonb;
+    before_pull int;
+begin
+    insert into auth.users (id, raw_user_meta_data) values (uid, '{}'::jsonb);
+    update public.user_profiles set is_pro=true, pro_source='subscription',
+        pro_expires_at=now()+interval '3 days', fish_balance=100 where id=uid;
+    insert into public.user_gacha_pity(user_id,consecutive_duplicates) values(uid,9);
+    insert into public.user_items(user_id,item_id,quantity) values(uid,'item_gacha_voucher',1);
+    perform pg_temp.set_jwt('authenticated',uid);
+    set local role authenticated;
+    res := public.claim_journal_reward(today,'entry_first',0,'quick_checkin');
+    perform pg_temp.assert_true((res->>'fish_balance')::int = 115,'Pro check-in grants 15');
+    res := public.claim_journal_reward(today,'entry_full',0,'full_journal');
+    perform pg_temp.assert_true((res->>'fish_balance')::int = 145,'full entry tops up Pro check-in to 45');
+    for i in 1..6 loop
+        res := public.claim_journal_reward(today,'extra_' || i,0);
+    end loop;
+    before_pull := (res->>'fish_balance')::int;
+    perform pg_temp.assert_true(before_pull = 190,'combined daily Pro cap is 90');
+    res := public.pull_gacha('test_0014_pro');
+    perform pg_temp.assert_true((res->>'pity_triggered')::boolean and not (res->>'is_duplicate')::boolean,
+        'tenth pull grants an unowned prize');
+    perform pg_temp.assert_true((res->>'fish_balance')::int = before_pull-45,'Pro roll costs 45');
+    res := public.pull_gacha('test_0014_voucher',true);
+    perform pg_temp.assert_true((res->>'used_voucher')::boolean,'voucher used');
+    res := public.pull_gacha('test_0014_voucher',true);
+    perform pg_temp.assert_true(res->>'status' = 'replay','voucher replay succeeds without charging again');
+    reset role;
+    raise notice 'PASS: TEST 15 - Shared daily quota, Pro pricing, pity and voucher replay';
+end $$;
+rollback;

@@ -7,14 +7,25 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Serializable
+enum class JournalEntryKind(val rawValue: String) {
+    @SerialName("full_journal") FULL_JOURNAL("full_journal"),
+    @SerialName("quick_checkin") QUICK_CHECK_IN("quick_checkin")
+}
+
+@Serializable
 data class EconomyRules(
     @SerialName("welcome_bonus_fish") val welcomeBonusFish: Int = 50,
     @SerialName("daily_first_journal_fish") val dailyFirstJournalFish: Int = 30,
     @SerialName("extra_journal_fish") val extraJournalFish: Int = 10,
     @SerialName("daily_journal_fish_cap") val dailyJournalFishCap: Int = 60,
+    @SerialName("pro_daily_journal_fish_cap") val proDailyJournalFishCap: Int = 90,
+    @SerialName("quick_checkin_fish") val quickCheckInFish: Int = 10,
     @SerialName("streak_7_bonus_fish") val streak7BonusFish: Int = 100,
     @SerialName("pro_fish_multiplier") val proFishMultiplier: Double = 1.5
 ) {
+    fun effectiveDailyCap(isPro: Boolean): Int =
+        if (isPro) max(dailyJournalFishCap, proDailyJournalFishCap) else dailyJournalFishCap
+
     companion object {
         val p0Default = EconomyRules()
     }
@@ -28,7 +39,9 @@ data class JournalRewardInput(
     val alreadyClaimedForThisEntry: Boolean,
     val streakDays: Int,
     val streakBonusAlreadyGranted: Boolean,
-    val isPro: Boolean
+    val isPro: Boolean,
+    val entryKind: JournalEntryKind = JournalEntryKind.FULL_JOURNAL,
+    val fullJournalsRewardedToday: Int? = null
 )
 
 data class FishGrant(
@@ -65,20 +78,33 @@ object RewardCalculator {
         val grants = mutableListOf<FishGrant>()
 
         if (!input.alreadyClaimedForThisEntry) {
-            val base = if (input.journalsRewardedToday == 0) {
-                rules.dailyFirstJournalFish
-            } else {
-                rules.extraJournalFish
+            val fullCount = input.fullJournalsRewardedToday ?: input.journalsRewardedToday
+            val base: Int
+            val keyPrefix: String
+            when (input.entryKind) {
+                JournalEntryKind.QUICK_CHECK_IN -> {
+                    base = if (input.journalsRewardedToday == 0) rules.quickCheckInFish else 0
+                    keyPrefix = "checkin"
+                }
+                JournalEntryKind.FULL_JOURNAL -> {
+                    base = when {
+                        input.journalsRewardedToday == 0 -> rules.dailyFirstJournalFish
+                        fullCount == 0 -> max(0, rules.dailyFirstJournalFish - rules.quickCheckInFish)
+                        else -> rules.extraJournalFish
+                    }
+                    keyPrefix = "journal"
+                }
             }
             val multiplier = if (input.isPro) rules.proFishMultiplier else 1.0
             val scaled = (max(0, base).toDouble() * multiplier).roundToInt()
-            val room = max(0, rules.dailyJournalFishCap - max(0, input.fishEarnedFromJournalsToday))
+            val dailyCap = rules.effectiveDailyCap(input.isPro)
+            val room = max(0, dailyCap - max(0, input.fishEarnedFromJournalsToday))
             val fish = min(max(0, scaled), room)
             if (fish > 0) {
                 grants += FishGrant(
                     delta = fish,
                     reasonType = JOURNAL_REASON,
-                    idempotencyKey = "journal:${input.dateKey}:${input.entryID}",
+                    idempotencyKey = "$keyPrefix:${input.dateKey}:${input.entryID}",
                     refID = "day:${input.dateKey}"
                 )
             }

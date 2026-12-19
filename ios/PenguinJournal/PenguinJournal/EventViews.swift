@@ -448,19 +448,32 @@ struct SeasonalEventSheet: View {
     private func fetchRemoteActiveEventIfConfigured() async {
         isLoading = true
         defer { isLoading = false }
-        guard let remote = app.commerce.remote else { return }
+        let fallbackEvent = SeasonalEventEngine.defaultActiveEvent()
+        guard let remote = app.commerce.remote else {
+            remoteEvent = fallbackEvent
+            loadClaimed(for: fallbackEvent)
+            return
+        }
         try? await app.commerce.ensureAuthenticatedSession()
         let baseStr = remote.baseURL.absoluteString.hasSuffix("/")
             ? remote.baseURL.absoluteString
             : remote.baseURL.absoluteString + "/"
-        guard var components = URLComponents(string: baseStr + "rest/v1/seasonal_events") else { return }
+        guard var components = URLComponents(string: baseStr + "rest/v1/seasonal_events") else {
+            remoteEvent = fallbackEvent
+            loadClaimed(for: fallbackEvent)
+            return
+        }
         components.queryItems = [
             URLQueryItem(name: "select", value: "id,slug,title_i18n,description_i18n,available_from,available_until,tiers,badge_asset_key"),
             URLQueryItem(name: "is_active", value: "eq.true"),
             URLQueryItem(name: "order", value: "available_from.desc"),
             URLQueryItem(name: "limit", value: "5")
         ]
-        guard let url = components.url else { return }
+        guard let url = components.url else {
+            remoteEvent = fallbackEvent
+            loadClaimed(for: fallbackEvent)
+            return
+        }
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
         req.assumesHTTP3Capable = false
@@ -470,7 +483,11 @@ struct SeasonalEventSheet: View {
 
         do {
             let (data, response) = try await CommerceService.performNetworkData(for: req, idempotent: true)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                remoteEvent = fallbackEvent
+                loadClaimed(for: fallbackEvent)
+                return
+            }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom { dec in
                 let raw = try dec.singleValueContainer().decode(String.self)
@@ -487,10 +504,12 @@ struct SeasonalEventSheet: View {
                 loadClaimed(for: active)
                 await fetchRemoteUserProgress(for: active, remote: remote, baseStr: baseStr)
             } else {
-                remoteEvent = nil
+                remoteEvent = fallbackEvent
+                loadClaimed(for: fallbackEvent)
             }
         } catch {
-            remoteEvent = nil
+            remoteEvent = fallbackEvent
+            loadClaimed(for: fallbackEvent)
         }
     }
 

@@ -118,7 +118,7 @@ class PeelPageEndToEndTest {
             composeRule.onNodeWithText(L10n.text("journal.checkin.title", "zh")).assertIsDisplayed()
             composeRule.onAllNodesWithText(L10n.text("mood.happy", "zh")).onFirst().performClick()
             pumpClock(200L)
-            composeRule.onAllNodesWithText(L10n.text("mood.star", "zh")).onFirst().performClick()
+            composeRule.onAllNodesWithText(L10n.text("mood.sleepy", "zh")).onFirst().performClick()
             pumpClock(200L)
 
             val multiSaveLabel = L10n.format("journal.checkin.saveCount", "zh", 2)
@@ -128,7 +128,7 @@ class PeelPageEndToEndTest {
             val stateAfterCheckIn = app.appStore.state.value
             assertEquals(2, stateAfterCheckIn.standaloneJarDrops.size)
             assertEquals(0, stateAfterCheckIn.recordedEntries.size)
-            assertEquals(85, stateAfterCheckIn.fishBalance)
+            assertEquals(70, stateAfterCheckIn.fishBalance)
 
             // 3. Center `+` Fan Menu -> Write Journal -> Save Stamp Ceremony -> Journal Home Card
             composeRule.onNode(hasContentDescription(L10n.text("home.newEntry", "zh"))).performClick()

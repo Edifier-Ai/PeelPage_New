@@ -109,6 +109,7 @@ export async function handleClaimJournalReward(
       p_date_key: dateKey,
       p_entry_id: entryId,
       p_streak_days: streakDays,
+      ...(body.entry_kind === "quick_checkin" ? { p_entry_kind: "quick_checkin" } : {}),
     });
 
     if (error) {

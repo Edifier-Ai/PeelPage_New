@@ -1,5 +1,7 @@
 # PeelPage
 
+> 本地整合候选版的范围、实测结果和上线前待办见[整合审计记录](reports/integration-audit-2026-12-19.md)。版本号暂时保留 2.2.0（4）。
+
 ![Version](https://img.shields.io/badge/version-2.2.0-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
 
 企鹅手账 **PeelPage**（当前版本 **`v2.2.0`** / iOS Build `4` / Android `versionCode = 4` / Admin `2.2.0`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
@@ -32,8 +34,8 @@
 - `Packages/PenguinCore`：Swift 领域核心包，封装奖励结算、双价商店、连胜与冻结卡、日期/探险/任务、四阶饱腹养成、画布布局、权限规则与 19 骨骼 2D 动画引擎（`SkeletonRig`），附 `PenguinCoreChecks` 自检可执行目标
 - `shared`：双端共享资源源目录，包含 `artwork/`、`copy/`、`fonts/`、`seed/`、`sounds/`、`tests/` 与 `colors.json`
 - `supabase`：数据库表结构、RLS 策略、奖励/经济/任务/社交/会员同步 RPC、Edge Functions 与一键初始化脚本
-  - `supabase/bootstrap.sql`：整合迁移 `0001`–`0012` 与 15 套贴纸包及全量商品种子的完整初始化脚本
-  - `supabase/migrations/0001_init.sql` – `0012_expand_market_catalog.sql`：增量数据库迁移
+  - `supabase/bootstrap.sql`：整合迁移 `0001`–`0014` 与 15 套贴纸包及全量商品种子的完整初始化脚本
+  - `supabase/migrations/0001_init.sql` – `0014_economy_ftue_integration.sql`：增量数据库迁移
   - `supabase/functions/claim-journal-reward` & `revenuecat-webhook`：日记奖励发放与 RevenueCat 订阅 Webhook
 - `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.0`）
 - `docs/swarm` & `reports`：设计规范、构建验证指南（`docs/swarm/BUILD.md`）、集成追踪表与功能实现审计报告（`reports/peelpage-feature-audit.md`）
@@ -54,7 +56,7 @@
 
 ### 南极市集、经济系统与 Pro 权益
 - **市集与扭蛋机**：底部第 4 主栏**市集（Market）**包含贴纸（15 套贴纸/胶带/相框包）、零食、装扮、家具、道具/主题礼包、扭蛋 6 大分类；支持拖拽摇杆扭蛋机、扭蛋券兑换、重复抽中返还小鱼干与滑动撕袋开箱。
-- **双价结算、账本与差额补给**：支持普通价 / Pro 会员价与限时折扣、礼包自动拆包入库、未购贴纸入画布试贴、离线目录缓存与离线队列重放、小鱼干收支账本，以及余额不足时的补给面板（可选激励补给 `+20` 小鱼干、去写手账或开通 Pro）。
+- **双价结算、账本与差额补给**：支持普通价 / Pro 会员价与限时折扣、礼包自动拆包入库、未购贴纸入画布试贴、离线目录缓存与离线队列重放、小鱼干收支账本，以及余额不足时的补给面板（可选激励补给 `+15` 小鱼干，每日上限 15，实际取决于远端配置、去写手账或开通 Pro）。
 - **Pro 权益**：iOS 个人私有 CloudKit 同步 / Android 本地加密备份导出与恢复、全部信纸/字体/灵感卡与无限照片张数、市集会员价与会员专属贴纸/装扮/家具、写作小鱼干 `1.5x` 收益、探险耗时减半与双倍明信片、每月免费连胜冻结卡、自定义 PNG 贴纸、**免广告直接领取全部激励点位奖励**，支持周/月/年订阅与永久买断（服务端自动保护买断与后台赠予权益不被覆盖）。
 
 ### 轻社交、隐私安全与平台生态
@@ -111,14 +113,16 @@ cd android
 
 ### 5. 初始化 Supabase 数据库与 Edge Functions
 
-**方式一（推荐，一键全量同步）：**
-在 Supabase SQL Editor 或 `psql` 中执行完整引导脚本（含 `0001`–`0012` 全部表结构、RPC、RLS 与 7 语种生产目录）：
+以下两种方式适用于新建测试库。已有数据库需要先核对迁移历史和配置，特别是两套同编号的 0013，避免全量重放。
+
+**方式一使用初始化脚本**
+在 Supabase SQL Editor 或 `psql` 中执行完整引导脚本（含 `0001`–`0014` 全部表结构、RPC、RLS 与 7 语种生产目录）：
 
 ```bash
 psql "$DATABASE_URL" -f supabase/bootstrap.sql
 ```
 
-**方式二（按序执行增量迁移）：**
+**方式二依次应用迁移和种子数据**
 
 ```bash
 for f in supabase/migrations/00*.sql; do
@@ -127,7 +131,9 @@ done
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
-Edge Functions 说明：
+Edge Functions 的职责如下
+
+- `supabase/functions/verify-pro-receipt` 用于服务端核验会员权益。上线前仍要完成收据归属、购买、退款和恢复购买联调。
 - `supabase/functions/claim-journal-reward`：校验并发放写作与连胜小鱼干奖励。
 - `supabase/functions/revenuecat-webhook`：接收 RevenueCat 订阅事件，请求头需携带 `Authorization: Bearer $REVENUECAT_WEBHOOK_SECRET`（服务端采用 SHA-256 恒定时间比对）。
 - `apply_fish_delta` 与 `service_*` RPC 仅允许 `service_role` 调用。
@@ -143,7 +149,7 @@ npm run dev
 访问 `http://localhost:3000`。参考 `admin/.env.example` 创建 `admin/.env.local`：
 
 ```bash
-# 连接 Supabase 正式库（不配置时自动回退到本地 admin/data/store.json）
+# 远端模式配置 Supabase。隔离测试时清空两项并设置 ADMIN_ALLOW_LOCAL_STORE=1。
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 

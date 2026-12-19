@@ -10,6 +10,7 @@ import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.designsystem.l10n.L10n
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.items.ShopItem
+import com.peelpage.penguinjournal.core.domain.world.AdventureCatalog
 import com.peelpage.penguinjournal.core.domain.world.DayPhase
 import java.io.File
 import java.io.FileOutputStream
@@ -150,6 +151,12 @@ internal object JournalOwnershipResolver {
         }
         for (custom in appState.customStickers) {
             keys += "custom_${custom.id}"
+        }
+        for (postcard in appState.penguinState.postcards) {
+            val landmarkId = postcard.substringBefore(":")
+            AdventureCatalog.landmark(landmarkId)?.postcardAssetKey?.let { key ->
+                keys += key
+            }
         }
         return keys
     }

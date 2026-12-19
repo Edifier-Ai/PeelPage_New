@@ -90,6 +90,7 @@ import com.peelpage.penguinjournal.core.designsystem.penguin.PenguinRigPropOverr
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
+import com.peelpage.penguinjournal.core.platform.ads.TopOnAdConfig
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
@@ -1040,9 +1041,18 @@ private fun PaywallLegalCardContent(
 ) {
     val colors = Palette.current
     val uriHandler = LocalUriHandler.current
+    val legalUrl = if (topic == PaywallLegalTopic.PRIVACY) {
+        TopOnAdConfig.PRIVACY_POLICY_URL
+    } else {
+        TopOnAdConfig.TERMS_OF_SERVICE_URL
+    }
 
     fun handleOpenPlayTerms() {
         runCatching { uriHandler.openUri(PLAY_TERMS_URL) }
+    }
+
+    fun handleOpenLegalUrl() {
+        runCatching { uriHandler.openUri(legalUrl) }
     }
 
     Column(
@@ -1066,9 +1076,14 @@ private fun PaywallLegalCardContent(
                     color = colors.ink
                 )
 
+                HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
+                ExternalLegalLinkRow(
+                    label = resolveLegalLinkTitle(topic, languageCode),
+                    onOpenLink = ::handleOpenLegalUrl
+                )
                 if (topic == PaywallLegalTopic.TERMS) {
                     HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
-                    PlayTermsLinkRow(
+                    ExternalLegalLinkRow(
                         label = resolvePlayTermsLinkTitle(languageCode),
                         onOpenLink = ::handleOpenPlayTerms
                     )
@@ -1080,7 +1095,7 @@ private fun PaywallLegalCardContent(
 }
 
 @Composable
-private fun PlayTermsLinkRow(
+private fun ExternalLegalLinkRow(
     label: String,
     onOpenLink: () -> Unit
 ) {
@@ -1137,6 +1152,31 @@ private fun resolvePlayTermsLinkTitle(languageCode: String): String =
         "es" -> "Abrir las Condiciones de Servicio de Google Play"
         else -> "Open Google Play Terms of Service"
     }
+
+private fun resolveLegalLinkTitle(topic: PaywallLegalTopic, languageCode: String): String {
+    val prefix = languageCode.take(2).lowercase()
+    return if (topic == PaywallLegalTopic.PRIVACY) {
+        when (prefix) {
+            "zh" -> "查看完整隐私政策"
+            "ja" -> "プライバシーポリシー全文を開く"
+            "ko" -> "개인정보 처리방침 전문 보기"
+            "de" -> "Vollständige Datenschutzerklärung öffnen"
+            "fr" -> "Ouvrir la politique de confidentialité"
+            "es" -> "Abrir la política de privacidad"
+            else -> "Open Full Privacy Policy"
+        }
+    } else {
+        when (prefix) {
+            "zh" -> "查看完整用户协议"
+            "ja" -> "利用規約全文を開く"
+            "ko" -> "이용약관 전문 보기"
+            "de" -> "Vollständige Nutzungsbedingungen öffnen"
+            "fr" -> "Ouvrir les conditions d’utilisation"
+            "es" -> "Abrir los términos de servicio"
+            else -> "Open Full Terms of Service"
+        }
+    }
+}
 
 private fun resolveLegalBody(topic: PaywallLegalTopic, languageCode: String): String {
     val prefix = languageCode.take(2).lowercase()

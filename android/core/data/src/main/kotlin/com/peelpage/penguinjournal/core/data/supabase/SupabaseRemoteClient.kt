@@ -296,13 +296,15 @@ class SupabaseRemoteClient(
     suspend fun claimJournalReward(
         dateKey: String,
         entryId: String,
-        streakDays: Int
+        streakDays: Int,
+        entryKind: String = "full_journal"
     ): RemoteHttpResult = callRpcHttp(
         rpcName = "claim_journal_reward",
         payloadJson = buildJsonObject {
             put("p_date_key", dateKey)
             put("p_entry_id", entryId)
             put("p_streak_days", streakDays)
+            put("p_entry_kind", entryKind)
         }.toString()
     )
 
@@ -358,10 +360,14 @@ class SupabaseRemoteClient(
         }.toString()
     )
 
-    suspend fun pullGacha(idempotencyKey: String): RemoteHttpResult = callRpcHttp(
+    suspend fun pullGacha(
+        idempotencyKey: String,
+        useVoucher: Boolean = false
+    ): RemoteHttpResult = callRpcHttp(
         rpcName = "pull_gacha",
         payloadJson = buildJsonObject {
             put("p_idempotency_key", idempotencyKey)
+            put("p_use_voucher", useVoucher)
         }.toString()
     )
 
@@ -422,26 +428,26 @@ class SupabaseRemoteClient(
     }
 
     suspend fun syncClientProStatus(
-        isPro: Boolean,
-        isLifetime: Boolean,
-        expiresAtEpochMillis: Long?,
-        productId: String?
+        productId: String?,
+        purchaseToken: String? = null
     ): Boolean {
         val body = buildJsonObject {
-            put("p_is_pro", isPro)
-            put("p_is_lifetime", isLifetime)
-            if (expiresAtEpochMillis != null) {
-                put("p_expires_at", RemoteTimestamps.formatIso(expiresAtEpochMillis))
-            } else {
-                put("p_expires_at", JsonNull)
-            }
+            put("platform", "android")
             if (!productId.isNullOrBlank()) {
-                put("p_product_id", productId)
-            } else {
-                put("p_product_id", JsonNull)
+                put("product_id", productId)
+            }
+            if (!purchaseToken.isNullOrBlank()) {
+                put("purchase_token", purchaseToken)
             }
         }.toString()
-        return callRpcHttp("sync_client_pro_status", body).isSuccess
+        return executeAuthorized(
+            path = "/functions/v1/verify-pro-receipt",
+            method = HttpVerb.POST,
+            payloadJson = body,
+            preferMinimal = false,
+            explicitToken = null,
+            requireUserSession = true
+        ).isSuccess
     }
 
     suspend fun recordAnalyticsEvents(events: List<AnalyticsEventPayloadDto>): Boolean {

@@ -25,7 +25,7 @@ function makeEnv(overrides = {}) {
 // Static import pinning & non-leak verification on index.ts
 // ============================================================
 test("Edge Function index.ts files pin exact @supabase/supabase-js version and do not leak error.message", () => {
-  for (const fn of ["revenuecat-webhook", "claim-journal-reward"]) {
+  for (const fn of ["revenuecat-webhook", "claim-journal-reward", "verify-pro-receipt"]) {
     const content = fs.readFileSync(path.join(FUNCTIONS_DIR, fn, "index.ts"), "utf8");
     assert.match(
       content,
@@ -618,4 +618,32 @@ test("claim-journal-reward forwards valid payload and sanitizes unexpected DB er
   const leakBody = await leakRes.json();
   assert.deepEqual(leakBody, { error: "CLAIM_FAILED" });
   assert.ok(!JSON.stringify(leakBody).includes("user_profiles"));
+});
+
+test("claim-journal-reward passes quick check-ins to the shared daily quota RPC", async () => {
+  let forwarded;
+  const res = await handleClaimJournalReward(
+    new Request("https://fn.local/journal", {
+      method: "POST",
+      headers: { Authorization: "Bearer jwt-token" },
+      body: JSON.stringify({ date_key: "2026-12-19", entry_id: "entry-quick", entry_kind: "quick_checkin" }),
+    }),
+    {
+      getEnv: makeEnv(),
+      createRpcClient: () => async (fn, params) => {
+        forwarded = { fn, params };
+        return { data: { grants: [] }, error: null };
+      },
+    },
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(forwarded, {
+    fn: "claim_journal_reward",
+    params: {
+      p_date_key: "2026-12-19",
+      p_entry_id: "entry-quick",
+      p_entry_kind: "quick_checkin",
+      p_streak_days: 0,
+    },
+  });
 });

@@ -317,18 +317,18 @@ data class JournalTemplate(
                     "zh" to "看过的作品 / 走过的地方：\n\n最喜欢的一幕或台词："
                 ),
                 paperThemeId = "paper_blush_floral",
-                moodStickerId = "stk_mood_happy",
+                moodStickerId = "stk_mood_pancake",
                 isPro = false,
                 sortOrder = 30,
                 items = listOf(
                     CanvasItem(
                         id = "tpl_w_1",
-                        type = "washi_tape",
-                        stickerId = "tape_sage",
-                        x = 0.50,
-                        y = 0.08,
-                        widthRatio = 0.34,
-                        rotationDeg = -2.0,
+                        type = "sticker",
+                        stickerId = "stk_mood_pancake",
+                        x = 0.24,
+                        y = 0.16,
+                        widthRatio = 0.24,
+                        rotationDeg = -4.0,
                         zIndex = 1
                     ),
                     CanvasItem(

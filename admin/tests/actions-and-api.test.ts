@@ -80,7 +80,7 @@ const VALID_PNG_BYTES = Buffer.from(
   "base64"
 );
 
-async function runAction(fn: () => Promise<void>): Promise<string> {
+async function runAction(fn: () => Promise<unknown>): Promise<string> {
   try {
     await fn();
     throw new Error("Expected server action to call redirect()");

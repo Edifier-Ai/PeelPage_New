@@ -34,9 +34,24 @@ class MainActivity : AppCompatActivity() {
         val appStore = peelApp.appStore
         val billingWrapper = peelApp.billingWrapper
         val rewardedAdService = peelApp.rewardedAdService
+        val interstitialAdManager = peelApp.interstitialAdManager
+        val umpConsentManager = peelApp.umpConsentManager
         val analyticsService = peelApp.analyticsService
 
         applySecureWindowFlag(appStore.isLockEnabledInPrefs())
+        if (savedInstanceState == null && peelApp.topOnAdManager.config.enableUmpConsent) {
+            if (!peelApp.topOnAdManager.isInitialized) {
+                umpConsentManager.requestConsentAndShowIfRequired(this) { allowed ->
+                    peelApp.ensureAdsInitialized(personalizedAdsAllowed = allowed)
+                    peelApp.preloadPostSplashAdsIfNeeded()
+                }
+            } else {
+                umpConsentManager.requestConsentAndShowIfRequired(this) { allowed ->
+                    peelApp.ensureAdsInitialized(personalizedAdsAllowed = allowed)
+                }
+            }
+        }
+        peelApp.preloadPostSplashAdsIfNeeded()
 
         if (savedInstanceState == null) {
             dispatchDeepLink(intent?.data)
@@ -69,14 +84,18 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         Lifecycle.Event.ON_PAUSE -> {
-                            appStore.setPrivacyShield(true)
+                            if (!peelApp.topOnAdManager.isAdPresentationActive) {
+                                appStore.setPrivacyShield(true)
+                            }
                             val optedOut = appStore.state.value.analyticsOptOut
                             lifecycleOwner.lifecycleScope.launch {
                                 analyticsService.flush(appStore.remoteClient, optedOut)
                             }
                         }
                         Lifecycle.Event.ON_STOP -> {
-                            appStore.lockAppIfEnabled()
+                            if (!peelApp.topOnAdManager.isAdPresentationActive) {
+                                appStore.lockAppIfEnabled()
+                            }
                         }
                         else -> Unit
                     }
@@ -96,6 +115,8 @@ class MainActivity : AppCompatActivity() {
                     appState = appState,
                     billingWrapper = billingWrapper,
                     rewardedAdService = rewardedAdService,
+                    interstitialAdManager = interstitialAdManager,
+                    umpConsentManager = umpConsentManager,
                     pendingDeepLink = pendingDeepLink,
                     onConsumeDeepLink = { pendingDeepLink = null }
                 )

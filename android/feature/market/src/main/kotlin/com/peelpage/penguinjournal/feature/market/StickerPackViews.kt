@@ -93,6 +93,7 @@ import com.peelpage.penguinjournal.core.domain.pricing.PurchaseBlock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 private const val UNBOX_POUCH_ANCHOR = "unboxPouchCenter"
@@ -431,6 +432,7 @@ internal fun PackDetailSheet(
                 appStore = appStore,
                 appState = appState,
                 callbacks = callbacks,
+                onDismiss = onDismiss,
                 onTrySticker = onTrySticker,
                 onPurchased = onPurchased
             )
@@ -444,6 +446,7 @@ private fun PackDetailSheetBody(
     appStore: PeelAppStore,
     appState: PeelAppState,
     callbacks: PeelRootCallbacks,
+    onDismiss: () -> Unit,
     onTrySticker: (String) -> Unit,
     onPurchased: (StickerPack) -> Unit
 ) {
@@ -505,12 +508,9 @@ private fun PackDetailSheetBody(
             onOpenPaywall = callbacks.onOpenPaywall,
             onShowInsufficientFish = {
                 PeelHaptics.soft(context)
-                callbacks.onShowToast(
-                    L10n.text("shop.notEnoughFish", lang),
-                    UIStickerAsset.BADGE_FISH_COIN.key,
-                    null,
-                    null
-                )
+                val shortfall = max(1, quote.finalPrice - appState.fishBalance)
+                onDismiss()
+                callbacks.onRequestShortfallSheet(shortfall)
             },
             onConfirmPurchase = {
                 if (!working) {

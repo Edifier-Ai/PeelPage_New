@@ -226,12 +226,12 @@ fun OnboardingOverlay(
                             )
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 StickerArtwork(
-                                    assetKey = "stk_mood_cozy",
+                                    assetKey = com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy.DEFAULT_ONBOARDING_GIFT_STICKER_ID,
                                     size = 68.dp,
                                     modifier = Modifier.graphicsLayer { rotationZ = -5f }
                                 )
                                 Text(
-                                    text = L10n.text("mood.cozy", lang),
+                                    text = L10n.text("mood.happy", lang),
                                     style = PeelTypography.caption(weight = FontWeight.SemiBold),
                                     color = colors.inkSecondary
                                 )
@@ -255,6 +255,13 @@ fun OnboardingOverlay(
                             style = PeelTypography.pageTitle,
                             color = colors.ink,
                             textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = L10n.text("penguin.onboarding.giftBody", lang),
+                            style = PeelTypography.body(sizeSp = 14f, weight = FontWeight.Medium),
+                            color = colors.inkSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
                         )
 
                         StitchedPillButton(
@@ -294,7 +301,9 @@ fun OnboardingOverlay(
                                 onClick = {
                                     scope.launch {
                                         appStore.adoptPenguin(resolvedName)
-                                        onCompletedWriteFirstPage("stk_mood_cozy")
+                                        onCompletedWriteFirstPage(
+                                            com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy.DEFAULT_ONBOARDING_GIFT_STICKER_ID
+                                        )
                                     }
                                 },
                                 role = StitchedPillRole.PRIMARY,

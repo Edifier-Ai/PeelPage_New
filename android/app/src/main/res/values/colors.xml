@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="peel_splash_canvas">#FAF6EE</color>
+    <color name="peel_splash_ink">#2D2622</color>
+    <color name="peel_splash_divider">#E6DDD0</color>
+</resources>

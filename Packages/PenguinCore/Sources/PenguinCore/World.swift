@@ -339,10 +339,14 @@ public enum AdventureEngine {
         max(0, adventure.returnsAt.timeIntervalSince(now))
     }
 
-    /// Deterministic bonus fish estimate (10-30) for UI preview; actual grant uses RewardRules ("adventure_return").
+    /// Deterministic bonus fish estimate (10-20 Free / 20-30 Pro) matching claim settlement.
     public static func rewardFishRange(seed: UInt64, isPro: Bool) -> Int {
         let base = Int(seed % 11) + 10 // 10...20
         return isPro ? min(30, base + 10) : base
+    }
+
+    public static func postcardsCount(isPro: Bool) -> Int {
+        isPro ? 2 : 1
     }
 
     public static func visitCount(for landmarkID: String, postcards: [String]) -> Int {

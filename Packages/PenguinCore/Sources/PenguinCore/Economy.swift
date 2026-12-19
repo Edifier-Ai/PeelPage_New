@@ -3,11 +3,18 @@ import Foundation
 /// Remote-config economy rules. Field names match `app_remote_config.economy_rules`.
 /// Journal rewards are capped per calendar day. The 7-day streak bonus is outside that cap.
 /// Pro multiplier applies to journal rewards only, then the cap clamps the result.
+public enum JournalEntryKind: String, Codable, Equatable, Sendable {
+    case fullJournal = "full_journal"
+    case quickCheckIn = "quick_checkin"
+}
+
 public struct EconomyRules: Codable, Equatable, Sendable {
     public var welcomeBonusFish: Int
     public var dailyFirstJournalFish: Int
     public var extraJournalFish: Int
     public var dailyJournalFishCap: Int
+    public var proDailyJournalFishCap: Int
+    public var quickCheckInFish: Int
     public var streak7BonusFish: Int
     public var proFishMultiplier: Double
 
@@ -16,6 +23,8 @@ public struct EconomyRules: Codable, Equatable, Sendable {
         dailyFirstJournalFish: Int = 30,
         extraJournalFish: Int = 10,
         dailyJournalFishCap: Int = 60,
+        proDailyJournalFishCap: Int = 90,
+        quickCheckInFish: Int = 10,
         streak7BonusFish: Int = 100,
         proFishMultiplier: Double = 1.5
     ) {
@@ -23,6 +32,8 @@ public struct EconomyRules: Codable, Equatable, Sendable {
         self.dailyFirstJournalFish = dailyFirstJournalFish
         self.extraJournalFish = extraJournalFish
         self.dailyJournalFishCap = dailyJournalFishCap
+        self.proDailyJournalFishCap = proDailyJournalFishCap
+        self.quickCheckInFish = quickCheckInFish
         self.streak7BonusFish = streak7BonusFish
         self.proFishMultiplier = proFishMultiplier
     }
@@ -32,8 +43,27 @@ public struct EconomyRules: Codable, Equatable, Sendable {
         case dailyFirstJournalFish = "daily_first_journal_fish"
         case extraJournalFish = "extra_journal_fish"
         case dailyJournalFishCap = "daily_journal_fish_cap"
+        case proDailyJournalFishCap = "pro_daily_journal_fish_cap"
+        case quickCheckInFish = "quick_checkin_fish"
         case streak7BonusFish = "streak_7_bonus_fish"
         case proFishMultiplier = "pro_fish_multiplier"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        welcomeBonusFish = try c.decodeIfPresent(Int.self, forKey: .welcomeBonusFish) ?? 50
+        dailyFirstJournalFish = try c.decodeIfPresent(Int.self, forKey: .dailyFirstJournalFish) ?? 30
+        extraJournalFish = try c.decodeIfPresent(Int.self, forKey: .extraJournalFish) ?? 10
+        dailyJournalFishCap = try c.decodeIfPresent(Int.self, forKey: .dailyJournalFishCap) ?? 60
+        proFishMultiplier = try c.decodeIfPresent(Double.self, forKey: .proFishMultiplier) ?? 1.5
+        let fallbackProCap = max(dailyJournalFishCap, Int((Double(dailyJournalFishCap) * proFishMultiplier).rounded()))
+        proDailyJournalFishCap = try c.decodeIfPresent(Int.self, forKey: .proDailyJournalFishCap) ?? fallbackProCap
+        quickCheckInFish = try c.decodeIfPresent(Int.self, forKey: .quickCheckInFish) ?? 10
+        streak7BonusFish = try c.decodeIfPresent(Int.self, forKey: .streak7BonusFish) ?? 100
+    }
+
+    public func effectiveDailyCap(isPro: Bool) -> Int {
+        isPro ? max(dailyJournalFishCap, proDailyJournalFishCap) : dailyJournalFishCap
     }
 
     public static let p0Default = EconomyRules()
@@ -49,6 +79,9 @@ public struct JournalRewardInput: Equatable, Sendable {
     public var streakDays: Int
     public var streakBonusAlreadyGranted: Bool
     public var isPro: Bool
+    public var entryKind: JournalEntryKind
+    /// Full journals already rewarded today; nil falls back to `journalsRewardedToday`.
+    public var fullJournalsRewardedToday: Int?
 
     public init(
         dateKey: String,
@@ -58,7 +91,9 @@ public struct JournalRewardInput: Equatable, Sendable {
         alreadyClaimedForThisEntry: Bool,
         streakDays: Int,
         streakBonusAlreadyGranted: Bool,
-        isPro: Bool
+        isPro: Bool,
+        entryKind: JournalEntryKind = .fullJournal,
+        fullJournalsRewardedToday: Int? = nil
     ) {
         self.dateKey = dateKey
         self.entryID = entryID
@@ -68,6 +103,8 @@ public struct JournalRewardInput: Equatable, Sendable {
         self.streakDays = streakDays
         self.streakBonusAlreadyGranted = streakBonusAlreadyGranted
         self.isPro = isPro
+        self.entryKind = entryKind
+        self.fullJournalsRewardedToday = fullJournalsRewardedToday
     }
 }
 
@@ -114,24 +151,39 @@ public enum RewardCalculator {
     }
 
     /// Mirrors `claim_journal_reward` in the Supabase migration.
-    /// The server cannot see diary text, so the daily cap and idempotency key are the controls.
+    /// Quick check-in shares the daily first-entry quota (10/Pro 15); writing a full journal later tops up (+20/Pro +30).
     public static func decide(rules: EconomyRules, input: JournalRewardInput) -> JournalRewardDecision {
         var grants: [FishGrant] = []
 
         if !input.alreadyClaimedForThisEntry {
-            let base = input.journalsRewardedToday == 0
-                ? rules.dailyFirstJournalFish
-                : rules.extraJournalFish
+            let fullCount = input.fullJournalsRewardedToday ?? input.journalsRewardedToday
+            let base: Int
+            let keyPrefix: String
+            switch input.entryKind {
+            case .quickCheckIn:
+                base = input.journalsRewardedToday == 0 ? rules.quickCheckInFish : 0
+                keyPrefix = "checkin"
+            case .fullJournal:
+                if input.journalsRewardedToday == 0 {
+                    base = rules.dailyFirstJournalFish
+                } else if fullCount == 0 {
+                    base = max(0, rules.dailyFirstJournalFish - rules.quickCheckInFish)
+                } else {
+                    base = rules.extraJournalFish
+                }
+                keyPrefix = "journal"
+            }
             let multiplier = input.isPro ? rules.proFishMultiplier : 1
             let scaled = Int((Double(max(0, base)) * multiplier).rounded())
-            let room = max(0, rules.dailyJournalFishCap - max(0, input.fishEarnedFromJournalsToday))
+            let dailyCap = rules.effectiveDailyCap(isPro: input.isPro)
+            let room = max(0, dailyCap - max(0, input.fishEarnedFromJournalsToday))
             let fish = min(max(0, scaled), room)
             if fish > 0 {
                 grants.append(
                     FishGrant(
                         delta: fish,
                         reasonType: journalReason,
-                        idempotencyKey: "journal:\(input.dateKey):\(input.entryID)",
+                        idempotencyKey: "\(keyPrefix):\(input.dateKey):\(input.entryID)",
                         refID: "day:\(input.dateKey)"
                     )
                 )

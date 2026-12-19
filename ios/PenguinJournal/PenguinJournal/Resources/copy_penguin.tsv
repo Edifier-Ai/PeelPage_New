@@ -58,7 +58,7 @@ penguin.hunger.short	Full	満腹	포만	Satt	Faim	Lleno	饱腹
 penguin.bond.nearNextShort	%d XP to Lv.%d	あと%dXPでLv.%d	Lv.%2$d까지 %1$dXP	Noch %d XP bis Lv.%d	%d XP → Niv.%d	%d XP a Nv.%d	差%dXP升Lv.%d
 penguin.bond.nearNextTiny	%d XP left	あと %d XP	%d XP 남음	Noch %d XP	-%d XP	Faltan %d XP	差 %d XP 升级
 penguin.bond.nextGiftShort	Lv.%d +%d fish	Lv.%dで+%d小魚	Lv.%d +%d생선	Lv.%d +%d Fische	Niv.%d +%d poissons	Nv.%d +%d peces	Lv.%d赠+%d小鱼干
-penguin.tier.energizedBuffShort	Pet +8 XP · Page +5 fish	なで+8XP・日記+5小魚	쓰다듬기+8XP·일기+5생선	Streicheln +8 · Seite +5	Caresse +8 · Page +5	Mimo +8 · Página +5	摸摸+8XP·手账+5小鱼干
+penguin.tier.energizedBuffShort	Pet +8 XP · Page +10 fish	なで+8XP・日記+10小魚	쓰다듬기+8XP·일기+10생선	Streicheln +8 · Seite +10	Caresse +8 · Page +10	Mimo +8 · Página +10	摸摸+8XP·手账+10小鱼干
 penguin.tier.energizedActiveShort	Bonus active	元気ボーナス中	활력 보너스 중	Bonus aktiv	Bonus actif	Bono activo	元气加成中
 penguin.tier.feedToEnergizeShort	85+ unlocks bonus	85以上で元気ボーナス	85+ 활력 보너스	85+ aktiviert Bonus	85+ active le bonus	85+ activa bono	喂至85+享元气加成
 penguin.feed.line.full_belly	Tummy's round and full, yet there's always room for your treat ♡	おなかぽんぽんだけど、あなたのおやつは別腹だよ ♡	배가 볼록하지만 네가 주는 간식은 언제나 환영이야 ♡	Kugelrund satt, aber für deinen Snack ist immer Platz ♡	Tout rassasié, mais j'ai toujours une place pour ta douceur ♡	Barriguita llena, ¡pero siempre cabe tu premio! ♡	肚肚圆滚滚啦，不过你给的点心永远吃得下 ♡
@@ -89,3 +89,19 @@ fish.shortfall.openPro	Unlock Pro · 1.5x fish & perks	Pro解放 · 小魚1.5倍
 ledgerv2.reason.penguin_energized	Energized companion bonus	元気いっぱい相棒ボーナス	활력 만땅 동반 보너스	Energie-Begleiterbonus	Bonus compagnon énergisé	Bono compañero radiante	企鹅元气伴写回礼
 ledgerv2.reason.penguin_level_gift	Bond level-up gift	なかよしレベルアップ礼	친밀도 레벨업 선물	Level-Up-Geschenk	Cadeau de niveau	Regalo por subir nivel	亲密度升级谢礼
 ledgerv2.reason.ad_fish_topup	Cottage fish top-up	小屋のおやつ補給	오두막 생선 보급	Hütten-Fischbonus	Ravitaillement cabane	Recarga de peces	小屋爱心补给
+ad.unavailableShort	Ad loading…	広告準備中…	광고 준비 중…	Anzeige lädt…	Pub en cours…	Cargando…	视频准备中
+fish.shortfall.dailyCapReached	Daily writing cap reached	本日の手帳上限に達しました	오늘 일기 보상 완료	Tageslimit erreicht	Plafond du jour atteint	Límite diario alcanzado	今日写作额度已领满
+guide.day1.title	First Day Guide	はじめての3ステップ	첫날 가이드	Start-Checkliste	Guide du 1er jour	Guía inicial	新手首日指南
+guide.day1.step1	Write your first page	最初の1ページを書く	첫 일기 쓰기	Erste Seite schreiben	Écrire ta 1re page	Escribe tu 1.ª página	写下第一页手账
+guide.day1.step2	Visit cottage & pet	小屋でペンギンをなでる	오두막에서 펭귄 쓰다듬기	Pinguin im Iglu streicheln	Caresser ton pingouin	Acaricia a tu pingüino	去小屋摸摸企鹅
+guide.day1.step3	Pick a 50-fish gift	50小魚で初アイテム交換	50생선으로 첫 선물 고르기	50-Fisch-Geschenk wählen	Choisir un cadeau (50)	Elige un regalo (50)	用50小鱼干挑首件好物
+home.empty.writeFirst	Write first page	最初の1ページを書く	첫 페이지 쓰기	Erste Seite schreiben	Écrire la 1re page	Escribir primera página	写下第一页
+editor.tray.tryMarket	Try from Market	ショップ試着	마켓 체험	Aus dem Shop	Essayer du marché	Probar del mercado	市集试贴
+editor.checkin.topUpHint	Write 10+ chars or add photo for +%d fish	10文字以上または写真で +%d 小魚	10자 이상 또는 사진으로 +%d 생선	Ab 10 Zeichen/Foto +%d Fische	10+ car. ou photo : +%d	10+ car. o foto: +%d peces	再写满10字或加照片补领 +%d 小鱼干
+ceremony.claimRewards	Claim %d reward(s)	報酬 %d 件を受け取る	보상 %d개 받기	%d Belohnung abholen	Réclamer %d récompense(s)	Reclamar %d premio(s)	领取 %d 项待领奖励
+bundle.ownedDeduction	%d/%d owned · adjusted	%d/%d 所持・割引適用	%d/%d 보유 · 차감 적용	%d/%d im Besitz · angepasst	%d/%d possédés · ajusté	%d/%d en posesión · ajustado	已拥有 %d/%d 件 · 已折抵
+gacha.pullPrice	Pull (%d fish)	ガチャを引く（%d小魚）	뽑기 (%d 물고기)	Ziehen (%d Fische)	Tirer (%d poissons)	Tirar (%d peces)	抽一次（%d 小鱼干）
+gacha.pityCounter	New guaranteed in %d	あと%d回で未所持確定	%d회 내 신규 확정	Neu garantiert in %d	Nouveau garanti dans %d	Nuevo garantizado en %d	再抽 %d 次必出未拥有
+gacha.pityReady	Next pull: guaranteed new!	次回のガチャで未所持確定！	다음 뽑기 신규 확정!	Nächster Zug: garantiert neu!	Prochain tirage : nouveau garanti !	¡Próximo tiro: nuevo garantizado!	下一抽必出未拥有！
+mood.lockedHint	Unlock in sticker pack	ステッカーパックで解放	스티커 팩에서 해금	Im Sticker-Paket freischalten	Débloquer dans le pack	Desbloquear en paquete	前往贴纸包解锁
+penguin.onboarding.giftBody	First sticker & 50 fish	最初のシールと小魚50匹	첫 스티커와 생선 50마리	Erster Sticker & 50 Fische	Premier sticker et 50 poissons	Primer sticker y 50 peces	获赠首张贴纸与50小鱼干

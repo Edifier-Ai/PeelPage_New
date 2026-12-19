@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/secmtp_*,@drawable/secmtp_*,@layout/secmtp_*,@id/secmtp_*,@dimen/secmtp_*,@style/secmtp_*,@color/secmtp_*,@string/mbridge*,@layout/mbridge*,@drawable/mbridge*,@anim/mbridge*,@color/mbridge*,@style/mbridge*,@id/mbridge*,@string/tt_*,@raw/tt_*,@drawable/tt_*,@mipmap/tt_*,@id/tt_*,@layout/tt_*,@menu/tt_*,@style/tt_*,@attr/tt_*,@dimen/tt_*,@color/tt_*,@anim/tt_*,@integer/tt_*,@string/agt_*,@drawable/agt_*,@layout/agt_*,@id/agt_*,@dimen/agt_*,@style/agt_*,@color/agt_*,@anim/agt_*"
+    tools:shrinkMode="safe" />

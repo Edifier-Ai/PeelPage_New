@@ -112,15 +112,21 @@ class PeelRemoteSyncCoordinator internal constructor(
         for (row in journalRows) {
             val parts = row.idempotencyKey.split(":", limit = 3)
             if (parts.size != 3) continue
+            val entryKind = if (parts[0] == "checkin") "quick_checkin" else "full_journal"
             val dateKey = parts[1]
             val entryId = parts[2]
-            if (!seenEntries.add(entryId)) continue
+            if (!seenEntries.add("${parts[0]}:$entryId")) continue
 
             val pairedStreak = streakRows.firstOrNull {
                 it.idempotencyKey.startsWith("streak7:$dateKey:")
             }
             val streakDays = pairedStreak?.idempotencyKey?.substringAfterLast(":")?.toIntOrNull() ?: 0
-            val res = remoteClient.claimJournalReward(dateKey = dateKey, entryId = entryId, streakDays = streakDays)
+            val res = remoteClient.claimJournalReward(
+                dateKey = dateKey,
+                entryId = entryId,
+                streakDays = streakDays,
+                entryKind = entryKind
+            )
             if (res.isSuccess) {
                 commerceDao.upsertLedger(row.copy(remoteSynced = true))
                 if (pairedStreak != null) {
@@ -144,12 +150,17 @@ class PeelRemoteSyncCoordinator internal constructor(
         unsynced: List<FishLedgerEntity>,
         onGachaPrizeGranted: suspend (prizeId: String) -> Unit
     ) {
-        val pulls = unsynced.filter { !it.remoteSynced && it.reasonType == "gacha_pull" && it.delta < 0 }
+        val pulls = unsynced.filter {
+            !it.remoteSynced && ((it.reasonType == "gacha_pull" && it.delta < 0) || it.reasonType == "gacha_voucher_pull")
+        }
         val refunds = unsynced.filter { !it.remoteSynced && it.reasonType == "gacha_refund" }
 
         for (pullRow in pulls) {
             val pairedRefund = refunds.firstOrNull { it.idempotencyKey == "${pullRow.idempotencyKey}:refund" }
-            val res = remoteClient.pullGacha(pullRow.idempotencyKey)
+            val res = remoteClient.pullGacha(
+                idempotencyKey = pullRow.idempotencyKey,
+                useVoucher = pullRow.reasonType == "gacha_voucher_pull"
+            )
             if (res.isSuccess && res.body != null) {
                 val dto = runCatching {
                     remoteClient.json.decodeFromString<GachaPullRpcResponseDto>(res.body)
@@ -158,7 +169,10 @@ class PeelRemoteSyncCoordinator internal constructor(
                 commerceDao.upsertLedger(pullRow.copy(remoteSynced = true))
                 handleReplayedGachaOutcome(dto, pairedRefund, onGachaPrizeGranted)
                 updateReconciledBalance(dto.fishBalance)
-            } else if (!res.networkFailed && res.body?.uppercase()?.contains("INSUFFICIENT_FISH") == true) {
+            } else if (!res.networkFailed &&
+                (res.body?.contains("INSUFFICIENT_FISH", ignoreCase = true) == true ||
+                    res.body?.contains("INSUFFICIENT_ITEMS", ignoreCase = true) == true)
+            ) {
                 commerceDao.deleteLedgerByKey(pullRow.idempotencyKey)
                 if (pairedRefund != null) {
                     commerceDao.deleteLedgerByKey(pairedRefund.idempotencyKey)
@@ -168,7 +182,7 @@ class PeelRemoteSyncCoordinator internal constructor(
 
         val remainingUnsynced = commerceDao.getUnsyncedLedger()
         val activePullKeys = remainingUnsynced
-            .filter { it.reasonType == "gacha_pull" }
+            .filter { it.reasonType == "gacha_pull" || it.reasonType == "gacha_voucher_pull" }
             .map { it.idempotencyKey }
             .toSet()
         for (orphan in remainingUnsynced.filter { it.reasonType == "gacha_refund" }) {

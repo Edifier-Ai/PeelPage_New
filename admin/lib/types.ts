@@ -139,6 +139,8 @@ export type EconomyRules = {
   daily_first_journal_fish: number;
   extra_journal_fish: number;
   daily_journal_fish_cap: number;
+  pro_daily_journal_fish_cap?: number;
+  quick_checkin_fish?: number;
   streak_7_bonus_fish: number;
   pro_fish_multiplier: number;
 };
@@ -451,4 +453,23 @@ export class AdminError extends Error {
     this.name = "AdminError";
     this.retryableIdempotency = Boolean(options?.retryableIdempotency);
   }
+}
+
+
+export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
+
+export const LOCALE_LABELS: Record<(typeof LOCALES)[number], string> = {
+  zh: "中文",
+  en: "English",
+  ja: "日本語",
+  ko: "한국어",
+  de: "Deutsch",
+  fr: "Français",
+  es: "Español",
+};
+
+export const LOCALE_TAB_ORDER = ["zh", "en", "ja", "ko", "de", "fr", "es"] as const;
+
+export function displayTitle(i18n: Record<string, string> | undefined, fallback: string): string {
+  return i18n?.zh || i18n?.en || fallback;
 }

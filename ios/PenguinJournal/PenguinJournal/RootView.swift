@@ -93,7 +93,7 @@ struct RootView: View {
 
             if app.penguin.needsOnboarding {
                 OnboardingView {
-                    compose(stickerKey: "stk_mood_cozy")
+                    compose(stickerKey: MoodStickerPolicy.defaultOnboardingGiftStickerID)
                 }
                 .zIndex(40)
             }

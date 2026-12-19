@@ -87,6 +87,7 @@ struct JournalHomeView: View {
     @State private var promptOffset = 0
     @State private var selectedStampDay: StampDaySelection?
     @State private var deferredStampSheetAction: (() -> Void)?
+    @State private var day1GuideDismissed = UserDefaults.standard.bool(forKey: "peel.home.day1GuideDismissed")
     @Namespace private var viewModeNamespace
 
     private var isPad: Bool {
@@ -223,6 +224,9 @@ struct JournalHomeView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     cottagePeekBanner
+                    if shouldShowDay1Guide {
+                        day1GuideCard
+                    }
                     todayCard
                         .padding(.top, 2)
                     if let memory = onThisDayMemory {
@@ -255,6 +259,18 @@ struct JournalHomeView: View {
         .task(id: "\(entries.count)-\(jarRecords.count)") {
             JournalStore.purgeExpiredSoftDeletedEntries(in: context)
             _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, jarRecords: jarRecords, commerce: app.commerce)
+        }
+        .onAppear {
+            if app.deepLinkSheet == "homequests" {
+                app.deepLinkSheet = nil
+                showQuests = true
+            }
+        }
+        .onChange(of: app.deepLinkSheet) { _, next in
+            if next == "homequests" {
+                app.deepLinkSheet = nil
+                showQuests = true
+            }
         }
         .onChange(of: recorded.count) { _, _ in
             Task {
@@ -372,8 +388,94 @@ struct JournalHomeView: View {
         }
     }
 
+    private var day1Step1Done: Bool { !recorded.isEmpty }
+    private var day1Step2Done: Bool {
+        !app.penguin.state.lastPetDay.isEmpty || !app.penguin.state.fedLog.isEmpty
+    }
+    private var day1Step3Done: Bool {
+        app.commerce.ledger().contains { $0.delta < 0 }
+    }
+    private var shouldShowDay1Guide: Bool {
+        !day1GuideDismissed && !(day1Step1Done && day1Step2Done && day1Step3Done)
+    }
+
+    private var day1GuideCard: some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 14),
+            seed: 53
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(app.text("guide.day1.title"))
+                        .font(PeelTypography.cardTitle)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        day1GuideDismissed = true
+                        UserDefaults.standard.set(true, forKey: "peel.home.day1GuideDismissed")
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(width: 26, height: 26)
+                            .background(Palette.canvas, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(app.text("common.close"))
+                }
+
+                day1GuideRow(done: day1Step1Done, title: app.text("guide.day1.step1")) {
+                    compose(nil, nil)
+                }
+                day1GuideRow(done: day1Step2Done, title: app.text("guide.day1.step2")) {
+                    showPenguin()
+                }
+                day1GuideRow(done: day1Step3Done, title: app.text("guide.day1.step3")) {
+                    app.showShop = true
+                }
+            }
+        }
+    }
+
+    private func day1GuideRow(done: Bool, title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            guard !done else { return }
+            PeelHaptics.selection(quietMode: quietMode)
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(done ? Palette.waxSage : Palette.lavender)
+                Text(title)
+                    .font(PeelTypography.body(size: 14, weight: .semibold))
+                    .foregroundStyle(done ? Palette.inkSecondary : Palette.ink)
+                    .strikethrough(done)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if !done {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                (done ? Palette.sageSoft.opacity(0.45) : Palette.canvas),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(done)
+    }
+
     private var streakPill: some View {
-        let showRedDot = hasClaimableRewards
+        let showRedDot = !recorded.isEmpty && hasClaimableRewards
         return Button {
             PeelHaptics.selection(quietMode: quietMode)
             showQuests = true
@@ -1217,8 +1319,8 @@ struct JournalHomeView: View {
                         asset: .emptyJournal,
                         title: app.text(folderID == nil ? "home.empty.title" : "home.folderEmpty"),
                         bodyText: folderID == nil ? app.text("home.empty.body") : "",
-                        actionTitle: selectedFolder != nil ? app.text("home.newEntry") : nil,
-                        action: selectedFolder.map { folder in { compose(folder, nil) } }
+                        actionTitle: folderID == nil ? app.text("home.empty.writeFirst") : app.text("home.newEntry"),
+                        action: { compose(selectedFolder, nil) }
                     )
                 }
             } else if isTimelineMode {

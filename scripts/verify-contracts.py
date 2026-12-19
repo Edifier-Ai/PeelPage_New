@@ -524,7 +524,21 @@ def parse_sql_inserts(sql_text: str, table_name: str) -> list[dict[str, Any]]:
         rf"insert\s+into\s+public\.{table_name}\s*\(([^)]+)\)\s*values\s*(.*?)(?:on\s+conflict|;)",
         re.IGNORECASE | re.DOTALL,
     )
-    for m in pat.finditer(sql_text):
+    # Replay literal catalog patches in migration order, including seed upserts.
+    update = re.compile(
+        rf"^update public\.{table_name} set (.+?) where (id|slug) = '([^']+)';$",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    for m in sorted([*pat.finditer(sql_text), *update.finditer(sql_text)], key=lambda x: x.start()):
+        if m.re is update:
+            for row in reversed(rows):
+                if row.get(m[2]) == m[3]:
+                    for assignment in split_sql_fields(m[1]):
+                        key, _, value = assignment.partition("=")
+                        if re.fullmatch(r"\d+|'(?:[^']|'')*'(?:::jsonb)?", value.strip()):
+                            row[key.strip()] = decode_sql_value(value)
+                    break
+            continue
         cols = [c.strip() for c in m.group(1).split(",")]
         for tup in split_sql_tuples(m.group(2)):
             vals = [decode_sql_value(f) for f in split_sql_fields(tup)]

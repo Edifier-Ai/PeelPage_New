@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -23,6 +24,17 @@ android {
         versionCode = 4
         versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["admobAppId"] = providers
+            .gradleProperty("peelpage.admobAppId")
+            .orElse("ca-app-pub-7051999490498669~1084951453")
+            .get()
+    }
+
+    val keystorePropertiesFile = rootProject.file("keystore.properties")
+    val keystoreProperties = Properties().apply {
+        if (keystorePropertiesFile.exists()) {
+            keystorePropertiesFile.inputStream().use(::load)
+        }
     }
 
     val releaseKeystorePath = System.getenv("PEELPAGE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
@@ -43,6 +55,13 @@ android {
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
             }
+        } else if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
         }
     }
 
@@ -54,9 +73,20 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseSigning) {
+            if (hasReleaseSigning || keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*"
+            )
+            merges += setOf("META-INF/com.android.tools/proguard/coroutines.pro")
         }
     }
 
@@ -86,6 +116,23 @@ kotlin {
 detekt {
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     buildUponDefaultConfig = true
+}
+
+configurations.all {
+    resolutionStrategy {
+        // Pin androidx.browser to 1.8.0 because 1.9.0 requires AGP 8.9.1 / compileSdk 36.
+        force("androidx.browser:browser:1.8.0")
+    }
+    if (name.endsWith("CompileClasspath")) {
+        resolutionStrategy {
+            // Keep compile classpath aligned with Kotlin 2.1.0 while runtimeOnly adapters retain Kotlin 2.3.0 stdlib.
+            force(
+                "org.jetbrains.kotlin:kotlin-stdlib:2.1.0",
+                "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0",
+                "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -119,3 +166,5 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
+apply(from = "topon-adapters.gradle.kts")

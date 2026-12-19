@@ -186,16 +186,23 @@ object PenguinLeveling {
 
 object PenguinCare {
     const val MINIMUM_GENTLE_HUNGER = 15
-    const val HUNGRY_THRESHOLD = 35
+    const val HUNGRY_THRESHOLD = 30
     const val PECKISH_THRESHOLD = 60
     const val ENERGIZED_THRESHOLD = 85
     const val INITIAL_ADOPT_HUNGER = 95
+    const val HUNGER_DECAY_PER_HOUR = 1.0
     const val MAX_DAILY_PET_AFFECTION = 3
     const val BASE_PET_AFFECTION_XP = 5
     const val ENERGIZED_PET_AFFECTION_XP = 8
-    const val ENERGIZED_JOURNAL_BONUS_FISH = 5
+    const val ENERGIZED_JOURNAL_BONUS_FISH = 10
     const val LEVEL_UP_GIFT_BASE_FISH = 15
     const val RETURN_GIFT_DAYS_THRESHOLD = 3
+    const val FREE_TREAT_HUNGER_GAIN = 12
+    const val FREE_TREAT_AFFECTION_GAIN = 8
+    const val PRO_FREE_TREAT_BONUS_AFFECTION_GAIN = 4
+
+    fun freeTreatAffectionGain(isPro: Boolean): Int =
+        FREE_TREAT_AFFECTION_GAIN + if (isPro) PRO_FREE_TREAT_BONUS_AFFECTION_GAIN else 0
 
     fun fullnessTier(forHunger: Int): PenguinFullnessTier {
         val clamped = forHunger.coerceIn(0, 100)
@@ -220,7 +227,7 @@ object PenguinCare {
             return clamped
         }
         val elapsedHours = (nowEpochMillis - lastUpdatedEpochMillis).toDouble() / 3_600_000.0
-        val decay = (elapsedHours * 2.0).toInt()
+        val decay = (elapsedHours * HUNGER_DECAY_PER_HOUR).toInt()
         if (decay <= 0 || clamped <= MINIMUM_GENTLE_HUNGER) {
             return clamped
         }
