@@ -1,14 +1,20 @@
 # PeelPage
 
-> 2.2.1（5）为联调候选版。见[本轮验证与上线前待办](reports/verification-2.2.1.md)及[此前的整合审计](reports/integration-audit-2026-12-19.md)。
+> 2.2.2（6）为联调候选版。见[本轮验证与上线前待办](reports/verification-2.2.2.md)及[此前的整合审计](reports/integration-audit-2026-12-19.md)。
 
-![Version](https://img.shields.io/badge/version-2.2.1-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
+![Version](https://img.shields.io/badge/version-2.2.2-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
 
-企鹅手账 **PeelPage**（当前版本 **`v2.2.1`** / iOS Build `5` / Android `versionCode = 5` / Admin `2.2.1`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
+企鹅手账 **PeelPage**（当前版本 **`v2.2.2`** / iOS Build `6` / Android `versionCode = 6` / Admin `2.2.2`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
 
 日记正文与个人照片保存在设备本地（iOS Pro 可选同步至个人私有 CloudKit 容器，Android Pro 可选本地加密备份导出与恢复）；南极市集、小鱼干账本、任务与扭蛋、好友轻互动及会员状态由 Supabase 与 Next.js 15 运营后台支撑。
 
 ---
+
+## v2.2.2 更新摘要
+
+- iOS、组件和 Android 的构建号更新为 6。管理后台同步至 2.2.2。
+- 修复 macOS 网络卷上的 AppleDouble 文件干扰资源及数据库检查的问题。
+- 新增 [Android 真机测试及 R8 警告复核](reports/verification-2.2.2.md)。
 
 ## v2.2.1 更新摘要
 
@@ -44,7 +50,7 @@
   - `supabase/bootstrap.sql`：整合迁移 `0001`–`20261219115333` 与 15 套贴纸包及全量商品种子的完整初始化脚本
   - `supabase/migrations/0001_init.sql` – `20261219115333_verified_store_entitlements.sql`：增量数据库迁移
   - `supabase/functions/claim-journal-reward`、`verify-pro-receipt` 与 `revenuecat-webhook` 分别处理日记奖励、商店验单及会员事件
-- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.1`）
+- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.2`）
 - `docs/swarm` & `reports`：设计规范、构建验证指南（`docs/swarm/BUILD.md`）、集成追踪表与功能实现审计报告（`reports/peelpage-feature-audit.md`）
 
 ---

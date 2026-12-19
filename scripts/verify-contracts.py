@@ -93,7 +93,7 @@ def check_copy_tsvs(repo: pathlib.Path, strict_dead_keys: bool = False) -> Check
     shared_dir = repo / "shared" / "copy"
     ios_dir = repo / "ios" / "PenguinJournal" / "PenguinJournal" / "Resources"
 
-    shared_files = sorted(p.name for p in shared_dir.glob("*.tsv"))
+    shared_files = sorted(p.name for p in shared_dir.glob("*.tsv") if not p.name.startswith("._"))
     ios_files = sorted(p.name for p in ios_dir.glob("copy*.tsv"))
     if not shared_files:
         res.errors.append("No TSV files found under shared/copy/")
@@ -215,7 +215,7 @@ def check_copy_tsvs(repo: pathlib.Path, strict_dead_keys: bool = False) -> Check
             s = str(fp)
             if "/build/" in s or "/.next/" in s or "/node_modules/" in s or "/.gradle/" in s:
                 continue
-            if fp.is_file():
+            if fp.is_file() and not fp.name.startswith("._"):
                 corpus_chunks.append(fp.read_text("utf-8", errors="ignore"))
     corpus = "\n".join(corpus_chunks)
 
@@ -397,7 +397,7 @@ def check_seed_jsons_and_ios_sync(repo: pathlib.Path) -> CheckResult:
     shared_seed = repo / "shared" / "seed"
     ios_res = repo / "ios" / "PenguinJournal" / "PenguinJournal" / "Resources"
 
-    shared_files = sorted(p.name for p in shared_seed.glob("*.json"))
+    shared_files = sorted(p.name for p in shared_seed.glob("*.json") if not p.name.startswith("._"))
     ios_files = sorted(p.name for p in ios_res.glob("seed*.json"))
 
     if shared_files != ios_files:
@@ -620,7 +620,7 @@ def check_seed_sql_consistency(repo: pathlib.Path) -> CheckResult:
     res = CheckResult("seed_sql_consistency")
     packs, stickers, items, _ = load_seed_data(repo)
 
-    mig_files = sorted((repo / "supabase" / "migrations").glob("*.sql"))
+    mig_files = sorted(p for p in (repo / "supabase" / "migrations").glob("*.sql") if not p.name.startswith("._"))
     seed_sql_path = repo / "supabase" / "seed.sql"
     boot_sql_path = repo / "supabase" / "bootstrap.sql"
 
@@ -672,10 +672,12 @@ def check_artwork_and_media(repo: pathlib.Path) -> CheckResult:
     ios_res = repo / "ios" / "PenguinJournal" / "PenguinJournal" / "Resources"
     xcassets = ios_res / "Assets.xcassets"
 
-    shared_pngs = {p.stem: p for p in shared_art_dir.glob("*.png")}
+    shared_pngs = {p.stem: p for p in shared_art_dir.glob("*.png") if not p.name.startswith("._")}
     ios_imagesets: dict[str, pathlib.Path | None] = {}
     for imdir in xcassets.glob("*.imageset"):
-        pngs = sorted(imdir.glob("*.png"))
+        if not imdir.is_dir() or imdir.name.startswith("._"):
+            continue
+        pngs = sorted(p for p in imdir.glob("*.png") if not p.name.startswith("._"))
         ios_imagesets[imdir.stem] = pngs[0] if pngs else None
 
     # AppIcon lives in AppIcon.appiconset on iOS
@@ -779,7 +781,7 @@ def check_colors_consistency(repo: pathlib.Path) -> CheckResult:
                 res.errors.append(f"shared/colors.json invalid {mode} hex for '{tok}': {v!r}")
 
     # 1. iOS Assets.xcassets/*.colorset
-    ios_colorsets = {p.stem: p for p in xcassets.glob("*.colorset")}
+    ios_colorsets = {p.stem: p for p in xcassets.glob("*.colorset") if p.is_dir()}
     if set(colors) != set(ios_colorsets):
         res.errors.append(
             f"iOS colorset mismatch: only_in_shared={sorted(set(colors) - set(ios_colorsets))}, "
@@ -945,7 +947,7 @@ def check_supabase_bootstrap_sync(repo: pathlib.Path) -> CheckResult:
     boot_path = repo / "supabase" / "bootstrap.sql"
     seed_path = repo / "supabase" / "seed.sql"
 
-    mig_files = sorted(migs_dir.glob("*.sql"))
+    mig_files = sorted(p for p in migs_dir.glob("*.sql") if not p.name.startswith("._"))
     if not mig_files:
         res.errors.append("No migration files found in supabase/migrations/")
         return res
@@ -1077,7 +1079,7 @@ def check_android_branding_and_security_hygiene(repo: pathlib.Path) -> CheckResu
     res = CheckResult("android_branding_and_security_hygiene")
     shared_dir = repo / "shared" / "copy"
     copy_rows: dict[str, list[str]] = {}
-    for p in sorted(shared_dir.glob("*.tsv")):
+    for p in sorted(p for p in shared_dir.glob("*.tsv") if not p.name.startswith("._")):
         lines = p.read_text("utf-8").splitlines()
         for line in lines[1:]:
             cols = line.split("\t")
@@ -1092,7 +1094,7 @@ def check_android_branding_and_security_hygiene(repo: pathlib.Path) -> CheckResu
     android_kt_files = [
         p
         for p in sorted((repo / "android").glob("**/src/main/**/*.kt"))
-        if "/build/" not in str(p)
+        if "/build/" not in str(p) and not p.name.startswith("._")
     ]
 
     checked_calls = 0

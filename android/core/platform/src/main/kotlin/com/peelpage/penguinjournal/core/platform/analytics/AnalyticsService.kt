@@ -73,7 +73,7 @@ data class AnalyticsEventRecord(
     val platform: String = PLATFORM_ANDROID
 ) {
     companion object {
-        const val DEFAULT_APP_VERSION = "2.2.1"
+        const val DEFAULT_APP_VERSION = "2.2.2"
         const val PLATFORM_ANDROID = "android"
     }
 }

@@ -3158,7 +3158,7 @@ class PeelAppStore(
     }
 
     companion object {
-        private const val APP_VERSION_NUMBER = "2.2.1"
+        private const val APP_VERSION_NUMBER = "2.2.2"
         private const val KEY_LANGUAGE = "peel.language"
         private const val KEY_GACHA_OWNED = "peel.progress.gacha.owned"
         private const val KEY_GACHA_PITY = "peel.progress.gacha.pity"
