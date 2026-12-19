@@ -279,17 +279,21 @@ struct RootView: View {
             }
             if phase == .active {
                 AppToastWindowPresenter.shared.attachIfNeeded(app: app)
-                if openEntry == nil { app.reconcileCloudSync() }
                 Task {
+                    await Billing.refresh(app: app)
+                    if openEntry == nil { app.reconcileCloudSync() }
                     await syncActiveState()
                 }
             }
         }
         .task {
             AppToastWindowPresenter.shared.attachIfNeeded(app: app)
+            Billing.startTransactionObserver(app: app)
             if app.isLocked {
                 enforceLockIsolation()
             }
+            await Billing.refresh(app: app)
+            app.reconcileCloudSync()
             await syncActiveState()
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
@@ -303,7 +307,6 @@ struct RootView: View {
             } else {
                 app.penguin.markOpened()
             }
-            await Billing.refresh(app: app)
             app.reconcileCloudSync()
             app.refreshWidgetSnapshot()
             await AnalyticsService.shared.flush(commerce: app.commerce)

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import SwiftData
 import PenguinCore
 
@@ -206,6 +207,9 @@ final class CommerceService {
     @ObservationIgnored private var storeKitIsLifetime = false
     @ObservationIgnored private var storeKitExpiresAt: Date?
     @ObservationIgnored private var storeKitProductID: String?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private let pathMonitorQueue = DispatchQueue(label: "com.peelpage.commerce.pathMonitor", qos: .utility)
+    @ObservationIgnored private var lastPathSatisfied = true
 
     var accessToken: String {
         get { KeychainTokenStore.accessToken }
@@ -253,6 +257,29 @@ final class CommerceService {
         claimFreePacks()
         try? context.save()
         note()
+        startConnectivityMonitor()
+    }
+
+    deinit {
+        pathMonitor?.cancel()
+    }
+
+    private func startConnectivityMonitor() {
+        guard remote != nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let isSatisfied = (path.status == .satisfied)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasOffline = !self.lastPathSatisfied
+                self.lastPathSatisfied = isSatisfied
+                if isSatisfied && wasOffline {
+                    await self.flushRewards()
+                }
+            }
+        }
+        pathMonitor = monitor
+        monitor.start(queue: pathMonitorQueue)
     }
 
     private static func mergeItems(bundled: [ShopItem], remote: [ShopItem]?) -> [ShopItem] {
@@ -460,9 +487,9 @@ final class CommerceService {
             delta: -quote.totalPrice,
             reasonType: "item_purchase",
             idempotencyKey: idempotencyKey,
-            refID: item.id
+            refID: "\(item.id):\(quantity)"
         )
-        if quote.totalPrice > 0 {
+        if quote.totalPrice > 0 || remote != nil {
             applyLocal(grant, remoteSynced: synced)
         }
         setOwnedItemQuantity(item.id, quantity: self.quantity(of: item.id) + quantity)
@@ -598,23 +625,84 @@ final class CommerceService {
               quantity(of: voucher.id) >= 1 else {
             return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
         }
-        let ok = await consume(item: voucher, quantity: 1, context: "gacha_voucher_spin")
-        guard ok else {
-            return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
+        let idempotencyKey = "gacha_voucher:\(UUID().uuidString)"
+        if remote != nil {
+            await flushRewards()
+            do {
+                let resp = try await remotePullGacha(idempotencyKey: idempotencyKey, useVoucher: true)
+                let prizeID = GachaEngine.canonicalPrizeID(resp.itemID)
+                let rarity = GachaRarity(rawValue: resp.rarity.lowercased()) ?? .common
+                let entry = GachaEngine.entry(for: prizeID) ?? GachaPoolEntry(
+                    id: prizeID,
+                    assetKey: items.first(where: { $0.id == prizeID })?.assetKey ?? "stk_item_gacha_seal",
+                    titleKey: "progress.gacha.item.aurora_seal",
+                    rarity: rarity,
+                    weight: 10
+                )
+                let draw = GachaDrawResult(
+                    entry: entry,
+                    isDuplicate: resp.isDuplicate,
+                    refundFish: resp.refundFish
+                )
+                setOwnedItemQuantity(voucher.id, quantity: max(0, quantity(of: voucher.id) - 1))
+                profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
+                GachaLocalStore.markOwned(prizeID)
+                GachaLocalStore.grantRealInventory(
+                    for: prizeID,
+                    commerce: self,
+                    includeConsumables: !resp.isDuplicate
+                )
+                try? context.save()
+                try? await pullLedger()
+                note()
+                AnalyticsService.shared.track(
+                    AnalyticsEventName.gachaPull,
+                    properties: [
+                        AnalyticsParamKey.prizeID: draw.entry.id,
+                        AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
+                        AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
+                        AnalyticsParamKey.viaVoucher: "true"
+                    ]
+                )
+                return GachaPullResponseOutcome(draw: draw)
+            } catch {
+                if !Self.isNetworkUnreachableError(error) {
+                    let message = error.localizedDescription
+                    shopError = message
+                    let insufficient = message.uppercased().contains("INSUFFICIENT")
+                    return GachaPullResponseOutcome(
+                        draw: nil,
+                        insufficientFish: insufficient,
+                        errorMessage: message
+                    )
+                }
+                // Network unreachable -> fall back cleanly to offline voucher draw + queued replay
+            }
         }
+        setOwnedItemQuantity(voucher.id, quantity: max(0, quantity(of: voucher.id) - 1))
         let canonicalOwned = Set(ownedFallbackIDs.map(GachaEngine.canonicalPrizeID))
             .union(Set(ownedItemQuantities().keys))
         guard let draw = GachaEngine.draw(ownedIDs: canonicalOwned, seed: UInt64.random(in: 1...UInt64.max)) else {
             return GachaPullResponseOutcome(draw: nil)
         }
+        let synced = (remote == nil)
+        if remote != nil {
+            let pullGrant = FishGrant(
+                delta: 0,
+                reasonType: "gacha_voucher_pull",
+                idempotencyKey: idempotencyKey,
+                refID: voucher.id
+            )
+            applyLocal(pullGrant, remoteSynced: false)
+        }
         if draw.isDuplicate && draw.refundFish > 0 {
             let refundGrant = FishGrant(
                 delta: draw.refundFish,
                 reasonType: "gacha_refund",
-                idempotencyKey: "gacha_voucher:\(UUID().uuidString):refund",
+                idempotencyKey: "\(idempotencyKey):refund",
                 refID: draw.entry.id
             )
-            applyLocal(refundGrant, remoteSynced: remote == nil)
+            applyLocal(refundGrant, remoteSynced: synced)
         } else {
             GachaLocalStore.markOwned(draw.entry.id)
             GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: self, includeConsumables: true)
@@ -827,10 +915,11 @@ final class CommerceService {
     func purchase(_ pack: StickerPack) async -> PurchaseQuote {
         let quote = quote(for: pack)
         guard quote.canPurchase else { return quote }
+        let idempotencyKey = "shop:\(pack.id):\(UUID().uuidString)"
         if remote != nil {
             await flushRewards()
             do {
-                let result = try await remotePurchase(pack)
+                let result = try await remotePurchase(pack, idempotencyKey: idempotencyKey)
                 profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
                 if result.status == "purchased" || result.status == "already_owned" {
                     rememberOwned(packID: pack.id, via: result.acquiredVia ?? result.status, paid: result.paid ?? 0)
@@ -860,10 +949,10 @@ final class CommerceService {
         let grant = FishGrant(
             delta: -quote.finalPrice,
             reasonType: "shop_purchase",
-            idempotencyKey: "shop:\(pack.id):\(UUID().uuidString)",
+            idempotencyKey: idempotencyKey,
             refID: pack.id
         )
-        if quote.finalPrice > 0 {
+        if quote.finalPrice > 0 || remote != nil {
             applyLocal(grant, remoteSynced: remote == nil)
         }
         rememberOwned(packID: pack.id, via: quote.acquiredVia, paid: quote.finalPrice)
@@ -965,7 +1054,13 @@ final class CommerceService {
         }
     }
 
-    func applyStoreKit(active: Bool, expires: Date?, lifetime: Bool, productID: String? = nil) {
+    func applyStoreKit(
+        active: Bool,
+        expires: Date?,
+        lifetime: Bool,
+        productID: String? = nil,
+        isAuthoritativeFullSync: Bool = false
+    ) {
         let now = Date()
         let effectiveActive = active && (lifetime || (expires.map { $0 > now } ?? true))
         hasActiveStoreKitEntitlement = effectiveActive
@@ -974,27 +1069,37 @@ final class CommerceService {
         storeKitProductID = productID
 
         if effectiveActive {
-            let alreadyLifetime = profile.proSource == "lifetime" && profile.isProFlag && profile.proExpiresAt == nil
+            let alreadyLifetime = !isAuthoritativeFullSync
+                && profile.proSource == "lifetime"
+                && profile.isProFlag
+                && profile.proExpiresAt == nil
+            let adminGrantOutlives: Bool
+            if profile.proSource == "admin_grant" && profile.isProFlag {
+                if let existingExp = profile.proExpiresAt {
+                    adminGrantOutlives = expires.map { existingExp > max(now, $0) } ?? false
+                } else {
+                    adminGrantOutlives = true
+                }
+            } else {
+                adminGrantOutlives = false
+            }
+
             profile.isProFlag = true
             if alreadyLifetime || lifetime {
                 profile.proSource = "lifetime"
                 profile.proExpiresAt = nil
+            } else if adminGrantOutlives {
+                profile.proSource = "admin_grant"
             } else {
-                if profile.proSource == "admin_grant",
-                   let existingExp = profile.proExpiresAt,
-                   let incomingExp = expires,
-                   existingExp > incomingExp {
-                    profile.proExpiresAt = existingExp
-                } else {
-                    profile.proSource = "subscription"
-                    profile.proExpiresAt = expires
-                }
+                profile.proSource = "subscription"
+                profile.proExpiresAt = expires
             }
         } else {
             let protectedAdmin = profile.proSource == "admin_grant"
                 && profile.isProFlag
                 && (profile.proExpiresAt.map { $0 > now } ?? true)
-            let protectedLifetime = profile.proSource == "lifetime"
+            let protectedLifetime = !isAuthoritativeFullSync
+                && profile.proSource == "lifetime"
                 && profile.isProFlag
                 && profile.proExpiresAt == nil
             if !protectedAdmin && !protectedLifetime {
@@ -1007,11 +1112,14 @@ final class CommerceService {
         note()
 
         if remote != nil {
+            let syncIsPro = effectiveActive
+            let syncIsLifetime = profile.proSource == "lifetime" && syncIsPro
+            let syncExpires = syncIsLifetime ? nil : (syncIsPro ? profile.proExpiresAt : nil)
             Task { @MainActor in
                 await syncClientProStatusRemote(
-                    isPro: effectiveActive,
-                    isLifetime: lifetime && effectiveActive,
-                    expiresAt: lifetime ? nil : expires,
+                    isPro: syncIsPro,
+                    isLifetime: syncIsLifetime,
+                    expiresAt: syncExpires,
                     productID: productID
                 )
             }
@@ -1023,14 +1131,23 @@ final class CommerceService {
         storeKitIsLifetime = false
         storeKitExpiresAt = nil
         storeKitProductID = nil
-        let now = Date()
-        if profile.proSource == "subscription",
-           let exp = profile.proExpiresAt,
-           exp <= now {
-            profile.isProFlag = false
-            profile.proSource = "none"
-            try? context.save()
-            note()
+        let source = profile.proSource.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard source == "subscription" || source == "lifetime" else { return }
+        profile.isProFlag = false
+        profile.proSource = "none"
+        profile.proExpiresAt = nil
+        try? context.save()
+        note()
+
+        if remote != nil {
+            Task { @MainActor in
+                await syncClientProStatusRemote(
+                    isPro: false,
+                    isLifetime: false,
+                    expiresAt: nil,
+                    productID: nil
+                )
+            }
         }
     }
 
@@ -1105,7 +1222,7 @@ final class CommerceService {
 
     func flushRewards() async {
         guard remote != nil else { return }
-        if let existingTask = activeFlushTask {
+        while let existingTask = activeFlushTask {
             await existingTask.value
         }
         let task = Task { @MainActor in
@@ -1159,23 +1276,113 @@ final class CommerceService {
                 streakRow?.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
-                let msg = error.localizedDescription.uppercased()
-                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                if Self.isTerminalClientError(error) {
+                    context.delete(row)
+                    if let streakRow {
+                        context.delete(streakRow)
+                    }
+                } else {
+                    let msg = error.localizedDescription.uppercased()
+                    if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                        shopError = error.localizedDescription
+                    }
+                }
+            }
+        }
+
+        // Flush standalone unsynced streak_bonus rows that have no paired unsynced journal row
+        for streakRow in journalPending where !streakRow.remoteSynced && streakRow.reasonType == RewardCalculator.streakReason {
+            let parts = streakRow.idempotencyKey.split(separator: ":").map(String.init)
+            guard parts.count >= 3, let streakDays = Int(parts[2]), streakDays > 0 else {
+                context.delete(streakRow)
+                continue
+            }
+            let dateKey = parts[1]
+            let entryRef = streakRow.refID.isEmpty ? "streak_\(dateKey)_\(streakDays)" : streakRow.refID
+            do {
+                let balance = try await remoteClaim(dateKey: dateKey, entryID: entryRef, streakDays: streakDays)
+                streakRow.remoteSynced = true
+                profile.fishBalance = reconciledBalance(remoteBalance: balance)
+            } catch {
+                if Self.isTerminalClientError(error) {
+                    context.delete(streakRow)
+                } else if !Self.isNetworkUnreachableError(error) {
                     shopError = error.localizedDescription
                 }
             }
         }
 
+        // Flush offline item purchases (delta <= 0, including free offline claims)
+        let offlineItemPurchases = allPending.filter {
+            !$0.remoteSynced && $0.reasonType == "item_purchase"
+        }
+        for row in offlineItemPurchases {
+            let refParts = row.refID.split(separator: ":", maxSplits: 1).map(String.init)
+            let itemID = refParts.first ?? row.refID
+            let qty = refParts.count > 1 ? max(1, Int(refParts[1]) ?? 1) : 1
+            guard !itemID.isEmpty else {
+                context.delete(row)
+                continue
+            }
+            do {
+                let result = try await remotePurchaseItem(
+                    itemID: itemID,
+                    quantity: qty,
+                    idempotencyKey: row.idempotencyKey
+                )
+                row.remoteSynced = true
+                if let remoteQty = result.quantity {
+                    setOwnedItemQuantity(itemID, quantity: max(remoteQty, self.quantity(of: itemID)))
+                }
+                profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
+            } catch {
+                if Self.isTerminalClientError(error) {
+                    context.delete(row)
+                } else if !Self.isNetworkUnreachableError(error) {
+                    shopError = error.localizedDescription
+                }
+            }
+        }
+
+        // Flush offline sticker pack purchases (delta <= 0, including free offline claims)
+        let offlinePackPurchases = allPending.filter {
+            !$0.remoteSynced && $0.reasonType == "shop_purchase"
+        }
+        for row in offlinePackPurchases {
+            guard !row.refID.isEmpty else {
+                context.delete(row)
+                continue
+            }
+            do {
+                let result = try await remotePurchase(packID: row.refID, idempotencyKey: row.idempotencyKey)
+                row.remoteSynced = true
+                if result.status == "purchased" || result.status == "already_owned" {
+                    rememberOwned(packID: row.refID, via: result.acquiredVia ?? result.status, paid: result.paid ?? 0)
+                }
+                profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
+            } catch {
+                if Self.isTerminalClientError(error) {
+                    context.delete(row)
+                } else if !Self.isNetworkUnreachableError(error) {
+                    shopError = error.localizedDescription
+                }
+            }
+        }
+
+        // Flush offline gacha pulls (both fish-paid and voucher-paid)
         let offlineGachaPulls = allPending.filter {
-            !$0.remoteSynced && $0.reasonType == "gacha_pull" && $0.delta < 0
+            !$0.remoteSynced && (
+                ($0.reasonType == "gacha_pull" && $0.delta < 0) || $0.reasonType == "gacha_voucher_pull"
+            )
         }
         for pullRow in offlineGachaPulls {
+            let useVoucher = (pullRow.reasonType == "gacha_voucher_pull")
             let refundKey = "\(pullRow.idempotencyKey):refund"
             let pairedRefund = allPending.first {
                 !$0.remoteSynced && $0.reasonType == "gacha_refund" && $0.idempotencyKey == refundKey
             }
             do {
-                let resp = try await remotePullGacha(idempotencyKey: pullRow.idempotencyKey)
+                let resp = try await remotePullGacha(idempotencyKey: pullRow.idempotencyKey, useVoucher: useVoucher)
                 pullRow.remoteSynced = true
                 if resp.status == "replay" {
                     pairedRefund?.remoteSynced = true
@@ -1197,22 +1404,26 @@ final class CommerceService {
                 profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
             } catch {
                 let message = error.localizedDescription
-                if message.uppercased().contains("INSUFFICIENT_FISH") {
+                if message.uppercased().contains("INSUFFICIENT") || Self.isTerminalClientError(error) {
                     context.delete(pullRow)
                     if let pairedRefund {
                         context.delete(pairedRefund)
                     }
-                } else {
+                } else if !Self.isNetworkUnreachableError(error) {
                     shopError = message
                 }
             }
         }
 
-        // Orphaned local gacha_refund rows must never be claimed independently via claim_reward
+        // Orphaned local gacha_refund rows (excluding voucher refunds that still have an unsynced parent)
         for orphanRefund in allPending where !orphanRefund.remoteSynced && orphanRefund.reasonType == "gacha_refund" {
-            let parentKey = String(orphanRefund.idempotencyKey.dropLast(":refund".count))
-            let hasUnsyncedParent = allPending.contains {
-                !$0.remoteSynced && $0.reasonType == "gacha_pull" && $0.idempotencyKey == parentKey
+            let parentKey = orphanRefund.idempotencyKey.hasSuffix(":refund")
+                ? String(orphanRefund.idempotencyKey.dropLast(":refund".count))
+                : ""
+            let hasUnsyncedParent = !parentKey.isEmpty && allPending.contains {
+                !$0.remoteSynced
+                    && ($0.reasonType == "gacha_pull" || $0.reasonType == "gacha_voucher_pull")
+                    && $0.idempotencyKey == parentKey
             }
             if !hasUnsyncedParent {
                 context.delete(orphanRefund)
@@ -1225,7 +1436,10 @@ final class CommerceService {
                 && $0.reasonType != RewardCalculator.streakReason
                 && $0.reasonType != RewardCalculator.welcomeReason
                 && $0.reasonType != "welcome_gift"
+                && $0.reasonType != "item_purchase"
+                && $0.reasonType != "shop_purchase"
                 && $0.reasonType != "gacha_pull"
+                && $0.reasonType != "gacha_voucher_pull"
                 && $0.reasonType != "gacha_refund"
                 && $0.delta > 0
         }
@@ -1243,9 +1457,13 @@ final class CommerceService {
                 row.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
-                let msg = error.localizedDescription.uppercased()
-                if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
-                    shopError = error.localizedDescription
+                if Self.isTerminalClientError(error) {
+                    context.delete(row)
+                } else {
+                    let msg = error.localizedDescription.uppercased()
+                    if !Self.isNetworkUnreachableError(error) && !msg.contains("ITEM_NOT_FOUND") {
+                        shopError = error.localizedDescription
+                    }
                 }
             }
         }
@@ -1812,10 +2030,14 @@ final class CommerceService {
         return decoded.fishBalance
     }
 
-    private func remotePurchase(_ pack: StickerPack) async throws -> PurchaseResponse {
+    private func remotePurchase(_ pack: StickerPack, idempotencyKey: String) async throws -> PurchaseResponse {
+        try await remotePurchase(packID: pack.id, idempotencyKey: idempotencyKey)
+    }
+
+    private func remotePurchase(packID: String, idempotencyKey: String) async throws -> PurchaseResponse {
         let payload = try JSONSerialization.data(withJSONObject: [
-            "p_pack_id": pack.id,
-            "p_idempotency_key": "shop:\(pack.id):\(UUID().uuidString)"
+            "p_pack_id": packID,
+            "p_idempotency_key": idempotencyKey
         ])
         let (data, http) = try await sendAuthorizedRequest(
             path: "rest/v1/rpc/purchase_sticker_pack",
@@ -1843,10 +2065,14 @@ final class CommerceService {
         return try JSONDecoder().decode(ItemPurchaseResponse.self, from: data)
     }
 
-    private func remotePullGacha(idempotencyKey: String) async throws -> GachaPullRPCResponse {
-        let payload = try JSONSerialization.data(withJSONObject: [
+    private func remotePullGacha(idempotencyKey: String, useVoucher: Bool = false) async throws -> GachaPullRPCResponse {
+        var body: [String: Any] = [
             "p_idempotency_key": idempotencyKey
-        ])
+        ]
+        if useVoucher {
+            body["p_use_voucher"] = true
+        }
+        let payload = try JSONSerialization.data(withJSONObject: body)
         let (data, http) = try await sendAuthorizedRequest(
             path: "rest/v1/rpc/pull_gacha",
             method: "POST",
@@ -1950,6 +2176,18 @@ final class CommerceService {
             NSURLErrorInternationalRoamingOff
         ]
         return unreachableCodes.contains(ns.code)
+    }
+
+    private static func isTerminalClientError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == "PeelPage" else { return false }
+        let terminalCodes: Set<Int> = [400, 403, 404, 409, 422]
+        guard terminalCodes.contains(ns.code) else { return false }
+        let upper = ns.localizedDescription.uppercased()
+        if upper.contains("UNAUTHORIZED") || upper.contains("AUTH_REQUIRED") || upper.contains("JWT") {
+            return false
+        }
+        return true
     }
 
     private func throwIfNeeded(data: Data, response: URLResponse) throws {

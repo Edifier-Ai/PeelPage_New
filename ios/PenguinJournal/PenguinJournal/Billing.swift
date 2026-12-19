@@ -23,6 +23,25 @@ enum Billing {
     ]
 
     @MainActor
+    private static var updatesTask: Task<Void, Never>?
+
+    @MainActor
+    static func startTransactionObserver(app: AppModel) {
+        guard updatesTask == nil else { return }
+        updatesTask = Task { @MainActor [weak app] in
+            for await result in Transaction.updates {
+                guard let app else { break }
+                guard let transaction = verified(result),
+                      productIDs.contains(transaction.productID) else {
+                    continue
+                }
+                await transaction.finish()
+                await refresh(app: app)
+            }
+        }
+    }
+
+    @MainActor
     static func refresh(app: AppModel) async {
         let now = Date()
         var bestTransaction: Transaction?
@@ -53,7 +72,7 @@ enum Billing {
         }
 
         if let bestTransaction {
-            apply(bestTransaction, to: app)
+            apply(bestTransaction, to: app, isAuthoritativeFullSync: true)
         } else if !bestIsLifetime {
             app.commerce.handleNoActiveStoreKitEntitlement()
         }
@@ -63,17 +82,29 @@ enum Billing {
     static func purchase(_ product: Product, app: AppModel) async {
         do {
             let result = try await product.purchase()
-            guard case .success(let verification) = result, let transaction = verified(verification) else { return }
-            await transaction.finish()
-            apply(transaction, to: app)
-            let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
-            AnalyticsService.shared.track(
-                AnalyticsEventName.paywallPurchaseSuccess,
-                properties: [
-                    AnalyticsParamKey.offerID: transaction.productID,
-                    AnalyticsParamKey.isLifetime: isLifetime ? "true" : "false"
-                ]
-            )
+            switch result {
+            case .success(let verification):
+                guard let transaction = verified(verification) else {
+                    app.showToast(app.text("paywall.unavailable"))
+                    return
+                }
+                await transaction.finish()
+                apply(transaction, to: app, isAuthoritativeFullSync: false)
+                let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
+                AnalyticsService.shared.track(
+                    AnalyticsEventName.paywallPurchaseSuccess,
+                    properties: [
+                        AnalyticsParamKey.offerID: transaction.productID,
+                        AnalyticsParamKey.isLifetime: isLifetime ? "true" : "false"
+                    ]
+                )
+            case .pending:
+                app.showToast(app.text("paywallv2.loadingToast"))
+            case .userCancelled:
+                return
+            @unknown default:
+                return
+            }
         } catch {
             app.showToast(app.text("paywall.unavailable"))
         }
@@ -96,7 +127,11 @@ enum Billing {
     }
 
     @MainActor
-    private static func apply(_ transaction: Transaction, to app: AppModel) {
+    private static func apply(
+        _ transaction: Transaction,
+        to app: AppModel,
+        isAuthoritativeFullSync: Bool
+    ) {
         let lifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
         let notExpired = lifetime || (transaction.expirationDate.map { $0 > Date() } ?? true)
         let active = transaction.revocationDate == nil && notExpired
@@ -104,7 +139,8 @@ enum Billing {
             active: active,
             expires: transaction.expirationDate,
             lifetime: lifetime && active,
-            productID: transaction.productID
+            productID: transaction.productID,
+            isAuthoritativeFullSync: isAuthoritativeFullSync
         )
     }
 }
