@@ -1,108 +1,130 @@
 import { saveRewardRulesAction, saveRulesAction } from "@/app/actions";
-import { SubmitButton } from "@/components/FormControls";
-import { Banner, Shell } from "@/components/Shell";
+import { EntityForm } from "@/components/EntityForm";
+import { Shell } from "@/components/Shell";
+import { PageHeader } from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
 import { loadRewardRules, loadRules } from "@/lib/backend";
-import { reasonLabel } from "@/lib/types";
+import { reasonLabel, type EconomyRules } from "@/lib/types";
 
-const fields: Array<{ key: string; label: string; min: number; step: string }> = [
-  { key: "welcome_bonus_fish", label: "新手赠送（整数小鱼干）", min: 0, step: "1" },
-  { key: "daily_first_journal_fish", label: "每日首篇手账（整数小鱼干）", min: 0, step: "1" },
-  { key: "extra_journal_fish", label: "同日额外手账（整数小鱼干）", min: 0, step: "1" },
-  { key: "daily_journal_fish_cap", label: "每日写作奖励上限（整数小鱼干）", min: 0, step: "1" },
-  { key: "streak_7_bonus_fish", label: "连续 7 天额外奖励（整数小鱼干）", min: 0, step: "1" },
-  { key: "pro_fish_multiplier", label: "Pro 写作倍率（不小于 1）", min: 1, step: "0.1" },
+const RULE_GROUPS: Array<{
+  title: string;
+  fields: Array<{ key: keyof EconomyRules; label: string; unit: string; min: number; step: string }>;
+}> = [
+  {
+    title: "新手与写作",
+    fields: [
+      { key: "welcome_bonus_fish", label: "新手赠送", unit: "小鱼干", min: 0, step: "1" },
+      { key: "daily_first_journal_fish", label: "每日首篇手账", unit: "小鱼干", min: 0, step: "1" },
+      { key: "extra_journal_fish", label: "同日额外手账", unit: "小鱼干 / 篇", min: 0, step: "1" },
+      { key: "daily_journal_fish_cap", label: "每日写作奖励上限", unit: "小鱼干", min: 0, step: "1" },
+    ],
+  },
+  {
+    title: "连胜与会员",
+    fields: [
+      { key: "streak_7_bonus_fish", label: "连续 7 天额外奖励", unit: "小鱼干", min: 0, step: "1" },
+      { key: "pro_fish_multiplier", label: "Pro 写作收益倍率", unit: "倍（≥ 1）", min: 1, step: "0.1" },
+    ],
+  },
 ];
 
-export default async function EconomyPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string; saved?: string }>;
-}) {
+export default async function EconomyPage() {
   await requireAdminSession();
-  const params = await searchParams;
   const [rules, rewardRules] = await Promise.all([loadRules(), loadRewardRules()]);
 
   return (
     <Shell>
-      <h1 className="text-3xl font-semibold">经济数值</h1>
-      <div className="mt-4">
-        <Banner error={params.error} saved={params.saved} />
-      </div>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <form action={saveRulesAction} className="space-y-3 rounded-card border border-line bg-surface p-4">
-          <h2 className="text-lg font-semibold">基础写作与连胜规则</h2>
-          {fields.map((field) => (
-            <label key={field.key} className="block text-sm">
-              {field.label}
-              <input
-                name={field.key}
-                type="number"
-                min={field.min}
-                step={field.step}
-                required
-                defaultValue={rules[field.key as keyof typeof rules]}
-              />
-            </label>
-          ))}
-          <SubmitButton pendingText="保存中...">保存基础规则</SubmitButton>
-        </form>
+      <PageHeader title="经济数值" />
 
-        <form action={saveRewardRulesAction} className="space-y-3 rounded-card border border-line bg-surface p-4">
-          <h2 className="text-lg font-semibold">通用奖励与每日上限</h2>
-          {Object.entries(rewardRules).map(([reason, rule]) => (
-            <div key={reason} className="rounded-2xl border border-line p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold">{reasonLabel(reason)}</span>
-                <span className="rounded-full bg-elevated px-2.5 py-0.5 font-mono text-xs text-mute">
-                  {reason}
-                </span>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <EntityForm mode="page" action={saveRulesAction} submitLabel="保存基础规则" successMessage="基础规则已保存" className="space-y-4">
+          {RULE_GROUPS.map((group) => (
+            <section key={group.title} className="rounded-2xl border border-line bg-surface">
+              <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">{group.title}</h2>
+              <div className="divide-y divide-line">
+                {group.fields.map((field) => (
+                  <label key={field.key} className="flex items-center gap-4 px-4 py-3">
+                    <span className="min-w-0 flex-1 text-sm font-medium">{field.label}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <input
+                        name={field.key}
+                        type="number"
+                        min={field.min}
+                        step={field.step}
+                        required
+                        defaultValue={rules[field.key]}
+                        className="input-sm !w-28 text-right tabular-nums"
+                      />
+                      <span className="w-20 text-xs text-mute">{field.unit}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="text-sm">
-                  单次奖励
-                  <input
-                    name={`amount_${reason}`}
-                    type="number"
-                    min={0}
-                    step={1}
-                    required
-                    defaultValue={rule.amount}
-                  />
-                </label>
-                <label className="text-sm">
-                  每日上限
-                  <input
-                    name={`cap_${reason}`}
-                    type="number"
-                    min={0}
-                    step={1}
-                    required
-                    defaultValue={rule.daily_cap}
-                  />
-                </label>
-              </div>
-            </div>
+            </section>
           ))}
-          <details className="rounded-2xl border border-dashed border-line p-3">
-            <summary className="cursor-pointer text-sm font-semibold">+ 新增自定义奖励规则</summary>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <label className="text-sm">
-                规则键名
-                <input name="new_reason" placeholder="例如 event_bonus" />
-              </label>
-              <label className="text-sm">
-                单次奖励
-                <input name="new_amount" type="number" min={0} step={1} defaultValue={10} />
-              </label>
-              <label className="text-sm">
-                每日上限
-                <input name="new_cap" type="number" min={0} step={1} defaultValue={30} />
-              </label>
+        </EntityForm>
+
+        <EntityForm mode="page" action={saveRewardRulesAction} submitLabel="保存奖励规则" successMessage="奖励规则已保存" hotkey={false}>
+          <section className="overflow-hidden rounded-2xl border border-line bg-surface">
+            <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">通用奖励与每日上限</h2>
+            <div className="overflow-x-auto">
+              <table className="data-table min-w-[520px]">
+                <thead>
+                  <tr>
+                    <th>奖励来源</th>
+                    <th className="w-36">单次奖励</th>
+                    <th className="w-36">每日上限</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(rewardRules).map(([reason, rule]) => (
+                    <tr key={reason}>
+                      <td>
+                        <span className="font-medium">{reasonLabel(reason)}</span>
+                        <span className="mt-0.5 block font-mono text-xs text-mute">{reason}</span>
+                      </td>
+                      <td>
+                        <input
+                          name={`amount_${reason}`}
+                          type="number"
+                          min={0}
+                          step={1}
+                          required
+                          defaultValue={rule.amount}
+                          aria-label={`${reasonLabel(reason)}单次奖励`}
+                          className="input-sm text-right tabular-nums"
+                        />
+                      </td>
+                      <td>
+                        <input
+                          name={`cap_${reason}`}
+                          type="number"
+                          min={0}
+                          step={1}
+                          required
+                          defaultValue={rule.daily_cap}
+                          aria-label={`${reasonLabel(reason)}每日上限`}
+                          className="input-sm text-right tabular-nums"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-elevated/30">
+                    <td>
+                      <input name="new_reason" placeholder="新增规则键名，如 event_bonus" aria-label="新增规则键名" className="input-sm font-mono" />
+                    </td>
+                    <td>
+                      <input name="new_amount" type="number" min={0} step={1} placeholder="10" aria-label="新增规则单次奖励" className="input-sm text-right" />
+                    </td>
+                    <td>
+                      <input name="new_cap" type="number" min={0} step={1} placeholder="30" aria-label="新增规则每日上限" className="input-sm text-right" />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </details>
-          <SubmitButton pendingText="保存中...">保存奖励规则</SubmitButton>
-        </form>
+          </section>
+        </EntityForm>
       </div>
     </Shell>
   );

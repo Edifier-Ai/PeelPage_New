@@ -108,11 +108,14 @@ internal fun PagePeelOpenContainer(
 internal fun EditorSaveCeremonyDialog(
     moodStickerId: String,
     fishEarned: Int,
+    shortEntryTopUpHint: Int = 0,
+    claimableRewardCount: Int = 0,
     isRemotePending: Boolean,
     penguinNote: String?,
     penguinState: PenguinState,
     quietMode: Boolean,
     lang: String,
+    onOpenQuests: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -246,10 +249,40 @@ internal fun EditorSaveCeremonyDialog(
                         )
                     }
 
+                    if (shortEntryTopUpHint > 0) {
+                        Text(
+                            text = L10n.format("editor.checkin.topUpHint", lang, shortEntryTopUpHint),
+                            style = PeelTypography.caption(sizeSp = 12.5f, weight = FontWeight.SemiBold),
+                            color = colors.inkSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
                     if (!penguinNote.isNullOrBlank()) {
                         CeremonyPenguinAiNoteCard(
                             note = penguinNote,
                             lang = lang
+                        )
+                    }
+
+                    if (claimableRewardCount > 0 && onOpenQuests != null) {
+                        StitchedPillButton(
+                            text = L10n.format("ceremony.claimRewards", lang, claimableRewardCount),
+                            onClick = {
+                                if (fishEarned > 0) {
+                                    val coins = (fishEarned / 10).coerceIn(1, 4)
+                                    flight.launchFish(
+                                        fromAnchor = FlightAnchorID.DOCK_COMPOSE,
+                                        toAnchor = FlightAnchorID.FISH_CHIP,
+                                        count = coins
+                                    )
+                                }
+                                onOpenQuests()
+                            },
+                            role = StitchedPillRole.SAGE,
+                            compact = true,
+                            fullWidth = true,
+                            trailingSticker = UIStickerAsset.BADGE_STREAK.key
                         )
                     }
 

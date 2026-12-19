@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -193,6 +195,12 @@ fun JournalHomeScreen(
         appStore.hasAnyUnclaimedQuestOrAchievement()
     }
 
+    val showQuestBadgeDot = hasUnclaimedQuests && recordedEntries.isNotEmpty()
+    val day1Step1Done = recordedEntries.isNotEmpty()
+    val day1Step2Done = appState.caredPenguinToday || appState.penguinState.affectionXP > 0
+    val day1Step3Done = appState.ledger.any { it.delta < 0 }
+    val showDay1Guide = !appState.day1GuideDismissed && !(day1Step1Done && day1Step2Done && day1Step3Done)
+
     val memory = remember(recordedEntries, todayKey, lang) {
         OnThisDayFinder.find(recordedEntries, todayKey, lang)
     }
@@ -237,7 +245,7 @@ fun JournalHomeScreen(
             HomeGreetingHeader(
                 fishBalance = appState.fishBalance,
                 streakDays = appState.streakDays,
-                hasUnclaimedQuests = hasUnclaimedQuests,
+                hasUnclaimedQuests = showQuestBadgeDot,
                 nowMillis = nowMillis,
                 lang = lang,
                 onOpenLedger = callbacks.onOpenLedger,
@@ -259,6 +267,19 @@ fun JournalHomeScreen(
                     }
                 }
             )
+
+            if (showDay1Guide) {
+                Day1StarterGuideCard(
+                    step1Done = day1Step1Done,
+                    step2Done = day1Step2Done,
+                    step3Done = day1Step3Done,
+                    lang = lang,
+                    onTapStep1 = { callbacks.onOpenTodayCompose(selectedFolderId, null) },
+                    onTapStep2 = { callbacks.onSwitchTab(PeelDockTab.PENGUIN) },
+                    onTapStep3 = { callbacks.onSwitchTab(PeelDockTab.SHELF) },
+                    onDismiss = { appStore.dismissDay1Guide() }
+                )
+            }
 
             TodayInspirationCard(
                 appState = appState,
@@ -820,6 +841,136 @@ private fun CottagePeekBanner(
 }
 
 @Composable
+private fun Day1StarterGuideCard(
+    step1Done: Boolean,
+    step2Done: Boolean,
+    step3Done: Boolean,
+    lang: String,
+    onTapStep1: () -> Unit,
+    onTapStep2: () -> Unit,
+    onTapStep3: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = Palette.current
+    val context = LocalContext.current
+    val completedCount = listOf(step1Done, step2Done, step3Done).count { it }
+    val steps = listOf(
+        Triple(L10n.text("guide.day1.step1", lang), step1Done, onTapStep1),
+        Triple(L10n.text("guide.day1.step2", lang), step2Done, onTapStep2),
+        Triple(L10n.text("guide.day1.step3", lang), step3Done, onTapStep3)
+    )
+
+    DeckledPaperCard(
+        seed = 37,
+        containerColor = colors.paperCream,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = L10n.text("guide.day1.title", lang),
+                    style = PeelTypography.body(sizeSp = 14.5f, weight = FontWeight.Bold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.sageSoft)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "$completedCount/3",
+                        style = PeelTypography.fishDigits,
+                        color = colors.ink
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            PeelHaptics.soft(context, 0.45f)
+                            onDismiss()
+                        }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = L10n.text("common.close", lang),
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            for ((title, done, action) in steps) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (done) colors.sageSoft.copy(alpha = 0.45f) else colors.canvas.copy(alpha = 0.7f))
+                        .border(
+                            width = 0.8.dp,
+                            color = if (done) colors.waxSage.copy(alpha = 0.45f) else colors.stitchLine.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable(enabled = !done) {
+                            PeelHaptics.selection(context)
+                            action()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    if (done) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = colors.waxSage,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, colors.lavender, CircleShape)
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = PeelTypography.body(
+                            sizeSp = 13.5f,
+                            weight = if (done) FontWeight.Medium else FontWeight.SemiBold
+                        ),
+                        color = if (done) colors.inkSecondary else colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!done) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TodayInspirationCard(
     appState: PeelAppState,
     journalEntries: List<JournalEntryEntity>,
@@ -1261,8 +1412,11 @@ private fun NotebookCollectionSection(
                     stickerKey = UIStickerAsset.EMPTY_JOURNAL.key,
                     title = L10n.text(if (selectedFolder == null) "home.empty.title" else "home.folderEmpty", lang),
                     body = if (selectedFolder == null) L10n.text("home.empty.body", lang) else null,
-                    actionTitle = if (selectedFolder != null) L10n.text("home.newEntry", lang) else null,
-                    onAction = if (selectedFolder != null) onComposeInFolder else null
+                    actionTitle = L10n.text(
+                        if (selectedFolder == null) "home.empty.writeFirst" else "home.newEntry",
+                        lang
+                    ),
+                    onAction = onComposeInFolder
                 )
             }
             isTimelineMode -> {

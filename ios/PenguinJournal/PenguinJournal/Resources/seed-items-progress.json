@@ -52,8 +52,8 @@
         "zh": "企鹅外出探险时使用，可借顺风立即带回明信片与奖励归家。"
       },
       "asset_key": "stk_item_adventure_compass",
-      "regular_price_fish": 45,
-      "pro_price_fish": 30,
+      "regular_price_fish": 25,
+      "pro_price_fish": 15,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": true,
@@ -73,13 +73,13 @@
         "zh": "企鹅元气便当盒"
       },
       "description_i18n": {
-        "en": "Two-tier wooden feast! Instantly restores fullness to 100 (Energized buff) and grants +35 Bond XP.",
-        "ja": "豪華な二段木箱弁当！すぐにおなか100（元気ボーナス）＆なかよし+35。",
-        "ko": "푸짐한 2단 목제 도시락! 즉시 포만감 100(활력 버프) 회복 및 애정 +35.",
-        "de": "Füllt Sättigung sofort auf 100 (Energie-Bonus) und gibt +35 XP.",
-        "fr": "Restaure la satiété à 100 (bonus actif) et offre +35 XP d'affection.",
-        "es": "Llena la saciedad a 100 al instante y otorga +35 XP de cariño.",
-        "zh": "丰盛双层木盒便当！使用后饱腹直满 100（开启元气加成）并 +35 亲密经验。"
+        "en": "Two-tier wooden feast! Instantly restores fullness to 100 (Energized buff) and grants +55 Bond XP.",
+        "ja": "豪華な二段木箱弁当！すぐにおなか100（元気ボーナス）＆なかよし+55。",
+        "ko": "푸짐한 2단 목제 도시락! 즉시 포만감 100(활력 버프) 회복 및 애정 +55.",
+        "de": "Füllt Sättigung sofort auf 100 (Energie-Bonus) und gibt +55 XP.",
+        "fr": "Restaure la satiété à 100 (bonus actif) et offre +55 XP d'affection.",
+        "es": "Llena la saciedad a 100 al instante y otorga +55 XP de cariño.",
+        "zh": "丰盛双层木盒便当！使用后饱腹直满 100（开启元气加成）并 +55 亲密经验。"
       },
       "asset_key": "stk_item_energy_bento",
       "regular_price_fish": 55,
@@ -115,7 +115,7 @@
       "regular_price_fish": 48,
       "pro_price_fish": 36,
       "is_pro_exclusive": false,
-      "is_available": true,
+      "is_available": false,
       "stackable": true,
       "max_owned": 5,
       "sort_order": 16
@@ -133,13 +133,13 @@
         "zh": "星光八音盒"
       },
       "description_i18n": {
-        "en": "Wind up a gentle lullaby chime for your penguin to instantly earn +45 Bond XP.",
-        "ja": "やさしい子守唄を奏でて、ペンギンとのなかよしXPをすぐに+45。",
-        "ko": "다정한 자장가 멜로디를 들려주고 즉시 친밀도 XP를 +45 높입니다.",
-        "de": "Spielt eine sanfte Melodie und schenkt sofort +45 Vertrauens-XP.",
-        "fr": "Joue une douce mélodie pour gagner instantanément +45 XP.",
-        "es": "Toca una dulce melodía para ganar +45 XP de cariño al instante.",
-        "zh": "拧动发条为小企鹅奏响温柔星夜曲，立即增加 +45 亲密经验。"
+        "en": "Wind up a gentle lullaby chime for your penguin to instantly earn +90 Bond XP.",
+        "ja": "やさしい子守唄を奏でて、ペンギンとのなかよしXPをすぐに+90。",
+        "ko": "다정한 자장가 멜로디를 들려주고 즉시 친밀도 XP를 +90 높입니다.",
+        "de": "Spielt eine sanfte Melodie und schenkt sofort +90 Vertrauens-XP.",
+        "fr": "Joue une douce mélodie pour gagner instantanément +90 XP.",
+        "es": "Toca una dulce melodía para ganar +90 XP de cariño al instante.",
+        "zh": "拧动发条为小企鹅奏响温柔星夜曲，立即增加 +90 亲密经验。"
       },
       "asset_key": "stk_item_affection_musicbox",
       "regular_price_fish": 65,
@@ -173,7 +173,7 @@
       },
       "asset_key": "stk_item_gacha_box",
       "regular_price_fish": 60,
-      "pro_price_fish": 60,
+      "pro_price_fish": 45,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": true,
@@ -206,7 +206,8 @@
       "is_pro_exclusive": true,
       "is_available": true,
       "stackable": true,
-      "sort_order": 30
+      "sort_order": 30,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"starlight\"}"
     },
     {
       "id": "item_aurora_snow_charm",
@@ -238,7 +239,8 @@
       "is_available": true,
       "stackable": false,
       "max_owned": 1,
-      "sort_order": 40
+      "sort_order": 40,
+      "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"aurora\"}"
     },
     {
       "id": "bundle_artist_pip",
@@ -262,8 +264,8 @@
         "zh": "一次集齐焦糖画家贝雷帽、牛角扣粗针开衫与迷你小铅笔 3 件套。"
       },
       "asset_key": "stk_bundle_artist_pip",
-      "regular_price_fish": 360,
-      "pro_price_fish": 250,
+      "regular_price_fish": 345,
+      "pro_price_fish": 240,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,
@@ -293,8 +295,8 @@
         "zh": "一次集齐奶油羊羔绒耳罩、复古胶片小相机与橡果灯芯绒背带裤。"
       },
       "asset_key": "stk_bundle_explorer_pip",
-      "regular_price_fish": 390,
-      "pro_price_fish": 275,
+      "regular_price_fish": 380,
+      "pro_price_fish": 260,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,

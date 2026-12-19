@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,6 +82,7 @@ import com.peelpage.penguinjournal.core.domain.catalog.ActivityCatalog
 import com.peelpage.penguinjournal.core.domain.catalog.MoodCatalog
 import com.peelpage.penguinjournal.core.domain.catalog.MoodEntry
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
+import com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,6 +104,12 @@ fun QuickCheckInSheet(
     val selectedActivities = remember { mutableStateListOf<String>() }
     var quickNote by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
+    val ownedStickerKeys = remember(appState) {
+        JournalOwnershipResolver.allOwnedStickerKeys(appState)
+    }
+
+    fun isMoodOwned(stickerId: String): Boolean =
+        MoodStickerPolicy.isFreeMood(stickerId) || ownedStickerKeys.contains(stickerId)
 
     val saveTitle = if (selectedMoods.size > 1) {
         L10n.format("journal.checkin.saveCount", lang, selectedMoods.size)
@@ -156,7 +165,26 @@ fun QuickCheckInSheet(
                     selectedMoods = selectedMoods,
                     pureJarDropOnly = pureJarDropOnly,
                     lang = lang,
+                    isMoodOwned = ::isMoodOwned,
                     onToggleMood = { moodId ->
+                        if (!isMoodOwned(moodId)) {
+                            PeelHaptics.soft(context, 0.55f)
+                            val owningPack = appState.catalogPacks.firstOrNull { pack ->
+                                pack.items.any { it.itemKey == moodId }
+                            }
+                            if (owningPack != null) {
+                                onDismiss()
+                                callbacks.onOpenShopItem(owningPack.id)
+                            } else {
+                                callbacks.onShowToast(
+                                    L10n.text("mood.lockedHint", lang),
+                                    moodId,
+                                    null,
+                                    null
+                                )
+                            }
+                            return@QuickCheckInMoodSection
+                        }
                         PeelHaptics.selection(context)
                         if (selectedMoods.contains(moodId)) {
                             selectedMoods.remove(moodId)
@@ -284,6 +312,7 @@ private fun QuickCheckInMoodSection(
     selectedMoods: List<String>,
     pureJarDropOnly: Boolean,
     lang: String,
+    isMoodOwned: (String) -> Boolean,
     onToggleMood: (String) -> Unit
 ) {
     val colors = Palette.current
@@ -313,6 +342,7 @@ private fun QuickCheckInMoodSection(
                             QuickCheckInMoodCell(
                                 mood = mood,
                                 isSelected = selectedMoods.contains(mood.stickerId),
+                                isLocked = !isMoodOwned(mood.stickerId),
                                 pureJarDropOnly = pureJarDropOnly,
                                 lang = lang,
                                 onClick = { onToggleMood(mood.stickerId) },
@@ -340,6 +370,7 @@ private fun QuickCheckInMoodSection(
 private fun QuickCheckInMoodCell(
     mood: MoodEntry,
     isSelected: Boolean,
+    isLocked: Boolean,
     pureJarDropOnly: Boolean,
     lang: String,
     onClick: () -> Unit,
@@ -404,10 +435,12 @@ private fun QuickCheckInMoodCell(
             StickerArtwork(
                 assetKey = mood.stickerId,
                 size = 46.dp,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
+                modifier = Modifier
+                    .alpha(if (isLocked) 0.58f else 1f)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
             )
             Text(
                 text = L10n.text(mood.titleKey, lang),
@@ -419,6 +452,26 @@ private fun QuickCheckInMoodCell(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (isLocked) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(colors.lavenderSoft)
+                    .border(0.8.dp, colors.lavender.copy(alpha = 0.6f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = colors.ink,
+                    modifier = Modifier.size(10.dp)
+                )
+            }
         }
 
         if (mood.stickerId == "stk_mood_sleepy" || mood.stickerId == "stk_mood_shy") {

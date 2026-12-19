@@ -195,6 +195,8 @@ fun EditorScreen(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     var ceremonyFishEarned by remember { mutableStateOf<Int?>(null) }
+    var ceremonyTopUpHint by remember { mutableIntStateOf(0) }
+    var ceremonyClaimableCount by remember { mutableIntStateOf(0) }
     var ceremonyPenguinNote by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(appState.attachmentsByEntry[entryId]) {
@@ -273,7 +275,13 @@ fun EditorScreen(
         SoundPlayer.play(EditorSFX.PAGE_PEEL)
     }
 
-    LaunchedEffect(appState.ownedStickerKeys, appState.ownedPackIds, appState.gachaOwnedIds, appState.isPro) {
+    LaunchedEffect(
+        appState.ownedStickerKeys,
+        appState.ownedPackIds,
+        appState.gachaOwnedIds,
+        appState.penguinState.postcards,
+        appState.isPro
+    ) {
         if (initialized) {
             val owned = JournalOwnershipResolver.allOwnedStickerKeys(appState)
             val unlocked = canvas.clearingLocks(owned)
@@ -809,6 +817,8 @@ fun EditorScreen(
             } else {
                 null
             }
+            ceremonyTopUpHint = saveResult.shortEntryTopUpHint
+            ceremonyClaimableCount = saveResult.claimableRewardCount
             ceremonyFishEarned = saveResult.totalFishEarned
             isSavingOrImporting = false
         }
@@ -1071,6 +1081,7 @@ fun EditorScreen(
         appState.shopItems,
         appState.ownedItemQuantities,
         appState.gachaOwnedIds,
+        appState.penguinState.postcards,
         appState.customStickers
     ) {
         buildQuickPeelEntries(appState)
@@ -1569,11 +1580,18 @@ fun EditorScreen(
                 EditorSaveCeremonyDialog(
                     moodStickerId = moodStickerId,
                     fishEarned = fishEarnedForCeremony,
+                    shortEntryTopUpHint = ceremonyTopUpHint,
+                    claimableRewardCount = ceremonyClaimableCount,
                     isRemotePending = false,
                     penguinNote = ceremonyPenguinNote,
                     penguinState = appState.penguinState,
                     quietMode = quietMode,
                     lang = lang,
+                    onOpenQuests = {
+                        ceremonyFishEarned = null
+                        finishClose()
+                        callbacks.onOpenQuests()
+                    },
                     onDismiss = {
                         ceremonyFishEarned = null
                         finishClose()

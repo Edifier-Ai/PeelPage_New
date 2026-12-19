@@ -62,7 +62,7 @@ extension JournalTemplate {
                 "es": "Anota tres pequeños momentos lindos de hoy."
             ],
             category: "gratitude",
-            assetKey: "stk_mood_star",
+            assetKey: "stk_mood_happy",
             paperThemeId: PaperPolicy.freeThemeID,
             moodStickerId: "stk_mood_happy",
             promptTextI18n: [
@@ -75,7 +75,7 @@ extension JournalTemplate {
                 "es": "1. Algo que me hizo sonreír:\n\n2. Algo que agradezco hoy:\n\n3. Un pequeño logro de hoy:\n"
             ],
             canvas: CanvasDocument(items: [
-                CanvasItem(id: "tpl_g_1", type: "sticker", stickerId: "stk_mood_star", x: 0.82, y: 0.22, widthRatio: 0.22, rotationDeg: -8, zIndex: 1),
+                CanvasItem(id: "tpl_g_1", type: "sticker", stickerId: "stk_deco_gold_star", x: 0.82, y: 0.22, widthRatio: 0.22, rotationDeg: -8, zIndex: 1),
                 CanvasItem(id: "tpl_g_2", type: "sticky_note", caption: "✨ Keep the warmth", x: 0.72, y: 0.72, widthRatio: 0.34, rotationDeg: 4, zIndex: 2)
             ]),
             isPro: false,
@@ -141,9 +141,9 @@ extension JournalTemplate {
                 "es": "Guarda un recuerdo de cine o paseo."
             ],
             category: "weekend",
-            assetKey: "stk_mood_cheer",
+            assetKey: "stk_mood_pancake",
             paperThemeId: PaperPolicy.freeThemeID,
-            moodStickerId: "stk_mood_cheer",
+            moodStickerId: "stk_mood_pancake",
             promptTextI18n: [
                 "en": "Title / Place:\nWith:\nFavorite scene or quote:\n",
                 "zh": "片名 / 地点：\n同行的人：\n最喜欢的片段或台词：\n",
@@ -154,8 +154,8 @@ extension JournalTemplate {
                 "es": "Título / Lugar:\nCon:\nEscena favorita:\n"
             ],
             canvas: CanvasDocument(items: [
-                CanvasItem(id: "tpl_w_1", type: "washi_tape", stickerId: "tape_sage", x: 0.50, y: 0.16, widthRatio: 0.36, rotationDeg: -3, zIndex: 1),
-                CanvasItem(id: "tpl_w_2", type: "sticker", stickerId: "stk_mood_cheer", x: 0.80, y: 0.68, widthRatio: 0.24, rotationDeg: 6, zIndex: 2)
+                CanvasItem(id: "tpl_w_1", type: "sticker", stickerId: "stk_deco_coral_heart", x: 0.22, y: 0.18, widthRatio: 0.20, rotationDeg: -6, zIndex: 1),
+                CanvasItem(id: "tpl_w_2", type: "sticker", stickerId: "stk_mood_pancake", x: 0.80, y: 0.68, widthRatio: 0.24, rotationDeg: 6, zIndex: 2)
             ]),
             isPro: false,
             sortOrder: 3
@@ -220,8 +220,8 @@ extension JournalTemplate {
                 "es": "Para días pesados: respira y sé amable contigo."
             ],
             category: "mood",
-            assetKey: "stk_mood_cocoa",
-            paperThemeId: PaperTheme.kraft.rawValue,
+            assetKey: "stk_mood_rainy",
+            paperThemeId: "paper_oat_ruled",
             moodStickerId: "stk_mood_rainy",
             promptTextI18n: [
                 "en": "Right now I feel:\n\nOne kind thing I can do for myself in the next hour:\n",
@@ -233,7 +233,7 @@ extension JournalTemplate {
                 "es": "Ahora mismo siento:\n\nAlgo amable que puedo hacer por mí:\n"
             ],
             canvas: CanvasDocument(items: [
-                CanvasItem(id: "tpl_rs_1", type: "sticker", stickerId: "stk_mood_cocoa", x: 0.80, y: 0.25, widthRatio: 0.24, rotationDeg: 4, zIndex: 1)
+                CanvasItem(id: "tpl_rs_1", type: "sticker", stickerId: "stk_mood_rainy", x: 0.80, y: 0.25, widthRatio: 0.24, rotationDeg: 4, zIndex: 1)
             ]),
             isPro: false,
             sortOrder: 5

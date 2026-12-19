@@ -4,6 +4,7 @@ import com.peelpage.penguinjournal.core.domain.canvas.CanvasDocument
 import com.peelpage.penguinjournal.core.domain.canvas.CanvasItem
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.economy.EconomyRules
+import com.peelpage.penguinjournal.core.domain.economy.JournalEntryKind
 import com.peelpage.penguinjournal.core.domain.economy.JournalRewardInput
 import com.peelpage.penguinjournal.core.domain.economy.RewardCalculator
 import com.peelpage.penguinjournal.core.domain.items.ItemPricing
@@ -33,6 +34,8 @@ import com.peelpage.penguinjournal.core.domain.penguin.SkeletonFK
 import com.peelpage.penguinjournal.core.domain.penguin.SpringBoneState
 import com.peelpage.penguinjournal.core.domain.policy.DisplayCode
 import com.peelpage.penguinjournal.core.domain.policy.FontPolicy
+import com.peelpage.penguinjournal.core.domain.policy.JournalContentPolicy
+import com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy
 import com.peelpage.penguinjournal.core.domain.policy.PaperPolicy
 import com.peelpage.penguinjournal.core.domain.policy.PhotoPolicy
 import com.peelpage.penguinjournal.core.domain.policy.PromptPolicy
@@ -115,11 +118,43 @@ class PenguinCoreChecksTest {
             JournalRewardInput("2026-11-21", "p2", 1, 45, false, 1, false, true)
         )
         assertEquals(15, proSecond.totalFish)
-        val proThird = RewardCalculator.decide(
+        val proFourth = RewardCalculator.decide(
             rules,
-            JournalRewardInput("2026-11-21", "p3", 2, 60, false, 1, false, true)
+            JournalRewardInput("2026-11-21", "p4", 3, 75, false, 1, false, true)
         )
-        assertEquals(0, proThird.totalFish)
+        assertEquals(15, proFourth.totalFish)
+        val proFifth = RewardCalculator.decide(
+            rules,
+            JournalRewardInput("2026-11-21", "p5", 4, 90, false, 1, false, true)
+        )
+        assertEquals(0, proFifth.totalFish)
+
+        val checkIn = RewardCalculator.decide(
+            rules,
+            JournalRewardInput("2026-11-21", "c1", 0, 0, false, 1, false, false, JournalEntryKind.QUICK_CHECK_IN)
+        )
+        assertEquals(10, checkIn.totalFish)
+        val secondCheckIn = RewardCalculator.decide(
+            rules,
+            JournalRewardInput("2026-11-21", "c2", 1, 10, false, 1, false, false, JournalEntryKind.QUICK_CHECK_IN)
+        )
+        assertEquals(0, secondCheckIn.totalFish)
+        val topUp = RewardCalculator.decide(
+            rules,
+            JournalRewardInput(
+                dateKey = "2026-11-21",
+                entryID = "j1",
+                journalsRewardedToday = 1,
+                fishEarnedFromJournalsToday = 10,
+                alreadyClaimedForThisEntry = false,
+                streakDays = 1,
+                streakBonusAlreadyGranted = false,
+                isPro = false,
+                entryKind = JournalEntryKind.FULL_JOURNAL,
+                fullJournalsRewardedToday = 0
+            )
+        )
+        assertEquals(20, topUp.totalFish)
 
         val streakOnly = RewardCalculator.decide(
             rules,
@@ -222,6 +257,13 @@ class PenguinCoreChecksTest {
 
         assertFalse(FontPolicy.isLocked("rounded", isPro = false))
         assertTrue(FontPolicy.isLocked("noteworthy", isPro = false))
+        assertEquals(7, MoodStickerPolicy.freeMoodStickerIDs.size)
+        assertEquals("stk_mood_happy", MoodStickerPolicy.DEFAULT_ONBOARDING_GIFT_STICKER_ID)
+        assertTrue(MoodStickerPolicy.isFreeMood("stk_mood_happy"))
+        assertFalse(MoodStickerPolicy.isFreeMood("stk_mood_cozy"))
+        assertFalse(JournalContentPolicy.isFullJournalEligible("", "hi", 0, 0))
+        assertTrue(JournalContentPolicy.isFullJournalEligible("", "今天和企鹅一起散步了很开心", 0, 0))
+        assertTrue(JournalContentPolicy.isFullJournalEligible("", "", 1, 0))
 
         val code = DisplayCode.make()
         assertTrue(code.startsWith("PG-"))
@@ -259,11 +301,29 @@ class PenguinCoreChecksTest {
         assertEquals(ItemPurchaseBlock.MAX_OWNED_REACHED, qMax.block)
 
         val rules = RewardRules.p0Default
-        val grantClamped = rules.decide("quest", "q1", earnedTodayForReason = 35, alreadyClaimed = false)
+        val grantClamped = rules.decide("quest", "q1", earnedTodayForReason = 25, alreadyClaimed = false)
         assertNotNull(grantClamped)
         assertEquals(10, grantClamped?.delta)
-        assertNull(rules.decide("quest", "q2", earnedTodayForReason = 45, alreadyClaimed = false))
+        assertNull(rules.decide("quest", "q2", earnedTodayForReason = 35, alreadyClaimed = false))
         assertNull(rules.decide("quest", "q1", earnedTodayForReason = 0, alreadyClaimed = true))
+        assertEquals(10, rules["penguin_energized_bonus"]?.amount)
+        assertEquals(15, rules["ad_fish_topup"]?.dailyCap)
+
+        val childA = ShopItem(id = "decor_a", kind = ShopItemKind.DECOR, regularPriceFish = 100, proPriceFish = 60, stackable = false)
+        val childB = ShopItem(id = "decor_b", kind = ShopItemKind.DECOR, regularPriceFish = 200, proPriceFish = 120, stackable = false)
+        val bundle = ShopItem(
+            id = "bundle_ab",
+            kind = ShopItemKind.BUNDLE,
+            regularPriceFish = 240,
+            proPriceFish = 150,
+            stackable = false,
+            metadataJSON = """{"item_ids":["decor_a","decor_b"]}"""
+        )
+        val bqPartial = ItemPricing.quoteBundle(bundle, listOf(childA, childB, bundle), setOf("decor_a"), false, 500, 0, now)
+        assertEquals(1, bqPartial.ownedChildCount)
+        assertEquals(160, bqPartial.quote.totalPrice)
+        val bqAll = ItemPricing.quoteBundle(bundle, listOf(childA, childB, bundle), setOf("decor_a", "decor_b"), false, 500, 0, now)
+        assertEquals("already_owned", bqAll.quote.status)
     }
 
     @Test
@@ -320,6 +380,8 @@ class PenguinCoreChecksTest {
         assertEquals(7200.0, AdventureEngine.effectiveDurationSeconds(post, isPro = false), 1e-6)
         assertEquals(3600.0, AdventureEngine.effectiveDurationSeconds(post, isPro = true), 1e-6)
         assertEquals(2, AdventureEngine.collectedLandmarkCount(listOf("glacier_post", "glacier_post:2", "whale_bay")))
+        assertEquals(1, AdventureEngine.postcardsCount(isPro = false))
+        assertEquals(2, AdventureEngine.postcardsCount(isPro = true))
 
         val dec5 = Instant.parse("2026-12-05T12:00:00Z").toEpochMilli()
         val dec10 = Instant.parse("2026-12-10T12:00:00Z").toEpochMilli()
@@ -356,8 +418,10 @@ class PenguinCoreChecksTest {
         assertEquals(1.0, pMax.fraction, 1e-6)
 
         val t0 = 1_700_000_000_000L
-        assertEquals(60, PenguinCare.decayedHunger(80, t0, t0 + 10L * 3_600_000L))
+        assertEquals(70, PenguinCare.decayedHunger(80, t0, t0 + 10L * 3_600_000L))
         assertEquals(15, PenguinCare.decayedHunger(80, t0, t0 + 168L * 3_600_000L))
+        assertEquals(10, PenguinCare.ENERGIZED_JOURNAL_BONUS_FISH)
+        assertEquals(30, PenguinCare.HUNGRY_THRESHOLD)
 
         assertFalse(PenguinCare.shouldOfferReturnGift(t0, t0 + 2L * 86_400_000L))
         assertTrue(PenguinCare.shouldOfferReturnGift(t0, t0 + 3L * 86_400_000L))
@@ -385,7 +449,7 @@ class PenguinCoreChecksTest {
     fun checkProgress() {
         val daily = QuestCatalog.dailyQuests("2026-11-24")
         assertEquals(3, daily.size)
-        assertTrue(daily.sumOf { it.rewardFish } <= 45)
+        assertEquals(35, daily.sumOf { it.rewardFish })
         assertEquals("gacha_ice_tea", GachaEngine.canonicalPrizeID("gacha_aurora_tea"))
 
         val dates = setOf("2026-11-20", "2026-11-21", "2026-11-22", "2026-11-24")
@@ -395,12 +459,24 @@ class PenguinCoreChecksTest {
         assertEquals(setOf("2026-11-23"), bridged.newlyFrozenDates)
 
         assertEquals(16, GachaEngine.defaultPool.size)
+        assertEquals(60, GachaEngine.effectivePullPrice(isPro = false))
+        assertEquals(45, GachaEngine.effectivePullPrice(isPro = true))
         val firstDraw = GachaEngine.draw(ownedIDs = emptySet(), seed = 42uL)!!
         assertFalse(firstDraw.isDuplicate)
+        assertFalse(firstDraw.pityTriggered)
         assertEquals(0, firstDraw.refundFish)
         val dupDraw = GachaEngine.draw(ownedIDs = setOf(firstDraw.prize.id), seed = 42uL)!!
         assertTrue(dupDraw.isDuplicate)
         assertTrue(dupDraw.refundFish in 15..20)
+        val allExceptLast = GachaEngine.defaultPool.dropLast(1).map { it.id }.toSet()
+        val pityDraw = GachaEngine.draw(
+            ownedIDs = allExceptLast,
+            consecutiveDuplicates = GachaEngine.PITY_UNOWNED_THRESHOLD - 1,
+            seed = 42uL
+        )!!
+        assertFalse(pityDraw.isDuplicate)
+        assertTrue(pityDraw.pityTriggered)
+        assertEquals(GachaEngine.defaultPool.last().id, pityDraw.prize.id)
 
         assertTrue(ProPerks.canClaimMonthlyGift(true, "2026-12", emptySet()))
         assertFalse(ProPerks.canClaimMonthlyGift(false, "2026-12", emptySet()))

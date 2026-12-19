@@ -9,6 +9,7 @@ ios/**/-Xcc/
 ios/**/Supabase.plist
 ios/**/GoogleService-Info.plist
 android/local.properties
+android/keystore.properties
 android/.idea/
 android/**/.gradle/
 android/**/.kotlin/
@@ -28,3 +29,5 @@ admin/data/store.json
 admin/data/uploads/
 admin/.env
 admin/.env.local
+
+/android/core/platform/src/main/assets/topon_ads.json

@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -166,9 +167,22 @@ internal fun CottageInlineFeedDrawer(
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp, vertical = 4.dp)
                 ) {
+                    val adReadinessVersion by rewardedAdService.adReadinessVersion.collectAsState()
+                    val freeTreatReady = remember(adReadinessVersion, appState.isPro) {
+                        rewardedAdService.isPlacementReady(
+                            placement = RewardedAdPlacement.DAILY_FREE_TREAT,
+                            isPro = appState.isPro
+                        )
+                    }
+                    LaunchedEffect(freeTreatReady, appState.isPro) {
+                        if (!freeTreatReady && !appState.isPro) {
+                            rewardedAdService.preload(RewardedAdPlacement.DAILY_FREE_TREAT)
+                        }
+                    }
                     DailyFreeTreatCard(
                         isPro = appState.isPro,
                         remaining = remainingFreeTreats,
+                        adReady = freeTreatReady,
                         progress = appState.levelProgress,
                         isFeeding = isFeeding,
                         isWatchingAd = isWatchingFreeTreatAd,
@@ -290,6 +304,7 @@ private fun FeedDrawerHeaderBar(
 private fun DailyFreeTreatCard(
     isPro: Boolean,
     remaining: Int,
+    adReady: Boolean,
     progress: PenguinLevelProgress,
     isFeeding: Boolean,
     isWatchingAd: Boolean,
@@ -300,13 +315,15 @@ private fun DailyFreeTreatCard(
     val colors = Palette.current
     val flight = LocalFlightController.current
     val anchorId = "cottage.feed.freeTreat"
-    val limit = RewardedAdPlacement.DAILY_FREE_TREAT.dailyLimit ?: 2
-    val canClaim = remaining > 0 && !isFeeding && !isWatchingAd
-    val willLevel = remaining > 0 && progress.willLevelUp(RewardedAdPlacement.FREE_TREAT_AFFECTION_GAIN)
+    val limit = RewardedAdPlacement.DAILY_FREE_TREAT.dailyLimit ?: 1
+    val xpGain = RewardedAdPlacement.freeTreatAffectionGain(isPro)
+    val canClaim = remaining > 0 && adReady && !isFeeding && !isWatchingAd
+    val willLevel = remaining > 0 && adReady && progress.willLevelUp(xpGain)
     val shape = RoundedCornerShape(17.dp)
 
     val buttonText = when {
         remaining <= 0 -> L10n.text("penguin.feed.dailyDone", lang)
+        !adReady -> L10n.text("ad.unavailableShort", lang)
         isWatchingAd -> L10n.text("ad.watchingShort", lang)
         isPro -> L10n.text("ad.proFreeFeedShort", lang)
         else -> L10n.text("ad.watchFreeFeedShort", lang)
@@ -369,7 +386,7 @@ private fun DailyFreeTreatCard(
         )
 
         val gainLabel = "+${RewardedAdPlacement.FREE_TREAT_HUNGER_GAIN} " +
-            "${L10n.text("penguin.hunger.short", lang)} · +${RewardedAdPlacement.FREE_TREAT_AFFECTION_GAIN} XP"
+            "${L10n.text("penguin.hunger.short", lang)} · +$xpGain XP"
         Text(
             text = gainLabel,
             style = PeelTypography.body(sizeSp = 10f, weight = FontWeight.SemiBold),
@@ -380,7 +397,7 @@ private fun DailyFreeTreatCard(
 
         FreeTreatActionPill(
             isPro = isPro,
-            remaining = remaining,
+            remaining = if (adReady) remaining else 0,
             canClaim = canClaim,
             isWatchingAd = isWatchingAd,
             buttonText = buttonText,
@@ -1212,14 +1229,27 @@ fun PenguinLevelUpGiftSheet(
 
     val baseFish = PenguinCare.LEVEL_UP_GIFT_BASE_FISH
     val doubleFish = baseFish * 2
+    val adReadinessVersion by rewardedAdService.adReadinessVersion.collectAsState()
+    val adReady = remember(adReadinessVersion, appState.isPro) {
+        rewardedAdService.isPlacementReady(
+            placement = RewardedAdPlacement.LEVEL_UP_DOUBLE_GIFT,
+            isPro = appState.isPro
+        )
+    }
+    LaunchedEffect(adReady, appState.isPro) {
+        if (!adReady && !appState.isPro) {
+            rewardedAdService.preload(RewardedAdPlacement.LEVEL_UP_DOUBLE_GIFT)
+        }
+    }
     val doubleLabel = when {
+        !adReady -> L10n.text("ad.unavailableShort", lang)
         isWatchingAd -> L10n.text("ad.watchingShort", lang)
         appState.isPro -> L10n.format("penguin.levelUp.proDouble", lang, doubleFish)
         else -> L10n.format("penguin.levelUp.watchDouble", lang, doubleFish)
     }
 
     fun handleClaimDouble() {
-        if (hasClaimed || isWatchingAd) return
+        if (hasClaimed || isWatchingAd || !adReady) return
         isWatchingAd = true
         scope.launch {
             val outcome = rewardedAdService.presentOrBypass(
@@ -1228,6 +1258,10 @@ fun PenguinLevelUpGiftSheet(
                 isPro = appState.isPro
             )
             isWatchingAd = false
+            if (outcome is RewardedAdOutcome.AdUnavailable) {
+                callbacks.onShowToast(L10n.text("ad.unavailableShort", lang), null, null, null)
+                return@launch
+            }
             if (outcome is RewardedAdOutcome.Rewarded && claimedRef.compareAndSet(false, true)) {
                 hasClaimed = true
                 val granted = appStore.claimLevelUpGift(level, doubled = true)
@@ -1283,6 +1317,7 @@ fun PenguinLevelUpGiftSheet(
             stageForLevel = stageForLevel,
             milestoneText = milestoneText,
             doubleLabel = doubleLabel,
+            adReady = adReady,
             baseFish = baseFish,
             hasClaimed = hasClaimed,
             isWatchingAd = isWatchingAd,
@@ -1300,6 +1335,7 @@ private fun LevelUpGiftSheetBody(
     stageForLevel: PenguinGrowthStage,
     milestoneText: String,
     doubleLabel: String,
+    adReady: Boolean,
     baseFish: Int,
     hasClaimed: Boolean,
     isWatchingAd: Boolean,
@@ -1354,9 +1390,9 @@ private fun LevelUpGiftSheetBody(
                 }
                 StitchedPillButton(
                     text = doubleLabel,
-                    role = StitchedPillRole.PRIMARY,
+                    role = if (adReady) StitchedPillRole.PRIMARY else StitchedPillRole.CREAM,
                     fullWidth = true,
-                    enabled = !hasClaimed && !isWatchingAd,
+                    enabled = adReady && !hasClaimed && !isWatchingAd,
                     leadingSticker = if (appState.isPro && !isWatchingAd) UIStickerAsset.BADGE_PRO_CROWN.key else null,
                     trailingSticker = UIStickerAsset.BADGE_FISH_COIN.key,
                     onClick = onClaimDouble

@@ -189,7 +189,7 @@ public enum QuestCatalog {
             id: "care_penguin",
             kind: .carePenguin,
             titleKey: "progress.quest.care_penguin",
-            rewardFish: 15,
+            rewardFish: 10,
             targetCount: 1,
             titleI18n: [
                 "en": "Feed or pet your penguin",
@@ -239,7 +239,7 @@ public enum QuestCatalog {
             id: "extra_journal",
             kind: .extraJournal,
             titleKey: "progress.quest.extra_journal",
-            rewardFish: 15,
+            rewardFish: 10,
             targetCount: 2,
             titleI18n: [
                 "en": "Write a second note today",
@@ -676,17 +676,25 @@ public struct GachaDrawResult: Equatable, Sendable {
     public var entry: GachaPoolEntry
     public var isDuplicate: Bool
     public var refundFish: Int
+    public var pityTriggered: Bool
 
-    public init(entry: GachaPoolEntry, isDuplicate: Bool, refundFish: Int) {
+    public init(entry: GachaPoolEntry, isDuplicate: Bool, refundFish: Int, pityTriggered: Bool = false) {
         self.entry = entry
         self.isDuplicate = isDuplicate
         self.refundFish = refundFish
+        self.pityTriggered = pityTriggered
     }
 }
 
 public enum GachaEngine {
     public static let pullItemID = "gacha_antarctic_box"
     public static let pullPriceFish = 60
+    public static let proPullPriceFish = 45
+    public static let pityUnownedThreshold = 10
+
+    public static func effectivePullPrice(isPro: Bool) -> Int {
+        isPro ? proPullPriceFish : pullPriceFish
+    }
 
     public static let defaultPool: [GachaPoolEntry] = [
         GachaPoolEntry(
@@ -836,10 +844,15 @@ public enum GachaEngine {
     public static func draw(
         pool: [GachaPoolEntry] = defaultPool,
         ownedIDs: Set<String>,
+        consecutiveDuplicates: Int = 0,
         seed: UInt64
     ) -> GachaDrawResult? {
         guard !pool.isEmpty else { return nil }
-        let totalWeight = pool.reduce(0) { $0 + max(1, $1.weight) }
+        let normalizedOwned = Set(ownedIDs.map(canonicalPrizeID))
+        let unownedPool = pool.filter { !normalizedOwned.contains(canonicalPrizeID($0.id)) }
+        let pityTriggered = consecutiveDuplicates >= (pityUnownedThreshold - 1) && !unownedPool.isEmpty
+        let activePool = pityTriggered ? unownedPool : pool
+        let totalWeight = activePool.reduce(0) { $0 + max(1, $1.weight) }
         guard totalWeight > 0 else { return nil }
 
         // SplitMix64 step for deterministic uniform distribution from seed.
@@ -850,8 +863,8 @@ public enum GachaEngine {
         let roll = Int(z % UInt64(totalWeight))
 
         var cumulative = 0
-        var chosen = pool[0]
-        for entry in pool {
+        var chosen = activePool[0]
+        for entry in activePool {
             cumulative += max(1, entry.weight)
             if roll < cumulative {
                 chosen = entry
@@ -859,9 +872,14 @@ public enum GachaEngine {
             }
         }
 
-        let isDuplicate = ownedIDs.contains(chosen.id)
+        let isDuplicate = normalizedOwned.contains(canonicalPrizeID(chosen.id))
         let refund = isDuplicate ? chosen.rarity.duplicateRefundFish : 0
-        return GachaDrawResult(entry: chosen, isDuplicate: isDuplicate, refundFish: refund)
+        return GachaDrawResult(
+            entry: chosen,
+            isDuplicate: isDuplicate,
+            refundFish: refund,
+            pityTriggered: pityTriggered
+        )
     }
 }
 

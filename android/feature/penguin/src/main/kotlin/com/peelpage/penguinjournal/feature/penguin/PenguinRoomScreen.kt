@@ -90,6 +90,7 @@ import com.peelpage.penguinjournal.core.domain.penguin.PenguinGrowthStage
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinLevelProgress
 import com.peelpage.penguinjournal.core.domain.world.AdventureEngine
 import com.peelpage.penguinjournal.core.domain.world.DayPhase
+import com.peelpage.penguinjournal.core.domain.world.RoomDecorMetadata
 import com.peelpage.penguinjournal.core.domain.world.RoomLayoutHelper
 import com.peelpage.penguinjournal.core.domain.world.RoomSlot
 import com.peelpage.penguinjournal.core.domain.world.RoomWeather
@@ -419,7 +420,9 @@ private fun PenguinRoomScreenContent(
             )
             isWatchingFreeTreatAd = false
             adQuotaTick += 1
-            if (outcome is RewardedAdOutcome.Rewarded) {
+            if (outcome is RewardedAdOutcome.AdUnavailable) {
+                callbacks.onShowToast(L10n.text("ad.unavailableShort", lang), null, null, null)
+            } else if (outcome is RewardedAdOutcome.Rewarded) {
                 val result = appStore.feedDailyFreeTreat(lang)
                 launchFeedingFlight("stk_deco_coral_heart", sourceAnchor, result)
             }
@@ -495,7 +498,7 @@ private fun PenguinRoomScreenContent(
 
         TopCottageHeaderBar(
             appState = appState,
-            hasActiveFestival = hasActiveFestival,
+            hasActiveFestival = hasActiveFestival && !showFeed,
             isCompactWidth = isCompactWidth,
             lang = lang,
             onOpenLedger = callbacks.onOpenLedger,
@@ -1112,7 +1115,12 @@ private suspend fun autoEquipNewGachaKeepsakeIfNeeded(
     appStore: PeelAppStore,
     appState: PeelAppState
 ) {
-    val ownedKeepsakes = autoEquipGachaKeepsakeIds.filter { (appState.ownedItemQuantities[it] ?: 0) > 0 }
+    val dynamicKeepsakeIds = appState.shopItems.mapNotNull { item ->
+        val slot = RoomDecorMetadata.parse(item.metadataJSON)?.slot
+        if (slot == RoomSlot.KEEPSAKE.rawValue) item.id else null
+    }
+    val candidateIds = (autoEquipGachaKeepsakeIds + dynamicKeepsakeIds).distinct()
+    val ownedKeepsakes = candidateIds.filter { (appState.ownedItemQuantities[it] ?: 0) > 0 }
     if (ownedKeepsakes.isEmpty()) return
 
     val uid = appState.profile.revenuecatAppUserId.trim()

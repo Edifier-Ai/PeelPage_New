@@ -89,6 +89,7 @@ import com.peelpage.penguinjournal.core.designsystem.penguin.PenguinRigPropOverr
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
+import com.peelpage.penguinjournal.core.platform.ads.TopOnAdConfig
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
@@ -103,7 +104,6 @@ private const val ANNUAL_PRODUCT_ID = "peelpage.pro.annual"
 private const val WEEKLY_PRODUCT_ID = "peelpage.pro.weekly"
 private const val MONTHLY_PRODUCT_ID = "peelpage.pro.monthly"
 private const val LIFETIME_PRODUCT_ID = "peelpage.pro.lifetime"
-private const val STANDARD_EULA_URL = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 
 private enum class PaywallLegalTopic {
     PRIVACY,
@@ -1011,9 +1011,14 @@ private fun PaywallLegalCardContent(
 ) {
     val colors = Palette.current
     val uriHandler = LocalUriHandler.current
+    val legalUrl = if (topic == PaywallLegalTopic.PRIVACY) {
+        TopOnAdConfig.PRIVACY_POLICY_URL
+    } else {
+        TopOnAdConfig.TERMS_OF_SERVICE_URL
+    }
 
-    fun handleOpenStandardEula() {
-        runCatching { uriHandler.openUri(STANDARD_EULA_URL) }
+    fun handleOpenLegalUrl() {
+        runCatching { uriHandler.openUri(legalUrl) }
     }
 
     Column(
@@ -1037,13 +1042,11 @@ private fun PaywallLegalCardContent(
                     color = colors.ink
                 )
 
-                if (topic == PaywallLegalTopic.TERMS) {
-                    HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
-                    StandardEulaLinkRow(
-                        label = resolveEulaLinkTitle(languageCode),
-                        onOpenLink = ::handleOpenStandardEula
-                    )
-                }
+                HorizontalDivider(color = colors.stitchLine.copy(alpha = 0.5f))
+                ExternalLegalLinkRow(
+                    label = resolveLegalLinkTitle(topic, languageCode),
+                    onOpenLink = ::handleOpenLegalUrl
+                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -1051,7 +1054,7 @@ private fun PaywallLegalCardContent(
 }
 
 @Composable
-private fun StandardEulaLinkRow(
+private fun ExternalLegalLinkRow(
     label: String,
     onOpenLink: () -> Unit
 ) {
@@ -1098,16 +1101,30 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun resolveEulaLinkTitle(languageCode: String): String =
-    when (languageCode.take(2).lowercase()) {
-        "zh" -> "查看标准最终用户许可协议（EULA）"
-        "ja" -> "標準利用規約（EULA）を開く"
-        "ko" -> "표준 최종 사용자 사용권 계약(EULA) 보기"
-        "de" -> "Standard-EULA öffnen"
-        "fr" -> "Ouvrir le CLUF standard (EULA)"
-        "es" -> "Abrir el EULA estándar"
-        else -> "Open Standard EULA"
+private fun resolveLegalLinkTitle(topic: PaywallLegalTopic, languageCode: String): String {
+    val prefix = languageCode.take(2).lowercase()
+    return if (topic == PaywallLegalTopic.PRIVACY) {
+        when (prefix) {
+            "zh" -> "查看完整隐私政策"
+            "ja" -> "プライバシーポリシー全文を開く"
+            "ko" -> "개인정보 처리방침 전문 보기"
+            "de" -> "Vollständige Datenschutzerklärung öffnen"
+            "fr" -> "Ouvrir la politique de confidentialité"
+            "es" -> "Abrir la política de privacidad"
+            else -> "Open Full Privacy Policy"
+        }
+    } else {
+        when (prefix) {
+            "zh" -> "查看完整用户协议"
+            "ja" -> "利用規約全文を開く"
+            "ko" -> "이용약관 전문 보기"
+            "de" -> "Vollständige Nutzungsbedingungen öffnen"
+            "fr" -> "Ouvrir les conditions d’utilisation"
+            "es" -> "Abrir los términos de servicio"
+            else -> "Open Full Terms of Service"
+        }
     }
+}
 
 private fun resolveLegalBody(topic: PaywallLegalTopic, languageCode: String): String {
     val prefix = languageCode.take(2).lowercase()

@@ -44,6 +44,7 @@ import {
   ACHIEVEMENT_METRICS,
   AdminError,
   DEFAULT_CANVAS_DOCUMENT,
+  type ActionResult,
   LOCALES,
   type AchievementMetric,
   type AnnouncementKind,
@@ -52,9 +53,16 @@ import {
   type ShopItemKind,
 } from "@/lib/types";
 
-function bounce(path: string, error: unknown): never {
-  const message = error instanceof AdminError ? error.message : "保存失败，请稍后重试";
-  redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(message)}`);
+function fail(error: unknown): ActionResult {
+  if (error instanceof AdminError) return { ok: false, error: error.message };
+  console.error(error);
+  return { ok: false, error: "保存失败，请稍后重试" };
+}
+
+function done(paths: string[], message?: string): ActionResult {
+  for (const path of paths) revalidatePath(path);
+  revalidatePath("/");
+  return { ok: true, message };
 }
 
 function readI18n(
@@ -121,6 +129,12 @@ function parseJSON<T>(raw: FormDataEntryValue | null, fallback: T, label: string
   }
 }
 
+function rejectDuplicateId(formData: FormData, existing: unknown, label: string) {
+  if (formData.get("is_new") === "1" && existing) {
+    throw new AdminError(`${label}已存在，请更换`);
+  }
+}
+
 function enforceIdempotency(scope: string, formData: FormData) {
   const nonce = String(formData.get("idempotency_key") || "").trim();
   if (nonce && !claimActionIdempotencyKey(scope, nonce, Date.now())) {
@@ -181,7 +195,7 @@ export async function login(formData: FormData) {
     path: "/",
     maxAge: ADMIN_SESSION_TTL_SECONDS,
   });
-  redirect("/packs");
+  redirect("/");
 }
 
 export async function logout() {
@@ -193,7 +207,7 @@ export async function logout() {
 // ============================================================
 // Packs
 // ============================================================
-export async function savePack(formData: FormData) {
+export async function savePack(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   const id = String(formData.get("id") || "").trim();
   try {
@@ -217,14 +231,13 @@ export async function savePack(formData: FormData) {
       author_name: String(formData.get("author_name") || "").trim(),
       author_url: String(formData.get("author_url") || "").trim(),
     });
+    return done(["/packs"]);
   } catch (error) {
-    bounce("/packs", error);
+    return fail(error);
   }
-  revalidatePath("/packs");
-  redirect("/packs?saved=1");
 }
 
-export async function uploadCover(formData: FormData) {
+export async function uploadCover(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   const id = String(formData.get("id") || "").trim();
   const file = formData.get("file");
@@ -232,17 +245,16 @@ export async function uploadCover(formData: FormData) {
     if (!(file instanceof File) || file.size === 0) throw new AdminError("请选择一张 PNG、JPEG 或 WebP 图片");
     const bytes = Buffer.from(await file.arrayBuffer());
     await saveUpload(id, bytes, file.name || "sticker.png");
+    return done(["/packs"]);
   } catch (error) {
-    bounce("/packs", error);
+    return fail(error);
   }
-  revalidatePath("/packs");
-  redirect("/packs?saved=1");
 }
 
 // ============================================================
 // Shop Items CRUD
 // ============================================================
-export async function saveShopItemAction(formData: FormData) {
+export async function saveShopItemAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
@@ -250,6 +262,7 @@ export async function saveShopItemAction(formData: FormData) {
     const allItems = await listShopItems();
     const existing = allItems.find((item) => item.id === id);
     const isNew = !existing;
+    rejectDuplicateId(formData, existing, "商品 ID");
     const title = readI18n(formData, "title", existing?.title_i18n);
     const description = readI18n(formData, "desc", existing?.description_i18n);
     requireBilingualOnCreate(title, isNew, "商品标题");
@@ -273,31 +286,27 @@ export async function saveShopItemAction(formData: FormData) {
       sort_order: Number(formData.get("sort_order") ?? 100),
       metadata_json: String(formData.get("metadata_json") || "{}").trim() || "{}",
     });
+    return done(["/items"]);
   } catch (error) {
-    bounce("/items", error);
+    return fail(error);
   }
-  revalidatePath("/items");
-  redirect("/items?saved=1");
 }
 
-export async function deleteShopItemAction(formData: FormData) {
+export async function deleteShopItemAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     await deleteShopItem(String(formData.get("id") || ""));
+    return done(["/items"]);
   } catch (error) {
-    bounce("/items", error);
+    return fail(error);
   }
-  revalidatePath("/items");
-  redirect("/items?saved=1");
 }
 
 // ============================================================
 // Users & Support
 // ============================================================
-export async function adjustFishAction(formData: FormData) {
+export async function adjustFishAction(formData: FormData): Promise<ActionResult> {
   const session = await requireAdminSession();
-  const code = String(formData.get("code") || "");
-  const back = `/users?q=${encodeURIComponent(code)}`;
   try {
     enforceIdempotency("adjust_fish", formData);
     await adjustFish(
@@ -306,17 +315,14 @@ export async function adjustFishAction(formData: FormData) {
       String(formData.get("reason") || ""),
       session.sub
     );
+    return done(["/users"]);
   } catch (error) {
-    bounce(back, error);
+    return fail(error);
   }
-  revalidatePath("/users");
-  redirect(`${back}&saved=1`);
 }
 
-export async function grantPackAction(formData: FormData) {
+export async function grantPackAction(formData: FormData): Promise<ActionResult> {
   const session = await requireAdminSession();
-  const code = String(formData.get("code") || "");
-  const back = `/users?q=${encodeURIComponent(code)}`;
   try {
     enforceIdempotency("grant_pack", formData);
     await grantPack(
@@ -325,17 +331,14 @@ export async function grantPackAction(formData: FormData) {
       String(formData.get("reason") || ""),
       session.sub
     );
+    return done(["/users"]);
   } catch (error) {
-    bounce(back, error);
+    return fail(error);
   }
-  revalidatePath("/users");
-  redirect(`${back}&saved=1`);
 }
 
-export async function grantProAction(formData: FormData) {
+export async function grantProAction(formData: FormData): Promise<ActionResult> {
   const session = await requireAdminSession();
-  const code = String(formData.get("code") || "");
-  const back = `/users?q=${encodeURIComponent(code)}`;
   try {
     enforceIdempotency("grant_pro", formData);
     await grantPro(
@@ -344,17 +347,16 @@ export async function grantProAction(formData: FormData) {
       String(formData.get("reason") || ""),
       session.sub
     );
+    return done(["/users"]);
   } catch (error) {
-    bounce(back, error);
+    return fail(error);
   }
-  revalidatePath("/users");
-  redirect(`${back}&saved=1`);
 }
 
 // ============================================================
 // Economy & Reward Rules
 // ============================================================
-export async function saveRulesAction(formData: FormData) {
+export async function saveRulesAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   const rules: EconomyRules = {
     welcome_bonus_fish: Number(formData.get("welcome_bonus_fish")),
@@ -366,14 +368,13 @@ export async function saveRulesAction(formData: FormData) {
   };
   try {
     await saveRules(rules);
+    return done(["/economy"]);
   } catch (error) {
-    bounce("/economy", error);
+    return fail(error);
   }
-  revalidatePath("/economy");
-  redirect("/economy?saved=1");
 }
 
-export async function saveRewardRulesAction(formData: FormData) {
+export async function saveRewardRulesAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const current = await loadRewardRules();
@@ -392,17 +393,16 @@ export async function saveRewardRulesAction(formData: FormData) {
       };
     }
     await saveRewardRules(next);
+    return done(["/economy"]);
   } catch (error) {
-    bounce("/economy", error);
+    return fail(error);
   }
-  revalidatePath("/economy");
-  redirect("/economy?saved=1");
 }
 
 // ============================================================
 // Quests & Achievements
 // ============================================================
-export async function saveQuestAction(formData: FormData) {
+export async function saveQuestAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const quests = await loadQuests();
@@ -410,6 +410,7 @@ export async function saveQuestAction(formData: FormData) {
     if (!id) throw new AdminError("任务 ID 不能为空");
     const idx = quests.findIndex((q) => q.id === id);
     const existing = idx >= 0 ? quests[idx] : undefined;
+    rejectDuplicateId(formData, existing, "任务 ID");
     const title = readI18n(formData, "title", existing?.title_i18n);
     const description = readI18n(formData, "desc", existing?.description_i18n);
     requireBilingualOnCreate(title, !existing, "任务标题");
@@ -426,27 +427,25 @@ export async function saveQuestAction(formData: FormData) {
     if (idx >= 0) quests[idx] = entry;
     else quests.push(entry);
     await saveQuests(quests);
+    return done(["/quests"]);
   } catch (error) {
-    bounce("/quests", error);
+    return fail(error);
   }
-  revalidatePath("/quests");
-  redirect("/quests?saved=1");
 }
 
-export async function deleteQuestAction(formData: FormData) {
+export async function deleteQuestAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     const quests = (await loadQuests()).filter((q) => q.id !== id);
     await saveQuests(quests);
+    return done(["/quests"]);
   } catch (error) {
-    bounce("/quests", error);
+    return fail(error);
   }
-  revalidatePath("/quests");
-  redirect("/quests?saved=1");
 }
 
-export async function saveAchievementAction(formData: FormData) {
+export async function saveAchievementAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const achievements = await loadAchievements();
@@ -454,6 +453,7 @@ export async function saveAchievementAction(formData: FormData) {
     if (!id) throw new AdminError("成就 ID 不能为空");
     const idx = achievements.findIndex((a) => a.id === id);
     const existing = idx >= 0 ? achievements[idx] : undefined;
+    rejectDuplicateId(formData, existing, "成就 ID");
     const metricRaw = String(formData.get("metric") || "").trim();
     if (!ACHIEVEMENT_METRICS.includes(metricRaw as AchievementMetric)) {
       throw new AdminError(`不支持的成就统计维度：${metricRaw}`);
@@ -475,30 +475,28 @@ export async function saveAchievementAction(formData: FormData) {
     if (idx >= 0) achievements[idx] = entry;
     else achievements.push(entry);
     await saveAchievements(achievements);
+    return done(["/quests"]);
   } catch (error) {
-    bounce("/quests", error);
+    return fail(error);
   }
-  revalidatePath("/quests");
-  redirect("/quests?saved=1");
 }
 
-export async function deleteAchievementAction(formData: FormData) {
+export async function deleteAchievementAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     const achievements = (await loadAchievements()).filter((a) => a.id !== id);
     await saveAchievements(achievements);
+    return done(["/quests"]);
   } catch (error) {
-    bounce("/quests", error);
+    return fail(error);
   }
-  revalidatePath("/quests");
-  redirect("/quests?saved=1");
 }
 
 // ============================================================
 // Seasonal Events CRUD
 // ============================================================
-export async function saveEventAction(formData: FormData) {
+export async function saveEventAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
@@ -506,6 +504,7 @@ export async function saveEventAction(formData: FormData) {
     if (!id || !slug) throw new AdminError("活动 ID 和 Slug 不能为空");
     const events = await listEvents();
     const existing = events.find((ev) => ev.id === id);
+    rejectDuplicateId(formData, existing, "活动 ID");
     const title = readI18n(formData, "title", existing?.title_i18n);
     const description = readI18n(formData, "desc", existing?.description_i18n);
     requireBilingualOnCreate(title, !existing, "活动标题");
@@ -521,28 +520,26 @@ export async function saveEventAction(formData: FormData) {
       badge_asset_key: String(formData.get("badge_asset_key") || "stk_ui_event_lantern").trim(),
       is_active: formData.get("is_active") === "on",
     });
+    return done(["/events"]);
   } catch (error) {
-    bounce("/events", error);
+    return fail(error);
   }
-  revalidatePath("/events");
-  redirect("/events?saved=1");
 }
 
-export async function deleteEventAction(formData: FormData) {
+export async function deleteEventAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     await deleteEvent(String(formData.get("id") || ""));
+    return done(["/events"]);
   } catch (error) {
-    bounce("/events", error);
+    return fail(error);
   }
-  revalidatePath("/events");
-  redirect("/events?saved=1");
 }
 
 // ============================================================
 // Announcements & Penguin Letters CRUD
 // ============================================================
-export async function saveAnnouncementAction(formData: FormData) {
+export async function saveAnnouncementAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
@@ -574,34 +571,33 @@ export async function saveAnnouncementAction(formData: FormData) {
       ends_at: endsIso,
       is_active: formData.get("is_active") === "on",
     });
+    return done(["/announcements"]);
   } catch (error) {
-    bounce("/announcements", error);
+    return fail(error);
   }
-  revalidatePath("/announcements");
-  redirect("/announcements?saved=1");
 }
 
-export async function deleteAnnouncementAction(formData: FormData) {
+export async function deleteAnnouncementAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     await deleteAnnouncement(String(formData.get("id") || ""));
+    return done(["/announcements"]);
   } catch (error) {
-    bounce("/announcements", error);
+    return fail(error);
   }
-  revalidatePath("/announcements");
-  redirect("/announcements?saved=1");
 }
 
 // ============================================================
 // Curated Templates CRUD
 // ============================================================
-export async function saveTemplateAction(formData: FormData) {
+export async function saveTemplateAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     const id = String(formData.get("id") || "").trim();
     if (!id) throw new AdminError("模板 ID 不能为空");
     const templates = await listTemplates();
     const existing = templates.find((tpl) => tpl.id === id);
+    rejectDuplicateId(formData, existing, "模板 ID");
     const isNew = !existing;
     const title = readI18n(formData, "title", existing?.title_i18n);
     const description = readI18n(formData, "desc", existing?.description_i18n);
@@ -624,20 +620,75 @@ export async function saveTemplateAction(formData: FormData) {
       is_active: formData.get("is_active") === "on",
       sort_order: Number(formData.get("sort_order") ?? 100),
     });
+    return done(["/templates"]);
   } catch (error) {
-    bounce("/templates", error);
+    return fail(error);
   }
-  revalidatePath("/templates");
-  redirect("/templates?saved=1");
 }
 
-export async function deleteTemplateAction(formData: FormData) {
+export async function deleteTemplateAction(formData: FormData): Promise<ActionResult> {
   await requireAdminSession();
   try {
     await deleteTemplate(String(formData.get("id") || ""));
+    return done(["/templates"]);
   } catch (error) {
-    bounce("/templates", error);
+    return fail(error);
   }
-  revalidatePath("/templates");
-  redirect("/templates?saved=1");
+}
+
+// ============================================================
+// Quick toggles
+// ============================================================
+export async function toggleEntityAction(formData: FormData): Promise<ActionResult> {
+  await requireAdminSession();
+  const entity = String(formData.get("entity") || "");
+  const id = String(formData.get("id") || "").trim();
+  const on = formData.get("value") === "1";
+  try {
+    if (entity === "pack") {
+      const pack = (await listPacks()).find((p) => p.id === id);
+      if (!pack) throw new AdminError("未找到该贴纸包");
+      await updatePack({ ...pack, status: on ? "published" : "draft" });
+      return done(["/packs"]);
+    }
+    if (entity === "item") {
+      const item = (await listShopItems()).find((i) => i.id === id);
+      if (!item) throw new AdminError("未找到该商品");
+      await upsertShopItem({ ...item, is_available: on });
+      return done(["/items"]);
+    }
+    if (entity === "quest") {
+      const quests = await loadQuests();
+      if (!quests.some((q) => q.id === id)) throw new AdminError("未找到该任务");
+      await saveQuests(quests.map((q) => (q.id === id ? { ...q, is_active: on } : q)));
+      return done(["/quests"]);
+    }
+    if (entity === "achievement") {
+      const achievements = await loadAchievements();
+      if (!achievements.some((a) => a.id === id)) throw new AdminError("未找到该成就");
+      await saveAchievements(achievements.map((a) => (a.id === id ? { ...a, is_active: on } : a)));
+      return done(["/quests"]);
+    }
+    if (entity === "event") {
+      const event = (await listEvents()).find((e) => e.id === id);
+      if (!event) throw new AdminError("未找到该活动");
+      await upsertEvent({ ...event, is_active: on });
+      return done(["/events"]);
+    }
+    if (entity === "announcement") {
+      const announcement = (await listAnnouncements()).find((a) => a.id === id);
+      if (!announcement) throw new AdminError("未找到该公告");
+      await upsertAnnouncement({ ...announcement, is_active: on });
+      return done(["/announcements"]);
+    }
+    if (entity === "template") {
+      const template = (await listTemplates()).find((t) => t.id === id);
+      if (!template) throw new AdminError("未找到该模板");
+      await upsertTemplate({ ...template, is_active: on });
+      return done(["/templates"]);
+    }
+    throw new AdminError(`不支持的记录类型：${entity}`);
+  } catch (error) {
+    return fail(error);
+  }
 }

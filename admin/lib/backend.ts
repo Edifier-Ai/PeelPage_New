@@ -714,7 +714,15 @@ export async function loadRules(): Promise<EconomyRules> {
 }
 
 export async function saveRules(rules: EconomyRules) {
-  const integerKeys: Array<{ key: keyof Omit<EconomyRules, "pro_fish_multiplier">; label: string }> = [
+  const integerKeys: Array<{
+    key:
+      | "welcome_bonus_fish"
+      | "daily_first_journal_fish"
+      | "extra_journal_fish"
+      | "daily_journal_fish_cap"
+      | "streak_7_bonus_fish";
+    label: string;
+  }> = [
     { key: "welcome_bonus_fish", label: "新手赠送" },
     { key: "daily_first_journal_fish", label: "当天第一篇" },
     { key: "extra_journal_fish", label: "额外一篇" },
@@ -725,6 +733,14 @@ export async function saveRules(rules: EconomyRules) {
     const val = rules[item.key];
     integer(val, item.label);
     if (val < 0) throw new AdminError(`${item.label}不能为负数`);
+  }
+  if (rules.pro_daily_journal_fish_cap !== undefined) {
+    integer(rules.pro_daily_journal_fish_cap, "Pro 每日写作上限");
+    if (rules.pro_daily_journal_fish_cap < 0) throw new AdminError("Pro 每日写作上限不能为负数");
+  }
+  if (rules.quick_checkin_fish !== undefined) {
+    integer(rules.quick_checkin_fish, "轻打卡奖励");
+    if (rules.quick_checkin_fish < 0) throw new AdminError("轻打卡奖励不能为负数");
   }
   if (!Number.isFinite(rules.pro_fish_multiplier) || rules.pro_fish_multiplier < 1) {
     throw new AdminError("Pro 倍率必须为不小于 1 的数值");

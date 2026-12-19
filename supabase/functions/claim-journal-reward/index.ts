@@ -9,7 +9,7 @@ Deno.serve(async (req) => {
     return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  let body: { date_key?: string; entry_id?: string; streak_days?: number };
+  let body: { date_key?: string; entry_id?: string; streak_days?: number; entry_kind?: string };
   try {
     body = await req.json();
   } catch {
@@ -26,6 +26,7 @@ Deno.serve(async (req) => {
     p_date_key: body.date_key ?? "",
     p_entry_id: body.entry_id ?? "",
     p_streak_days: body.streak_days ?? 0,
+    p_entry_kind: body.entry_kind === "quick_checkin" ? "quick_checkin" : "full_journal",
   });
 
   if (error) {

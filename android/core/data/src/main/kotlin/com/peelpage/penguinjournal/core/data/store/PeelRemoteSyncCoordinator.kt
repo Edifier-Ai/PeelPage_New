@@ -112,15 +112,21 @@ internal class PeelRemoteSyncCoordinator(
         for (row in journalRows) {
             val parts = row.idempotencyKey.split(":", limit = 3)
             if (parts.size != 3) continue
+            val entryKind = if (parts[0] == "checkin") "quick_checkin" else "full_journal"
             val dateKey = parts[1]
             val entryId = parts[2]
-            if (!seenEntries.add(entryId)) continue
+            if (!seenEntries.add("${parts[0]}:$entryId")) continue
 
             val pairedStreak = streakRows.firstOrNull {
                 it.idempotencyKey.startsWith("streak7:$dateKey:")
             }
             val streakDays = pairedStreak?.idempotencyKey?.substringAfterLast(":")?.toIntOrNull() ?: 0
-            val res = remoteClient.claimJournalReward(dateKey = dateKey, entryId = entryId, streakDays = streakDays)
+            val res = remoteClient.claimJournalReward(
+                dateKey = dateKey,
+                entryId = entryId,
+                streakDays = streakDays,
+                entryKind = entryKind
+            )
             if (!res.isSuccess) continue
 
             commerceDao.upsertLedger(row.copy(remoteSynced = true))

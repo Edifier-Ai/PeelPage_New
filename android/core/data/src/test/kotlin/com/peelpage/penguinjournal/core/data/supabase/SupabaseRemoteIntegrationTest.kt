@@ -205,6 +205,10 @@ class SupabaseRemoteIntegrationTest {
         )
 
         assertTrue(recordedRpcBodies.containsKey("claim_journal_reward"))
+        assertTrue(recordedRpcBodies["claim_journal_reward"].orEmpty().contains("p_entry_kind"))
+        assertTrue(recordedRpcBodies.containsKey("pull_gacha"))
+        assertTrue(recordedRpcBodies["pull_gacha"].orEmpty().contains("p_use_voucher"))
+        assertTrue(recordedRpcBodies.containsKey("fn:verify-pro-receipt"))
         assertTrue(recordedRpcBodies.containsKey("purchase_item"))
         assertTrue(recordedRpcBodies.containsKey("record_analytics_events"))
         assertTrue(observedAuthHeaders.any { it == "Bearer $validJwt2" })
@@ -291,6 +295,11 @@ class SupabaseRemoteIntegrationTest {
             val rpcName = req.path.removePrefix("/rest/v1/rpc/")
             recordedRpcBodies[rpcName] = req.body
             return 200 to rpcPayload(rpcName)
+        }
+        if (req.path.startsWith("/functions/v1/")) {
+            val fnName = req.path.removePrefix("/functions/v1/")
+            recordedRpcBodies["fn:$fnName"] = req.body
+            return 200 to """{"status":"ok","verified":true}"""
         }
 
         return when (req.path) {

@@ -191,21 +191,35 @@ struct OnboardingView: View {
                 )
 
                 StickerArtwork(
-                    name: "stk_mood_cozy",
-                    label: app.text("mood.cozy"),
+                    name: MoodStickerPolicy.defaultOnboardingGiftStickerID,
+                    label: app.text("mood.happy"),
                     tint: Palette.lavenderSoft
                 )
                 .frame(width: 68, height: 68)
                 .rotationEffect(.degrees(-5))
                 .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
 
-                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 68, height: 68), tiltDegrees: 5)
-                    .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
+                ZStack(alignment: .bottomTrailing) {
+                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 68, height: 68), tiltDegrees: 5)
+                        .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
+                    Text("+\(app.commerce.rules.welcomeBonusFish)")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Palette.butterSoft, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.stickerWhite, lineWidth: 1.5))
+                        .offset(x: 6, y: 4)
+                }
             }
             Text(app.format("penguin.onboarding.giftTitle", chosenName))
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
+            Text(app.text("penguin.onboarding.giftBody"))
+                .font(PeelTypography.handwrittenNote)
+                .foregroundStyle(Palette.inkSecondary)
+                .lineLimit(1)
             Button {
                 PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 2

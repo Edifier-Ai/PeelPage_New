@@ -74,6 +74,7 @@ struct QuickCheckInSheet: View {
     @State private var selectedMoods: [String] = []
     @State private var selectedActivities: [String] = []
     @State private var quickNote: String = ""
+    @State private var unlockingPack: StickerPack? = nil
 
     private var quietMode: Bool {
         app.penguin.state.quietMode
@@ -146,6 +147,9 @@ struct QuickCheckInSheet: View {
         }
         .presentationDetents(pureJarDropOnly ? [.fraction(0.78), .large] : [.large])
         .presentationDragIndicator(.visible)
+        .sheet(item: $unlockingPack) { pack in
+            PackDetail(pack: pack)
+        }
         .onAppear {
             if let existingEntry {
                 selectedMoods = [existingEntry.moodStickerId]
@@ -154,8 +158,19 @@ struct QuickCheckInSheet: View {
         }
     }
 
+    private func isMoodOwned(_ moodID: String) -> Bool {
+        MoodStickerPolicy.isFreeMood(moodID) || app.commerce.ownedStickerIDs().contains(moodID)
+    }
+
+    private func owningPack(for moodID: String) -> StickerPack? {
+        app.commerce.catalog.first { pack in
+            pack.items.contains { $0.itemKey == moodID }
+        }
+    }
+
     private var moodSectionCard: some View {
-        DeckledPaperCard(
+        let _ = app.commerce.snapshot
+        return DeckledPaperCard(
             fill: Palette.paperCream,
             padding: EdgeInsets(top: pureJarDropOnly ? 18 : 22, leading: 16, bottom: pureJarDropOnly ? 14 : 18, trailing: 16),
             seed: 13
@@ -168,8 +183,16 @@ struct QuickCheckInSheet: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(MoodCatalog.all) { mood in
                         let isSelected = selectedMoods.contains(mood.id)
+                        let owned = isMoodOwned(mood.id)
                         Button {
-                            toggleMood(mood.id)
+                            if owned {
+                                toggleMood(mood.id)
+                            } else if let pack = owningPack(for: mood.id) {
+                                PeelHaptics.soft(quietMode: quietMode)
+                                unlockingPack = pack
+                            } else {
+                                app.showToast(app.text("mood.lockedHint"))
+                            }
                         } label: {
                             VStack(spacing: 5) {
                                 StickerArtwork(
@@ -179,6 +202,7 @@ struct QuickCheckInSheet: View {
                                 )
                                 .frame(width: 48, height: 48)
                                 .scaleEffect(isSelected ? 1.07 : 1.0)
+                                .opacity(owned ? 1.0 : 0.62)
 
                                 Text(app.text(mood.labelKey))
                                     .font(PeelTypography.body(size: 12, weight: isSelected ? .bold : .semibold))
@@ -213,6 +237,13 @@ struct QuickCheckInSheet: View {
                                         .foregroundStyle(Palette.stickerWhite, Palette.lavender)
                                         .shadow(color: Palette.shadow.opacity(0.18), radius: 2, y: 1)
                                         .padding(5)
+                                } else if !owned {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(Palette.inkSecondary)
+                                        .padding(4)
+                                        .background(Palette.paperCream.opacity(0.92), in: Circle())
+                                        .padding(4)
                                 }
                             }
                             .shadow(
@@ -569,6 +600,12 @@ struct QuickCheckInSheet: View {
             if !entry.rewardClaimed {
                 let allEntries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
                 let allJars = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
+                let entryKind: JournalEntryKind = JournalContentPolicy.isFullJournalEligible(
+                    title: entry.title,
+                    body: trimmedNote,
+                    photoCount: 0,
+                    freeTextBoxCount: 0
+                ) ? .fullJournal : .quickCheckIn
                 let decision = app.commerce.reward(
                     entryID: entry.id.uuidString,
                     dateKey: today,
@@ -577,9 +614,12 @@ struct QuickCheckInSheet: View {
                         jarRecords: allJars,
                         userID: app.commerce.currentUserId
                     ),
-                    alreadyClaimed: false
+                    alreadyClaimed: false,
+                    entryKind: entryKind
                 )
-                entry.rewardClaimed = true
+                if entryKind == .fullJournal {
+                    entry.rewardClaimed = true
+                }
                 let energizedBonus = decision.totalFish > 0
                     ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: today)
                     : 0
@@ -611,7 +651,8 @@ struct QuickCheckInSheet: View {
                         jarRecords: allJars,
                         userID: app.commerce.currentUserId
                     ),
-                    alreadyClaimed: false
+                    alreadyClaimed: false,
+                    entryKind: .quickCheckIn
                 )
                 let energizedBonus = decision.totalFish > 0
                     ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: today)

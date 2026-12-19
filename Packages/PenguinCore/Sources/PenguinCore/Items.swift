@@ -254,6 +254,150 @@ public enum ItemPricing {
             block: nil
         )
     }
+
+    public struct BundleQuote: Equatable, Sendable {
+        public var quote: ItemPurchaseQuote
+        public var originalUnitPrice: Int
+        public var ownedChildCount: Int
+        public var totalChildCount: Int
+        public var unownedChildIDs: [String]
+
+        public init(
+            quote: ItemPurchaseQuote,
+            originalUnitPrice: Int,
+            ownedChildCount: Int,
+            totalChildCount: Int,
+            unownedChildIDs: [String]
+        ) {
+            self.quote = quote
+            self.originalUnitPrice = originalUnitPrice
+            self.ownedChildCount = ownedChildCount
+            self.totalChildCount = totalChildCount
+            self.unownedChildIDs = unownedChildIDs
+        }
+    }
+
+    /// Quotes a bundle purchase with dynamic price deduction for already-owned non-stackable child items.
+    public static func quoteBundle(
+        bundle: ShopItem,
+        catalog: [ShopItem],
+        ownedItemIDs: Set<String>,
+        isPro: Bool,
+        balance: Int,
+        currentOwned: Int,
+        now: Date = Date()
+    ) -> BundleQuote {
+        let baseQuote = quote(
+            item: bundle,
+            quantity: 1,
+            isPro: isPro,
+            balance: balance,
+            currentOwned: currentOwned,
+            now: now
+        )
+        let meta = RoomBundleMetadata.decode(bundle.metadataJSON)
+        let childIDs = meta?.itemIDs ?? []
+        if bundle.stackable || childIDs.isEmpty {
+            return BundleQuote(
+                quote: baseQuote,
+                originalUnitPrice: baseQuote.unitPrice,
+                ownedChildCount: 0,
+                totalChildCount: childIDs.count,
+                unownedChildIDs: childIDs
+            )
+        }
+
+        let byID = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
+        let unownedIDs = childIDs.filter { !ownedItemIDs.contains($0) }
+        let ownedCount = childIDs.count - unownedIDs.count
+        if unownedIDs.isEmpty {
+            return BundleQuote(
+                quote: ItemPurchaseQuote(
+                    status: "already_owned",
+                    unitPrice: 0,
+                    totalPrice: 0,
+                    quantity: 1,
+                    acquiredVia: "already_owned",
+                    block: nil
+                ),
+                originalUnitPrice: max(0, isPro ? bundle.proPriceFish : bundle.regularPriceFish),
+                ownedChildCount: ownedCount,
+                totalChildCount: childIDs.count,
+                unownedChildIDs: []
+            )
+        }
+        if baseQuote.block == .unavailable || baseQuote.block == .proRequired || baseQuote.block == .maxOwnedReached {
+            return BundleQuote(
+                quote: baseQuote,
+                originalUnitPrice: baseQuote.unitPrice,
+                ownedChildCount: ownedCount,
+                totalChildCount: childIDs.count,
+                unownedChildIDs: unownedIDs
+            )
+        }
+
+        let baseUnit = max(0, isPro ? bundle.proPriceFish : bundle.regularPriceFish)
+        let totalChildSum = childIDs.reduce(0) { sum, id in
+            guard let child = byID[id] else { return sum }
+            return sum + max(0, isPro ? child.proPriceFish : child.regularPriceFish)
+        }
+        let unownedChildSum = unownedIDs.reduce(0) { sum, id in
+            guard let child = byID[id] else { return sum }
+            return sum + max(0, isPro ? child.proPriceFish : child.regularPriceFish)
+        }
+
+        let deductedBase: Int
+        if ownedCount > 0, totalChildSum > 0, baseUnit > 0 {
+            let scaled = Int((Double(baseUnit) * Double(unownedChildSum) / Double(totalChildSum)).rounded())
+            deductedBase = min(unownedChildSum, max(1, scaled))
+        } else {
+            deductedBase = baseUnit
+        }
+
+        let saleActive: Bool = {
+            guard let salePrice = bundle.salePriceFish, salePrice >= 0 else { return false }
+            if let saleUntil = bundle.saleUntil { return saleUntil > now }
+            return true
+        }()
+        let finalUnit: Int
+        let via: String
+        if saleActive, let salePrice = bundle.salePriceFish, salePrice < deductedBase {
+            finalUnit = salePrice
+            via = salePrice == 0 ? (isPro ? "pro_free" : "free_claim") : "sale"
+        } else {
+            finalUnit = deductedBase
+            if isPro {
+                via = finalUnit == 0 ? "pro_free" : "fish_pro_discount"
+            } else {
+                via = finalUnit == 0 ? "free_claim" : "fish_regular"
+            }
+        }
+
+        let finalQuote = finalUnit > balance
+            ? ItemPurchaseQuote(
+                status: "blocked",
+                unitPrice: finalUnit,
+                totalPrice: finalUnit,
+                quantity: 1,
+                acquiredVia: via,
+                block: .insufficientFish
+            )
+            : ItemPurchaseQuote(
+                status: "purchased",
+                unitPrice: finalUnit,
+                totalPrice: finalUnit,
+                quantity: 1,
+                acquiredVia: via,
+                block: nil
+            )
+        return BundleQuote(
+            quote: finalQuote,
+            originalUnitPrice: baseUnit,
+            ownedChildCount: ownedCount,
+            totalChildCount: childIDs.count,
+            unownedChildIDs: unownedIDs
+        )
+    }
 }
 
 public struct RewardRule: Codable, Equatable, Sendable {
@@ -313,17 +457,17 @@ public struct RewardRules: Codable, Equatable, Sendable {
     }
 
     public static let p0Default = RewardRules(rules: [
-        "quest": RewardRule(amount: 15, dailyCap: 45),
+        "quest": RewardRule(amount: 15, dailyCap: 35),
         "achievement": RewardRule(amount: 50, dailyCap: 500),
         "friend_greeting": RewardRule(amount: 5, dailyCap: 15),
-        "adventure_return": RewardRule(amount: 20, dailyCap: 60),
-        "adventure_reward": RewardRule(amount: 20, dailyCap: 60),
-        "seasonal_event": RewardRule(amount: 20, dailyCap: 100),
-        "gacha_refund": RewardRule(amount: 15, dailyCap: 120),
+        "adventure_return": RewardRule(amount: 30, dailyCap: 90),
+        "adventure_reward": RewardRule(amount: 30, dailyCap: 90),
+        "seasonal_event": RewardRule(amount: 80, dailyCap: 200),
+        "gacha_refund": RewardRule(amount: 20, dailyCap: 120),
         "mood_jar": RewardRule(amount: 50, dailyCap: 50),
         "return_gift": RewardRule(amount: 30, dailyCap: 30),
-        "penguin_energized_bonus": RewardRule(amount: 5, dailyCap: 15),
-        "ad_fish_topup": RewardRule(amount: 20, dailyCap: 60),
+        "penguin_energized_bonus": RewardRule(amount: 10, dailyCap: 10),
+        "ad_fish_topup": RewardRule(amount: 15, dailyCap: 15),
         "penguin_level_gift": RewardRule(amount: 15, dailyCap: 300),
         "penguin_level_gift_double": RewardRule(amount: 30, dailyCap: 300)
     ])

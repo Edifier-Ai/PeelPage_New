@@ -63,6 +63,6 @@ home.peek.hungryShort	%@ is hungry	%@のおなかがぺこぺこ	%@가 배고파
 home.peek.nearLevelShort	%@ is close to Lv.%d	%@はもうすぐ Lv.%d	%@ 곧 Lv.%d 달성	%@ fast auf Lv.%d	%@ proche du Niv.%d	%@ cerca del Nv.%d	%@快升到 Lv.%d 啦
 home.peek.peckishShort	%@ wants a snack	%@がおやつを待ってるよ	%@가 간식을 기다려요	%@ möchte einen Snack	%@ veut un goûter	%@ quiere un bocadito	%@有点馋小点心
 home.peek.energizedShort	%@ is full of energy	%@は元気いっぱい	%@ 활력 만땅이에요	%@ ist voller Energie	%@ est en pleine forme	%@ rebosa energía	%@元气满满
-home.peek.energizedMeta	+5 bonus fish per page	手帳で +5 小魚ボーナス	일기 쓰면 +5 생선	+5 Fische pro Seite	+5 poissons par page	+5 peces por página	写手账 +5 小鱼干
+home.peek.energizedMeta	+10 bonus fish per page	手帳で +10 小魚ボーナス	일기 쓰면 +10 생선	+10 Fische pro Seite	+10 poissons par page	+10 peces por página	写手账 +10 小鱼干
 home.peek.cozyShort	%@ saved a warm spot	%@が小屋で待ってるよ	%@가 오두막에서 기다려요	%@ wartet im Warmen	%@ t'attend au chaud	%@ te espera en casa	%@在暖灯旁等你
 home.peek.feedCTA	Feed ›	ごはん ›	밥 주기 ›	Füttern ›	Nourrir ›	Alimentar ›	去投喂 ›

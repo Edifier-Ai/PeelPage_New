@@ -49,6 +49,8 @@ struct EditorScreen: View {
     @State private var showEditorPaywall = false
     @State private var ceremonyFishEarned: Int?
     @State private var ceremonyIsPending = false
+    @State private var ceremonyTopUpHint = 0
+    @State private var ceremonyClaimableCount = 0
     @State private var companionActivity: PenguinCompanionActivity = .idle
     @State private var companionResetTask: Task<Void, Never>?
     @State private var showQuickStickerTray = false
@@ -258,7 +260,13 @@ struct EditorScreen: View {
                     moodStickerId: entry.moodStickerId,
                     fishEarned: fish,
                     isRemotePending: ceremonyIsPending,
-                    penguinNote: penguinNoteService.noteText
+                    penguinNote: penguinNoteService.noteText,
+                    shortEntryTopUpHint: ceremonyTopUpHint,
+                    claimableRewardCount: ceremonyClaimableCount,
+                    onClaimRewards: ceremonyClaimableCount > 0 ? {
+                        app.deepLinkSheet = "homequests"
+                        finishDismiss()
+                    } : nil
                 ) {
                     finishDismiss()
                 }
@@ -1393,9 +1401,7 @@ struct EditorScreen: View {
         entries.append(contentsOf: gachaStickers.map { .catalog($0, isLocked: false) })
         let allCatalogItems = app.commerce.catalog.flatMap(\.items)
         let ownedCatalog = allCatalogItems.filter { owned.contains($0.itemKey) }
-        let previewCatalog = allCatalogItems.filter { !owned.contains($0.itemKey) }
         entries.append(contentsOf: ownedCatalog.map { .catalog($0, isLocked: false) })
-        entries.append(contentsOf: previewCatalog.map { .catalog($0, isLocked: true) })
         return entries
     }
 
@@ -1471,6 +1477,27 @@ struct EditorScreen: View {
                     ForEach(quickPeelEntries) { entry in
                         quickPeelCell(entry)
                     }
+                    Button {
+                        PeelHaptics.selection(quietMode: quietMode)
+                        showStickers = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(app.text("editor.tray.tryMarket"))
+                                .font(PeelTypography.body(size: 12, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Palette.lavender)
+                        .padding(.horizontal, 12)
+                        .frame(height: 52)
+                        .background(Palette.lavenderSoft.opacity(0.65), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Palette.lavender.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        )
+                    }
+                    .buttonStyle(StickerPressStyle())
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
@@ -1847,6 +1874,12 @@ struct EditorScreen: View {
         for item in app.commerce.items where item.id.hasPrefix("gacha_") && item.id != "gacha_antarctic_box" {
             if (quantities[item.id] ?? 0) > 0 || gachaOwned.contains(item.id) {
                 owned.insert(EditorStickersSheet.resolvedGachaAssetKey(for: item))
+            }
+        }
+        for postcard in app.penguin.state.postcards {
+            let landmarkID = String(postcard.split(separator: ":", maxSplits: 1).first ?? "")
+            if let assetKey = AdventureCatalog.landmark(id: landmarkID)?.postcardAssetKey {
+                owned.insert(assetKey)
             }
         }
         for custom in customStickers {
@@ -2398,10 +2431,23 @@ struct EditorScreen: View {
                 guard saveContext() else { entry.isDraft = true; return }
             }
             var fishEarned = 0
+            var topUpHint = 0
             let today = DateKeys.day(Date(), timeZone: .current)
+            let entries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
+            let jarRecords = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
             if !entry.rewardClaimed, entry.entryDateKey == today {
-                let entries = (try? context.fetch(FetchDescriptor<JournalEntry>())) ?? []
-                let jarRecords = (try? context.fetch(FetchDescriptor<StickerJarRecord>())) ?? []
+                let activePhotoCount = canvas.items.filter { $0.attachmentId != nil && $0.isPreviewLocked != true }.count
+                let activeFreeTextCount = canvas.items.filter {
+                    ($0.type == "text_box" || $0.type == "sticky_note")
+                        && !($0.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }.count
+                let isFullEligible = JournalContentPolicy.isFullJournalEligible(
+                    title: entry.title,
+                    body: bridge.plain(),
+                    photoCount: activePhotoCount,
+                    freeTextBoxCount: activeFreeTextCount
+                )
+                let entryKind: JournalEntryKind = isFullEligible ? .fullJournal : .quickCheckIn
                 let decision = app.commerce.reward(
                     entryID: entry.id.uuidString,
                     dateKey: entry.entryDateKey,
@@ -2410,15 +2456,29 @@ struct EditorScreen: View {
                         jarRecords: jarRecords,
                         userID: app.commerce.currentUserId
                     ),
-                    alreadyClaimed: false
+                    alreadyClaimed: false,
+                    entryKind: entryKind
                 )
-                entry.rewardClaimed = true
-                if !saveContext() { entry.rewardClaimed = false }
+                if isFullEligible {
+                    entry.rewardClaimed = true
+                    if !saveContext() { entry.rewardClaimed = false }
+                } else {
+                    let topUpBase = max(0, app.commerce.rules.dailyFirstJournalFish - app.commerce.rules.quickCheckInFish)
+                    let mult = app.commerce.isPro ? app.commerce.rules.proFishMultiplier : 1.0
+                    topUpHint = min(app.commerce.remainingJournalFishToday(), Int((Double(topUpBase) * mult).rounded()))
+                }
                 let energizedBonus = decision.totalFish > 0
                     ? app.penguin.grantEnergizedJournalBonusIfEligible(dateKey: entry.entryDateKey)
                     : 0
                 fishEarned = decision.totalFish + energizedBonus
             }
+            ceremonyTopUpHint = topUpHint
+            ceremonyClaimableCount = ProgressLocalStore.unclaimedRewardCount(
+                entries: entries,
+                jarRecords: jarRecords,
+                commerce: app.commerce,
+                penguinState: app.penguin.state
+            )
             penguinNoteService.clear()
             ceremonyIsPending = false
             companionActivity = .saved

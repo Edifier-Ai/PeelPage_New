@@ -600,7 +600,7 @@ struct ShopView: View {
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
                             StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 18, height: 18))
-                            Text(app.format("shopv2.gachaBanner.price", GachaEngine.pullPriceFish))
+                            Text(app.format("shopv2.gachaBanner.price", GachaEngine.effectivePullPrice(isPro: app.commerce.isPro)))
                                 .font(PeelTypography.fishDigits(size: 13.5, weight: .bold))
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
@@ -1598,6 +1598,7 @@ struct ShopItemDetail: View {
     var onJumpToGacha: (() -> Void)? = nil
     @State private var working = false
     @State private var showMembership = false
+    @State private var shortfallContext: FishShortfallContext? = nil
 
     private var canUseDirectly: Bool {
         ["item_energy_bento", "item_affection_musicbox", "item_adventure_compass", "item_gacha_voucher"].contains(item.id)
@@ -1605,7 +1606,8 @@ struct ShopItemDetail: View {
 
     var body: some View {
         let _ = app.commerce.snapshot
-        let quote = app.commerce.quote(for: item)
+        let bundleBreakdown = (item.kind == .bundle && !item.stackable) ? app.commerce.bundleQuote(for: item) : nil
+        let quote = bundleBreakdown?.quote ?? app.commerce.quote(for: item)
         let owned = app.commerce.quantity(of: item.id)
         let basePrice = app.commerce.isPro ? item.proPriceFish : item.regularPriceFish
         let onSale = SalePricing.isSaleActive(
@@ -1645,6 +1647,26 @@ struct ShopItemDetail: View {
                         Text(item.detail(language: app.languageCode))
                             .font(PeelTypography.body)
                             .foregroundStyle(Palette.inkSecondary)
+
+                        if let bundleBreakdown, bundleBreakdown.ownedChildCount > 0, quote.status != "already_owned" {
+                            HStack(spacing: 6) {
+                                Image(systemName: "tag.fill")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Palette.waxSage)
+                                Text(app.format("bundle.ownedDeduction", bundleBreakdown.ownedChildCount, bundleBreakdown.totalChildCount))
+                                    .font(PeelTypography.body(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(Palette.waxSage)
+                                if bundleBreakdown.originalUnitPrice > quote.totalPrice {
+                                    Text("\(bundleBreakdown.originalUnitPrice)")
+                                        .font(PeelTypography.fishDigits(size: 12, weight: .medium))
+                                        .strikethrough()
+                                        .foregroundStyle(Palette.inkSecondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Palette.sageSoft, in: Capsule())
+                        }
 
                         if item.stackable && owned > 0 {
                             Text(app.format("progress.shop.ownedCount", owned))
@@ -1688,7 +1710,10 @@ struct ShopItemDetail: View {
                                     guard !working else { return }
                                     if unaffordable {
                                         PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
-                                        app.showToast(app.text("shop.notEnoughFish"))
+                                        shortfallContext = FishShortfallContext(
+                                            itemTitle: item.title(language: app.languageCode),
+                                            shortfall: max(1, quote.totalPrice - app.commerce.balance)
+                                        )
                                         return
                                     }
                                     working = true
@@ -1701,7 +1726,10 @@ struct ShopItemDetail: View {
                                             app.showToast(app.text("shop.success"))
                                             dismiss()
                                         } else if result.block == .insufficientFish {
-                                            app.showToast(app.text("shop.notEnoughFish"))
+                                            shortfallContext = FishShortfallContext(
+                                                itemTitle: item.title(language: app.languageCode),
+                                                shortfall: max(1, result.totalPrice - app.commerce.balance)
+                                            )
                                         } else if result.block == .proRequired {
                                             showMembership = true
                                         } else {
@@ -1722,6 +1750,12 @@ struct ShopItemDetail: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(app.text("common.close")) { dismiss() } } }
         }
         .sheet(isPresented: $showMembership) { PaywallView() }
+        .sheet(item: $shortfallContext) { ctx in
+            FishShortfallReplenishSheet(context: ctx) {
+                shortfallContext = nil
+                dismiss()
+            }
+        }
     }
 
     private func useOwnedConsumable() {
@@ -1759,13 +1793,13 @@ struct ShopItemDetail: View {
             if item.id == "item_energy_bento" {
                 app.penguin.state.hunger = 100
                 app.penguin.state.hungerUpdatedAt = Date()
-                app.penguin.state.affectionXP += 35
+                app.penguin.state.affectionXP += 55
                 app.penguin.save()
                 PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
                 ShopSoundFX.shared.play(.chime, quietMode: app.penguin.state.quietMode)
                 app.showToast(app.text("shopv2.item.bentoUsed"))
             } else if item.id == "item_affection_musicbox" {
-                app.penguin.state.affectionXP += 45
+                app.penguin.state.affectionXP += 90
                 app.penguin.save()
                 PeelHaptics.celebrate(quietMode: app.penguin.state.quietMode)
                 ShopSoundFX.shared.play(.chime, quietMode: app.penguin.state.quietMode)
@@ -1787,6 +1821,7 @@ struct PackDetail: View {
 
     @State private var working = false
     @State private var showMembership = false
+    @State private var shortfallContext: FishShortfallContext? = nil
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -1866,7 +1901,10 @@ struct PackDetail: View {
                                     guard !working else { return }
                                     if unaffordable {
                                         PeelHaptics.soft(quietMode: app.penguin.state.quietMode)
-                                        app.showToast(app.text("shop.notEnoughFish"))
+                                        shortfallContext = FishShortfallContext(
+                                            itemTitle: pack.title(language: app.languageCode),
+                                            shortfall: max(1, quote.finalPrice - app.commerce.balance)
+                                        )
                                         return
                                     }
                                     working = true
@@ -1882,7 +1920,10 @@ struct PackDetail: View {
                                                 dismiss()
                                             }
                                         } else if result.block == .insufficientFish {
-                                            app.showToast(app.text("shop.notEnoughFish"))
+                                            shortfallContext = FishShortfallContext(
+                                                itemTitle: pack.title(language: app.languageCode),
+                                                shortfall: max(1, result.finalPrice - app.commerce.balance)
+                                            )
                                         } else if result.block == .proRequired {
                                             showMembership = true
                                         } else {
@@ -1909,5 +1950,11 @@ struct PackDetail: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(app.text("common.close")) { dismiss() } } }
         }
         .sheet(isPresented: $showMembership) { PaywallView() }
+        .sheet(item: $shortfallContext) { ctx in
+            FishShortfallReplenishSheet(context: ctx) {
+                shortfallContext = nil
+                dismiss()
+            }
+        }
     }
 }

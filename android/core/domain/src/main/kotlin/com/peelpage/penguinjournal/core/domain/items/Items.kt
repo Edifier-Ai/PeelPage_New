@@ -2,12 +2,14 @@ package com.peelpage.penguinjournal.core.domain.items
 
 import com.peelpage.penguinjournal.core.domain.economy.FishGrant
 import com.peelpage.penguinjournal.core.domain.pricing.SalePricing
+import com.peelpage.penguinjournal.core.domain.world.RoomBundleMetadata
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Serializable
 enum class ShopItemKind(val rawValue: String) {
@@ -146,6 +148,87 @@ object ItemPricing {
             ItemPurchaseQuote("purchased", unitPrice, totalPrice, quantity, via, null)
         }
     }
+
+    data class BundleQuote(
+        val quote: ItemPurchaseQuote,
+        val originalUnitPrice: Int,
+        val ownedChildCount: Int,
+        val totalChildCount: Int,
+        val unownedChildIDs: List<String>
+    )
+
+    fun quoteBundle(
+        bundle: ShopItem,
+        catalog: List<ShopItem>,
+        ownedItemIDs: Set<String>,
+        isPro: Boolean,
+        balance: Int,
+        currentOwned: Int,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): BundleQuote {
+        val baseQuote = quote(bundle, 1, isPro, balance, currentOwned, nowEpochMillis)
+        val childIDs = RoomBundleMetadata.parse(bundle.metadataJSON)?.itemIDs.orEmpty()
+        if (bundle.stackable || childIDs.isEmpty()) {
+            return BundleQuote(baseQuote, baseQuote.unitPrice, 0, childIDs.size, childIDs)
+        }
+        val byID = catalog.associateBy { it.id }
+        val unownedIDs = childIDs.filter { !ownedItemIDs.contains(it) }
+        val ownedCount = childIDs.size - unownedIDs.size
+        val baseUnit = max(0, if (isPro) bundle.proPriceFish else bundle.regularPriceFish)
+        if (unownedIDs.isEmpty()) {
+            return BundleQuote(
+                quote = ItemPurchaseQuote("already_owned", 0, 0, 1, "already_owned", null),
+                originalUnitPrice = baseUnit,
+                ownedChildCount = ownedCount,
+                totalChildCount = childIDs.size,
+                unownedChildIDs = emptyList()
+            )
+        }
+        if (baseQuote.block == ItemPurchaseBlock.UNAVAILABLE ||
+            baseQuote.block == ItemPurchaseBlock.PRO_REQUIRED ||
+            baseQuote.block == ItemPurchaseBlock.MAX_OWNED_REACHED
+        ) {
+            return BundleQuote(baseQuote, baseQuote.unitPrice, ownedCount, childIDs.size, unownedIDs)
+        }
+
+        val totalChildSum = childIDs.sumOf { id ->
+            val child = byID[id] ?: return@sumOf 0
+            max(0, if (isPro) child.proPriceFish else child.regularPriceFish)
+        }
+        val unownedChildSum = unownedIDs.sumOf { id ->
+            val child = byID[id] ?: return@sumOf 0
+            max(0, if (isPro) child.proPriceFish else child.regularPriceFish)
+        }
+
+        val deductedBase = if (ownedCount > 0 && totalChildSum > 0 && baseUnit > 0) {
+            val scaled = (baseUnit.toDouble() * unownedChildSum.toDouble() / totalChildSum.toDouble()).roundToInt()
+            min(unownedChildSum, max(1, scaled))
+        } else {
+            baseUnit
+        }
+
+        val salePrice = bundle.salePriceFish
+        val saleActive = SalePricing.isSaleActive(salePrice, bundle.saleUntilEpochMillis, deductedBase, nowEpochMillis)
+        val finalUnit: Int
+        val via: String
+        if (saleActive && salePrice != null) {
+            finalUnit = salePrice
+            via = if (salePrice == 0) (if (isPro) "pro_free" else "free_claim") else "sale"
+        } else {
+            finalUnit = deductedBase
+            via = if (isPro) {
+                if (finalUnit == 0) "pro_free" else "fish_pro_discount"
+            } else {
+                if (finalUnit == 0) "free_claim" else "fish_regular"
+            }
+        }
+        val finalQuote = if (finalUnit > balance) {
+            ItemPurchaseQuote("blocked", finalUnit, finalUnit, 1, via, ItemPurchaseBlock.INSUFFICIENT_FISH)
+        } else {
+            ItemPurchaseQuote("purchased", finalUnit, finalUnit, 1, via, null)
+        }
+        return BundleQuote(finalQuote, baseUnit, ownedCount, childIDs.size, unownedIDs)
+    }
 }
 
 @Serializable
@@ -181,17 +264,17 @@ data class RewardRules(
 
         val p0Default = RewardRules(
             mapOf(
-                "quest" to RewardRule(15, 45),
+                "quest" to RewardRule(15, 35),
                 "achievement" to RewardRule(50, 500),
                 "friend_greeting" to RewardRule(5, 15),
-                "adventure_return" to RewardRule(20, 60),
-                "adventure_reward" to RewardRule(20, 60),
-                "seasonal_event" to RewardRule(20, 100),
-                "gacha_refund" to RewardRule(15, 120),
+                "adventure_return" to RewardRule(30, 90),
+                "adventure_reward" to RewardRule(30, 90),
+                "seasonal_event" to RewardRule(80, 200),
+                "gacha_refund" to RewardRule(20, 120),
                 "mood_jar" to RewardRule(50, 50),
                 "return_gift" to RewardRule(30, 30),
-                "penguin_energized_bonus" to RewardRule(5, 15),
-                "ad_fish_topup" to RewardRule(20, 60),
+                "penguin_energized_bonus" to RewardRule(10, 10),
+                "ad_fish_topup" to RewardRule(15, 15),
                 "penguin_level_gift" to RewardRule(15, 300),
                 "penguin_level_gift_double" to RewardRule(30, 300)
             )

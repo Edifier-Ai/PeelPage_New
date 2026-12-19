@@ -1,157 +1,212 @@
-import { deleteTemplateAction, saveTemplateAction } from "@/app/actions";
-import { SubmitButton } from "@/components/FormControls";
-import { Banner, LocaleSummary, Shell } from "@/components/Shell";
+import Link from "next/link";
+import { deleteTemplateAction, saveTemplateAction, toggleEntityAction } from "@/app/actions";
+import { Drawer } from "@/components/Drawer";
+import { EntityForm } from "@/components/EntityForm";
+import { JsonField, LocaleFields } from "@/components/FormFields";
+import { DeleteButton, QuickToggle } from "@/components/RowActions";
+import { SearchInput } from "@/components/SearchInput";
+import { Shell } from "@/components/Shell";
+import {
+  Badge,
+  Chips,
+  EmptyRow,
+  Field,
+  FormSection,
+  LocaleBadge,
+  PageHeader,
+  PrimaryLink,
+  SwitchField,
+  TableCard,
+} from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
 import { listTemplates } from "@/lib/backend";
-import {
-  countFilledLocales,
-  DEFAULT_CANVAS_DOCUMENT,
-  LOCALES,
-  type CuratedTemplate,
-} from "@/lib/types";
+import { DEFAULT_CANVAS_DOCUMENT, displayTitle, type CuratedTemplate } from "@/lib/types";
+import { buildHref, matchesQuery, type QueryParams } from "@/lib/url";
 
-export default async function TemplatesPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string; saved?: string }>;
-}) {
+export default async function TemplatesPage({ searchParams }: { searchParams: Promise<QueryParams> }) {
   await requireAdminSession();
   const params = await searchParams;
-  const templates = await listTemplates();
+  const category = params.category || "all";
+  const query = params.q || "";
+  const all = await listTemplates();
+  const categories = Array.from(new Set(all.map((t) => t.category))).sort();
+
+  const rows = all.filter(
+    (t) =>
+      (category === "all" || t.category === category) &&
+      matchesQuery(query, t.id, t.category, t.title_i18n.zh, t.title_i18n.en)
+  );
+  const editing = params.edit ? all.find((t) => t.id === params.edit) : undefined;
+  const creating = params.new === "1";
+  const closeHref = buildHref("/templates", params);
 
   return (
     <Shell>
-      <h1 className="text-3xl font-semibold">精选模板</h1>
-      <div className="mt-4">
-        <Banner error={params.error} saved={params.saved} />
-      </div>
+      <PageHeader
+        title="精选模板"
+        actions={<PrimaryLink href={buildHref("/templates", params, { new: "1" })}>新增模板</PrimaryLink>}
+      />
 
-      <details className="mb-6 rounded-card border border-line bg-surface p-4">
-        <summary className="cursor-pointer text-base font-semibold">+ 新增精选模板</summary>
-        <div className="mt-4">
-          <TemplateForm />
-        </div>
-      </details>
+      <TableCard
+        toolbar={
+          <>
+            <Chips
+              chips={[
+                { key: "all", label: `全部（${all.length}）`, href: buildHref("/templates", params, { category: undefined }), active: category === "all" },
+                ...categories.map((c) => ({
+                  key: c,
+                  label: c,
+                  href: buildHref("/templates", params, { category: c }),
+                  active: category === c,
+                })),
+              ]}
+            />
+            <div className="ml-auto w-full sm:w-auto">
+              <SearchInput placeholder="搜索名称 / ID" />
+            </div>
+          </>
+        }
+      >
+        <table className="data-table min-w-[720px]">
+          <thead>
+            <tr>
+              <th>模板</th>
+              <th>分类</th>
+              <th className="text-right">画布元素</th>
+              <th className="text-right">排序</th>
+              <th>语种</th>
+              <th>上架</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => {
+              const editHref = buildHref("/templates", params, { edit: t.id });
+              const elementCount = Array.isArray((t.canvas_json as { items?: unknown[] }).items)
+                ? ((t.canvas_json as { items: unknown[] }).items.length)
+                : 0;
+              return (
+                <tr key={t.id} className={`row-link ${editing?.id === t.id ? "row-active" : ""}`}>
+                  <td>
+                    <Link href={editHref} scroll={false} className="block hover:underline">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        {displayTitle(t.title_i18n, t.id)}
+                        {t.is_pro_only ? <Badge tone="amber">Pro</Badge> : null}
+                      </span>
+                      <span className="mt-0.5 block font-mono text-xs text-mute">{t.id}</span>
+                    </Link>
+                  </td>
+                  <td className="text-mute">{t.category}</td>
+                  <td className="text-right tabular-nums">{elementCount}</td>
+                  <td className="text-right tabular-nums">{t.sort_order}</td>
+                  <td>
+                    <LocaleBadge i18n={t.title_i18n} />
+                  </td>
+                  <td>
+                    <QuickToggle action={toggleEntityAction} entity="template" id={t.id} checked={t.is_active} onLabel="上架" offLabel="下架" />
+                  </td>
+                  <td className="text-right">
+                    <Link href={editHref} scroll={false} className="text-sm font-semibold text-lavender hover:underline">
+                      编辑
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 ? <EmptyRow colSpan={7}>没有符合条件的模板</EmptyRow> : null}
+          </tbody>
+        </table>
+      </TableCard>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {templates.map((tpl) => {
-          const title = tpl.title_i18n.zh || tpl.title_i18n.en || tpl.id;
-          return (
-            <article key={tpl.id} className="rounded-card border border-line bg-surface p-4">
-              <div className="mb-3 flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs text-mute">
-                    {tpl.category} · {tpl.id} · {tpl.preview_asset_key || "无预览图"}
-                  </p>
-                  <h2 className="text-lg font-semibold">{title}</h2>
-                </div>
-                <form action={deleteTemplateAction}>
-                  <input type="hidden" name="id" value={tpl.id} />
-                  <SubmitButton
-                    variant="danger"
-                    pendingText="删除中..."
-                    confirmMessage={`确认删除精选模板「${title} (${tpl.id})」？`}
-                  >
-                    删除
-                  </SubmitButton>
-                </form>
-              </div>
-              <TemplateForm template={tpl} />
-            </article>
-          );
-        })}
-      </div>
+      {editing || creating ? (
+        <Drawer
+          title={editing ? displayTitle(editing.title_i18n, editing.id) : "新增精选模板"}
+          subtitle={editing?.id}
+          closeHref={closeHref}
+          width="lg"
+        >
+          <TemplateForm key={editing?.id ?? "new"} template={editing} categories={categories} closeHref={closeHref} />
+        </Drawer>
+      ) : null}
     </Shell>
   );
 }
 
-function TemplateForm({ template }: { template?: CuratedTemplate }) {
+function TemplateForm({
+  template,
+  categories,
+  closeHref,
+}: {
+  template?: CuratedTemplate;
+  categories: string[];
+  closeHref: string;
+}) {
   const isNew = !template;
-  const filledLocales = countFilledLocales(template?.title_i18n);
-
   return (
-    <form action={saveTemplateAction} className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="text-sm">
-          模板 ID
-          <input
-            name="id"
-            defaultValue={template?.id || ""}
-            readOnly={!isNew}
-            required
-            placeholder="tpl_weekend_movie"
+    <EntityForm
+      mode="drawer"
+      action={saveTemplateAction}
+      submitLabel={isNew ? "创建模板" : "保存"}
+      successMessage={isNew ? "模板已创建" : "模板已保存"}
+      successHref={closeHref}
+      footerStart={
+        template ? (
+          <DeleteButton
+            action={deleteTemplateAction}
+            fields={{ id: template.id }}
+            title={`删除模板「${displayTitle(template.title_i18n, template.id)}」？`}
+            message="删除后客户端模板列表将不再显示该模板。"
           />
-        </label>
-        <label className="text-sm">
-          分类
-          <input name="category" defaultValue={template?.category || "daily"} required />
-        </label>
-        <label className="text-sm">
-          排序
-          <input name="sort_order" type="number" step={1} defaultValue={template?.sort_order ?? 100} />
-        </label>
-      </div>
-      <label className="block text-sm">
-        预览资源键 (preview_asset_key)
-        <input name="preview_asset_key" defaultValue={template?.preview_asset_key || ""} placeholder="stk_tpl_movie" />
-      </label>
-      <div className="flex flex-wrap gap-4">
-        <label className="flex min-h-10 items-center gap-2 text-sm">
-          <input className="h-4 w-4" type="checkbox" name="is_active" defaultChecked={template?.is_active ?? true} />
-          上架中
-        </label>
-        <label className="flex min-h-10 items-center gap-2 text-sm">
-          <input className="h-4 w-4" type="checkbox" name="is_pro_only" defaultChecked={template?.is_pro_only ?? false} />
-          仅限 Pro
-        </label>
-      </div>
-      <label className="block text-sm">
-        画布布局 JSON (CanvasDocument)
-        <textarea
-          name="canvas_json"
-          rows={5}
-          className="font-mono text-xs"
-          defaultValue={JSON.stringify(template?.canvas_json ?? DEFAULT_CANVAS_DOCUMENT, null, 2)}
-        />
-      </label>
-      <details open={isNew} className="rounded-2xl border border-line p-3">
-        <LocaleSummary
-          label={isNew ? "多语言标题、说明与引导正文（必填 en / zh）" : "多语言标题、说明与引导正文"}
-          filledCount={filledLocales}
-        />
-        <div className="mt-2 space-y-3">
-          {LOCALES.map((locale) => {
-            const mustFill = isNew && (locale === "en" || locale === "zh");
-            return (
-              <div key={locale} className="space-y-2 rounded-xl bg-elevated/40 p-2.5">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <label className="text-sm">
-                    标题 ({locale}){mustFill ? " *" : ""}
-                    <input
-                      name={`title_${locale}`}
-                      defaultValue={template?.title_i18n[locale] || ""}
-                      required={mustFill}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    说明 ({locale})
-                    <input name={`desc_${locale}`} defaultValue={template?.description_i18n[locale] || ""} />
-                  </label>
-                </div>
-                <label className="block text-sm">
-                  引导正文 ({locale})
-                  <textarea
-                    name={`prompt_${locale}`}
-                    rows={3}
-                    defaultValue={template?.prompt_i18n[locale] || ""}
-                  />
-                </label>
-              </div>
-            );
-          })}
+        ) : null
+      }
+    >
+      {isNew ? <input type="hidden" name="is_new" value="1" /> : null}
+      <FormSection title="基本信息">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="模板 ID" hint={isNew ? "创建后不可修改" : undefined}>
+            <input name="id" defaultValue={template?.id ?? ""} readOnly={!isNew} required placeholder="tpl_weekend_movie" />
+          </Field>
+          <Field label="分类">
+            <input name="category" list="template-categories" defaultValue={template?.category ?? "daily"} required />
+            <datalist id="template-categories">
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="排序">
+            <input name="sort_order" type="number" step={1} defaultValue={template?.sort_order ?? 100} />
+          </Field>
+          <Field label="预览资源键" className="sm:col-span-3">
+            <input name="preview_asset_key" defaultValue={template?.preview_asset_key ?? ""} placeholder="stk_tpl_movie" />
+          </Field>
         </div>
-      </details>
-      <SubmitButton pendingText="保存中...">{template ? "保存模板" : "创建模板"}</SubmitButton>
-    </form>
+        <div className="flex flex-wrap gap-x-6">
+          <SwitchField name="is_active" label="上架" defaultChecked={template?.is_active ?? true} />
+          <SwitchField name="is_pro_only" label="仅限 Pro" defaultChecked={template?.is_pro_only ?? false} />
+        </div>
+      </FormSection>
+
+      <FormSection title="多语言文案">
+        <LocaleFields
+          required={isNew ? ["zh", "en"] : []}
+          fields={[
+            { prefix: "title", label: "标题", values: template?.title_i18n ?? {}, primary: true },
+            { prefix: "desc", label: "说明", values: template?.description_i18n ?? {} },
+            { prefix: "prompt", label: "引导正文", values: template?.prompt_i18n ?? {}, multiline: true, rows: 4 },
+          ]}
+        />
+      </FormSection>
+
+      <FormSection title="画布布局">
+        <JsonField
+          name="canvas_json"
+          label="CanvasDocument JSON"
+          defaultValue={JSON.stringify(template?.canvas_json ?? DEFAULT_CANVAS_DOCUMENT, null, 2)}
+          rows={10}
+          expect="object"
+        />
+      </FormSection>
+    </EntityForm>
   );
 }

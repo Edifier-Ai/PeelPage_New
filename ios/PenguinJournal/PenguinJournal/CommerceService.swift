@@ -141,21 +141,7 @@ final class CommerceService {
         URL.cachesDirectory.appending(path: "PeelPage-remote-achievements.json")
     }
 
-    static let fullDefaultRewardRules = RewardRules(rules: [
-        "quest": RewardRule(amount: 15, dailyCap: 45),
-        "achievement": RewardRule(amount: 50, dailyCap: 500),
-        "friend_greeting": RewardRule(amount: 5, dailyCap: 15),
-        "adventure_return": RewardRule(amount: 20, dailyCap: 60),
-        "adventure_reward": RewardRule(amount: 20, dailyCap: 60),
-        "seasonal_event": RewardRule(amount: 20, dailyCap: 100),
-        "gacha_refund": RewardRule(amount: 15, dailyCap: 120),
-        "mood_jar": RewardRule(amount: 50, dailyCap: 50),
-        "return_gift": RewardRule(amount: 30, dailyCap: 30),
-        "penguin_energized_bonus": RewardRule(amount: 5, dailyCap: 15),
-        "ad_fish_topup": RewardRule(amount: 20, dailyCap: 60),
-        "penguin_level_gift": RewardRule(amount: 15, dailyCap: 300),
-        "penguin_level_gift_double": RewardRule(amount: 30, dailyCap: 300)
-    ])
+    static let fullDefaultRewardRules = RewardRules.p0Default
 
     nonisolated static let networkSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -206,6 +192,7 @@ final class CommerceService {
     @ObservationIgnored private var storeKitIsLifetime = false
     @ObservationIgnored private var storeKitExpiresAt: Date?
     @ObservationIgnored private var storeKitProductID: String?
+    @ObservationIgnored private var storeKitSignedJWS: String?
 
     var accessToken: String {
         get { KeychainTokenStore.accessToken }
@@ -391,8 +378,23 @@ final class CommerceService {
         return result
     }
 
+    func bundleQuote(for item: ShopItem) -> ItemPricing.BundleQuote {
+        let ownedIDs = Set(ownedItemQuantities().filter { $0.value > 0 }.keys)
+        return ItemPricing.quoteBundle(
+            bundle: item,
+            catalog: items,
+            ownedItemIDs: ownedIDs,
+            isPro: isPro,
+            balance: balance,
+            currentOwned: self.quantity(of: item.id)
+        )
+    }
+
     func quote(for item: ShopItem, quantity: Int = 1) -> ItemPurchaseQuote {
-        ItemPricing.quote(
+        if item.kind == .bundle && !item.stackable && quantity == 1 {
+            return bundleQuote(for: item).quote
+        }
+        return ItemPricing.quote(
             item: item,
             quantity: quantity,
             isPro: isPro,
@@ -413,10 +415,10 @@ final class CommerceService {
                 profile.fishBalance = reconciledBalance(remoteBalance: result.balance)
                 if result.status == "purchased" {
                     setOwnedItemQuantity(item.id, quantity: result.quantity ?? (self.quantity(of: item.id) + quantity))
-                    unpackBundleItemsIfNeeded(for: item)
+                    unpackBundleItemsIfNeeded(for: item, quantity: quantity)
                 } else if result.status == "already_owned" {
                     setOwnedItemQuantity(item.id, quantity: max(1, self.quantity(of: item.id)))
-                    unpackBundleItemsIfNeeded(for: item)
+                    unpackBundleItemsIfNeeded(for: item, quantity: 1)
                 }
                 try? context.save()
                 try? await pullLedger()
@@ -466,7 +468,7 @@ final class CommerceService {
             applyLocal(grant, remoteSynced: synced)
         }
         setOwnedItemQuantity(item.id, quantity: self.quantity(of: item.id) + quantity)
-        unpackBundleItemsIfNeeded(for: item)
+        unpackBundleItemsIfNeeded(for: item, quantity: quantity)
         try? context.save()
         note()
         AnalyticsService.shared.track(
@@ -481,15 +483,16 @@ final class CommerceService {
         return quote
     }
 
-    private func unpackBundleItemsIfNeeded(for item: ShopItem) {
+    private func unpackBundleItemsIfNeeded(for item: ShopItem, quantity: Int = 1) {
         guard item.kind == .bundle || item.id.hasPrefix("bundle_"),
               let meta = RoomBundleMetadata.decode(item.metadataJSON) else {
             return
         }
+        let step = max(1, quantity)
         for childID in meta.itemIDs where !childID.isEmpty {
             let childDef = items.first(where: { $0.id == childID })
             if childDef?.stackable == true {
-                setOwnedItemQuantity(childID, quantity: self.quantity(of: childID) + 1)
+                setOwnedItemQuantity(childID, quantity: self.quantity(of: childID) + step)
             } else {
                 setOwnedItemQuantity(childID, quantity: max(1, self.quantity(of: childID)))
             }
@@ -497,48 +500,16 @@ final class CommerceService {
     }
 
     func pullGacha(ownedFallbackIDs: Set<String> = []) async -> GachaPullResponseOutcome {
-        guard balance >= GachaEngine.pullPriceFish else {
+        let pullPrice = GachaEngine.effectivePullPrice(isPro: isPro)
+        guard balance >= pullPrice else {
             return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
         }
         let idempotencyKey = "gacha:\(UUID().uuidString)"
         if remote != nil {
             await flushRewards()
             do {
-                let resp = try await remotePullGacha(idempotencyKey: idempotencyKey)
-                let prizeID = GachaEngine.canonicalPrizeID(resp.itemID)
-                let rarity = GachaRarity(rawValue: resp.rarity.lowercased()) ?? .common
-                let entry = GachaEngine.entry(for: prizeID) ?? GachaPoolEntry(
-                    id: prizeID,
-                    assetKey: items.first(where: { $0.id == prizeID })?.assetKey ?? "stk_item_gacha_seal",
-                    titleKey: "progress.gacha.item.aurora_seal",
-                    rarity: rarity,
-                    weight: 10
-                )
-                let draw = GachaDrawResult(
-                    entry: entry,
-                    isDuplicate: resp.isDuplicate,
-                    refundFish: resp.refundFish
-                )
-                profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
-                GachaLocalStore.markOwned(prizeID)
-                GachaLocalStore.grantRealInventory(
-                    for: prizeID,
-                    commerce: self,
-                    includeConsumables: !resp.isDuplicate
-                )
-                try? context.save()
-                try? await pullLedger()
-                note()
-                AnalyticsService.shared.track(
-                    AnalyticsEventName.gachaPull,
-                    properties: [
-                        AnalyticsParamKey.prizeID: draw.entry.id,
-                        AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
-                        AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
-                        AnalyticsParamKey.viaVoucher: "false"
-                    ]
-                )
-                return GachaPullResponseOutcome(draw: draw)
+                let resp = try await remotePullGacha(idempotencyKey: idempotencyKey, useVoucher: false)
+                return try await finalizeRemoteGachaPull(resp, viaVoucher: false)
             } catch {
                 if !Self.isNetworkUnreachableError(error) {
                     let message = error.localizedDescription
@@ -550,24 +521,30 @@ final class CommerceService {
                         errorMessage: message
                     )
                 }
-                // Network unreachable -> fall back cleanly to offline local draw + unsynced ledger rows
             }
         }
 
         let canonicalOwned = Set(ownedFallbackIDs.map(GachaEngine.canonicalPrizeID))
+            .union(GachaLocalStore.ownedIDs(userID: currentUserId))
             .union(Set(ownedItemQuantities().keys))
-        guard let draw = GachaEngine.draw(ownedIDs: canonicalOwned, seed: UInt64.random(in: 1...UInt64.max)) else {
+        let pityBefore = GachaLocalStore.consecutiveDuplicates(userID: currentUserId)
+        guard let draw = GachaEngine.draw(
+            ownedIDs: canonicalOwned,
+            consecutiveDuplicates: pityBefore,
+            seed: UInt64.random(in: 1...UInt64.max)
+        ) else {
             return GachaPullResponseOutcome(draw: nil)
         }
         let synced = remote == nil
         let pullGrant = FishGrant(
-            delta: -GachaEngine.pullPriceFish,
+            delta: -pullPrice,
             reasonType: "gacha_pull",
             idempotencyKey: idempotencyKey,
             refID: GachaEngine.pullItemID
         )
         applyLocal(pullGrant, remoteSynced: synced)
         if draw.isDuplicate && draw.refundFish > 0 {
+            GachaLocalStore.setConsecutiveDuplicates(pityBefore + 1, userID: currentUserId)
             let refundGrant = FishGrant(
                 delta: draw.refundFish,
                 reasonType: "gacha_refund",
@@ -576,7 +553,8 @@ final class CommerceService {
             )
             applyLocal(refundGrant, remoteSynced: synced)
         } else {
-            GachaLocalStore.markOwned(draw.entry.id)
+            GachaLocalStore.setConsecutiveDuplicates(0, userID: currentUserId)
+            GachaLocalStore.markOwned(draw.entry.id, userID: currentUserId)
             GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: self, includeConsumables: true)
         }
         try? context.save()
@@ -598,25 +576,48 @@ final class CommerceService {
               quantity(of: voucher.id) >= 1 else {
             return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
         }
+        let idempotencyKey = "gacha_voucher:\(UUID().uuidString)"
+        if remote != nil {
+            await flushRewards()
+            do {
+                let resp = try await remotePullGacha(idempotencyKey: idempotencyKey, useVoucher: true)
+                setOwnedItemQuantity(voucher.id, quantity: max(0, self.quantity(of: voucher.id) - 1))
+                return try await finalizeRemoteGachaPull(resp, viaVoucher: true)
+            } catch {
+                if !Self.isNetworkUnreachableError(error) {
+                    let message = error.localizedDescription
+                    shopError = message
+                    return GachaPullResponseOutcome(draw: nil, insufficientFish: false, errorMessage: message)
+                }
+            }
+        }
         let ok = await consume(item: voucher, quantity: 1, context: "gacha_voucher_spin")
         guard ok else {
             return GachaPullResponseOutcome(draw: nil, insufficientFish: true)
         }
         let canonicalOwned = Set(ownedFallbackIDs.map(GachaEngine.canonicalPrizeID))
+            .union(GachaLocalStore.ownedIDs(userID: currentUserId))
             .union(Set(ownedItemQuantities().keys))
-        guard let draw = GachaEngine.draw(ownedIDs: canonicalOwned, seed: UInt64.random(in: 1...UInt64.max)) else {
+        let pityBefore = GachaLocalStore.consecutiveDuplicates(userID: currentUserId)
+        guard let draw = GachaEngine.draw(
+            ownedIDs: canonicalOwned,
+            consecutiveDuplicates: pityBefore,
+            seed: UInt64.random(in: 1...UInt64.max)
+        ) else {
             return GachaPullResponseOutcome(draw: nil)
         }
         if draw.isDuplicate && draw.refundFish > 0 {
+            GachaLocalStore.setConsecutiveDuplicates(pityBefore + 1, userID: currentUserId)
             let refundGrant = FishGrant(
                 delta: draw.refundFish,
                 reasonType: "gacha_refund",
-                idempotencyKey: "gacha_voucher:\(UUID().uuidString):refund",
+                idempotencyKey: "\(idempotencyKey):refund",
                 refID: draw.entry.id
             )
             applyLocal(refundGrant, remoteSynced: remote == nil)
         } else {
-            GachaLocalStore.markOwned(draw.entry.id)
+            GachaLocalStore.setConsecutiveDuplicates(0, userID: currentUserId)
+            GachaLocalStore.markOwned(draw.entry.id, userID: currentUserId)
             GachaLocalStore.grantRealInventory(for: draw.entry.id, commerce: self, includeConsumables: true)
         }
         try? context.save()
@@ -628,6 +629,53 @@ final class CommerceService {
                 AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
                 AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
                 AnalyticsParamKey.viaVoucher: "true"
+            ]
+        )
+        return GachaPullResponseOutcome(draw: draw)
+    }
+
+    private func finalizeRemoteGachaPull(
+        _ resp: GachaPullRPCResponse,
+        viaVoucher: Bool
+    ) async throws -> GachaPullResponseOutcome {
+        let prizeID = GachaEngine.canonicalPrizeID(resp.itemID)
+        let rarity = GachaRarity(rawValue: resp.rarity.lowercased()) ?? .common
+        let entry = GachaEngine.entry(for: prizeID) ?? GachaPoolEntry(
+            id: prizeID,
+            assetKey: items.first(where: { $0.id == prizeID })?.assetKey ?? "stk_item_gacha_seal",
+            titleKey: "progress.gacha.item.aurora_seal",
+            rarity: rarity,
+            weight: 10
+        )
+        let draw = GachaDrawResult(
+            entry: entry,
+            isDuplicate: resp.isDuplicate,
+            refundFish: resp.refundFish,
+            pityTriggered: resp.pityTriggered
+        )
+        profile.fishBalance = reconciledBalance(remoteBalance: resp.fishBalance)
+        if let serverDups = resp.consecutiveDuplicates {
+            GachaLocalStore.setConsecutiveDuplicates(serverDups, userID: currentUserId)
+        } else {
+            let nextDups = resp.isDuplicate ? (GachaLocalStore.consecutiveDuplicates(userID: currentUserId) + 1) : 0
+            GachaLocalStore.setConsecutiveDuplicates(nextDups, userID: currentUserId)
+        }
+        GachaLocalStore.markOwned(prizeID, userID: currentUserId)
+        GachaLocalStore.grantRealInventory(
+            for: prizeID,
+            commerce: self,
+            includeConsumables: !resp.isDuplicate
+        )
+        try? context.save()
+        try? await pullLedger()
+        note()
+        AnalyticsService.shared.track(
+            AnalyticsEventName.gachaPull,
+            properties: [
+                AnalyticsParamKey.prizeID: draw.entry.id,
+                AnalyticsParamKey.rarity: draw.entry.rarity.rawValue,
+                AnalyticsParamKey.isDuplicate: draw.isDuplicate ? "true" : "false",
+                AnalyticsParamKey.viaVoucher: viaVoucher ? "true" : "false"
             ]
         )
         return GachaPullResponseOutcome(draw: draw)
@@ -787,15 +835,64 @@ final class CommerceService {
         return grant
     }
 
-    func reward(entryID: String, dateKey: String, streakDays: Int, alreadyClaimed: Bool) -> JournalRewardDecision {
+    func remainingJournalFishToday(now: Date = Date()) -> Int {
+        let today = DateKeys.day(now, timeZone: .current)
+        let dayReference = "day:\(today)"
+        let journalReason = RewardCalculator.journalReason
+        let rows = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+            $0.refID == dayReference && $0.reasonType == journalReason
+        }))) ?? []).filter { belongsToCurrentUser($0.userId) }
+        let earned = rows.reduce(0) { $0 + max(0, $1.delta) }
+        return max(0, rules.effectiveDailyCap(isPro: isPro) - earned)
+    }
+
+    func nextFullJournalRewardEstimate(now: Date = Date()) -> Int {
+        let today = DateKeys.day(now, timeZone: .current)
+        let dayReference = "day:\(today)"
+        let journalReason = RewardCalculator.journalReason
+        let rows = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+            $0.refID == dayReference && $0.reasonType == journalReason
+        }))) ?? []).filter { belongsToCurrentUser($0.userId) }
+        let earned = rows.reduce(0) { $0 + max(0, $1.delta) }
+        let fullCount = rows.filter { $0.idempotencyKey.hasPrefix("journal:") }.count
+        let decision = RewardCalculator.decide(
+            rules: rules,
+            input: JournalRewardInput(
+                dateKey: today,
+                entryID: "preview",
+                journalsRewardedToday: rows.count,
+                fishEarnedFromJournalsToday: earned,
+                alreadyClaimedForThisEntry: false,
+                streakDays: 1,
+                streakBonusAlreadyGranted: true,
+                isPro: isPro,
+                entryKind: .fullJournal,
+                fullJournalsRewardedToday: fullCount
+            )
+        )
+        return decision.totalFish
+    }
+
+    func reward(
+        entryID: String,
+        dateKey: String,
+        streakDays: Int,
+        alreadyClaimed: Bool,
+        entryKind: JournalEntryKind = .fullJournal
+    ) -> JournalRewardDecision {
         let dayReference = "day:\(dateKey)"
         let journalReason = RewardCalculator.journalReason
         let rows = ((try? context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
             $0.refID == dayReference && $0.reasonType == journalReason
         }))) ?? []).filter { belongsToCurrentUser($0.userId) }
-        let rewardKey = "journal:\(dateKey):\(entryID)"
+        let fullKey = "journal:\(dateKey):\(entryID)"
+        let checkInKey = "checkin:\(dateKey):\(entryID)"
+        let keyClaimed = entryKind == .quickCheckIn
+            ? (ledgerRow(checkInKey) != nil || ledgerRow(fullKey) != nil)
+            : (ledgerRow(fullKey) != nil)
         let streakKey = "streak7:\(dateKey):\(streakDays)"
         let earned = rows.reduce(0) { $0 + $1.delta }
+        let fullCount = rows.filter { $0.idempotencyKey.hasPrefix("journal:") }.count
         let decision = RewardCalculator.decide(
             rules: rules,
             input: JournalRewardInput(
@@ -803,10 +900,12 @@ final class CommerceService {
                 entryID: entryID,
                 journalsRewardedToday: rows.count,
                 fishEarnedFromJournalsToday: earned,
-                alreadyClaimedForThisEntry: alreadyClaimed || ledgerRow(rewardKey) != nil,
+                alreadyClaimedForThisEntry: alreadyClaimed || keyClaimed,
                 streakDays: streakDays,
                 streakBonusAlreadyGranted: ledgerRow(streakKey) != nil,
-                isPro: isPro
+                isPro: isPro,
+                entryKind: entryKind,
+                fullJournalsRewardedToday: fullCount
             )
         )
         let synced = remote == nil
@@ -965,13 +1064,20 @@ final class CommerceService {
         }
     }
 
-    func applyStoreKit(active: Bool, expires: Date?, lifetime: Bool, productID: String? = nil) {
+    func applyStoreKit(
+        active: Bool,
+        expires: Date?,
+        lifetime: Bool,
+        productID: String? = nil,
+        signedTransactionJWS: String? = nil
+    ) {
         let now = Date()
         let effectiveActive = active && (lifetime || (expires.map { $0 > now } ?? true))
         hasActiveStoreKitEntitlement = effectiveActive
         storeKitIsLifetime = lifetime && effectiveActive
         storeKitExpiresAt = lifetime ? nil : expires
         storeKitProductID = productID
+        storeKitSignedJWS = signedTransactionJWS
 
         if effectiveActive {
             let alreadyLifetime = profile.proSource == "lifetime" && profile.isProFlag && profile.proExpiresAt == nil
@@ -1009,10 +1115,8 @@ final class CommerceService {
         if remote != nil {
             Task { @MainActor in
                 await syncClientProStatusRemote(
-                    isPro: effectiveActive,
-                    isLifetime: lifetime && effectiveActive,
-                    expiresAt: lifetime ? nil : expires,
-                    productID: productID
+                    productID: productID,
+                    signedTransactionJWS: signedTransactionJWS
                 )
             }
         }
@@ -1023,6 +1127,7 @@ final class CommerceService {
         storeKitIsLifetime = false
         storeKitExpiresAt = nil
         storeKitProductID = nil
+        storeKitSignedJWS = nil
         let now = Date()
         if profile.proSource == "subscription",
            let exp = profile.proExpiresAt,
@@ -1035,33 +1140,22 @@ final class CommerceService {
     }
 
     private func syncClientProStatusRemote(
-        isPro: Bool,
-        isLifetime: Bool,
-        expiresAt: Date?,
-        productID: String?
+        productID: String?,
+        signedTransactionJWS: String?
     ) async {
         guard remote != nil else { return }
-        var bodyObj: [String: Any] = [
-            "p_is_pro": isPro,
-            "p_is_lifetime": isLifetime
-        ]
-        if let expiresAt {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            bodyObj["p_expires_at"] = formatter.string(from: expiresAt)
-        } else {
-            bodyObj["p_expires_at"] = NSNull()
-        }
+        var bodyObj: [String: Any] = ["platform": "ios"]
         if let productID, !productID.isEmpty {
-            bodyObj["p_product_id"] = productID
-        } else {
-            bodyObj["p_product_id"] = NSNull()
+            bodyObj["product_id"] = productID
+        }
+        if let signedTransactionJWS, !signedTransactionJWS.isEmpty {
+            bodyObj["signed_transaction_jws"] = signedTransactionJWS
         }
 
         guard let payload = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
         do {
             let (_, http) = try await sendAuthorizedRequest(
-                path: "rest/v1/rpc/sync_client_pro_status",
+                path: "functions/v1/verify-pro-receipt",
                 method: "POST",
                 body: payload,
                 idempotent: true
@@ -1071,7 +1165,7 @@ final class CommerceService {
                 note()
             }
         } catch {
-            // Silently ignore if migration 0011 RPC is not yet deployed on remote or offline.
+            // Silently ignore when offline or Edge Function is not yet deployed.
         }
     }
 
@@ -1084,10 +1178,8 @@ final class CommerceService {
             try await ensureSession()
             if hasActiveStoreKitEntitlement {
                 await syncClientProStatusRemote(
-                    isPro: true,
-                    isLifetime: storeKitIsLifetime,
-                    expiresAt: storeKitExpiresAt,
-                    productID: storeKitProductID
+                    productID: storeKitProductID,
+                    signedTransactionJWS: storeKitSignedJWS
                 )
             }
             try await pullRules()
@@ -1145,16 +1237,23 @@ final class CommerceService {
         for row in journalPending where row.reasonType == RewardCalculator.journalReason {
             let parts = row.idempotencyKey.split(separator: ":", maxSplits: 2).map(String.init)
             guard parts.count == 3 else { continue }
+            let kind: JournalEntryKind = parts[0] == "checkin" ? .quickCheckIn : .fullJournal
             let dateKey = parts[1]
             let entryID = parts[2]
-            if seenEntries.contains(entryID) { continue }
-            seenEntries.insert(entryID)
+            let dedupKey = "\(parts[0]):\(entryID)"
+            if seenEntries.contains(dedupKey) { continue }
+            seenEntries.insert(dedupKey)
             let streakRow = journalPending.first {
                 $0.reasonType == RewardCalculator.streakReason && $0.idempotencyKey.hasPrefix("streak7:\(dateKey):")
             }
             let streakDays = streakRow.flatMap { Int($0.idempotencyKey.split(separator: ":").last.map(String.init) ?? "") } ?? 0
             do {
-                let balance = try await remoteClaim(dateKey: dateKey, entryID: entryID, streakDays: streakDays)
+                let balance = try await remoteClaim(
+                    dateKey: dateKey,
+                    entryID: entryID,
+                    streakDays: streakDays,
+                    entryKind: kind
+                )
                 row.remoteSynced = true
                 streakRow?.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
@@ -1795,11 +1894,17 @@ final class CommerceService {
         claimFreePacks()
     }
 
-    private func remoteClaim(dateKey: String, entryID: String, streakDays: Int) async throws -> Int {
+    private func remoteClaim(
+        dateKey: String,
+        entryID: String,
+        streakDays: Int,
+        entryKind: JournalEntryKind = .fullJournal
+    ) async throws -> Int {
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_date_key": dateKey,
             "p_entry_id": entryID,
-            "p_streak_days": streakDays
+            "p_streak_days": streakDays,
+            "p_entry_kind": entryKind.rawValue
         ])
         let (data, http) = try await sendAuthorizedRequest(
             path: "rest/v1/rpc/claim_journal_reward",
@@ -1843,9 +1948,10 @@ final class CommerceService {
         return try JSONDecoder().decode(ItemPurchaseResponse.self, from: data)
     }
 
-    private func remotePullGacha(idempotencyKey: String) async throws -> GachaPullRPCResponse {
+    private func remotePullGacha(idempotencyKey: String, useVoucher: Bool = false) async throws -> GachaPullRPCResponse {
         let payload = try JSONSerialization.data(withJSONObject: [
-            "p_idempotency_key": idempotencyKey
+            "p_idempotency_key": idempotencyKey,
+            "p_use_voucher": useVoucher
         ])
         let (data, http) = try await sendAuthorizedRequest(
             path: "rest/v1/rpc/pull_gacha",
@@ -2021,6 +2127,8 @@ private struct GachaPullRPCResponse: Decodable {
     var isDuplicate: Bool
     var refundFish: Int
     var fishBalance: Int
+    var pityTriggered: Bool
+    var consecutiveDuplicates: Int?
 
     enum CodingKeys: String, CodingKey {
         case status
@@ -2029,6 +2137,8 @@ private struct GachaPullRPCResponse: Decodable {
         case isDuplicate = "is_duplicate"
         case refundFish = "refund_fish"
         case fishBalance = "fish_balance"
+        case pityTriggered = "pity_triggered"
+        case consecutiveDuplicates = "consecutive_duplicates"
     }
 
     init(from decoder: Decoder) throws {
@@ -2039,6 +2149,8 @@ private struct GachaPullRPCResponse: Decodable {
         isDuplicate = try c.decodeIfPresent(Bool.self, forKey: .isDuplicate) ?? false
         refundFish = try c.decodeIfPresent(Int.self, forKey: .refundFish) ?? 0
         fishBalance = try c.decode(Int.self, forKey: .fishBalance)
+        pityTriggered = try c.decodeIfPresent(Bool.self, forKey: .pityTriggered) ?? false
+        consecutiveDuplicates = try c.decodeIfPresent(Int.self, forKey: .consecutiveDuplicates)
     }
 }
 

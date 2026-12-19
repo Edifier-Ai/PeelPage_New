@@ -39,6 +39,9 @@ struct EditorSaveCeremonyView: View {
     let fishEarned: Int
     let isRemotePending: Bool
     let penguinNote: String?
+    var shortEntryTopUpHint: Int = 0
+    var claimableRewardCount: Int = 0
+    var onClaimRewards: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     @State private var animateIn = false
@@ -100,6 +103,14 @@ struct EditorSaveCeremonyView: View {
                         fishRewardBadge
                     }
 
+                    if shortEntryTopUpHint > 0 {
+                        Text(app.format("editor.checkin.topUpHint", shortEntryTopUpHint))
+                            .font(PeelTypography.caption)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+
                     if let penguinNote, !penguinNote.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(app.text("editor.ai.noteTitle"))
@@ -117,6 +128,22 @@ struct EditorSaveCeremonyView: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(Palette.stitchLine.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         )
+                    }
+
+                    if claimableRewardCount > 0, let onClaimRewards {
+                        StitchedPillButton(
+                            app.format("ceremony.claimRewards", claimableRewardCount),
+                            role: .sage,
+                            fullWidth: true,
+                            compact: true,
+                            trailingSticker: UIStickerAsset.badgeFishCoin.rawValue
+                        ) {
+                            if fishEarned > 0 {
+                                let coinCount = min(4, max(1, fishEarned / 10))
+                                app.flights.launchFish(from: .dockCompose, to: .fishChip, count: coinCount)
+                            }
+                            onClaimRewards()
+                        }
                     }
 
                     StitchedPillButton(app.text("common.done"), role: .primary, fullWidth: true) {

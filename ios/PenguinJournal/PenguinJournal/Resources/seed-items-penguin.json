@@ -13,13 +13,13 @@
         "zh": "香酥小鱼干"
       },
       "description_i18n": {
-        "en": "A crisp bite-sized snack. +20 hunger, +10 affection.",
-        "ja": "カリッと軽いおやつ。おなか+20、なかよし+10。",
-        "ko": "바삭한 한입 간식. 배고픔+20, 애정+10.",
-        "de": "Ein knuspriger Snack. +20 Hunger, +10 Zuneigung.",
-        "fr": "Une petite bouchée croquante. +20 faim, +10 affection.",
-        "es": "Un bocadito crujiente. +20 hambre, +10 cariño.",
-        "zh": "酥脆一口小零食。饱腹+20，亲密度+10。"
+        "en": "A crisp bite-sized snack. +20 hunger, +8 affection.",
+        "ja": "カリッと軽いおやつ。おなか+20、なかよし+8。",
+        "ko": "바삭한 한입 간식. 배고픔+20, 애정+8.",
+        "de": "Ein knuspriger Snack. +20 Hunger, +8 Zuneigung.",
+        "fr": "Une petite bouchée croquante. +20 faim, +8 affection.",
+        "es": "Un bocadito crujiente. +20 hambre, +8 cariño.",
+        "zh": "酥脆一口小零食。饱腹+20，亲密度+8。"
       },
       "asset_key": "stk_food_dried_fish",
       "regular_price_fish": 10,
@@ -28,7 +28,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 10,
-      "metadata_json": "{\"hunger_gain\":20,\"affection_gain\":10,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.dried_fish\"}"
+      "metadata_json": "{\"hunger_gain\":20,\"affection_gain\":8,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.dried_fish\"}"
     },
     {
       "id": "food_cocoa",
@@ -43,13 +43,13 @@
         "zh": "热可可"
       },
       "description_i18n": {
-        "en": "Steaming mug with a tiny marshmallow. +25 hunger, +18 affection.",
-        "ja": "マシュマロ浮かぶ温かいココア。おなか+25、なかよし+18。",
-        "ko": "마시멜로가 동동 뜬 코코아. 배고픔+25, 애정+18.",
-        "de": "Dampfende Tasse mit Marshmallow. +25 Hunger, +18 Zuneigung.",
-        "fr": "Tasse fumante avec guimauve. +25 faim, +18 affection.",
-        "es": "Taza humeante con nube dulce. +25 hambre, +18 cariño.",
-        "zh": "飘着棉花糖的热可可。饱腹+25，亲密度+18。"
+        "en": "Steaming mug with a tiny marshmallow. +26 hunger, +20 affection.",
+        "ja": "マシュマロ浮かぶ温かいココア。おなか+26、なかよし+20。",
+        "ko": "마시멜로가 동동 뜬 코코아. 배고픔+26, 애정+20.",
+        "de": "Dampfende Tasse mit Marshmallow. +26 Hunger, +20 Zuneigung.",
+        "fr": "Tasse fumante avec guimauve. +26 faim, +20 affection.",
+        "es": "Taza humeante con nube dulce. +26 hambre, +20 cariño.",
+        "zh": "飘着棉花糖的热可可。饱腹+26，亲密度+20。"
       },
       "asset_key": "stk_food_cocoa",
       "regular_price_fish": 20,
@@ -58,7 +58,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 20,
-      "metadata_json": "{\"hunger_gain\":25,\"affection_gain\":18,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.cocoa\"}"
+      "metadata_json": "{\"hunger_gain\":26,\"affection_gain\":20,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.cocoa\"}"
     },
     {
       "id": "food_berry_tart",
@@ -73,13 +73,13 @@
         "zh": "极地浆果挞"
       },
       "description_i18n": {
-        "en": "Sweet baked tartlet. +35 hunger, +22 affection.",
-        "ja": "甘酸っぱい焼きタルト。おなか+35、なかよし+22。",
-        "ko": "달콤한 베리 타르트. 배고픔+35, 애정+22.",
-        "de": "Süßes Beerentörtchen. +35 Hunger, +22 Zuneigung.",
-        "fr": "Douce tartelette dorée. +35 faim, +22 affection.",
-        "es": "Dulce tartaleta horneada. +35 hambre, +22 cariño.",
-        "zh": "香甜浆果小挞。饱腹+35，亲密度+22。"
+        "en": "Sweet baked tartlet. +35 hunger, +34 affection.",
+        "ja": "甘酸っぱい焼きタルト。おなか+35、なかよし+34。",
+        "ko": "달콤한 베리 타르트. 배고픔+35, 애정+34.",
+        "de": "Süßes Beerentörtchen. +35 Hunger, +34 Zuneigung.",
+        "fr": "Douce tartelette dorée. +35 faim, +34 affection.",
+        "es": "Dulce tartaleta horneada. +35 hambre, +34 cariño.",
+        "zh": "香甜浆果小挞。饱腹+35，亲密度+34。"
       },
       "asset_key": "stk_food_berry_tart",
       "regular_price_fish": 30,
@@ -88,7 +88,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 30,
-      "metadata_json": "{\"hunger_gain\":35,\"affection_gain\":22,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.berry_tart\"}"
+      "metadata_json": "{\"hunger_gain\":35,\"affection_gain\":34,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.berry_tart\"}"
     },
     {
       "id": "food_salmon",
@@ -103,13 +103,13 @@
         "zh": "三文鱼刺身"
       },
       "description_i18n": {
-        "en": "A penguin's favorite feast! +45 hunger, +30 affection.",
-        "ja": "ペンギンの大好物！おなか+45、なかよし+30。",
-        "ko": "펭귄이 가장 좋아하는 특식! 배고픔+45, 애정+30.",
-        "de": "Das Lieblingsfestmahl! +45 Hunger, +30 Zuneigung.",
-        "fr": "Son festin préféré ! +45 faim, +30 affection.",
-        "es": "¡Su festín favorito! +45 hambre, +30 cariño.",
-        "zh": "小企鹅最爱的盛宴！饱腹+45，亲密度+30。"
+        "en": "A penguin's favorite feast! +50 hunger, +50 affection.",
+        "ja": "ペンギンの大好物！おなか+50、なかよし+50。",
+        "ko": "펭귄이 가장 좋아하는 특식! 배고픔+50, 애정+50.",
+        "de": "Das Lieblingsfestmahl! +50 Hunger, +50 Zuneigung.",
+        "fr": "Son festin préféré ! +50 faim, +50 affection.",
+        "es": "¡Su festín favorito! +50 hambre, +50 cariño.",
+        "zh": "小企鹅最爱的盛宴！饱腹+50，亲密度+50。"
       },
       "asset_key": "stk_food_salmon",
       "regular_price_fish": 40,
@@ -118,7 +118,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 40,
-      "metadata_json": "{\"hunger_gain\":45,\"affection_gain\":30,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.salmon\"}"
+      "metadata_json": "{\"hunger_gain\":50,\"affection_gain\":50,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.salmon\"}"
     },
     {
       "id": "food_shrimp_tempura",
@@ -133,13 +133,13 @@
         "zh": "黄金炸虾天妇罗"
       },
       "description_i18n": {
-        "en": "Golden crispy shrimp on a fresh shiso leaf. +30 hunger, +20 affection.",
-        "ja": "大葉にのった揚げたてサクサク海老天。おなか+30、なかよし+20。",
-        "ko": "시소잎 위 바삭하게 튀긴 황금 새우튀김. 배고픔+30, 애정+20.",
-        "de": "Goldbraun gebackene Garnele auf Shisoblatt. +30 Hunger, +20 Zuneigung.",
-        "fr": "Crevette dorée croustillante sur feuille de shiso. +30 faim, +20 affection.",
-        "es": "Langostino dorado crujiente sobre hoja verde. +30 hambre, +20 cariño.",
-        "zh": "紫苏叶衬着的金黄酥脆炸大虾。饱腹+30，亲密度+20。"
+        "en": "Golden crispy shrimp on a fresh shiso leaf. +30 hunger, +27 affection.",
+        "ja": "大葉にのった揚げたてサクサク海老天。おなか+30、なかよし+27。",
+        "ko": "시소잎 위 바삭하게 튀긴 황금 새우튀김. 배고픔+30, 애정+27.",
+        "de": "Goldbraun gebackene Garnele auf Shisoblatt. +30 Hunger, +27 Zuneigung.",
+        "fr": "Crevette dorée croustillante sur feuille de shiso. +30 faim, +27 affection.",
+        "es": "Langostino dorado crujiente sobre hoja verde. +30 hambre, +27 cariño.",
+        "zh": "紫苏叶衬着的金黄酥脆炸大虾。饱腹+30，亲密度+27。"
       },
       "asset_key": "stk_food_shrimp_tempura",
       "regular_price_fish": 25,
@@ -148,7 +148,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 42,
-      "metadata_json": "{\"hunger_gain\":30,\"affection_gain\":20,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.tempura\"}"
+      "metadata_json": "{\"hunger_gain\":30,\"affection_gain\":27,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.tempura\"}"
     },
     {
       "id": "food_matcha_latte",
@@ -163,13 +163,13 @@
         "zh": "宇治抹茶拿铁"
       },
       "description_i18n": {
-        "en": "Velvety green tea latte with milk foam heart. +24 hunger, +18 affection.",
-        "ja": "ミルクフォームのハートが浮かぶ抹茶ラテ。おなか+24、なかよし+18。",
-        "ko": "하트 밀크폼이 올라간 부드러운 말차 라떼. 배고픔+24, 애정+18.",
-        "de": "Samtiger Grüntee-Latte mit Milchschaumherz. +24 Hunger, +18 Zuneigung.",
-        "fr": "Thé vert matcha velouté avec cœur de mousse. +24 faim, +18 affection.",
-        "es": "Té verde matcha suave con espuma de leche. +24 hambre, +18 cariño.",
-        "zh": "拉着奶泡爱心微苦回甘的热抹茶拿铁。饱腹+24，亲密度+18。"
+        "en": "Velvety green tea latte with milk foam heart. +25 hunger, +23 affection.",
+        "ja": "ミルクフォームのハートが浮かぶ抹茶ラテ。おなか+25、なかよし+23。",
+        "ko": "하트 밀크폼이 올라간 부드러운 말차 라떼. 배고픔+25, 애정+23.",
+        "de": "Samtiger Grüntee-Latte mit Milchschaumherz. +25 Hunger, +23 Zuneigung.",
+        "fr": "Thé vert matcha velouté avec cœur de mousse. +25 faim, +23 affection.",
+        "es": "Té verde matcha suave con espuma de leche. +25 hambre, +23 cariño.",
+        "zh": "拉着奶泡爱心微苦回甘的热抹茶拿铁。饱腹+25，亲密度+23。"
       },
       "asset_key": "stk_food_matcha_latte",
       "regular_price_fish": 22,
@@ -178,7 +178,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 44,
-      "metadata_json": "{\"hunger_gain\":24,\"affection_gain\":18,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.matcha\"}"
+      "metadata_json": "{\"hunger_gain\":25,\"affection_gain\":23,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.matcha\"}"
     },
     {
       "id": "food_honey_pancake",
@@ -193,13 +193,13 @@
         "zh": "黄油蜂蜜松饼"
       },
       "description_i18n": {
-        "en": "Fluffy double stack drizzled with golden honey. +38 hunger, +25 affection.",
-        "ja": "バターがとろける二段重ねパンケーキ。おなか+38、なかよし+25。",
-        "ko": "버터가 사르르 녹는 폭신한 두 겹 팬케이크. 배고픔+38, 애정+25.",
-        "de": "Fluffiger Stapel mit Butter und Goldhonig. +38 Hunger, +25 Zuneigung.",
-        "fr": "Pile moelleuse nappée de beurre et de miel. +38 faim, +25 affection.",
-        "es": "Tortitas esponjosas con mantequilla y miel. +38 hambre, +25 cariño.",
-        "zh": "融化着黄油方块的松软双层蜂蜜松饼。饱腹+38，亲密度+25。"
+        "en": "Fluffy double stack drizzled with golden honey. +38 hunger, +37 affection.",
+        "ja": "バターがとろける二段重ねパンケーキ。おなか+38、なかよし+37。",
+        "ko": "버터가 사르르 녹는 폭신한 두 겹 팬케이크. 배고픔+38, 애정+37.",
+        "de": "Fluffiger Stapel mit Butter und Goldhonig. +38 Hunger, +37 Zuneigung.",
+        "fr": "Pile moelleuse nappée de beurre et de miel. +38 faim, +37 affection.",
+        "es": "Tortitas esponjosas con mantequilla y miel. +38 hambre, +37 cariño.",
+        "zh": "融化着黄油方块的松软双层蜂蜜松饼。饱腹+38，亲密度+37。"
       },
       "asset_key": "stk_food_honey_pancake",
       "regular_price_fish": 32,
@@ -208,7 +208,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 46,
-      "metadata_json": "{\"hunger_gain\":38,\"affection_gain\":25,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.pancake\"}"
+      "metadata_json": "{\"hunger_gain\":38,\"affection_gain\":37,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.pancake\"}"
     },
     {
       "id": "food_onigiri_salmon",
@@ -223,13 +223,13 @@
         "zh": "烤三文鱼饭团"
       },
       "description_i18n": {
-        "en": "Plump rice ball wrapped in crisp nori seaweed. +26 hunger, +16 affection.",
-        "ja": "パリッと海苔で包んだふっくら鮭おにぎり。おなか+26、なかよし+16。",
-        "ko": "바삭한 김으로 감싼 통통한 연어 주먹밥. 배고픔+26, 애정+16.",
-        "de": "Reisbällchen im knusprigen Nori-Blatt. +26 Hunger, +16 Zuneigung.",
-        "fr": "Boulette de riz garnie de saumon grillé. +26 faim, +16 affection.",
-        "es": "Bola de arroz envuelta en alga nori crujiente. +26 hambre, +16 cariño.",
-        "zh": "脆海苔裹着满满烤三文鱼肉的三角饭团。饱腹+26，亲密度+16。"
+        "en": "Plump rice ball wrapped in crisp nori seaweed. +26 hunger, +17 affection.",
+        "ja": "パリッと海苔で包んだふっくら鮭おにぎり。おなか+26、なかよし+17。",
+        "ko": "바삭한 김으로 감싼 통통한 연어 주먹밥. 배고픔+26, 애정+17.",
+        "de": "Reisbällchen im knusprigen Nori-Blatt. +26 Hunger, +17 Zuneigung.",
+        "fr": "Boulette de riz garnie de saumon grillé. +26 faim, +17 affection.",
+        "es": "Bola de arroz envuelta en alga nori crujiente. +26 hambre, +17 cariño.",
+        "zh": "脆海苔裹着满满烤三文鱼肉的三角饭团。饱腹+26，亲密度+17。"
       },
       "asset_key": "stk_food_onigiri_salmon",
       "regular_price_fish": 18,
@@ -238,7 +238,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 48,
-      "metadata_json": "{\"hunger_gain\":26,\"affection_gain\":16,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.salmon\"}"
+      "metadata_json": "{\"hunger_gain\":26,\"affection_gain\":17,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.salmon\"}"
     },
     {
       "id": "food_strawberry_cake",
@@ -253,13 +253,13 @@
         "zh": "雪顶草莓蛋糕"
       },
       "description_i18n": {
-        "en": "Whipped cream sponge crowned with sweet berries. +34 hunger, +26 affection.",
-        "ja": "真っ白な生クリームと完熟いちごのご褒美。おなか+34、なかよし+26。",
-        "ko": "새하얀 생크림과 잘 익은 딸기 케이크. 배고픔+34, 애정+26.",
-        "de": "Biskuit mit Schlagsahne und reifen Erdbeeren. +34 Hunger, +26 Zuneigung.",
-        "fr": "Génoise légère à la crème fouettée et fraises. +34 faim, +26 affection.",
-        "es": "Bizcocho con nata montada y fresas dulces. +34 hambre, +26 cariño.",
-        "zh": "绵密鲜奶油顶着三颗红润草莓的圆蛋糕。饱腹+34，亲密度+26。"
+        "en": "Whipped cream sponge crowned with sweet berries. +36 hunger, +42 affection.",
+        "ja": "真っ白な生クリームと完熟いちごのご褒美。おなか+36、なかよし+42。",
+        "ko": "새하얀 생크림과 잘 익은 딸기 케이크. 배고픔+36, 애정+42.",
+        "de": "Biskuit mit Schlagsahne und reifen Erdbeeren. +36 Hunger, +42 Zuneigung.",
+        "fr": "Génoise légère à la crème fouettée et fraises. +36 faim, +42 affection.",
+        "es": "Bizcocho con nata montada y fresas dulces. +36 hambre, +42 cariño.",
+        "zh": "绵密鲜奶油顶着三颗红润草莓的圆蛋糕。饱腹+36，亲密度+42。"
       },
       "asset_key": "stk_food_strawberry_cake",
       "regular_price_fish": 35,
@@ -268,7 +268,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 50,
-      "metadata_json": "{\"hunger_gain\":34,\"affection_gain\":26,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.berry_tart\"}"
+      "metadata_json": "{\"hunger_gain\":36,\"affection_gain\":42,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.berry_tart\"}"
     },
     {
       "id": "food_clam_chowder",
@@ -283,13 +283,13 @@
         "zh": "面包盅蛤蜊浓汤"
       },
       "description_i18n": {
-        "en": "Rich creamy seafood chowder in toasted sourdough. +42 hunger, +28 affection.",
-        "ja": "香ばしい丸パンに入った濃厚クラムチャウダー。おなか+42、なかよし+28。",
-        "ko": "노릇한 사워도우 빵 속 진한 조개 크림수프. 배고픔+42, 애정+28.",
-        "de": "Cremige Muschelsuppe im gerösteten Sauerteiglaib. +42 Hunger, +28 Zuneigung.",
-        "fr": "Velouté marin crémeux dans une miche dorée. +42 faim, +28 affection.",
-        "es": "Crema marinera caliente en pan artesanal. +42 hambre, +28 cariño.",
-        "zh": "烤得酥香的圆面包盛满奶白海鲜浓汤。饱腹+42，亲密度+28。"
+        "en": "Rich creamy seafood chowder in toasted sourdough. +44 hunger, +46 affection.",
+        "ja": "香ばしい丸パンに入った濃厚クラムチャウダー。おなか+44、なかよし+46。",
+        "ko": "노릇한 사워도우 빵 속 진한 조개 크림수프. 배고픔+44, 애정+46.",
+        "de": "Cremige Muschelsuppe im gerösteten Sauerteiglaib. +44 Hunger, +46 Zuneigung.",
+        "fr": "Velouté marin crémeux dans une miche dorée. +44 faim, +46 affection.",
+        "es": "Crema marinera caliente en pan artesanal. +44 hambre, +46 cariño.",
+        "zh": "烤得酥香的圆面包盛满奶白海鲜浓汤。饱腹+44，亲密度+46。"
       },
       "asset_key": "stk_food_clam_chowder",
       "regular_price_fish": 38,
@@ -298,7 +298,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 52,
-      "metadata_json": "{\"hunger_gain\":42,\"affection_gain\":28,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.chowder\"}"
+      "metadata_json": "{\"hunger_gain\":44,\"affection_gain\":46,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.chowder\"}"
     },
     {
       "id": "food_taiyaki",
@@ -313,13 +313,13 @@
         "zh": "红豆鲷鱼烧"
       },
       "description_i18n": {
-        "en": "Warm fish-shaped waffle filled with sweet azuki. +22 hunger, +17 affection.",
-        "ja": "しっぽまであんこが詰まった温かいたい焼き。おなか+22、なかよし+17。",
-        "ko": "꼬리까지 팥앙금이 가득 찬 따끈한 붕어빵. 배고픔+22, 애정+17.",
-        "de": "Warme Fischwaffel mit süßer Bohnenfüllung. +22 Hunger, +17 Zuneigung.",
-        "fr": "Gaufre poisson fourrée aux haricots sucrés. +22 faim, +17 affection.",
-        "es": "Gofre en forma de pez relleno de dulce. +22 hambre, +17 cariño.",
-        "zh": "刚出炉热乎乎、连鱼尾都塞满红豆馅的鲷鱼烧。饱腹+22，亲密度+17。"
+        "en": "Warm fish-shaped waffle filled with sweet azuki. +22 hunger, +15 affection.",
+        "ja": "しっぽまであんこが詰まった温かいたい焼き。おなか+22、なかよし+15。",
+        "ko": "꼬리까지 팥앙금이 가득 찬 따끈한 붕어빵. 배고픔+22, 애정+15.",
+        "de": "Warme Fischwaffel mit süßer Bohnenfüllung. +22 Hunger, +15 Zuneigung.",
+        "fr": "Gaufre poisson fourrée aux haricots sucrés. +22 faim, +15 affection.",
+        "es": "Gofre en forma de pez relleno de dulce. +22 hambre, +15 cariño.",
+        "zh": "刚出炉热乎乎、连鱼尾都塞满红豆馅的鲷鱼烧。饱腹+22，亲密度+15。"
       },
       "asset_key": "stk_food_taiyaki",
       "regular_price_fish": 16,
@@ -328,7 +328,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 54,
-      "metadata_json": "{\"hunger_gain\":22,\"affection_gain\":17,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.dried_fish\"}"
+      "metadata_json": "{\"hunger_gain\":22,\"affection_gain\":15,\"pose\":\"happy\",\"line_key\":\"penguin.feed.line.dried_fish\"}"
     },
     {
       "id": "food_caramel_pudding",
@@ -343,13 +343,13 @@
         "zh": "昭和焦糖布丁"
       },
       "description_i18n": {
-        "en": "Jiggly retro pudding topped with cream & cherry. +24 hunger, +19 affection.",
-        "ja": "さくらんぼとクリームが乗った固めプリン。おなか+24、なかよし+19。",
-        "ko": "체리와 생크림을 올린 탱글한 레트로 푸딩. 배고픔+24, 애정+19.",
-        "de": "Klassischer Pudding mit Sahne und Kirsche. +24 Hunger, +19 Zuneigung.",
-        "fr": "Crème renversée rétro avec chantilly et cerise. +24 faim, +19 affection.",
-        "es": "Flan clásico con nata montada y cereza. +24 hambre, +19 cariño.",
-        "zh": "银碟上晃动着奶油花与红樱桃的焦糖布丁。饱腹+24，亲密度+19。"
+        "en": "Jiggly retro pudding topped with cream & cherry. +24 hunger, +21 affection.",
+        "ja": "さくらんぼとクリームが乗った固めプリン。おなか+24、なかよし+21。",
+        "ko": "체리와 생크림을 올린 탱글한 레트로 푸딩. 배고픔+24, 애정+21.",
+        "de": "Klassischer Pudding mit Sahne und Kirsche. +24 Hunger, +21 Zuneigung.",
+        "fr": "Crème renversée rétro avec chantilly et cerise. +24 faim, +21 affection.",
+        "es": "Flan clásico con nata montada y cereza. +24 hambre, +21 cariño.",
+        "zh": "银碟上晃动着奶油花与红樱桃的焦糖布丁。饱腹+24，亲密度+21。"
       },
       "asset_key": "stk_food_caramel_pudding",
       "regular_price_fish": 20,
@@ -358,7 +358,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 56,
-      "metadata_json": "{\"hunger_gain\":24,\"affection_gain\":19,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.pancake\"}"
+      "metadata_json": "{\"hunger_gain\":24,\"affection_gain\":21,\"pose\":\"cheer\",\"line_key\":\"penguin.feed.line.pancake\"}"
     },
     {
       "id": "food_sardine_toast",
@@ -373,13 +373,13 @@
         "zh": "海盐沙丁鱼吐司"
       },
       "description_i18n": {
-        "en": "Buttered artisan toast with lemon & silver sardines. +32 hunger, +22 affection.",
-        "ja": "レモンを添えた香ばしいオイルサーディンパン。おなか+32、なかよし+22。",
-        "ko": "레몬을 곁들인 고소한 버터 정어리 오픈토스트. 배고픔+32, 애정+22.",
-        "de": "Knusperbrot mit Butter, Zitrone und Sardinen. +32 Hunger, +22 Zuneigung.",
-        "fr": "Pain grillé beurré aux sardines et citron. +32 faim, +22 affection.",
-        "es": "Pan tostado con mantequilla, limón y sardinas. +32 hambre, +22 cariño.",
-        "zh": "抹满黄油、铺着银亮沙丁鱼与柠檬片的烤吐司。饱腹+32，亲密度+22。"
+        "en": "Buttered artisan toast with lemon & silver sardines. +32 hunger, +31 affection.",
+        "ja": "レモンを添えた香ばしいオイルサーディンパン。おなか+32、なかよし+31。",
+        "ko": "레몬을 곁들인 고소한 버터 정어리 오픈토스트. 배고픔+32, 애정+31.",
+        "de": "Knusperbrot mit Butter, Zitrone und Sardinen. +32 Hunger, +31 Zuneigung.",
+        "fr": "Pain grillé beurré aux sardines et citron. +32 faim, +31 affection.",
+        "es": "Pan tostado con mantequilla, limón y sardinas. +32 hambre, +31 cariño.",
+        "zh": "抹满黄油、铺着银亮沙丁鱼与柠檬片的烤吐司。饱腹+32，亲密度+31。"
       },
       "asset_key": "stk_food_sardine_toast",
       "regular_price_fish": 28,
@@ -388,7 +388,7 @@
       "is_available": true,
       "stackable": true,
       "sort_order": 58,
-      "metadata_json": "{\"hunger_gain\":32,\"affection_gain\":22,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.salmon\"}"
+      "metadata_json": "{\"hunger_gain\":32,\"affection_gain\":31,\"pose\":\"eating\",\"line_key\":\"penguin.feed.line.salmon\"}"
     },
     {
       "id": "outfit_head_bow",
@@ -412,8 +412,8 @@
         "zh": "头饰 · 温柔薰衣草蝴蝶结。"
       },
       "asset_key": "stk_outfit_head_bow",
-      "regular_price_fish": 80,
-      "pro_price_fish": 50,
+      "regular_price_fish": 50,
+      "pro_price_fish": 35,
       "is_pro_exclusive": false,
       "is_available": true,
       "stackable": false,
@@ -450,7 +450,7 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 120,
-      "metadata_json": "{\"slot\":\"head\"}"
+      "metadata_json": "{\"slot\":\"head\",\"unlock_level\":6}"
     },
     {
       "id": "outfit_head_beret",
@@ -605,7 +605,7 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 130,
-      "metadata_json": "{\"slot\":\"neck\"}"
+      "metadata_json": "{\"slot\":\"neck\",\"unlock_level\":3}"
     },
     {
       "id": "outfit_neck_bell",
@@ -729,7 +729,7 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 150,
-      "metadata_json": "{\"slot\":\"body\"}"
+      "metadata_json": "{\"slot\":\"body\",\"unlock_level\":10}"
     },
     {
       "id": "outfit_body_raincoat",
@@ -884,7 +884,7 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 180,
-      "metadata_json": "{\"slot\":\"hand\"}"
+      "metadata_json": "{\"slot\":\"hand\",\"unlock_level\":13}"
     },
     {
       "id": "outfit_hand_teacup",
@@ -946,7 +946,7 @@
       "stackable": false,
       "max_owned": 1,
       "sort_order": 190,
-      "metadata_json": "{\"slot\":\"aura\"}"
+      "metadata_json": "{\"slot\":\"aura\",\"unlock_level\":20}"
     },
     {
       "id": "outfit_aura_snow",

@@ -25,11 +25,11 @@ enum Billing {
     @MainActor
     static func refresh(app: AppModel) async {
         let now = Date()
-        var bestTransaction: Transaction?
+        var bestResult: (transaction: Transaction, jws: String)?
         var bestIsLifetime = false
 
         for await result in Transaction.currentEntitlements {
-            guard let transaction = verified(result),
+            guard case .verified(let transaction) = result,
                   productIDs.contains(transaction.productID),
                   transaction.revocationDate == nil else {
                 continue
@@ -39,21 +39,21 @@ enum Billing {
                 continue
             }
             if isLifetime {
-                bestTransaction = transaction
+                bestResult = (transaction, result.jwsRepresentation)
                 bestIsLifetime = true
                 break
             }
-            if bestTransaction == nil {
-                bestTransaction = transaction
-            } else if let currentExp = bestTransaction?.expirationDate,
+            if bestResult == nil {
+                bestResult = (transaction, result.jwsRepresentation)
+            } else if let currentExp = bestResult?.transaction.expirationDate,
                       let candidateExp = transaction.expirationDate,
                       candidateExp > currentExp {
-                bestTransaction = transaction
+                bestResult = (transaction, result.jwsRepresentation)
             }
         }
 
-        if let bestTransaction {
-            apply(bestTransaction, to: app)
+        if let bestResult {
+            apply(bestResult.transaction, signedJWS: bestResult.jws, to: app)
         } else if !bestIsLifetime {
             app.commerce.handleNoActiveStoreKitEntitlement()
         }
@@ -63,9 +63,10 @@ enum Billing {
     static func purchase(_ product: Product, app: AppModel) async {
         do {
             let result = try await product.purchase()
-            guard case .success(let verification) = result, let transaction = verified(verification) else { return }
+            guard case .success(let verification) = result,
+                  case .verified(let transaction) = verification else { return }
             await transaction.finish()
-            apply(transaction, to: app)
+            apply(transaction, signedJWS: verification.jwsRepresentation, to: app)
             let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
             AnalyticsService.shared.track(
                 AnalyticsEventName.paywallPurchaseSuccess,
@@ -90,13 +91,8 @@ enum Billing {
         await refresh(app: app)
     }
 
-    private static func verified<T>(_ result: VerificationResult<T>) -> T? {
-        guard case .verified(let value) = result else { return nil }
-        return value
-    }
-
     @MainActor
-    private static func apply(_ transaction: Transaction, to app: AppModel) {
+    private static func apply(_ transaction: Transaction, signedJWS: String?, to app: AppModel) {
         let lifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
         let notExpired = lifetime || (transaction.expirationDate.map { $0 > Date() } ?? true)
         let active = transaction.revocationDate == nil && notExpired
@@ -104,7 +100,8 @@ enum Billing {
             active: active,
             expires: transaction.expirationDate,
             lifetime: lifetime && active,
-            productID: transaction.productID
+            productID: transaction.productID,
+            signedTransactionJWS: signedJWS
         )
     }
 }

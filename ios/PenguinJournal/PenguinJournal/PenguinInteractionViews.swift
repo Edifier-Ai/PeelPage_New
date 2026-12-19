@@ -1943,9 +1943,12 @@ struct CottageInlineFeedDrawer: View {
     private var dailyFreeTreatCard: some View {
         let uid = app.commerce.currentUserId
         let remaining = RewardedAdService.shared.remainingToday(for: .dailyFreeTreat, userID: uid) ?? 0
+        let limit = RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 1
         let isClaiming = RewardedAdService.shared.activePlacement == .dailyFreeTreat
-        let canClaim = remaining > 0 && !isFeeding && !RewardedAdService.shared.isPresenting
-        let willLevel = remaining > 0 && progress.willLevelUp(addingXP: RewardedAdPlacement.freeTreatAffectionGain)
+        let isAdReady = RewardedAdService.shared.isPlacementReady(for: .dailyFreeTreat, isPro: app.commerce.isPro)
+        let treatXP = RewardedAdPlacement.freeTreatAffectionGain(isPro: app.commerce.isPro)
+        let canClaim = remaining > 0 && isAdReady && !isFeeding && !RewardedAdService.shared.isPresenting
+        let willLevel = remaining > 0 && progress.willLevelUp(addingXP: treatXP)
         let anchorID = FlightAnchorID.custom("cottage.feed.freeTreat")
 
         return VStack(spacing: 5) {
@@ -1955,8 +1958,8 @@ struct CottageInlineFeedDrawer: View {
                     levelUpTag(targetLevel: progress.level + 1)
                 } else {
                     Text(app.commerce.isPro
-                         ? app.format("ad.proDailyQuota", remaining, RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 2)
-                         : app.format("ad.freeDailyQuota", remaining, RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 2))
+                         ? app.format("ad.proDailyQuota", remaining, limit)
+                         : app.format("ad.freeDailyQuota", remaining, limit))
                         .font(PeelTypography.body(size: 10, weight: .bold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
@@ -1978,7 +1981,7 @@ struct CottageInlineFeedDrawer: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
 
-            Text("+\(RewardedAdPlacement.freeTreatHungerGain) \(app.text("penguin.hunger.short")) · +\(RewardedAdPlacement.freeTreatAffectionGain) XP")
+            Text("+\(RewardedAdPlacement.freeTreatHungerGain) \(app.text("penguin.hunger.short")) · +\(treatXP) XP")
                 .font(PeelTypography.body(size: 10, weight: .semibold))
                 .foregroundStyle(Palette.inkSecondary)
                 .lineLimit(1)
@@ -1993,24 +1996,26 @@ struct CottageInlineFeedDrawer: View {
                     if isClaiming {
                         ProgressView()
                             .controlSize(.mini)
-                    } else if remaining > 0 {
+                    } else if remaining > 0 && isAdReady {
                         Image(systemName: app.commerce.isPro ? "crown.fill" : "heart.fill")
                             .font(.system(size: 10, weight: .bold))
                     }
                     Text(remaining <= 0
                          ? app.text("penguin.feed.dailyDone")
-                         : (isClaiming
-                            ? app.text("ad.watchingShort")
-                            : (app.commerce.isPro ? app.text("ad.proFreeFeedShort") : app.text("ad.watchFreeFeedShort"))))
+                         : (!isAdReady
+                            ? app.text("ad.unavailableShort")
+                            : (isClaiming
+                               ? app.text("ad.watchingShort")
+                               : (app.commerce.isPro ? app.text("ad.proFreeFeedShort") : app.text("ad.watchFreeFeedShort")))))
                         .font(PeelTypography.body(size: 11, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                 }
-                .foregroundStyle(remaining > 0 ? Color(red: 0.99, green: 0.97, blue: 0.93) : Palette.inkSecondary)
+                .foregroundStyle(remaining > 0 && isAdReady ? Color(red: 0.99, green: 0.97, blue: 0.93) : Palette.inkSecondary)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 31)
                 .background(
-                    remaining > 0 ? Color(red: 0.310, green: 0.416, blue: 0.318) : Palette.ink.opacity(0.08),
+                    remaining > 0 && isAdReady ? Color(red: 0.310, green: 0.416, blue: 0.318) : Palette.ink.opacity(0.08),
                     in: Capsule()
                 )
             }
@@ -2225,8 +2230,11 @@ struct FishShortfallReplenishSheet: View {
         let _ = RewardedAdService.shared.snapshot
         let uid = app.commerce.currentUserId
         let remaining = RewardedAdService.shared.remainingToday(for: .fishShortfallTopUp, userID: uid) ?? 0
-        let limit = RewardedAdPlacement.fishShortfallTopUp.dailyLimit ?? 3
+        let limit = RewardedAdPlacement.fishShortfallTopUp.dailyLimit ?? 1
         let isWatching = RewardedAdService.shared.activePlacement == .fishShortfallTopUp
+        let isAdReady = RewardedAdService.shared.isPlacementReady(for: .fishShortfallTopUp, isPro: app.commerce.isPro)
+        let canWatchTopUp = remaining > 0 && isAdReady && !RewardedAdService.shared.isPresenting
+        let nextJournalFish = app.commerce.nextFullJournalRewardEstimate()
 
         NavigationStack {
             VStack(spacing: 16) {
@@ -2253,12 +2261,12 @@ struct FishShortfallReplenishSheet: View {
                             Spacer(minLength: 0)
                         }
 
-                        // Option 1: Rewarded Video / Pro Instant +20 Fish
+                        // Option 1: Rewarded Video / Pro Instant +15 Fish (1/day)
                         StitchedPillButton(
-                            role: remaining > 0 ? .primary : .cream,
+                            role: canWatchTopUp ? .primary : .cream,
                             fullWidth: true
                         ) {
-                            guard remaining > 0, !RewardedAdService.shared.isPresenting else { return }
+                            guard canWatchTopUp else { return }
                             Task {
                                 let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp, userID: uid) + 1
                                 let outcome = await RewardedAdService.shared.requestReward(
@@ -2283,35 +2291,41 @@ struct FishShortfallReplenishSheet: View {
                                 if isWatching {
                                     ProgressView()
                                         .tint(Palette.stickerWhite)
-                                } else if remaining > 0 {
+                                } else if remaining > 0 && isAdReady {
                                     Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
                                         .font(.subheadline.weight(.bold))
                                 }
                                 Text(remaining <= 0
                                      ? app.format("fish.shortfall.adExhausted", limit, limit)
-                                     : (isWatching
-                                        ? app.text("ad.watchingShort")
-                                        : (app.commerce.isPro
-                                           ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
-                                           : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit))))
+                                     : (!isAdReady
+                                        ? app.text("ad.unavailableShort")
+                                        : (isWatching
+                                           ? app.text("ad.watchingShort")
+                                           : (app.commerce.isPro
+                                              ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
+                                              : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit)))))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
                             }
                         }
-                        .disabled(remaining <= 0 || RewardedAdService.shared.isPresenting)
+                        .disabled(!canWatchTopUp)
 
-                        // Option 2: Write Today's Journal (+30 Fish)
+                        // Option 2: Write Today's Journal (dynamically reflects remaining daily quota)
                         StitchedPillButton(
-                            app.format("fish.shortfall.writeJournal", app.commerce.rules.dailyFirstJournalFish),
-                            role: .warm,
+                            nextJournalFish > 0
+                                ? app.format("fish.shortfall.writeJournal", nextJournalFish)
+                                : app.text("fish.shortfall.dailyCapReached"),
+                            role: nextJournalFish > 0 ? .warm : .cream,
                             fullWidth: true,
                             compact: true,
                             trailingSticker: UIStickerAsset.navJournal.rawValue
                         ) {
+                            guard nextJournalFish > 0 else { return }
                             dismiss()
                             onWriteJournal()
                         }
+                        .disabled(nextJournalFish <= 0)
 
                         // Option 3: Unlock Pro (1.5x journal fish + snack discounts + ad-free claims)
                         if !app.commerce.isPro {
@@ -2389,6 +2403,7 @@ struct PenguinLevelUpGiftSheet: View {
         let baseFish = PenguinCare.levelUpGiftBaseFish
         let doubleFish = baseFish * 2
         let isWatching = RewardedAdService.shared.activePlacement == .levelUpDoubleGift
+        let isDoubleAdReady = RewardedAdService.shared.isPlacementReady(for: .levelUpDoubleGift, isPro: app.commerce.isPro)
 
         NavigationStack {
             VStack(spacing: 16) {
@@ -2424,10 +2439,10 @@ struct PenguinLevelUpGiftSheet: View {
                             .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
 
                         StitchedPillButton(
-                            role: .primary,
+                            role: isDoubleAdReady ? .primary : .cream,
                             fullWidth: true
                         ) {
-                            guard !hasClaimed, !RewardedAdService.shared.isPresenting else { return }
+                            guard !hasClaimed, isDoubleAdReady, !RewardedAdService.shared.isPresenting else { return }
                             Task {
                                 let outcome = await RewardedAdService.shared.requestReward(
                                     for: .levelUpDoubleGift,
@@ -2450,21 +2465,23 @@ struct PenguinLevelUpGiftSheet: View {
                                 if isWatching {
                                     ProgressView()
                                         .tint(Palette.stickerWhite)
-                                } else {
+                                } else if isDoubleAdReady {
                                     Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
                                         .font(.subheadline.weight(.bold))
                                 }
-                                Text(isWatching
-                                     ? app.text("ad.watchingShort")
-                                     : (app.commerce.isPro
-                                        ? app.format("penguin.levelUp.proDouble", doubleFish)
-                                        : app.format("penguin.levelUp.watchDouble", doubleFish)))
+                                Text(!isDoubleAdReady
+                                     ? app.text("ad.unavailableShort")
+                                     : (isWatching
+                                        ? app.text("ad.watchingShort")
+                                        : (app.commerce.isPro
+                                           ? app.format("penguin.levelUp.proDouble", doubleFish)
+                                           : app.format("penguin.levelUp.watchDouble", doubleFish))))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
                             }
                         }
-                        .disabled(hasClaimed || RewardedAdService.shared.isPresenting)
+                        .disabled(hasClaimed || !isDoubleAdReady || RewardedAdService.shared.isPresenting)
 
                         StitchedPillButton(
                             app.format("penguin.levelUp.claimBase", baseFish),

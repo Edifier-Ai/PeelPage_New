@@ -2,16 +2,23 @@ import Foundation
 import Observation
 import PenguinCore
 
-/// Centralized Rewarded Ad placements across PeelPage.
-/// Currently operates in placeholder mode so all UI, Pro-bypass, daily caps, and rewards
-/// run end-to-end without a third-party Ad SDK.
-///
-/// When integrating a real Ad SDK (e.g., Google Mobile Ads / AdMob, AppLovin MAX, Unity LevelPlay):
-/// implement `presentPlatformRewardedAd(for:)` below using the placement's ad unit ID.
+/// Pluggable Rewarded Ad SDK adapter (e.g., AdMob, AppLovin MAX, Unity LevelPlay).
+/// Register at app launch via `RewardedAdService.shared.configure(provider:)`.
+@MainActor
+protocol RewardedAdProvider: AnyObject {
+    func isReady(for placement: RewardedAdPlacement) -> Bool
+    func preload(placement: RewardedAdPlacement)
+    func present(placement: RewardedAdPlacement) async -> Bool
+}
+
+extension RewardedAdProvider {
+    func preload(placement: RewardedAdPlacement) {}
+}
+
 enum RewardedAdPlacement: String, CaseIterable, Sendable {
-    /// Top slot in the Cottage Feed Drawer: free daily treat (+25 fullness, +15 XP).
+    /// Top slot in the Cottage Feed Drawer: free daily treat (+12 fullness, +8 XP; Pro +12 XP).
     case dailyFreeTreat = "daily_free_treat"
-    /// Fish shortfall replenishment sheet: instant +20 fish grant to complete a purchase/feed.
+    /// Fish shortfall replenishment sheet: +15 fish grant once per day.
     case fishShortfallTopUp = "fish_shortfall_topup"
     /// Bond Level-Up celebration card: doubles the level-up fish gift (+15 -> +30 fish).
     case levelUpDoubleGift = "level_up_double_gift"
@@ -19,22 +26,28 @@ enum RewardedAdPlacement: String, CaseIterable, Sendable {
     var dailyLimit: Int? {
         switch self {
         case .dailyFreeTreat:
-            return 2
+            return 1
         case .fishShortfallTopUp:
-            return 3
+            return 1
         case .levelUpDoubleGift:
             return nil
         }
     }
 
-    static let freeTreatHungerGain = 25
-    static let freeTreatAffectionGain = 15
-    static let shortfallFishGrant = 20
+    static let freeTreatHungerGain = 12
+    static let freeTreatAffectionGain = 8
+    static let proFreeTreatBonusAffectionGain = 4
+    static let shortfallFishGrant = 15
+
+    static func freeTreatAffectionGain(isPro: Bool) -> Int {
+        freeTreatAffectionGain + (isPro ? proFreeTreatBonusAffectionGain : 0)
+    }
 }
 
 enum RewardedAdOutcome: Equatable, Sendable {
     case rewarded(viaProBypass: Bool)
     case dailyLimitReached
+    case adUnavailable
     case dismissedOrFailed
 }
 
@@ -42,19 +55,43 @@ enum RewardedAdOutcome: Equatable, Sendable {
 @Observable
 final class RewardedAdService {
     static let shared = RewardedAdService()
-    static let isAdSDKIntegrated = false
 
     private(set) var activePlacement: RewardedAdPlacement?
     private(set) var preparationProgress: Double = 0
     private(set) var snapshot: Int = 0
+    private(set) var isAdSDKIntegrated: Bool = false
 
+    @ObservationIgnored private var provider: RewardedAdProvider?
+    #if DEBUG
+    @ObservationIgnored var allowDebugPlaceholder: Bool = true
+    #else
+    @ObservationIgnored var allowDebugPlaceholder: Bool = false
+    #endif
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let keyPrefix = "peel.rewardedAd.daily."
 
     private init() {}
 
+    func configure(provider: RewardedAdProvider?) {
+        self.provider = provider
+        self.isAdSDKIntegrated = provider != nil
+        if let provider {
+            for placement in RewardedAdPlacement.allCases {
+                provider.preload(placement: placement)
+            }
+        }
+        snapshot += 1
+    }
+
     var isPresenting: Bool {
         activePlacement != nil
+    }
+
+    func isPlacementReady(for placement: RewardedAdPlacement, isPro: Bool) -> Bool {
+        let _ = snapshot
+        if isPro { return true }
+        if let provider { return provider.isReady(for: placement) }
+        return allowDebugPlaceholder
     }
 
     func usedCountToday(
@@ -85,7 +122,6 @@ final class RewardedAdService {
         return remaining > 0
     }
 
-    /// Presents a rewarded ad for free users, or grants instantly with zero ad for Pro subscribers.
     func requestReward(
         for placement: RewardedAdPlacement,
         isPro: Bool,
@@ -105,6 +141,10 @@ final class RewardedAdService {
                 ]
             )
             return .rewarded(viaProBypass: true)
+        }
+
+        guard isPlacementReady(for: placement, isPro: false) else {
+            return .adUnavailable
         }
 
         activePlacement = placement
@@ -133,9 +173,13 @@ final class RewardedAdService {
         return .rewarded(viaProBypass: false)
     }
 
-    // MARK: - Ad SDK Integration Hook (Placeholder)
-
     private func presentPlatformRewardedAd(for placement: RewardedAdPlacement) async -> Bool {
+        if let provider {
+            let completed = await provider.present(placement: placement)
+            provider.preload(placement: placement)
+            return completed
+        }
+        guard allowDebugPlaceholder else { return false }
         try? await Task.sleep(for: .milliseconds(160))
         guard !Task.isCancelled else { return false }
         preparationProgress = 0.75

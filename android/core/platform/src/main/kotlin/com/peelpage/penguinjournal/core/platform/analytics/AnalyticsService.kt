@@ -89,10 +89,10 @@ class AnalyticsService(context: Context) {
     val isFirebaseConfigured: Boolean
         get() = resolveFirebaseAnalytics() != null
 
-    fun setOptedOut(optedOut: Boolean) {
+    fun setOptedOut(optedOut: Boolean, adConsentGranted: Boolean = !optedOut) {
         val firebase = resolveFirebaseAnalytics()
         firebase?.setAnalyticsCollectionEnabled(!optedOut)
-        firebase?.setConsent(buildConsentMap(optedOut))
+        firebase?.setConsent(buildConsentMap(optedOut = optedOut, adConsentGranted = adConsentGranted))
         if (optedOut) {
             firebase?.setUserId(null)
             currentUserId = null
@@ -156,6 +156,54 @@ class AnalyticsService(context: Context) {
         }
     }
 
+    fun trackAdImpression(
+        adPlatform: String,
+        adSource: String,
+        adFormat: String,
+        adUnitName: String,
+        currency: String,
+        value: Double,
+        optedOut: Boolean
+    ) {
+        if (optedOut) return
+        val firebase = resolveFirebaseAnalytics()
+        if (firebase != null) {
+            firebase.setAnalyticsCollectionEnabled(true)
+            val bundle = Bundle().apply {
+                putString(FirebaseAnalytics.Param.AD_PLATFORM, adPlatform.take(GA4_VALUE_LIMIT))
+                putString(FirebaseAnalytics.Param.AD_SOURCE, adSource.take(GA4_VALUE_LIMIT))
+                putString(FirebaseAnalytics.Param.AD_FORMAT, adFormat.take(GA4_VALUE_LIMIT))
+                putString(FirebaseAnalytics.Param.AD_UNIT_NAME, adUnitName.take(GA4_VALUE_LIMIT))
+                putString(FirebaseAnalytics.Param.CURRENCY, currency.take(GA4_VALUE_LIMIT))
+                putDouble(FirebaseAnalytics.Param.VALUE, value)
+            }
+            firebase.logEvent(FirebaseAnalytics.Event.AD_IMPRESSION, bundle)
+        }
+
+        val props = sanitizeParameters(
+            mapOf(
+                FirebaseAnalytics.Param.AD_PLATFORM to adPlatform,
+                FirebaseAnalytics.Param.AD_SOURCE to adSource,
+                FirebaseAnalytics.Param.AD_FORMAT to adFormat,
+                FirebaseAnalytics.Param.AD_UNIT_NAME to adUnitName,
+                FirebaseAnalytics.Param.CURRENCY to currency,
+                FirebaseAnalytics.Param.VALUE to value.toString()
+            )
+        )
+        val versionName = resolveAppVersion()
+        synchronized(bufferLock) {
+            val current = loadBuffer().toMutableList()
+            current += AnalyticsEventRecord(
+                name = FirebaseAnalytics.Event.AD_IMPRESSION,
+                properties = props,
+                createdAtEpochMillis = System.currentTimeMillis(),
+                appVersion = versionName,
+                platform = AnalyticsEventRecord.PLATFORM_ANDROID
+            )
+            saveBuffer(current.takeLast(MAX_BUFFERED_EVENTS))
+        }
+    }
+
     @Suppress("UNUSED_PARAMETER")
     suspend fun flush(remoteClient: SupabaseRemoteClient, optedOut: Boolean): Int =
         withContext(Dispatchers.IO) {
@@ -185,7 +233,8 @@ class AnalyticsService(context: Context) {
     }
 
     private fun buildConsentMap(
-        optedOut: Boolean
+        optedOut: Boolean,
+        adConsentGranted: Boolean
     ): Map<FirebaseAnalytics.ConsentType, FirebaseAnalytics.ConsentStatus> {
         val consent = EnumMap<FirebaseAnalytics.ConsentType, FirebaseAnalytics.ConsentStatus>(
             FirebaseAnalytics.ConsentType::class.java
@@ -195,10 +244,15 @@ class AnalyticsService(context: Context) {
         } else {
             FirebaseAnalytics.ConsentStatus.GRANTED
         }
+        val adStatus = if (optedOut || !adConsentGranted) {
+            FirebaseAnalytics.ConsentStatus.DENIED
+        } else {
+            FirebaseAnalytics.ConsentStatus.GRANTED
+        }
         consent[FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE] = analyticsStatus
-        consent[FirebaseAnalytics.ConsentType.AD_STORAGE] = FirebaseAnalytics.ConsentStatus.DENIED
-        consent[FirebaseAnalytics.ConsentType.AD_USER_DATA] = FirebaseAnalytics.ConsentStatus.DENIED
-        consent[FirebaseAnalytics.ConsentType.AD_PERSONALIZATION] = FirebaseAnalytics.ConsentStatus.DENIED
+        consent[FirebaseAnalytics.ConsentType.AD_STORAGE] = adStatus
+        consent[FirebaseAnalytics.ConsentType.AD_USER_DATA] = adStatus
+        consent[FirebaseAnalytics.ConsentType.AD_PERSONALIZATION] = adStatus
         return consent
     }
 

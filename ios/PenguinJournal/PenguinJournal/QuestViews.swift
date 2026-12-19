@@ -123,10 +123,28 @@ enum ProgressLocalStore {
         penguinState: PenguinState,
         now: Date = Date()
     ) -> Bool {
+        unclaimedRewardCount(
+            entries: entries,
+            jarRecords: jarRecords,
+            commerce: commerce,
+            penguinState: penguinState,
+            now: now
+        ) > 0
+    }
+
+    @MainActor
+    static func unclaimedRewardCount(
+        entries: [JournalEntry],
+        jarRecords: [StickerJarRecord],
+        commerce: CommerceService,
+        penguinState: PenguinState,
+        now: Date = Date()
+    ) -> Int {
         let today = DateKeys.day(now, timeZone: .current)
         let recorded = entries.filter(\.isRecorded)
         let standaloneJars = jarRecords.filter { $0.entryId == nil }
         let claimed = resolvedClaimedSets(day: today, commerce: commerce)
+        var count = 0
 
         let dailyQuests: [DailyQuestDefinition] = {
             let remote = commerce.remoteQuests
@@ -168,7 +186,7 @@ enum ProgressLocalStore {
             case .extraJournal:
                 done = todayRecordUnits >= max(2, quest.targetCount)
             }
-            if done { return true }
+            if done { count += 1 }
         }
 
         let activeAchievements: [AchievementDefinition] = {
@@ -222,9 +240,9 @@ enum ProgressLocalStore {
                 else if lower.contains("night") || lower.contains("midnight") { current = input.hasMidnightEntry ? 1 : 0 }
                 else if lower.contains("collect") { current = input.ownedCollectionCount }
             }
-            if current >= ach.targetCount { return true }
+            if current >= ach.targetCount { count += 1 }
         }
-        return false
+        return count
     }
 
     @MainActor

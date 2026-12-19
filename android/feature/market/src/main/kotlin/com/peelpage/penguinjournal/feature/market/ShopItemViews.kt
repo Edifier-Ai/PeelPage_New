@@ -67,9 +67,11 @@ import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.items.ItemPurchaseBlock
 import com.peelpage.penguinjournal.core.domain.items.ShopItem
+import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
 import com.peelpage.penguinjournal.core.domain.pricing.SalePricing
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 private val directConsumableIds = setOf(
     "item_energy_bento",
@@ -193,17 +195,21 @@ internal fun ShopItemCard(
     val colors = Palette.current
     val lang = appState.languageCode
     val owned = appState.ownedItemQuantities[item.id] ?: 0
-    val quote = remember(item, appState.isPro, appState.fishBalance, owned) {
-        appStore.quoteItem(item, 1)
+    val bundleQuote = remember(item, appState.isPro, appState.fishBalance, appState.ownedItemQuantities) {
+        if (item.kind == ShopItemKind.BUNDLE && !item.stackable) appStore.bundleQuote(item) else null
     }
-    val basePrice = if (appState.isPro) item.proPriceFish else item.regularPriceFish
+    val quote = remember(item, appState.isPro, appState.fishBalance, owned, bundleQuote) {
+        bundleQuote?.quote ?: appStore.quoteItem(item, 1)
+    }
+    val basePrice = bundleQuote?.originalUnitPrice ?: if (appState.isPro) item.proPriceFish else item.regularPriceFish
     val nowMillis = System.currentTimeMillis()
+    val hasBundleDeduction = bundleQuote != null && bundleQuote.ownedChildCount > 0 && quote.unitPrice < basePrice
     val onSale = SalePricing.isSaleActive(
         salePriceFish = item.salePriceFish,
         saleUntilEpochMillis = item.saleUntilEpochMillis,
         regularOrProBase = basePrice,
         nowEpochMillis = nowMillis
-    )
+    ) || hasBundleDeduction
     val cardShape = RoundedCornerShape(16.dp)
 
     Box(
@@ -253,7 +259,7 @@ internal fun ShopItemCard(
 
             ShopItemCardPriceRow(
                 item = item,
-                owned = owned,
+                owned = if (quote.status == "already_owned") max(1, owned) else owned,
                 unitPrice = quote.unitPrice,
                 basePrice = basePrice,
                 onSale = onSale,
@@ -441,10 +447,13 @@ private fun ShopItemDetailSheetBody(
     var working by remember { mutableStateOf(false) }
 
     val owned = appState.ownedItemQuantities[item.id] ?: 0
-    val quote = remember(item, appState.isPro, appState.fishBalance, owned) {
-        appStore.quoteItem(item, 1)
+    val bundleQuote = remember(item, appState.isPro, appState.fishBalance, appState.ownedItemQuantities) {
+        if (item.kind == ShopItemKind.BUNDLE && !item.stackable) appStore.bundleQuote(item) else null
     }
-    val basePrice = if (appState.isPro) item.proPriceFish else item.regularPriceFish
+    val quote = remember(item, appState.isPro, appState.fishBalance, owned, bundleQuote) {
+        bundleQuote?.quote ?: appStore.quoteItem(item, 1)
+    }
+    val basePrice = bundleQuote?.originalUnitPrice ?: if (appState.isPro) item.proPriceFish else item.regularPriceFish
     val nowMillis = System.currentTimeMillis()
     val onSale = SalePricing.isSaleActive(
         salePriceFish = item.salePriceFish,
@@ -524,6 +533,33 @@ private fun ShopItemDetailSheetBody(
             SaleCountdownRow(remainingText = remainingSale, languageCode = lang)
         }
 
+        if (bundleQuote != null && bundleQuote.ownedChildCount > 0 && quote.status != "already_owned") {
+            val savedFish = max(0, bundleQuote.originalUnitPrice - quote.totalPrice)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.sageSoft)
+                    .border(0.9.dp, colors.waxSage.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.waxSage,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = L10n.format("bundle.ownedDeduction", lang, bundleQuote.ownedChildCount, savedFish),
+                    style = PeelTypography.body(sizeSp = 12f, weight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         DualPriceComparisonRow(
             regularPriceFish = item.regularPriceFish,
             proPriceFish = item.proPriceFish,
@@ -561,12 +597,9 @@ private fun ShopItemDetailSheetBody(
             onOpenPaywall = callbacks.onOpenPaywall,
             onShowInsufficientFish = {
                 PeelHaptics.soft(context)
-                callbacks.onShowToast(
-                    L10n.text("shop.notEnoughFish", lang),
-                    UIStickerAsset.BADGE_FISH_COIN.key,
-                    null,
-                    null
-                )
+                val shortfall = max(1, quote.totalPrice - appState.fishBalance)
+                onDismiss()
+                callbacks.onRequestShortfallSheet(shortfall)
             },
             onConfirmPurchase = ::handleConfirmPurchase
         )

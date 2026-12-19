@@ -28,21 +28,23 @@ export const defaultRules: EconomyRules = {
   daily_first_journal_fish: 30,
   extra_journal_fish: 10,
   daily_journal_fish_cap: 60,
+  pro_daily_journal_fish_cap: 90,
+  quick_checkin_fish: 10,
   streak_7_bonus_fish: 100,
   pro_fish_multiplier: 1.5,
 };
 
 export const defaultRewardRules: RewardRules = {
-  quest: { amount: 15, daily_cap: 45 },
+  quest: { amount: 15, daily_cap: 35 },
   achievement: { amount: 50, daily_cap: 500 },
   friend_greeting: { amount: 5, daily_cap: 15 },
-  adventure_return: { amount: 20, daily_cap: 60 },
-  seasonal_event: { amount: 20, daily_cap: 100 },
-  gacha_refund: { amount: 15, daily_cap: 120 },
+  adventure_return: { amount: 30, daily_cap: 90 },
+  seasonal_event: { amount: 80, daily_cap: 200 },
+  gacha_refund: { amount: 20, daily_cap: 120 },
   mood_jar: { amount: 50, daily_cap: 50 },
   return_gift: { amount: 30, daily_cap: 30 },
-  penguin_energized_bonus: { amount: 5, daily_cap: 15 },
-  ad_fish_topup: { amount: 20, daily_cap: 60 },
+  penguin_energized_bonus: { amount: 10, daily_cap: 10 },
+  ad_fish_topup: { amount: 15, daily_cap: 15 },
   penguin_level_gift: { amount: 15, daily_cap: 300 },
   penguin_level_gift_double: { amount: 30, daily_cap: 300 },
 };
@@ -138,7 +140,7 @@ export const defaultQuests: QuestDef[] = [
     },
     trigger_type: "care_penguin",
     target_count: 1,
-    reward_fish: 15,
+    reward_fish: 10,
     is_active: true,
   },
   {
@@ -188,7 +190,7 @@ export const defaultQuests: QuestDef[] = [
     },
     trigger_type: "extra_journal",
     target_count: 2,
-    reward_fish: 15,
+    reward_fish: 10,
     is_active: true,
   },
 ];

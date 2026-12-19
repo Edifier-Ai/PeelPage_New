@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 function formatBrowserLocalDateTime(iso: string | null | undefined): string {
@@ -13,64 +13,23 @@ function formatBrowserLocalDateTime(iso: string | null | undefined): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-export function SubmitButton({
-  children,
-  pendingText = "处理中...",
-  variant = "primary",
-  confirmMessage,
-  disabled = false,
-  className = "",
-}: {
-  children: React.ReactNode;
-  pendingText?: string;
-  variant?: "primary" | "danger";
-  confirmMessage?: string;
-  disabled?: boolean;
-  className?: string;
-}) {
+export function SubmitButton({ children, pendingText }: { children: React.ReactNode; pendingText: string }) {
   const { pending } = useFormStatus();
-  const variantClass = variant === "danger" ? "btn-danger" : "";
-  const combinedClass = [variantClass, className].filter(Boolean).join(" ");
-
   return (
-    <button
-      type="submit"
-      disabled={pending || disabled}
-      className={combinedClass || undefined}
-      onClick={(event) => {
-        if (confirmMessage && !window.confirm(confirmMessage)) {
-          event.preventDefault();
-        }
-      }}
-    >
+    <button type="submit" disabled={pending} className="btn btn-primary w-full">
       {pending ? pendingText : children}
     </button>
   );
 }
 
-export function IdempotencyKeyField() {
-  const { pending } = useFormStatus();
-  const [nonce, setNonce] = useState<string>(() => crypto.randomUUID());
-  const wasPendingRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (wasPendingRef.current && !pending) {
-      setNonce(crypto.randomUUID());
-    }
-    wasPendingRef.current = pending;
-  }, [pending]);
-
-  return <input type="hidden" name="idempotency_key" value={nonce} />;
-}
-
 export function LocalDateTimeInput({
   name,
   defaultValue,
-  required = false,
+  required,
 }: {
   name: string;
-  defaultValue?: string | null;
-  required?: boolean;
+  defaultValue: string | null;
+  required: boolean;
 }) {
   const [isoValue, setIsoValue] = useState<string>(defaultValue ?? "");
   const [localInput, setLocalInput] = useState<string>("");

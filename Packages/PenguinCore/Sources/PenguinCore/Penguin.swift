@@ -207,14 +207,15 @@ public enum PenguinLeveling {
 public enum PenguinCare {
     /// Gentle floor: the penguin never starves or suffers harsh penalties.
     public static let minimumGentleHunger = 15
-    public static let hungryThreshold = 35
+    public static let hungryThreshold = 30
     public static let peckishThreshold = 60
     public static let energizedThreshold = 85
     public static let initialAdoptHunger = 95
+    public static let hungerDecayPerHour = 1.0
     public static let maxDailyPetAffection = 3
     public static let basePetAffectionXP = 5
     public static let energizedPetAffectionXP = 8
-    public static let energizedJournalBonusFish = 5
+    public static let energizedJournalBonusFish = 10
     public static let levelUpGiftBaseFish = 15
     public static let returnGiftDaysThreshold = 3
 
@@ -246,7 +247,7 @@ public enum PenguinCare {
             return clamped
         }
         let elapsedHours = now.timeIntervalSince(lastUpdated) / 3600.0
-        let decay = Int(elapsedHours * 2.0)
+        let decay = Int(elapsedHours * hungerDecayPerHour)
         guard decay > 0 else { return clamped }
         if clamped <= minimumGentleHunger {
             return clamped

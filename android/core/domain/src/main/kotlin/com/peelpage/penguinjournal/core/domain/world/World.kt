@@ -253,6 +253,8 @@ object AdventureEngine {
         return if (isPro) min(30, base + 10) else base
     }
 
+    fun postcardsCount(isPro: Boolean): Int = if (isPro) 2 else 1
+
     fun visitCount(landmarkID: String, postcards: List<String>): Int =
         postcards.count { it == landmarkID || it.startsWith("$landmarkID:") }
 
