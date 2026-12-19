@@ -16,6 +16,7 @@ import com.peelpage.penguinjournal.core.data.db.JournalFolderEntity
 import com.peelpage.penguinjournal.core.data.db.OwnedItemEntity
 import com.peelpage.penguinjournal.core.data.db.OwnedPackEntity
 import com.peelpage.penguinjournal.core.data.db.StickerJarRecordEntity
+import com.peelpage.penguinjournal.core.data.security.PinHashUtil
 import com.peelpage.penguinjournal.core.data.supabase.AnnouncementLetter
 import com.peelpage.penguinjournal.core.data.supabase.ClaimAnnouncementGiftRpcResponseDto
 import com.peelpage.penguinjournal.core.data.supabase.ClaimEventTierRpcResponseDto
@@ -96,7 +97,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -270,7 +270,16 @@ class PeelAppStore(
     @Volatile
     private var localSubscriptionProductId: String? = null
 
-    private val _state = MutableStateFlow(PeelAppState(isRemoteConfigured = remoteClient.isConfigured))
+    private val initialLockOn: Boolean = isLockEnabledInPrefs()
+    private val _state = MutableStateFlow(
+        PeelAppState(
+            isRemoteConfigured = remoteClient.isConfigured,
+            isLockEnabled = initialLockOn,
+            isLocked = initialLockOn,
+            isBiometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ON, false),
+            pinLength = prefs.getInt(KEY_PIN_LEN, 4).coerceIn(4, 6)
+        )
+    )
     val state: StateFlow<PeelAppState> = _state.asStateFlow()
 
     var lockedMemoryRedactionProvider: ((String) -> String)? = null
@@ -328,7 +337,14 @@ class PeelAppStore(
             )
             commerceDao.upsertProfile(profile)
         }
-        remoteClient.hasLinkedIdentity = profile.authSub.isNotBlank()
+        val sanitizedAuthSub = profile.authSub.trim()
+            .takeIf { PeelRemoteSyncCoordinator.isAuthenticLinkedSub(it) }
+            .orEmpty()
+        if (profile.authSub != sanitizedAuthSub) {
+            profile = profile.copy(authSub = sanitizedAuthSub)
+            commerceDao.upsertProfile(profile)
+        }
+        remoteClient.hasLinkedIdentity = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(profile.authSub)
 
         if (!profile.welcomeGranted) {
             val welcomeKey = if (remoteClient.isConfigured) "welcome:local" else "welcome:${profile.revenuecatAppUserId}"
@@ -2472,45 +2488,28 @@ class PeelAppStore(
     suspend fun applyProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
-        productId: String? = null
+        productId: String? = null,
+        isAuthoritativeFullSync: Boolean = false
     ) = withContext(Dispatchers.IO) {
         val prof = commerceDao.getProfile() ?: return@withContext
         val now = System.currentTimeMillis()
-        val alreadyLifetime = prof.isProFlag && prof.proSource == "lifetime" && prof.proExpiresAtEpochMillis == null
-        val incomingLifetime = proSource == "lifetime" || expiresAtMillis == null
         localSubscriptionActive = true
         localSubscriptionProductId = productId
 
-        val nextSource: String
-        val nextExpires: Long?
-        if (alreadyLifetime || incomingLifetime) {
-            nextSource = "lifetime"
-            nextExpires = null
-        } else if (prof.proSource == "admin_grant" &&
-            prof.isProFlag &&
-            prof.proExpiresAtEpochMillis != null &&
-            prof.proExpiresAtEpochMillis > max(now, expiresAtMillis)
-        ) {
-            nextSource = "admin_grant"
-            nextExpires = prof.proExpiresAtEpochMillis
-        } else {
-            nextSource = proSource
-            nextExpires = expiresAtMillis
-        }
-
-        commerceDao.upsertProfile(
-            prof.copy(
-                isProFlag = true,
-                proSource = nextSource,
-                proExpiresAtEpochMillis = nextExpires
-            )
+        val updated = mergeProEntitlementProfile(
+            profile = prof,
+            proSource = proSource,
+            expiresAtMillis = expiresAtMillis,
+            isAuthoritativeFullSync = isAuthoritativeFullSync,
+            nowEpochMillis = now
         )
+        commerceDao.upsertProfile(updated)
 
         if (remoteClient.isConfigured) {
             val synced = remoteClient.syncClientProStatus(
                 isPro = true,
-                isLifetime = nextSource == "lifetime",
-                expiresAtEpochMillis = nextExpires,
+                isLifetime = updated.proSource == "lifetime",
+                expiresAtEpochMillis = updated.proExpiresAtEpochMillis,
                 productId = productId
             )
             if (synced) {
@@ -2522,34 +2521,41 @@ class PeelAppStore(
         }
     }
 
+    suspend fun revokeLocalStoreProEntitlement() = withContext(Dispatchers.IO) {
+        localSubscriptionActive = false
+        localSubscriptionProductId = null
+        val prof = commerceDao.getProfile() ?: return@withContext
+        val updated = revokeStoreProProfileIfApplicable(prof)
+        if (updated != prof) {
+            commerceDao.upsertProfile(updated)
+        }
+    }
+
     suspend fun linkAccount(
         subjectId: String,
         idToken: String? = null,
         provider: String = "google",
         nonce: String? = null
-    ) = withContext(Dispatchers.IO) {
-        val prof = commerceDao.getProfile() ?: return@withContext
-        if (remoteClient.isConfigured && !idToken.isNullOrBlank()) {
-            val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
-            if (session != null) {
-                remoteSync.alignLocalUserWithSession(session.userId)
-            }
-        }
-        val currentProf = commerceDao.getProfile() ?: prof
-        commerceDao.upsertProfile(currentProf.copy(authSub = subjectId))
-        remoteClient.hasLinkedIdentity = subjectId.isNotBlank()
+    ): Boolean = withContext(Dispatchers.IO) {
+        val normalizedSubjectId = subjectId.trim()
+        if (!PeelRemoteSyncCoordinator.isAuthenticLinkedSub(normalizedSubjectId)) return@withContext false
+        if (idToken.isNullOrBlank() || !remoteClient.isConfigured) return@withContext false
+        val prof = commerceDao.getProfile() ?: return@withContext false
 
-        if (remoteClient.isConfigured) {
-            val session = remoteClient.ensureAuthenticatedSession()
-            if (session != null) {
-                remoteSync.alignLocalUserWithSession(session.userId)
-                val patchBody = buildJsonObject {
-                    put("locale", currentProf.locale)
-                }.toString()
-                remoteClient.patchUserProfile(session.userId, patchBody)
-                refreshRemote()
-            }
-        }
+        val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
+            ?: return@withContext false
+        remoteSync.alignLocalUserWithSession(session.userId)
+
+        val currentProf = commerceDao.getProfile() ?: prof
+        commerceDao.upsertProfile(currentProf.copy(authSub = normalizedSubjectId))
+        remoteClient.hasLinkedIdentity = true
+
+        val patchBody = buildJsonObject {
+            put("locale", currentProf.locale)
+        }.toString()
+        remoteClient.patchUserProfile(session.userId, patchBody)
+        refreshRemote()
+        true
     }
 
     fun setLanguage(code: String) {
@@ -2589,13 +2595,15 @@ class PeelAppStore(
         ok
     }
 
+    fun isLockEnabledInPrefs(): Boolean =
+        prefs.getBoolean(KEY_LOCK_ON, false) && hasPinConfigured()
+
     fun configurePinLock(rawPin: String, biometricEnabled: Boolean) {
-        val clean = rawPin.filter { it.isDigit() }
+        val clean = rawPin.filter { it in '0'..'9' }
         if (clean.length !in 4..6) return
-        val salt = UUID.randomUUID().toString()
-        val hash = sha256("$salt:$clean")
+        val hash = PinHashUtil.hashPin(clean)
         prefs.edit()
-            .putString(KEY_PIN_SALT, salt)
+            .remove(KEY_PIN_SALT)
             .putString(KEY_PIN_HASH, hash)
             .putInt(KEY_PIN_LEN, clean.length)
             .putBoolean(KEY_LOCK_ON, true)
@@ -2617,9 +2625,21 @@ class PeelAppStore(
     }
 
     fun verifyPin(rawInput: String): Boolean {
-        val salt = prefs.getString(KEY_PIN_SALT, null) ?: return false
         val expected = prefs.getString(KEY_PIN_HASH, null) ?: return false
-        return sha256("$salt:$rawInput") == expected
+        val legacySalt = prefs.getString(KEY_PIN_SALT, null)
+        val result = PinHashUtil.verifyPin(
+            rawInput = rawInput,
+            storedHash = expected,
+            legacySalt = legacySalt
+        )
+        if (result.matched && result.needsUpgrade) {
+            val upgradedHash = PinHashUtil.hashPin(rawInput)
+            prefs.edit()
+                .remove(KEY_PIN_SALT)
+                .putString(KEY_PIN_HASH, upgradedHash)
+                .apply()
+        }
+        return result.matched
     }
 
     fun disablePinLock() {
@@ -2858,11 +2878,6 @@ class PeelAppStore(
     private fun hasPinConfigured(): Boolean =
         !prefs.getString(KEY_PIN_HASH, null).isNullOrBlank()
 
-    private fun sha256(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
     private fun resolveInitialLanguage(): String {
         val code = Locale.getDefault().language.lowercase()
         if (code.startsWith("zh")) return "zh"
@@ -2978,5 +2993,56 @@ class PeelAppStore(
         private const val KEY_REMINDER_ADVENTURE = "peel.notif.adventure"
         private const val KEY_ANALYTICS_OPT_OUT = "peel.analytics.optOut"
         private const val KEY_AI_NOTE_ON = "peel.ai.penguinNote.enabled"
+
+        fun mergeProEntitlementProfile(
+            profile: CommerceProfileEntity,
+            proSource: String,
+            expiresAtMillis: Long?,
+            isAuthoritativeFullSync: Boolean,
+            nowEpochMillis: Long
+        ): CommerceProfileEntity {
+            val alreadyLifetime = !isAuthoritativeFullSync &&
+                profile.isProFlag &&
+                profile.proSource == "lifetime" &&
+                profile.proExpiresAtEpochMillis == null
+            val incomingLifetime = proSource == "lifetime" || expiresAtMillis == null
+            val activeAdminGrantOutlives = profile.proSource == "admin_grant" &&
+                profile.isProFlag &&
+                (profile.proExpiresAtEpochMillis == null ||
+                    (expiresAtMillis != null && profile.proExpiresAtEpochMillis > max(nowEpochMillis, expiresAtMillis)))
+
+            val nextSource: String
+            val nextExpires: Long?
+            if (alreadyLifetime || incomingLifetime) {
+                nextSource = "lifetime"
+                nextExpires = null
+            } else if (activeAdminGrantOutlives) {
+                nextSource = "admin_grant"
+                nextExpires = profile.proExpiresAtEpochMillis
+            } else {
+                nextSource = proSource
+                nextExpires = expiresAtMillis
+            }
+
+            return profile.copy(
+                isProFlag = true,
+                proSource = nextSource,
+                proExpiresAtEpochMillis = nextExpires
+            )
+        }
+
+        fun shouldRevokeLocalStorePro(proSource: String): Boolean {
+            val normalized = proSource.trim().lowercase(Locale.US)
+            return normalized == "subscription" || normalized == "lifetime"
+        }
+
+        fun revokeStoreProProfileIfApplicable(profile: CommerceProfileEntity): CommerceProfileEntity {
+            if (!shouldRevokeLocalStorePro(profile.proSource)) return profile
+            return profile.copy(
+                isProFlag = false,
+                proSource = "none",
+                proExpiresAtEpochMillis = null
+            )
+        }
     }
 }

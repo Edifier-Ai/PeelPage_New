@@ -3,10 +3,12 @@ package com.peelpage.penguinjournal
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +36,8 @@ class MainActivity : AppCompatActivity() {
         val rewardedAdService = peelApp.rewardedAdService
         val analyticsService = peelApp.analyticsService
 
+        applySecureWindowFlag(appStore.isLockEnabledInPrefs())
+
         if (savedInstanceState == null) {
             dispatchDeepLink(intent?.data)
         }
@@ -42,18 +46,25 @@ class MainActivity : AppCompatActivity() {
             val appState by appStore.state.collectAsState()
             val lifecycleOwner = LocalLifecycleOwner.current
 
+            LaunchedEffect(appState.isInitialized, appState.isLockEnabled) {
+                if (appState.isInitialized) {
+                    applySecureWindowFlag(appState.isLockEnabled)
+                }
+            }
+
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> {
                             appStore.setPrivacyShield(false)
-                            appStore.syncOnForeground()
                             val optedOut = appStore.state.value.analyticsOptOut
                             analyticsService.track(
                                 eventName = "app_open",
                                 optedOut = optedOut
                             )
                             lifecycleOwner.lifecycleScope.launch {
+                                billingWrapper.restorePurchases()
+                                appStore.syncOnForeground()
                                 analyticsService.flush(appStore.remoteClient, optedOut)
                             }
                         }
@@ -102,6 +113,14 @@ class MainActivity : AppCompatActivity() {
         val parsed = DeepLinkParser.parse(uri)
         if (parsed != null) {
             pendingDeepLink = parsed
+        }
+    }
+
+    private fun applySecureWindowFlag(secure: Boolean) {
+        if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }

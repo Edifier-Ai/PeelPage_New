@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
+import com.peelpage.penguinjournal.core.data.store.PeelRemoteSyncCoordinator
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
@@ -196,10 +197,13 @@ fun SettingsSheet(
                 callbacks.onOpenPaywall()
             },
             onLinkAccount = {
-                PeelHaptics.celebrate(context)
-                scope.launch {
-                    appStore.linkAccount("acct_${appState.profile.displayCode.lowercase(Locale.US)}")
-                }
+                PeelHaptics.soft(context)
+                callbacks.onShowToast(
+                    L10n.text("android.account.linkUnavailable", lang),
+                    null,
+                    null,
+                    null
+                )
             },
             onToggleCloudSync = ::handleCloudSyncToggle,
             onToggleReminders = ::handleRemindersToggle,
@@ -438,7 +442,7 @@ private fun AccountAndCloudSection(
             StationeryGroupDivider()
 
             AccountLinkRow(
-                isLinked = appState.profile.authSub.isNotBlank(),
+                isLinked = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(appState.profile.authSub),
                 languageCode = languageCode,
                 onLinkAccount = onLinkAccount
             )
@@ -982,7 +986,7 @@ private fun PrivacyAndDataSection(
                     )
                 }
                 Text(
-                    text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode, "Android"),
+                    text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.coral,
                     maxLines = 1,
@@ -1191,14 +1195,14 @@ private fun EraseLocalJournalsDialog(
         containerColor = colors.paperCream,
         title = {
             Text(
-                text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode, "Android"),
+                text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
                 style = PeelTypography.cardTitle,
                 color = colors.ink
             )
         },
         text = {
             Text(
-                text = L10n.deviceAdaptedText("shelf.deleteAllBody", languageCode, "Android"),
+                text = L10n.deviceAdaptedText("shelf.deleteAllBody", languageCode),
                 style = PeelTypography.body(sizeSp = 14.5f),
                 color = colors.inkSecondary
             )

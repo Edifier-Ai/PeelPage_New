@@ -2,6 +2,7 @@ pluginManagement {
     val isCI = System.getenv("CI") == "true"
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
         if (!isCI) {
@@ -17,6 +18,7 @@ dependencyResolutionManagement {
     val isCI = System.getenv("CI") == "true"
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
         if (!isCI) {

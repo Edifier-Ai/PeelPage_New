@@ -18,6 +18,11 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import androidx.compose.ui.graphics.toArgb
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.peelpage.penguinjournal.core.data.db.JournalAttachmentEntity
 import com.peelpage.penguinjournal.core.data.db.JournalEntryEntity
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
@@ -182,16 +187,18 @@ internal object ExportRenderer {
 
     private data class PreparedPageSpec(
         val entry: JournalEntryEntity,
+        val lang: String,
         val dateText: String,
         val titleLayout: StaticLayout?,
         val bodyLayout: StaticLayout?,
         val headerHeightPt: Float,
         val totalHeightPt: Float,
         val items: List<CanvasItem>,
-        val attachmentsMap: Map<String, JournalAttachmentEntity>
+        val attachmentsMap: Map<String, JournalAttachmentEntity>,
+        val remoteStickerBitmaps: Map<String, Bitmap>
     )
 
-    private fun preparePageSpec(
+    private suspend fun preparePageSpec(
         context: Context,
         entry: JournalEntryEntity,
         attachments: List<JournalAttachmentEntity>,
@@ -199,15 +206,15 @@ internal object ExportRenderer {
     ): PreparedPageSpec {
         val patrick = loadBundledTypeface(context, "fonts/PatrickHand-Regular.ttf")
         val gaegu = loadBundledTypeface(context, "fonts/Gaegu-Bold.ttf")
-        val isCjk = lang.startsWith("zh") || lang.startsWith("ja") || lang.startsWith("ko")
 
         val dateText = JournalDateFormatter.editorHeaderDate(entry.entryDateKey, lang)
         val titleTrimmed = entry.title.trim()
         val titleLayout = if (titleTrimmed.isNotEmpty()) {
+            val titleIsCjk = shouldUseCjkTypeface(lang, titleTrimmed)
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = LightPeelColors.ink.toArgb()
                 textSize = 20f
-                typeface = if (isCjk) Typeface.DEFAULT_BOLD else patrick
+                typeface = if (titleIsCjk) Typeface.DEFAULT_BOLD else patrick
             }
             StaticLayout.Builder
                 .obtain(titleTrimmed, 0, titleTrimmed.length, titlePaint, 286)
@@ -224,7 +231,8 @@ internal object ExportRenderer {
         val rawBody = entry.bodyText.ifBlank { entry.plainTextPreview }
         val (cleanBody, cleanSpans) = EditorRichTextHelper.upgradeLegacyChecklists(rawBody, entry.bodySpans)
         val bodyLayout = if (cleanBody.isNotBlank()) {
-            val bodyTypeface = resolveJournalTypeface(entry.fontID, isCjk, patrick, gaegu)
+            val bodyIsCjk = shouldUseCjkTypeface(lang, cleanBody)
+            val bodyTypeface = resolveJournalTypeface(entry.fontID, bodyIsCjk, patrick, gaegu)
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = LightPeelColors.ink.toArgb()
                 textSize = entry.fontSize.toFloat().coerceIn(12f, 28f)
@@ -244,6 +252,7 @@ internal object ExportRenderer {
         val composerW = EXPORT_PAGE_WIDTH_PT - 20f
         val refPageH = composerW * 1.38f
         val items = entry.canvasDocument().removingLockedItems().items.sortedBy { it.zIndex }
+        val remoteStickerBitmaps = prefetchRemoteStickerBitmaps(context, items)
         val lowestCollage = estimateLowestCollageBottomDp(
             items = items,
             composerWidthVal = composerW,
@@ -257,14 +266,80 @@ internal object ExportRenderer {
 
         return PreparedPageSpec(
             entry = entry,
+            lang = lang,
             dateText = dateText,
             titleLayout = titleLayout,
             bodyLayout = bodyLayout,
             headerHeightPt = headerHeightPt,
             totalHeightPt = totalHeightPt,
             items = items,
-            attachmentsMap = attachments.associateBy { it.id }
+            attachmentsMap = attachments.associateBy { it.id },
+            remoteStickerBitmaps = remoteStickerBitmaps
         )
+    }
+
+    private suspend fun prefetchRemoteStickerBitmaps(
+        context: Context,
+        items: List<CanvasItem>
+    ): Map<String, Bitmap> {
+        val urls = items.mapNotNull { item ->
+            item.stickerImageURL?.trim()?.takeIf {
+                it.startsWith("http://", ignoreCase = true) ||
+                    it.startsWith("https://", ignoreCase = true)
+            }
+        }.distinct()
+        if (urls.isEmpty()) return emptyMap()
+
+        val loaded = LinkedHashMap<String, Bitmap>(urls.size)
+        for (url in urls) {
+            fetchRemoteStickerBitmap(context, url)?.let { bmp ->
+                loaded[url] = bmp
+            }
+        }
+        return loaded
+    }
+
+    private suspend fun fetchRemoteStickerBitmap(context: Context, url: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .build()
+                val result = SingletonImageLoader.get(context).execute(request)
+                val image = (result as? SuccessResult)?.image ?: return@runCatching null
+                val raw = image.toBitmap()
+                if (raw.config == Bitmap.Config.HARDWARE) {
+                    raw.copy(Bitmap.Config.ARGB_8888, false)
+                } else {
+                    raw
+                }
+            }.getOrNull()
+        }
+
+    internal fun shouldUseCjkTypeface(lang: String, text: String): Boolean {
+        val lower = lang.trim().lowercase()
+        if (lower.startsWith("zh") || lower.startsWith("ja") || lower.startsWith("ko")) {
+            return true
+        }
+        return containsCjkCharacters(text)
+    }
+
+    internal fun containsCjkCharacters(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val script = Character.UnicodeScript.of(cp)
+            if (script == Character.UnicodeScript.HAN ||
+                script == Character.UnicodeScript.HIRAGANA ||
+                script == Character.UnicodeScript.KATAKANA ||
+                script == Character.UnicodeScript.HANGUL
+            ) {
+                return true
+            }
+            i += Character.charCount(cp)
+        }
+        return false
     }
 
     private fun buildExportBodySpannable(
@@ -350,7 +425,7 @@ internal object ExportRenderer {
 
         val artKey = paperArtKey(themeId)
         val artBmp = artKey?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
-        if (artBmp != null) {
+        if (artBmp != null && !artBmp.isRecycled) {
             paint.alpha = 245
             val fullPageH = w * (4f / 3f)
             if (h <= fullPageH * 1.08f) {
@@ -466,7 +541,7 @@ internal object ExportRenderer {
     private fun drawPageHeader(context: Context, canvas: Canvas, spec: PreparedPageSpec) {
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val moodBmp = AssetBitmapCache.loadAndroidBitmap(context, spec.entry.moodStickerId)
-        if (moodBmp != null) {
+        if (moodBmp != null && !moodBmp.isRecycled) {
             canvas.drawBitmap(moodBmp, null, RectF(20f, 18f, 64f, 62f), bmpPaint)
         }
 
@@ -521,14 +596,28 @@ internal object ExportRenderer {
                 attachment != null || item.type == "polaroid_photo" ->
                     drawPolaroidOnCanvas(context, canvas, item, attachment, itemW, bmpPaint)
                 item.isFreeTextPiece() ->
-                    drawFreeTextOnCanvas(context, canvas, item, spec.entry.fontID, spec.entry.fontSize, itemW, itemH)
+                    drawFreeTextOnCanvas(
+                        context = context,
+                        canvas = canvas,
+                        item = item,
+                        defaultFontId = spec.entry.fontID,
+                        defaultFontSize = spec.entry.fontSize,
+                        lang = spec.lang,
+                        widthPt = itemW,
+                        heightPt = itemH
+                    )
                 item.type == "washi_tape" || item.stickerId?.startsWith("tape_") == true ->
                     drawTapeOnCanvas(canvas, item, itemW, max(16f, itemW * 0.28f))
                 else -> {
-                    val key = item.stickerImageURL?.takeIf { it.startsWith("local-custom://") }
-                        ?: item.stickerId.orEmpty()
+                    val customUri = item.stickerImageURL?.takeIf { it.startsWith("local-custom://") }
+                    val key = customUri ?: item.stickerId.orEmpty()
+                    val remoteUrl = item.stickerImageURL?.trim()?.takeIf {
+                        it.startsWith("http://", ignoreCase = true) ||
+                            it.startsWith("https://", ignoreCase = true)
+                    }
                     val stickerBmp = AssetBitmapCache.loadAndroidBitmap(context, key)
-                    if (stickerBmp != null) {
+                        ?: remoteUrl?.let { spec.remoteStickerBitmaps[it] }
+                    if (stickerBmp != null && !stickerBmp.isRecycled) {
                         val half = itemW * 0.5f
                         canvas.drawBitmap(stickerBmp, null, RectF(-half, -half, half, half), bmpPaint)
                     }
@@ -552,10 +641,19 @@ internal object ExportRenderer {
         val halfW = widthPt * 0.5f
         val halfH = heightPt * 0.5f
         val rect = RectF(-halfW, -halfH, halfW, halfH)
+        val styleId = item.frameStyleId?.trim().orEmpty()
 
-        val frameFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFDFAF6.toInt() }
+        val (bgArgb, borderArgb, captionArgb) = when (styleId) {
+            "frame_kraft_stamp" -> Triple(0xFFE4CFAF.toInt(), 0x8A7A5C3E.toInt(), 0xFF3E2F23.toInt())
+            "frame_sage_botanical" -> Triple(0xFFF4F7EF.toInt(), 0x8A70886B.toInt(), 0xFF2F3D2E.toInt())
+            "frame_starry_polaroid" -> Triple(0xFF283044.toInt(), 0x99C7B7E8.toInt(), 0xFFF5F1E8.toInt())
+            "frame_lace_doily" -> Triple(0xFFFFFCF8.toInt(), 0x80C8B5A6.toInt(), 0xFF473A34.toInt())
+            else -> Triple(0xFFFDFAF6.toInt(), 0x7AB8A38A, 0xFF3D332E.toInt())
+        }
+
+        val frameFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgArgb }
         val frameStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x7AB8A38A
+            color = borderArgb
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
         }
@@ -566,33 +664,42 @@ internal object ExportRenderer {
         val photoRect = RectF(-halfW + 9f, -halfH + 9f, halfW - 9f, halfH - chin)
         val path = attachment?.let { it.filePath.ifBlank { it.thumbnailPath } }
         val photoBmp = path?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
-        if (photoBmp != null) {
+        if (photoBmp != null && !photoBmp.isRecycled) {
             drawCenterCropBitmap(canvas, photoBmp, photoRect, bmpPaint)
         }
 
         val cap = item.caption?.trim().orEmpty()
         if (cap.isNotEmpty()) {
             val capPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF3D332E.toInt()
+                color = captionArgb
                 textSize = 9.5f
                 textAlign = Paint.Align.CENTER
             }
             canvas.drawText(cap, 0f, halfH - chin * 0.35f, capPaint)
         }
 
-        val tapeW = max(52f, widthPt * 0.46f)
-        val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = LightPeelColors.waxSage.copy(alpha = 0.68f).toArgb()
+        val bundledOverlay = styleId.takeIf { it.startsWith("frame_") }
+            ?.let { AssetBitmapCache.loadAndroidBitmap(context, it) }
+            ?.takeIf { !it.isRecycled }
+        if (bundledOverlay != null) {
+            canvas.drawBitmap(bundledOverlay, null, rect, bmpPaint)
         }
-        canvas.save()
-        canvas.translate(0f, -halfH)
-        canvas.rotate(-2.75f)
-        canvas.drawRect(-tapeW * 0.5f, -9.5f, tapeW * 0.5f, 9.5f, tapePaint)
-        canvas.restore()
+
+        if (bundledOverlay == null || styleId.isEmpty() || styleId == "frame_cream_tape") {
+            val tapeW = max(52f, widthPt * 0.46f)
+            val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = LightPeelColors.waxSage.copy(alpha = 0.68f).toArgb()
+            }
+            canvas.save()
+            canvas.translate(0f, -halfH)
+            canvas.rotate(-2.75f)
+            canvas.drawRect(-tapeW * 0.5f, -9.5f, tapeW * 0.5f, 9.5f, tapePaint)
+            canvas.restore()
+        }
     }
 
     private fun drawCenterCropBitmap(canvas: Canvas, bmp: Bitmap, dst: RectF, paint: Paint) {
-        if (bmp.width <= 0 || bmp.height <= 0) return
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
         val srcAspect = bmp.width.toFloat() / bmp.height.toFloat()
         val dstAspect = dst.width() / max(1f, dst.height())
         val srcRect = if (srcAspect > dstAspect) {
@@ -613,6 +720,7 @@ internal object ExportRenderer {
         item: CanvasItem,
         defaultFontId: String,
         defaultFontSize: Double,
+        lang: String,
         widthPt: Float,
         heightPt: Float
     ) {
@@ -660,7 +768,8 @@ internal object ExportRenderer {
 
         val patrick = loadBundledTypeface(context, "fonts/PatrickHand-Regular.ttf")
         val gaegu = loadBundledTypeface(context, "fonts/Gaegu-Bold.ttf")
-        val baseTf = resolveJournalTypeface(item.fontID ?: defaultFontId, false, patrick, gaegu)
+        val isCjk = shouldUseCjkTypeface(lang, text)
+        val baseTf = resolveJournalTypeface(item.fontID ?: defaultFontId, isCjk, patrick, gaegu)
         val styleInt = when {
             item.isBold == true && item.isItalic == true -> Typeface.BOLD_ITALIC
             item.isBold == true -> Typeface.BOLD

@@ -3,8 +3,11 @@ package com.peelpage.penguinjournal.core.platform.notification
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -36,41 +39,115 @@ class PeelNotificationWorker(
         }
         L10n.ensureLoaded(applicationContext)
         val lang = inputData.getString("lang") ?: L10n.systemLanguage()
-        val kind = inputData.getString("kind") ?: "daily"
+        val kind = inputData.getString("kind") ?: ReminderScheduler.KIND_DAILY
         val quiet = inputData.getBoolean("quiet", false)
         val penguinName = inputData.getString("penguinName") ?: "Pip"
 
-        val title = if (kind == "adventure") {
+        val title = if (kind == ReminderScheduler.KIND_ADVENTURE) {
             L10n.format("platform.notif.adventureTitle", lang, penguinName)
         } else {
             L10n.format("platform.notif.dailyTitle", lang, penguinName)
         }
-        val body = if (kind == "adventure") {
+        val body = if (kind == ReminderScheduler.KIND_ADVENTURE) {
             L10n.text("platform.notif.adventureBody", lang)
         } else {
             L10n.text("platform.notif.dailyBody", lang)
         }
 
         ReminderScheduler.ensureChannel(applicationContext)
+        val contentIntent = buildContentPendingIntent(applicationContext, kind)
         val builder = NotificationCompat.Builder(applicationContext, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_DEFAULT)
+        if (contentIntent != null) {
+            builder.setContentIntent(contentIntent)
+        }
         if (quiet) {
             builder.setSilent(true)
         }
         NotificationManagerCompat.from(applicationContext)
-            .notify(if (kind == "adventure") 2002 else 2001, builder.build())
+            .notify(ReminderScheduler.notificationIdForKind(kind), builder.build())
         return Result.success()
+    }
+
+    private fun buildContentPendingIntent(context: Context, kind: String): PendingIntent? {
+        val deepLinkIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse(ReminderScheduler.deepLinkUriForKind(kind))
+        ).apply {
+            setPackage(context.packageName)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        val resolvedIntent = if (deepLinkIntent.resolveActivity(context.packageManager) != null) {
+            deepLinkIntent
+        } else {
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+        } ?: return null
+
+        return PendingIntent.getActivity(
+            context,
+            ReminderScheduler.notificationIdForKind(kind),
+            resolvedIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 }
 
 object ReminderScheduler {
     const val CHANNEL_ID = "peelpage_gentle_reminders"
+    const val KIND_DAILY = "daily"
+    const val KIND_ADVENTURE = "adventure"
+    const val DEEP_LINK_COMPOSE = "peelpage://compose"
+    const val DEEP_LINK_PENGUIN = "peelpage://penguin"
+    const val NOTIF_ID_DAILY = 2001
+    const val NOTIF_ID_ADVENTURE = 2002
+
     private const val DAILY_WORK_NAME = "peel.notif.daily"
     private const val ADVENTURE_WORK_NAME = "peel.notif.adventure.return"
+
+    fun deepLinkUriForKind(kind: String): String =
+        if (kind.trim().equals(KIND_ADVENTURE, ignoreCase = true)) {
+            DEEP_LINK_PENGUIN
+        } else {
+            DEEP_LINK_COMPOSE
+        }
+
+    fun notificationIdForKind(kind: String): Int =
+        if (kind.trim().equals(KIND_ADVENTURE, ignoreCase = true)) {
+            NOTIF_ID_ADVENTURE
+        } else {
+            NOTIF_ID_DAILY
+        }
+
+    fun computeDailyInitialDelayMinutes(
+        now: LocalDateTime,
+        hour: Int,
+        minute: Int
+    ): Long {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        var target = now.withHour(safeHour).withMinute(safeMinute).withSecond(0).withNano(0)
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1)
+        }
+        return max(1L, Duration.between(now, target).toMinutes())
+    }
+
+    fun computeAdventureDelayMillis(nowEpochMillis: Long, returnsAtMillis: Long): Long =
+        max(1000L, returnsAtMillis - nowEpochMillis)
 
     fun hasNotificationPermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -104,14 +181,9 @@ object ReminderScheduler {
             wm.cancelUniqueWork(DAILY_WORK_NAME)
             return
         }
-        val now = LocalDateTime.now()
-        var target = now.withHour(hour.coerceIn(0, 23)).withMinute(minute.coerceIn(0, 59)).withSecond(0)
-        if (!target.isAfter(now)) {
-            target = target.plusDays(1)
-        }
-        val initialDelayMin = max(1L, Duration.between(now, target).toMinutes())
+        val initialDelayMin = computeDailyInitialDelayMinutes(LocalDateTime.now(), hour, minute)
         val data = Data.Builder()
-            .putString("kind", "daily")
+            .putString("kind", KIND_DAILY)
             .putString("lang", languageCode)
             .putString("penguinName", penguinName)
             .putBoolean("quiet", quietMode)
@@ -130,9 +202,9 @@ object ReminderScheduler {
         penguinName: String,
         quietMode: Boolean
     ) {
-        val delayMs = max(1000L, returnsAtMillis - System.currentTimeMillis())
+        val delayMs = computeAdventureDelayMillis(System.currentTimeMillis(), returnsAtMillis)
         val data = Data.Builder()
-            .putString("kind", "adventure")
+            .putString("kind", KIND_ADVENTURE)
             .putString("lang", languageCode)
             .putString("penguinName", penguinName)
             .putBoolean("quiet", quietMode)

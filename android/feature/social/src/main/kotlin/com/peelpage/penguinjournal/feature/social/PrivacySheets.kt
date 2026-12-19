@@ -463,7 +463,7 @@ private fun PinBulletInputField(
         BasicTextField(
             value = value,
             onValueChange = { raw ->
-                val clean = raw.filter { it.isDigit() }.take(6)
+                val clean = raw.filter { it in '0'..'9' }.take(6)
                 if (clean != value) onValueChange(clean)
             },
             singleLine = true,
