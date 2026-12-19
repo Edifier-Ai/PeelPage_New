@@ -86,7 +86,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
 
-private const val DEFAULT_APP_VERSION = "2.2.0"
+private const val DEFAULT_APP_VERSION = "2.2.1"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

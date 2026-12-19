@@ -64,7 +64,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: accentLavender
         CODE_SIGN_ENTITLEMENTS: PenguinJournal/PenguinJournal.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: 4
+        CURRENT_PROJECT_VERSION: 5
         DEVELOPMENT_TEAM: ""
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: YES
@@ -92,7 +92,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
-        MARKETING_VERSION: "2.2.0"
+        MARKETING_VERSION: "2.2.1"
         PRODUCT_BUNDLE_IDENTIFIER: com.peelpage.penguinjournal
         PRODUCT_NAME: "$(TARGET_NAME)"
         SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
@@ -119,7 +119,7 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         CODE_SIGN_ENTITLEMENTS: PeelPageWidgets/PeelPageWidgets.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: 4
+        CURRENT_PROJECT_VERSION: 5
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: PeelPageWidgets/Info.plist
@@ -138,7 +138,7 @@ targets:
           - "$(inherited)"
           - "@executable_path/Frameworks"
           - "@executable_path/../../Frameworks"
-        MARKETING_VERSION: "2.2.0"
+        MARKETING_VERSION: "2.2.1"
         PRODUCT_BUNDLE_IDENTIFIER: com.peelpage.penguinjournal.widgets
         PRODUCT_NAME: "$(TARGET_NAME)"
         SKIP_INSTALL: YES

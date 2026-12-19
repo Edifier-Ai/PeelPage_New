@@ -1623,6 +1623,12 @@ final class CommerceService {
         note()
     }
 
+    func billingAccountToken() async throws -> UUID {
+        if remote != nil { try await ensureSession() }
+        guard let id = UUID(uuidString: currentUserId) else { throw URLError(.userAuthenticationRequired) }
+        return id
+    }
+
     private func ensureSession() async throws {
         if let sessionTask { return try await sessionTask.value }
         let task = Task { try await openSession(forceRefresh: false) }
@@ -1732,6 +1738,11 @@ final class CommerceService {
         profile.revenuecatAppUserId = newUserID
 
         if !previousRemoteUID.isEmpty && previousRemoteUID != newUserID {
+            hasActiveStoreKitEntitlement = false
+            storeKitSignedJWS = nil
+            storeKitProductID = nil
+            storeKitExpiresAt = nil
+            storeKitIsLifetime = false
             purgeRecordsNotMatching(userID: newUserID)
         } else {
             adoptProvisionalLocalRecords(from: initialLocalUID, to: newUserID)

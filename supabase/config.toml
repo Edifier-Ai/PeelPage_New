@@ -5,3 +5,6 @@ verify_jwt = true
 
 [functions.revenuecat-webhook]
 verify_jwt = false
+
+[functions.verify-pro-receipt]
+verify_jwt = true

@@ -65,16 +65,21 @@ class BillingClientWrapper(
     private var activePurchaseActivityRef: WeakReference<Activity>? = null
 
     private val entitlementSink = object : BillingEntitlementSink {
+        override suspend fun acceptsAccount(accountId: String?): Boolean =
+            accountId == null || accountId == appStore.billingAccountId()
+
         override suspend fun grantProEntitlement(
             proSource: String,
             expiresAtMillis: Long?,
             productId: String,
+            purchaseToken: String,
             isAuthoritativeFullSync: Boolean
         ) {
             appStore.applyProEntitlement(
                 proSource = proSource,
                 expiresAtMillis = expiresAtMillis,
                 productId = productId,
+                purchaseToken = purchaseToken,
                 isAuthoritativeFullSync = isAuthoritativeFullSync
             )
         }
@@ -137,7 +142,10 @@ class BillingClientWrapper(
                 if (offerToken.isNullOrBlank()) return BillingResponseStatus.DEVELOPER_ERROR
                 productParamsBuilder.setOfferToken(offerToken)
             }
+            val accountId = appStore.billingAccountId()
+                ?: return BillingResponseStatus.SERVICE_UNAVAILABLE
             val flowParams = BillingFlowParams.newBuilder()
+                .setObfuscatedAccountId(accountId)
                 .setProductDetailsParamsList(listOf(productParamsBuilder.build()))
                 .build()
 
@@ -408,7 +416,8 @@ class BillingClientWrapper(
             state = state,
             isAcknowledged = purchase.isAcknowledged,
             purchaseTimeMillis = purchase.purchaseTime,
-            isAutoRenewing = purchase.isAutoRenewing
+            isAutoRenewing = purchase.isAutoRenewing,
+            accountId = purchase.accountIdentifiers?.obfuscatedAccountId
         )
     }
 

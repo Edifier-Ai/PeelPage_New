@@ -279,6 +279,7 @@ class PeelAppStore(
 
     @Volatile
     private var localSubscriptionProductId: String? = null
+    private var localPurchaseToken: String? = null
 
     private val initialLockOn: Boolean = isLockEnabledInPrefs()
     private val _state = MutableStateFlow(
@@ -683,7 +684,8 @@ class PeelAppStore(
                 remoteSync.alignLocalUserWithSession(session.userId)
                 if (localSubscriptionActive) {
                     remoteClient.syncClientProStatus(
-                        productId = localSubscriptionProductId
+                        productId = localSubscriptionProductId,
+                        purchaseToken = localPurchaseToken
                     )
                 }
             }
@@ -2654,16 +2656,26 @@ class PeelAppStore(
         )
     }
 
+    suspend fun billingAccountId(): String? = withContext(Dispatchers.IO) {
+        if (remoteClient.isConfigured) {
+            remoteClient.ensureAuthenticatedSession()?.userId
+        } else {
+            commerceDao.getProfile()?.revenuecatAppUserId?.takeIf { isValidUuid(it) }
+        }
+    }
+
     suspend fun applyProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
         productId: String? = null,
+        purchaseToken: String? = null,
         isAuthoritativeFullSync: Boolean = false
     ) = withContext(Dispatchers.IO) {
         val prof = commerceDao.getProfile() ?: return@withContext
         val now = System.currentTimeMillis()
         localSubscriptionActive = true
         localSubscriptionProductId = productId
+        localPurchaseToken = purchaseToken
 
         val updated = mergeProEntitlementProfile(
             profile = prof,
@@ -2676,6 +2688,7 @@ class PeelAppStore(
 
         if (remoteClient.isConfigured) {
             val synced = remoteClient.syncClientProStatus(
+                purchaseToken = purchaseToken,
                 productId = productId
             )
             if (synced) {
@@ -2690,6 +2703,7 @@ class PeelAppStore(
     suspend fun revokeLocalStoreProEntitlement() = withContext(Dispatchers.IO) {
         localSubscriptionActive = false
         localSubscriptionProductId = null
+        localPurchaseToken = null
         val prof = commerceDao.getProfile() ?: return@withContext
         val updated = revokeStoreProProfileIfApplicable(prof)
         if (updated != prof) {
@@ -2710,6 +2724,7 @@ class PeelAppStore(
 
         val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
             ?: return@withContext false
+        if (session.userId != prof.revenuecatAppUserId) revokeLocalStoreProEntitlement()
         remoteSync.alignLocalUserWithSession(session.userId)
 
         val currentProf = commerceDao.getProfile() ?: prof
@@ -3143,7 +3158,7 @@ class PeelAppStore(
     }
 
     companion object {
-        private const val APP_VERSION_NUMBER = "2.2.0"
+        private const val APP_VERSION_NUMBER = "2.2.1"
         private const val KEY_LANGUAGE = "peel.language"
         private const val KEY_GACHA_OWNED = "peel.progress.gacha.owned"
         private const val KEY_GACHA_PITY = "peel.progress.gacha.pity"

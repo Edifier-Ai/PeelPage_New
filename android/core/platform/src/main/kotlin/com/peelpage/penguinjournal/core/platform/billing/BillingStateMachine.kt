@@ -190,6 +190,7 @@ class BillingStateMachine(
 
         for (purchase in purchases) {
             val matchedOffer = resolveMatchedOffer(purchase) ?: continue
+            if (!entitlementSink.acceptsAccount(purchase.accountId)) continue
             when (purchase.state) {
                 BillingPurchaseState.PURCHASED -> {
                     val acknowledged = if (purchase.isAcknowledged) {
@@ -220,6 +221,7 @@ class BillingStateMachine(
                 proSource = proSource,
                 expiresAtMillis = expiresAtMillis,
                 productId = strongest.offer.productId,
+                purchaseToken = strongest.purchase.purchaseToken,
                 isAuthoritativeFullSync = isAuthoritativeFullSync
             )
             _hasPendingPurchase.value = false

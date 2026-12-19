@@ -50,7 +50,8 @@ enum Billing {
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   productIDs.contains(transaction.productID),
-                  transaction.revocationDate == nil else {
+                  transaction.revocationDate == nil,
+                  transaction.appAccountToken == nil || transaction.appAccountToken == UUID(uuidString: app.commerce.currentUserId) else {
                 continue
             }
             let isLifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
@@ -81,10 +82,13 @@ enum Billing {
     @MainActor
     static func purchase(_ product: Product, app: AppModel) async {
         do {
-            let result = try await product.purchase()
+            let account = try await app.commerce.billingAccountToken()
+            let result = try await product.purchase(options: [.appAccountToken(account)])
             switch result {
             case .success(let verification):
-                guard case .verified(let transaction) = verification else {
+                guard case .verified(let transaction) = verification,
+                      transaction.appAccountToken == account,
+                      account == UUID(uuidString: app.commerce.currentUserId) else {
                     app.showToast(app.text("paywall.unavailable"))
                     return
                 }
@@ -129,7 +133,7 @@ enum Billing {
         isAuthoritativeFullSync: Bool
     ) {
         let lifetime = transaction.productID == lifetimeID || transaction.productType == .nonConsumable
-        let notExpired = lifetime || (transaction.expirationDate.map { $0 > Date() } ?? true)
+        let notExpired = lifetime || (transaction.expirationDate.map { $0 > Date() } ?? false)
         let active = transaction.revocationDate == nil && notExpired
         app.commerce.applyStoreKit(
             active: active,

@@ -32,3 +32,4 @@ admin/.env
 admin/.env.local
 
 /android/core/platform/src/main/assets/topon_ads.json
+/supabase/.temp/

@@ -23,6 +23,7 @@ class BillingStateMachineTest {
 
     private class FakeEntitlementSink : BillingEntitlementSink {
         val grants = mutableListOf<GrantedEntitlement>()
+        val tokens = mutableListOf<String>()
         val authoritativeSyncFlags = mutableListOf<Boolean>()
         var revokeCount: Int = 0
 
@@ -30,8 +31,10 @@ class BillingStateMachineTest {
             proSource: String,
             expiresAtMillis: Long?,
             productId: String,
+            purchaseToken: String,
             isAuthoritativeFullSync: Boolean
         ) {
+            tokens += purchaseToken
             grants += GrantedEntitlement(proSource, expiresAtMillis, productId)
             authoritativeSyncFlags += isAuthoritativeFullSync
         }
@@ -249,12 +252,25 @@ class BillingStateMachineTest {
 
             assertEquals(BillingPurchaseOutcome.PURCHASED, purchaseJob.await())
             assertEquals(listOf(token), gateway.acknowledgedTokens)
+            assertEquals(listOf(token), sink.tokens)
             assertFalse(machine.hasPendingPurchase.value)
             assertEquals(
                 listOf(GrantedEntitlement(expectedSource, expectedExpires, offer.productId)),
                 sink.grants
             )
         }
+    }
+
+    @Test
+    fun foreignAccountCannotReceiveOrAcknowledgePurchase() = runTest {
+        val (machine, gateway, sink) = createMachine()
+        val purchase = BillingPurchaseRecord(
+            "foreign", listOf(lifetimeOffer.productId), BillingPurchaseState.PURCHASED,
+            isAcknowledged = false, accountId = "other-account"
+        )
+        machine.onPurchasesUpdated(BillingPurchaseUpdate(BillingResponseStatus.OK, listOf(purchase)))
+        assertTrue(gateway.acknowledgedTokens.isEmpty())
+        assertTrue(sink.grants.isEmpty())
     }
 
     @Test

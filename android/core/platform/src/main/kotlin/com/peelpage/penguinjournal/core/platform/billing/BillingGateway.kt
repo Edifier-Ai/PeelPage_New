@@ -42,7 +42,8 @@ data class BillingPurchaseRecord(
     val state: BillingPurchaseState,
     val isAcknowledged: Boolean,
     val purchaseTimeMillis: Long = 0L,
-    val isAutoRenewing: Boolean = false
+    val isAutoRenewing: Boolean = false,
+    val accountId: String? = null
 )
 
 data class BillingPurchasesQueryResult(
@@ -56,10 +57,13 @@ data class BillingPurchaseUpdate(
 )
 
 interface BillingEntitlementSink {
+    suspend fun acceptsAccount(accountId: String?): Boolean = accountId == null
+
     suspend fun grantProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
         productId: String,
+        purchaseToken: String,
         isAuthoritativeFullSync: Boolean = false
     )
 

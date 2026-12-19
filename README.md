@@ -1,14 +1,21 @@
 # PeelPage
 
-> 本地整合候选版的范围、实测结果和上线前待办见[整合审计记录](reports/integration-audit-2026-12-19.md)。版本号暂时保留 2.2.0（4）。
+> 2.2.1（5）为联调候选版。见[本轮验证与上线前待办](reports/verification-2.2.1.md)及[此前的整合审计](reports/integration-audit-2026-12-19.md)。
 
-![Version](https://img.shields.io/badge/version-2.2.0-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
+![Version](https://img.shields.io/badge/version-2.2.1-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
 
-企鹅手账 **PeelPage**（当前版本 **`v2.2.0`** / iOS Build `4` / Android `versionCode = 4` / Admin `2.2.0`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
+企鹅手账 **PeelPage**（当前版本 **`v2.2.1`** / iOS Build `5` / Android `versionCode = 5` / Admin `2.2.1`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
 
 日记正文与个人照片保存在设备本地（iOS Pro 可选同步至个人私有 CloudKit 容器，Android Pro 可选本地加密备份导出与恢复）；南极市集、小鱼干账本、任务与扭蛋、好友轻互动及会员状态由 Supabase 与 Next.js 15 运营后台支撑。
 
 ---
+
+## v2.2.1 更新摘要
+
+- 日记和快速打卡共用每日奖励额度。市集同步会员价、用券抽奖、重复保底和离线重试规则。
+- Android 开启 TopOn 开屏、激励和插屏接入，支持 UMP 同意管理及 Adjust 归因。默认禁止明文 HTTP。
+- 新购买关联当前账号。服务端核对商店返回的商品和归属，按订单记录权益，处理退款、过期和重复通知。
+- 运营后台整合抽屉编辑、资产操作及审计日志。审计列表切换筛选条件时单独加载。
 
 ## v2.2.0 版本更新摘要
 
@@ -34,10 +41,10 @@
 - `Packages/PenguinCore`：Swift 领域核心包，封装奖励结算、双价商店、连胜与冻结卡、日期/探险/任务、四阶饱腹养成、画布布局、权限规则与 19 骨骼 2D 动画引擎（`SkeletonRig`），附 `PenguinCoreChecks` 自检可执行目标
 - `shared`：双端共享资源源目录，包含 `artwork/`、`copy/`、`fonts/`、`seed/`、`sounds/`、`tests/` 与 `colors.json`
 - `supabase`：数据库表结构、RLS 策略、奖励/经济/任务/社交/会员同步 RPC、Edge Functions 与一键初始化脚本
-  - `supabase/bootstrap.sql`：整合迁移 `0001`–`0014` 与 15 套贴纸包及全量商品种子的完整初始化脚本
-  - `supabase/migrations/0001_init.sql` – `0014_economy_ftue_integration.sql`：增量数据库迁移
-  - `supabase/functions/claim-journal-reward` & `revenuecat-webhook`：日记奖励发放与 RevenueCat 订阅 Webhook
-- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.0`）
+  - `supabase/bootstrap.sql`：整合迁移 `0001`–`20261219115333` 与 15 套贴纸包及全量商品种子的完整初始化脚本
+  - `supabase/migrations/0001_init.sql` – `20261219115333_verified_store_entitlements.sql`：增量数据库迁移
+  - `supabase/functions/claim-journal-reward`、`verify-pro-receipt` 与 `revenuecat-webhook` 分别处理日记奖励、商店验单及会员事件
+- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.1`）
 - `docs/swarm` & `reports`：设计规范、构建验证指南（`docs/swarm/BUILD.md`）、集成追踪表与功能实现审计报告（`reports/peelpage-feature-audit.md`）
 
 ---
@@ -98,8 +105,8 @@ cd android
 ./gradlew assembleDebug
 ```
 
-- 如需连接线上 Supabase，新建 `android/app/src/main/assets/supabase.json`（已由 `.gitignore` 忽略），写入 `{"url": "https://YOUR_PROJECT.supabase.co", "anonKey": "YOUR_ANON_KEY"}`；未放置时自动运行于本地离线模式。
-- 连接模拟器或真机后可运行 `./gradlew connectedDebugAndroidTest` 执行集成与端到端测试。
+- 如需连接线上 Supabase，新建 `android/core/data/src/main/assets/supabase.json`（已由 `.gitignore` 忽略），写入 `{"url": "https://YOUR_PROJECT.supabase.co", "anonKey": "YOUR_ANON_KEY"}`；未放置时自动运行于本地离线模式。
+- 请仅在隔离测试模拟器上运行 `./gradlew connectedDebugAndroidTest` 执行集成与端到端测试，测试会重置应用数据。
 
 ### 4. 可选第三方服务配置（Firebase Analytics / 内购商品 / 激励视频）
 
@@ -109,31 +116,32 @@ cd android
   - `peelpage.pro.monthly`（$4.99）
   - `peelpage.pro.weekly`（$1.99）
   - `peelpage.pro.lifetime`（$79.99）
-- **激励视频 SDK 钩子**：如需向免费用户展示真实激励视频，分别在 iOS `RewardedAdService.swift` 与 Android `RewardedAdService.kt` 的平台展示方法中绑定广告 SDK 回调。
+- **Android 广告配置** 复制 `android/core/platform/src/main/assets/topon_ads.example.json` 为同目录的 `topon_ads.json`，填写各广告位和 Adjust 配置。实际配置不入库。iOS 广告入口见 `RewardedAdService.swift`。
 
 ### 5. 初始化 Supabase 数据库与 Edge Functions
 
-以下两种方式适用于新建测试库。已有数据库需要先核对迁移历史和配置，特别是两套同编号的 0013，避免全量重放。
+以下两种方式适用于新建测试库。已有数据库需要先核对迁移历史和配置，先做可恢复备份，再在隔离副本验证缺失的增量。请勿对已有库重放初始化脚本。先前的两套 0013 已整合为 0013 和 0014。
 
 **方式一使用初始化脚本**
-在 Supabase SQL Editor 或 `psql` 中执行完整引导脚本（含 `0001`–`0014` 全部表结构、RPC、RLS 与 7 语种生产目录）：
+在 Supabase SQL Editor 或 `psql` 中执行完整引导脚本（含 `0001`–`20261219115333` 全部表结构、RPC、RLS 与 7 语种生产目录）：
 
 ```bash
-psql "$DATABASE_URL" -f supabase/bootstrap.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/bootstrap.sql
 ```
 
 **方式二依次应用迁移和种子数据**
 
 ```bash
-for f in supabase/migrations/00*.sql; do
-  psql "$DATABASE_URL" -f "$f"
+set -e
+for f in supabase/migrations/[0-9]*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
 done
-psql "$DATABASE_URL" -f supabase/seed.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
 ```
 
 Edge Functions 的职责如下
 
-- `supabase/functions/verify-pro-receipt` 用于服务端核验会员权益。上线前仍要完成收据归属、购买、退款和恢复购买联调。
+- `supabase/functions/verify-pro-receipt` 用于服务端核验会员权益。Google Play 依赖服务端的 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`，Apple 依赖 `APPLE_APP_STORE_SERVER_API_BEARER` 和可选的 `APPLE_BUNDLE_ID`，注意轮换短期令牌。RevenueCat 查询使用 `REVENUECAT_SECRET_API_KEY` 与 `REVENUECAT_PRO_ENTITLEMENT_ID`。仅隔离沙盒环境可设置 `ALLOW_STORE_TEST_PURCHASES=true`。缺少有效凭据时禁止授予远端会员。
 - `supabase/functions/claim-journal-reward`：校验并发放写作与连胜小鱼干奖励。
 - `supabase/functions/revenuecat-webhook`：接收 RevenueCat 订阅事件，请求头需携带 `Authorization: Bearer $REVENUECAT_WEBHOOK_SECRET`（服务端采用 SHA-256 恒定时间比对）。
 - `apply_fish_delta` 与 `service_*` RPC 仅允许 `service_role` 调用。
@@ -174,6 +182,10 @@ ADMIN_SESSION_SECRET=your_random_session_secret
 ---
 
 ## 版本历史
+
+### v2.2.1（2026-12）
+
+- iOS、组件与 Android 统一构建号 5，后台版本 2.2.1。新增商店验单、订单归属和会员回归测试。详见[验证说明](reports/verification-2.2.1.md)。
 
 ### v2.2.0（2026-12）
 - 新增 Android 原生 11 模块 Jetpack Compose 客户端（`android/`）与跨端共享资源管线（`shared/` + `PeelSharedAssetsPlugin`）。

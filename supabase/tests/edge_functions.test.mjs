@@ -647,3 +647,64 @@ test("claim-journal-reward passes quick check-ins to the shared daily quota RPC"
     },
   });
 });
+
+import { appleResult, lifetime, playResult, revenueCatResult, transactionInfo } from "../functions/verify-pro-receipt/store.ts";
+
+const monthly = "peelpage.pro.monthly";
+const future = new Date(Date.now() + 86400000);
+const playSub = {
+  externalAccountIdentifiers: { obfuscatedExternalAccountId: "alice" },
+  lineItems: [{ productId: monthly, expiryTime: future.toISOString() }],
+  subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+};
+
+test("Play checks ownership, product, production environment and missing expiry", () => {
+  const verify = data => playResult(data, "alice", monthly, "t", false);
+  assert.equal(verify(playSub).active, true);
+  assert.equal(verify({ ...playSub, externalAccountIdentifiers: {} }), null);
+  assert.equal(verify({ ...playSub, testPurchase: {} }), null);
+  assert.equal(verify({ ...playSub, lineItems: [{productId:monthly}] }), null);
+  assert.equal(playResult(playSub, "bob", monthly, "t", true), null);
+  assert.equal(playResult(playSub, "alice", "peelpage.pro.weekly", "t", true), null);
+});
+
+test("Play preserves prepaid time after cancellation, removes expired/held subscriptions", () => {
+  for (const state of ["ACTIVE", "IN_GRACE_PERIOD", "CANCELED", "ON_HOLD", "EXPIRED", "PAUSED"]) {
+    const sub = { ...playSub, subscriptionState: "SUBSCRIPTION_STATE_" + state };
+    assert.equal(playResult(sub, "alice", monthly, "t", false).active,
+      ["ACTIVE", "CANCELED", "IN_GRACE_PERIOD"].includes(state));
+  }
+  assert.equal(playResult({ ...playSub, subscriptionState: "SUBSCRIPTION_STATE_PENDING" },
+    "alice", monthly, "t", false), null);
+});
+
+test("Play lifetime pending, confirmed, test and refunded purchases", () => {
+  const verify = (purchaseState, purchaseType) => playResult({purchaseState, purchaseType,
+    obfuscatedExternalAccountId: "alice"}, "alice", lifetime, "t", false);
+  assert.equal(verify(0).active, true);
+  assert.equal(verify(0, 0), null);
+  assert.equal(verify(1).active, false);
+  assert.equal(verify(2), null);
+});
+
+test("Apple store reply must match account, app, transaction, product and environment", () => {
+  const base = { transactionId:"123", productId:monthly, type:"Auto-Renewable Subscription",
+    environment:"Production", expiresDate:future.getTime(), bundleId:"app", appAccountToken:"alice" };
+  const verify = change => appleResult({ ...base, ...change }, "alice", monthly, "123", "app", "Production");
+  assert.equal(verify({}).active, true);
+  for (const change of [{appAccountToken:"bob"},{environment:"Sandbox"},{bundleId:"other"},
+    {transactionId:"456"},{productId:lifetime},{expiresDate:null},{type:"Non-Consumable"}]) {
+    assert.equal(verify(change), null);
+  }
+  assert.equal(verify({revocationDate:1}).active, false);
+  assert.equal(verify({expiresDate:1}).active, false);
+  assert.deepEqual(transactionInfo("invalid"), {});
+});
+
+test("RevenueCat requires a known SKU, production purchase and valid subscription expiry", () => {
+  const ent = {product_identifier:monthly,is_sandbox:false,expires_date:future.toISOString()};
+  assert.equal(revenueCatResult(ent,"alice",false).active,true);
+  for (const change of [{is_sandbox:true},{product_identifier:"other"},{expires_date:null}]) {
+    assert.equal(revenueCatResult({...ent,...change},"alice",false),null);
+  }
+});

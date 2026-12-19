@@ -1668,3 +1668,39 @@ begin
     raise notice 'PASS: TEST 15 - Shared daily quota, Pro pricing, pity and voucher replay';
 end $$;
 rollback;
+
+begin;
+do $$
+declare
+    u uuid := '11111111-1111-4111-8111-111111111111';
+    u2 uuid := '22222222-2222-4222-8222-222222222222';
+    a text := 'android:' || repeat('a',64);
+    b text := 'ios:' || repeat('b',64);
+    expiry timestamptz := now() + interval '7 days';
+begin
+    perform pg_temp.assert_true(not has_function_privilege('authenticated',
+      'public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz)', 'execute'), 'store writer is privileged');
+    update public.user_profiles set is_pro=false,pro_source='none',pro_expires_at=null where id=u;
+    perform pg_temp.set_jwt('service_role',null);
+    set local role service_role;
+    perform public.service_record_store_purchase(u,a,'peelpage.pro.weekly',true,expiry,now());
+    perform public.service_record_store_purchase(u,b,'peelpage.pro.lifetime',true,null,now());
+    perform pg_temp.assert_true((select pro_source='lifetime' from public.user_profiles where id=u),'lifetime takes priority');
+    begin
+        perform public.service_record_store_purchase(u2,b,'peelpage.pro.lifetime',true,null,now());
+        raise exception 'receipt assigned twice';
+    exception when raise_exception then
+        if sqlerrm <> 'RECEIPT_MISMATCH' then raise; end if;
+    end;
+    perform public.service_record_store_purchase(u,b,'peelpage.pro.lifetime',false,null,now()+interval '1 second');
+    perform public.service_record_store_purchase(u,b,'peelpage.pro.lifetime',true,null,now());
+    perform pg_temp.assert_true((select pro_source='subscription' and pro_expires_at=expiry from public.user_profiles where id=u),'refund keeps other subscription, stale replay ignored');
+    perform public.service_record_store_purchase(u,a,'peelpage.pro.weekly',false,null,now()+interval '2 seconds');
+    perform pg_temp.assert_true((select not is_pro from public.user_profiles where id=u),'refund last order');
+    reset role;
+    update public.user_profiles set is_pro=true,pro_source='admin_grant',pro_expires_at=null where id=u;
+    perform public.service_record_store_purchase(u,a,'peelpage.pro.weekly',false,null,now()+interval '3 seconds');
+    perform pg_temp.assert_true((select is_pro and pro_source='admin_grant' from public.user_profiles where id=u),'preserve gift');
+    raise notice 'PASS: TEST 16 - Store ownership, refund, replay and grants';
+end $$;
+rollback;

@@ -1,4 +1,4 @@
--- PeelPage Complete Production Bootstrap (Migrations 0001..0014 + Catalog Seed)
+-- PeelPage Complete Production Bootstrap (Migrations 0001..20261219115333 + Catalog Seed)
 -- Safe to run in Supabase SQL Editor on a fresh or existing project (100% idempotent).
 
 -- ============================================================
@@ -9465,3 +9465,88 @@ update public.shop_items set description_i18n = '{"en": "Jiggly retro pudding to
 update public.shop_items set description_i18n = '{"en": "Buttered artisan toast with lemon & silver sardines. +32 hunger, +31 affection.", "ja": "レモンを添えた香ばしいオイルサーディンパン。おなか+32、なかよし+31。", "ko": "레몬을 곁들인 고소한 버터 정어리 오픈토스트. 배고픔+32, 애정+31.", "de": "Knusperbrot mit Butter, Zitrone und Sardinen. +32 Hunger, +31 Zuneigung.", "fr": "Pain grillé beurré aux sardines et citron. +32 faim, +31 affection.", "es": "Pan tostado con mantequilla, limón y sardinas. +32 hambre, +31 cariño.", "zh": "抹满黄油、铺着银亮沙丁鱼与柠檬片的烤吐司。饱腹+32，亲密度+31。"}'::jsonb where id = 'food_sardine_toast';
 update public.shop_items set description_i18n = '{"en": "Two-tier wooden feast! Instantly restores fullness to 100 (Energized buff) and grants +55 Bond XP.", "ja": "豪華な二段木箱弁当！すぐにおなか100（元気ボーナス）＆なかよし+55。", "ko": "푸짐한 2단 목제 도시락! 즉시 포만감 100(활력 버프) 회복 및 애정 +55.", "de": "Füllt Sättigung sofort auf 100 (Energie-Bonus) und gibt +55 XP.", "fr": "Restaure la satiété à 100 (bonus actif) et offre +55 XP d''affection.", "es": "Llena la saciedad a 100 al instante y otorga +55 XP de cariño.", "zh": "丰盛双层木盒便当！使用后饱腹直满 100（开启元气加成）并 +55 亲密经验。"}'::jsonb where id = 'item_energy_bento';
 update public.shop_items set description_i18n = '{"en": "Wind up a gentle lullaby chime for your penguin to instantly earn +90 Bond XP.", "ja": "やさしい子守唄を奏でて、ペンギンとのなかよしXPをすぐに+90。", "ko": "다정한 자장가 멜로디를 들려주고 즉시 친밀도 XP를 +90 높입니다.", "de": "Spielt eine sanfte Melodie und schenkt sofort +90 Vertrauens-XP.", "fr": "Joue une douce mélodie pour gagner instantanément +90 XP.", "es": "Toca una dulce melodía para ganar +90 XP de cariño al instante.", "zh": "拧动发条为小企鹅奏响温柔星夜曲，立即增加 +90 亲密经验。"}'::jsonb where id = 'item_affection_musicbox';
+
+-- ============================================================
+-- MIGRATION: 20261219115333_verified_store_entitlements.sql
+-- ============================================================
+-- Only the verifier may record a store response. Do not persist raw receipts.
+alter function public.generate_display_code() set search_path = pg_catalog, public;
+alter function public.touch_updated_at() set search_path = pg_catalog, public;
+alter function public.economy_rules() set search_path = pg_catalog, public;
+alter function public.assert_service_role() set search_path = pg_catalog, public;
+alter function public.public_penguin_subset(jsonb) set search_path = pg_catalog, public;
+
+create table if not exists public.verified_store_purchases (
+    receipt_key text primary key,
+    user_id uuid not null references public.user_profiles(id) on delete cascade,
+    product_id text not null,
+    expires_at timestamptz,
+    active boolean not null,
+    checked_at timestamptz not null
+);
+create index if not exists verified_store_user on public.verified_store_purchases(user_id);
+alter table public.verified_store_purchases enable row level security;
+revoke all on public.verified_store_purchases from public, anon, authenticated;
+
+-- Track which receipt produced the projection so refunds cannot erase unrelated grants.
+alter table public.user_profiles add column if not exists store_receipt_key text;
+create or replace function public.service_record_store_purchase(
+    p_user_id uuid, p_receipt_key text, p_product_id text, p_active boolean,
+    p_expires_at timestamptz, p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    lifetime boolean := p_product_id = 'peelpage.pro.lifetime';
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_product_id is null or p_product_id not in
+        ('peelpage.pro.weekly','peelpage.pro.monthly','peelpage.pro.annual','peelpage.pro.yearly','peelpage.pro.lifetime')
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute'
+       or p_active is null or (p_active and not lifetime and (p_expires_at is null or p_expires_at <= now()))
+       or (lifetime and p_expires_at is not null) then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+    select * into strict profile from public.user_profiles where id = p_user_id for update;
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, p_user_id, p_product_id, p_expires_at, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        expires_at = excluded.expires_at, active = excluded.active, checked_at = excluded.checked_at
+    where previous.user_id = excluded.user_id and previous.product_id = excluded.product_id
+        and previous.checked_at < excluded.checked_at;
+    if not found then
+        if exists (select 1 from public.verified_store_purchases
+                   where receipt_key = p_receipt_key and (user_id <> p_user_id or product_id <> p_product_id)) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object('status','stale');
+    end if;
+
+    select * into best from public.verified_store_purchases
+    where user_id = p_user_id and active and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status','protected');
+    end if;
+    if best.receipt_key is not null then
+        update public.user_profiles set is_pro = true, pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = p_user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles set is_pro = false, pro_expires_at = null, pro_source = 'none',
+            store_receipt_key = null where id = p_user_id;
+    end if;
+    return jsonb_build_object('status','synced');
+end;
+$$;
+revoke all on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) to service_role;
+-- Retire the unbound status writer. Keep older migrations replayable.
+revoke execute on function public.service_sync_pro_status(uuid,boolean,boolean,timestamptz,text) from service_role;

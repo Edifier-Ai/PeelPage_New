@@ -216,6 +216,12 @@ export async function handleRevenueCatWebhook(
     expiresAt = expiresDate.toISOString();
   }
   const productID = readTrimmedString(event.product_id);
+  if (event.environment === "SANDBOX" && deps.getEnv("ALLOW_STORE_TEST_PURCHASES") !== "true") {
+    return Response.json({ ignored: "SANDBOX" });
+  }
+  if (productID && !/^peelpage\.pro\.(weekly|monthly|annual|yearly|lifetime)$/.test(productID)) {
+    return Response.json({ ignored: "UNKNOWN_PRODUCT" });
+  }
 
   const supabaseUrl = (deps.getEnv("SUPABASE_URL") ?? "").trim();
   const serviceRoleKey = (deps.getEnv("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();

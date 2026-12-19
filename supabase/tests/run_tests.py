@@ -6,7 +6,7 @@ zero host port bindings (communicating via `docker exec`), and guaranteed `try/f
 cleanup (`docker rm -f`) so parallel verifiers never collide.
 
 Proves:
-  1. Fresh `0001..0014` migrations + `seed.sql` apply cleanly (`ON_ERROR_STOP=1`).
+  1. Fresh `0001..verified_store_entitlements` migrations + `seed.sql` apply cleanly (`ON_ERROR_STOP=1`).
   2. `bootstrap.sql` applies cleanly on a fresh DB AND is 100% idempotent when re-executed
      a second time on the same DB.
   3. Full SQL regression suite passes on BOTH the migrated DB and the double-bootstrapped DB.
@@ -631,14 +631,14 @@ def main() -> int:
         print("PostgreSQL 16 is ready.")
 
         # ------------------------------------------------------------
-        # Step 1: Fresh migrations 0001..0014 + seed.sql
+        # Step 1: Fresh migrations 0001..verified_store_entitlements + seed.sql
         # ------------------------------------------------------------
-        print("\n=== Step 1: Fresh Migrations (0001..0014 + seed.sql) ===")
+        print("\n=== Step 1: Fresh Migrations (0001..verified_store_entitlements + seed.sql) ===")
         psql_exec_sql(container, "postgres", "create database db_migrated;")
         psql_exec_file(container, "db_migrated", SHIM_SQL)
 
-        migrations = sorted(MIGRATIONS_DIR.glob("00*.sql"))
-        assert len(migrations) == 14, f"Expected 14 migrations (0001..0014), found {len(migrations)}"
+        migrations = sorted(MIGRATIONS_DIR.glob("[0-9]*.sql"))
+        assert len(migrations) == 15, f"Expected 15 migrations (0001..verified_store_entitlements), found {len(migrations)}"
         for mig in migrations[:12]:
             psql_exec_file(container, "db_migrated", mig)
             print(f"  Applied {mig.name}")
@@ -703,7 +703,7 @@ def main() -> int:
         # ------------------------------------------------------------
         # Step 3: Regression suite on BOTH migrated DB and double-bootstrapped DB
         # ------------------------------------------------------------
-        print("\n=== Step 3A: SQL Regression Suite on db_migrated (0001..0014 + seed) ===")
+        print("\n=== Step 3A: SQL Regression Suite on db_migrated (0001..verified_store_entitlements + seed) ===")
         out_mig = psql_exec_file(container, "db_migrated", REGRESSION_SQL)
         for line in out_mig.splitlines():
             if "PASS:" in line:
