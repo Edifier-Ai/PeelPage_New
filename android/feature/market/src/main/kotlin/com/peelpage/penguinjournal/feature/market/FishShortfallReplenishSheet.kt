@@ -125,6 +125,7 @@ private fun FishShortfallCardBody(
     val limit = RewardedAdPlacement.FISH_SHORTFALL_TOP_UP.dailyLimit ?: 1
 
     var adQuotaTick by remember { mutableIntStateOf(0) }
+    var displayedShortfall by remember(shortfall) { mutableIntStateOf(max(1, shortfall)) }
     var isWatching by remember { mutableStateOf(false) }
     val adReadinessVersion by rewardedAdService.adReadinessVersion.collectAsState()
 
@@ -198,7 +199,8 @@ private fun FishShortfallCardBody(
                 null,
                 null
             )
-            if (shortfall <= granted) {
+            displayedShortfall = (displayedShortfall - granted).coerceAtLeast(0)
+            if (displayedShortfall <= 0) {
                 onDismiss()
             }
         }
@@ -215,7 +217,7 @@ private fun FishShortfallCardBody(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FishShortfallHeaderRow(
-                    shortfall = shortfall,
+                    shortfall = displayedShortfall,
                     languageCode = lang
                 )
 
