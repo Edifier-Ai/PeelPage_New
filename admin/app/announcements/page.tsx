@@ -230,7 +230,7 @@ function AnnouncementForm({
             </select>
           </Field>
           <Field label="最低客户端版本" hint="留空表示全部版本">
-            <input name="min_app_version" defaultValue={announcement?.min_app_version ?? ""} placeholder="2.2.2" />
+            <input name="min_app_version" defaultValue={announcement?.min_app_version ?? ""} placeholder="2.2.3" />
           </Field>
           <Field label="开始时间（本地时区）" hint="留空表示立即">
             <LocalDateTimeInput name="starts_at" defaultValue={announcement?.starts_at ?? null} required={false} />

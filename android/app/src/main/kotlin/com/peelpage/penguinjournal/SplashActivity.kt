@@ -40,6 +40,7 @@ class SplashActivity : AppCompatActivity(), TopOnSplashCallbacks {
         val peelApp = application as PeelPageApplication
         val adManager = peelApp.topOnAdManager
         val umpManager = peelApp.umpConsentManager
+        adManager.beginSession()
 
         if (shouldSkipSplash(peelApp)) {
             navigateForward()

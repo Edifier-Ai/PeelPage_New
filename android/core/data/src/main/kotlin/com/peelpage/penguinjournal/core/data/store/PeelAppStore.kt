@@ -237,6 +237,15 @@ data class PeelAppState(
 
     val hasReadyAdventure: Boolean
         get() = penguinState.adventure?.let { AdventureEngine.isReadyToClaim(it, System.currentTimeMillis()) } == true
+
+    val dailyJournalFishRemaining: Int
+        get() {
+            val todayKey = DateKeys.day(System.currentTimeMillis())
+            val earned = ledger
+                .filter { it.reasonType == RewardCalculator.JOURNAL_REASON && it.refID == "day:$todayKey" }
+                .sumOf { max(0, it.delta) }
+            return max(0, economyRules.effectiveDailyCap(isPro) - earned)
+        }
 }
 
 class PeelAppStore(
@@ -3158,7 +3167,7 @@ class PeelAppStore(
     }
 
     companion object {
-        private const val APP_VERSION_NUMBER = "2.2.2"
+        private const val APP_VERSION_NUMBER = "2.2.3"
         private const val KEY_LANGUAGE = "peel.language"
         private const val KEY_GACHA_OWNED = "peel.progress.gacha.owned"
         private const val KEY_GACHA_PITY = "peel.progress.gacha.pity"

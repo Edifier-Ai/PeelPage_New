@@ -1036,6 +1036,19 @@ private fun TodayInspirationCard(
                     }
                 }
 
+                Text(
+                    text = L10n.format("home.dailyFishRemaining", lang, appState.dailyJournalFishRemaining),
+                    style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Medium),
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.sageSoft.copy(alpha = 0.52f))
+                        .border(0.8.dp, colors.waxSage.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+
                 RecentDaysMoodStrip(
                     journalEntries = journalEntries,
                     recordedEntries = recordedEntries,

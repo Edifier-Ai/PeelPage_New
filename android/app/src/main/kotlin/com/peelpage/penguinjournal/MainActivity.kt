@@ -31,6 +31,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val peelApp = application as PeelPageApplication
+        peelApp.topOnAdManager.beginSession()
         val appStore = peelApp.appStore
         val billingWrapper = peelApp.billingWrapper
         val rewardedAdService = peelApp.rewardedAdService

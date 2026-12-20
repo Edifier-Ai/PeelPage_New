@@ -167,7 +167,7 @@ final class AnalyticsService {
         }
         #endif
 
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.2"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.3"
         let event = AnalyticsEvent(
             eventName: normalizedName,
             properties: sanitized,

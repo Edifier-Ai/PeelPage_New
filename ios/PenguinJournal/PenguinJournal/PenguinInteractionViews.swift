@@ -2327,7 +2327,7 @@ struct FishShortfallReplenishSheet: View {
                         }
                         .disabled(nextJournalFish <= 0)
 
-                        // Option 3: Unlock Pro (1.5x journal fish + snack discounts + ad-free claims)
+                        // Option 3: Unlock Pro (25% more journal fish + member discounts + ad-free claims)
                         if !app.commerce.isPro {
                             StitchedPillButton(
                                 app.text("fish.shortfall.openPro"),

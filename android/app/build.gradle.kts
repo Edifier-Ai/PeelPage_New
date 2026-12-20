@@ -21,8 +21,8 @@ android {
         applicationId = "com.peelpage.penguinjournal"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.2.2"
+        versionCode = 7
+        versionName = "2.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["admobAppId"] = providers
             .gradleProperty("peelpage.admobAppId")

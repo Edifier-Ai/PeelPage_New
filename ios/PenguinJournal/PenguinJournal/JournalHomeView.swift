@@ -832,6 +832,19 @@ struct JournalHomeView: View {
                             )
                     }
 
+                    Text(app.format("home.dailyFishRemaining", app.commerce.remainingJournalFishToday()))
+                        .font(PeelTypography.body(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Palette.sageSoft.opacity(colorScheme == .dark ? 0.5 : 0.8), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Palette.waxSage.opacity(0.6), lineWidth: 0.8)
+                        )
+
                     Spacer(minLength: 28)
                 }
                 .frame(minHeight: 22)

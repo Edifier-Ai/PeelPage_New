@@ -64,7 +64,9 @@ class TopOnInterstitialAdManager(
         bypassCooldown: Boolean = false,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (isPro || !adManager.isInitialized || !adManager.config.isInterstitialConfigured) {
+        if (isPro || adManager.isFullscreenAdsSuppressedForCurrentSession() ||
+            !adManager.isInitialized || !adManager.config.isInterstitialConfigured
+        ) {
             return false
         }
         if (adManager.isAdPresentationActive) return false

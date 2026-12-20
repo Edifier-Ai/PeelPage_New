@@ -88,6 +88,12 @@ class TopOnAdManager(
     private var lastSplashShownAtMillis: Long = 0L
 
     @Volatile
+    private var sessionActive: Boolean = false
+
+    @Volatile
+    private var currentSessionAdsSuppressed: Boolean = false
+
+    @Volatile
     private var preloadSplashAd: ATSplashAd? = null
 
     @Volatile
@@ -185,9 +191,26 @@ class TopOnAdManager(
 
     fun isCachedProUser(): Boolean = prefs.getBoolean(KEY_CACHED_IS_PRO, false)
 
+    /** Starts one foreground session and consumes one of the new-user ad-free sessions. */
+    @Synchronized
+    fun beginSession(): Boolean {
+        if (sessionActive) return currentSessionAdsSuppressed
+        sessionActive = true
+        val used = prefs.getInt(KEY_FULLSCREEN_AD_FREE_SESSIONS_USED, 0)
+        currentSessionAdsSuppressed = used < INTRO_AD_FREE_SESSIONS
+        if (currentSessionAdsSuppressed) {
+            prefs.edit().putInt(KEY_FULLSCREEN_AD_FREE_SESSIONS_USED, used + 1).apply()
+        }
+        return currentSessionAdsSuppressed
+    }
+
+    fun isFullscreenAdsSuppressedForCurrentSession(): Boolean = currentSessionAdsSuppressed
+
     fun onAppBackgrounded(nowMillis: Long = System.currentTimeMillis()) {
         if (!adPresentationActive) {
             lastBackgroundedAtMillis = nowMillis
+            sessionActive = false
+            currentSessionAdsSuppressed = false
         }
     }
 
@@ -196,7 +219,9 @@ class TopOnAdManager(
         isLocked: Boolean,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (!isInitialized || !config.isSplashConfigured || isPro || isLocked || adPresentationActive) {
+        if (!isInitialized || !config.isSplashConfigured || isPro || isLocked || adPresentationActive ||
+            isFullscreenAdsSuppressedForCurrentSession()
+        ) {
             return false
         }
         if (lastBackgroundedAtMillis <= 0L) return false
@@ -215,7 +240,9 @@ class TopOnAdManager(
         runCatching { preloadSplashAd?.isAdReady == true }.getOrDefault(false)
 
     fun preloadSplashAd() {
-        if (!isInitialized || !config.isSplashConfigured || isCachedProUser()) return
+        if (!isInitialized || !config.isSplashConfigured || isCachedProUser() ||
+            isFullscreenAdsSuppressedForCurrentSession()
+        ) return
         mainHandler.post {
             val existing = preloadSplashAd
             if (existing != null && runCatching { existing.isAdReady }.getOrDefault(false)) {
@@ -318,6 +345,8 @@ class TopOnAdManager(
         private const val TAG = "TopOnAdManager"
         private const val PREFS_NAME = "peel.topon.ads"
         private const val KEY_CACHED_IS_PRO = "cached_is_pro"
+        private const val KEY_FULLSCREEN_AD_FREE_SESSIONS_USED = "fullscreen_ad_free_sessions_used"
+        private const val INTRO_AD_FREE_SESSIONS = 3
         private const val MILLIS_PER_SECOND = 1000L
 
         fun configureProcessWebView(application: Application) {

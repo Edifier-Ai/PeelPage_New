@@ -23,10 +23,10 @@ public struct EconomyRules: Codable, Equatable, Sendable {
         dailyFirstJournalFish: Int = 30,
         extraJournalFish: Int = 10,
         dailyJournalFishCap: Int = 60,
-        proDailyJournalFishCap: Int = 90,
+        proDailyJournalFishCap: Int = 75,
         quickCheckInFish: Int = 10,
         streak7BonusFish: Int = 100,
-        proFishMultiplier: Double = 1.5
+        proFishMultiplier: Double = 1.25
     ) {
         self.welcomeBonusFish = welcomeBonusFish
         self.dailyFirstJournalFish = dailyFirstJournalFish
@@ -55,7 +55,7 @@ public struct EconomyRules: Codable, Equatable, Sendable {
         dailyFirstJournalFish = try c.decodeIfPresent(Int.self, forKey: .dailyFirstJournalFish) ?? 30
         extraJournalFish = try c.decodeIfPresent(Int.self, forKey: .extraJournalFish) ?? 10
         dailyJournalFishCap = try c.decodeIfPresent(Int.self, forKey: .dailyJournalFishCap) ?? 60
-        proFishMultiplier = try c.decodeIfPresent(Double.self, forKey: .proFishMultiplier) ?? 1.5
+        proFishMultiplier = try c.decodeIfPresent(Double.self, forKey: .proFishMultiplier) ?? 1.25
         let fallbackProCap = max(dailyJournalFishCap, Int((Double(dailyJournalFishCap) * proFishMultiplier).rounded()))
         proDailyJournalFishCap = try c.decodeIfPresent(Int.self, forKey: .proDailyJournalFishCap) ?? fallbackProCap
         quickCheckInFish = try c.decodeIfPresent(Int.self, forKey: .quickCheckInFish) ?? 10

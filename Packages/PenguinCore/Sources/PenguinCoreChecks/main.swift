@@ -50,17 +50,17 @@ func checkRewards() {
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proFirst.totalFish == 45, "pro first is 45")
+    expect(proFirst.totalFish == 38, "pro first is 38")
     let proSecond = RewardCalculator.decide(
         rules: rules,
         input: JournalRewardInput(
             dateKey: "2026-11-21", entryID: "b",
-            journalsRewardedToday: 1, fishEarnedFromJournalsToday: 45,
+            journalsRewardedToday: 1, fishEarnedFromJournalsToday: 38,
             alreadyClaimedForThisEntry: false, streakDays: 2,
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proSecond.totalFish == 15, "pro second earns 15")
+    expect(proSecond.totalFish == 13, "pro second earns 13")
     let proFourth = RewardCalculator.decide(
         rules: rules,
         input: JournalRewardInput(
@@ -70,17 +70,17 @@ func checkRewards() {
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proFourth.totalFish == 15, "pro fourth reaches cap 90")
+    expect(proFourth.totalFish == 0, "pro fourth reaches cap 75")
     let proFifth = RewardCalculator.decide(
         rules: rules,
         input: JournalRewardInput(
             dateKey: "2026-11-21", entryID: "e",
-            journalsRewardedToday: 4, fishEarnedFromJournalsToday: 90,
+            journalsRewardedToday: 4, fishEarnedFromJournalsToday: 75,
             alreadyClaimedForThisEntry: false, streakDays: 2,
             streakBonusAlreadyGranted: false, isPro: true
         )
     )
-    expect(proFifth.totalFish == 0, "pro fifth is capped at 90")
+    expect(proFifth.totalFish == 0, "pro fifth is capped at 75")
 
     // Quick check-in shares first-entry daily quota and full journal tops up the difference
     let checkIn = RewardCalculator.decide(
@@ -230,7 +230,7 @@ func checkPolicies() {
     expect(!code.contains("0") && !code.contains("O") && !code.contains("I") && !code.contains("1"), "unambiguous code \(code)")
 
     let json = """
-    {"welcome_bonus_fish":50,"daily_first_journal_fish":30,"extra_journal_fish":10,"daily_journal_fish_cap":60,"streak_7_bonus_fish":100,"pro_fish_multiplier":1.5}
+    {"welcome_bonus_fish":50,"daily_first_journal_fish":30,"extra_journal_fish":10,"daily_journal_fish_cap":60,"streak_7_bonus_fish":100,"pro_fish_multiplier":1.25}
     """
     let rules = try! JSONDecoder().decode(EconomyRules.self, from: Data(json.utf8))
     expect(rules == .p0Default, "economy json")

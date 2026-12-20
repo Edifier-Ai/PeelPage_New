@@ -140,7 +140,7 @@ begin
 
     v_rules := public.economy_rules();
     v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
-    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.5) else 1 end;
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
 
     v_journal_key := 'journal:' || p_date_key || ':' || p_entry_id;
     if not exists (select 1 from public.fish_ledger where idempotency_key = v_journal_key) then

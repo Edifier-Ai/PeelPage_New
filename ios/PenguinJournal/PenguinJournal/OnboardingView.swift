@@ -41,7 +41,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            Palette.paperCream.ignoresSafeArea()
+            Palette.canvas.ignoresSafeArea()
             PaperGrainOverlay(opacity: 0.045).ignoresSafeArea()
 
             VStack(spacing: 22) {

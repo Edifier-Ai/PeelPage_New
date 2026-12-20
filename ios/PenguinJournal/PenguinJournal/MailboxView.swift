@@ -82,7 +82,7 @@ enum MailboxService {
 
     private static var currentAppVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "2.2.2"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "2.2.3"
     }
 
     static func isVersionSatisfied(current: String, minimum: String?) -> Bool {

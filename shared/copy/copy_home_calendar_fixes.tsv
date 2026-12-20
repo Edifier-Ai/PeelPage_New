@@ -21,6 +21,7 @@ calendar.jar.rewardProgress	%d/%d days · +50 fish	今月 %d/%d 日で +50 小�
 report.pixels.tapMonthHint	Tap a month for moods	月をタップして日別表示	월을 눌러 일별 기분 보기	Monat für Details tippen	Touche un mois	Toca un mes para ver	轻点月份看每日心情
 report.pixels.monthSheetHint	Tap a colored day	色つきの日付で記録表示	색칠된 날짜 눌러 읽기	Farbigen Tag antippen	Touche un jour coloré	Toca un día con color	轻点彩色日期看手账
 home.todayBadge	%d today	今日 %d頁	오늘 %d편	Heute %d	%d auj.	%d hoy	今日 %d 篇
+home.dailyFishRemaining	%d fish left today	今日あと%d匹	오늘 %d마리 남음	%d Fische heute übrig	%d poissons restants	%d peces restantes	今日还可得 %d 条
 home.promptWrite	Write	書く	쓰기	Schreiben	Écrire	Escribir	写一页
 home.promptWriteAnother	New page	もう1頁	한 편 더	Neue Seite	Autre page	Otra pág.	再记一页
 home.promptShuffle	Next prompt	別のお題	다른 질문	Neue Frage	Autre idée	Otra idea	换个灵感

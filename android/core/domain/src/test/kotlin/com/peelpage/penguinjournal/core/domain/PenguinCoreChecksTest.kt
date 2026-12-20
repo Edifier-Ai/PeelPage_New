@@ -122,20 +122,20 @@ class PenguinCoreChecksTest {
             rules,
             JournalRewardInput("2026-11-21", "p1", 0, 0, false, 1, false, true)
         )
-        assertEquals(45, proFirst.totalFish)
+        assertEquals(38, proFirst.totalFish)
         val proSecond = RewardCalculator.decide(
             rules,
-            JournalRewardInput("2026-11-21", "p2", 1, 45, false, 1, false, true)
+            JournalRewardInput("2026-11-21", "p2", 1, 38, false, 1, false, true)
         )
-        assertEquals(15, proSecond.totalFish)
+        assertEquals(13, proSecond.totalFish)
         val proFourth = RewardCalculator.decide(
             rules,
             JournalRewardInput("2026-11-21", "p4", 3, 75, false, 1, false, true)
         )
-        assertEquals(15, proFourth.totalFish)
+        assertEquals(0, proFourth.totalFish)
         val proFifth = RewardCalculator.decide(
             rules,
-            JournalRewardInput("2026-11-21", "p5", 4, 90, false, 1, false, true)
+            JournalRewardInput("2026-11-21", "p5", 4, 75, false, 1, false, true)
         )
         assertEquals(0, proFifth.totalFish)
 
@@ -379,7 +379,7 @@ class PenguinCoreChecksTest {
         assertEquals(code, DisplayCode.make(Random(7)))
 
         val snakeJson = """
-            {"welcome_bonus_fish":50,"daily_first_journal_fish":30,"extra_journal_fish":10,"daily_journal_fish_cap":60,"streak_7_bonus_fish":100,"pro_fish_multiplier":1.5}
+            {"welcome_bonus_fish":50,"daily_first_journal_fish":30,"extra_journal_fish":10,"daily_journal_fish_cap":60,"streak_7_bonus_fish":100,"pro_fish_multiplier":1.25}
         """.trimIndent()
         assertEquals(EconomyRules.p0Default, Json.decodeFromString<EconomyRules>(snakeJson))
         assertEquals(EconomyRules.p0Default, Json.decodeFromString<EconomyRules>("{}"))

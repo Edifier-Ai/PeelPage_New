@@ -82,7 +82,7 @@ struct PaywallView: View {
         let _ = app.commerce.snapshot
 
         ZStack {
-            Palette.paperCream
+            Palette.canvas
                 .overlay(PaperGrainOverlay(opacity: 0.06, seed: 0x5052_4F36))
                 .ignoresSafeArea()
 
@@ -115,6 +115,7 @@ struct PaywallView: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
+        .presentationBackground(Palette.canvas)
     }
 
     // MARK: - Top Bar (Restore + Soft Cream Close Pill)
@@ -329,7 +330,10 @@ struct PaywallView: View {
         VStack(spacing: 10) {
             yearlyTicketCard
 
-            HStack(spacing: 8) {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
                 compactTicketCard(offer: weeklyOffer)
                 compactTicketCard(offer: monthlyOffer)
                 compactTicketCard(offer: lifetimeOffer)
@@ -356,7 +360,8 @@ struct PaywallView: View {
                         Text(app.text("paywallv2.trialSubtitle"))
                             .font(PeelTypography.body(size: 13.5, weight: .medium))
                             .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer(minLength: 8)
@@ -424,8 +429,9 @@ struct PaywallView: View {
                 Text(app.text(offer.titleKey))
                     .font(PeelTypography.handwritten(size: 16.5, relativeTo: .headline, uiStyle: .headline))
                     .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.84)
 
                 Text(price)
                     .font(PeelTypography.fishDigits(size: 16, weight: .bold))
@@ -435,7 +441,7 @@ struct PaywallView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .center)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .center)
             .background {
                 ZStack {
                     shape.fill(isSelected ? Palette.butterSoft : Palette.paperCream)

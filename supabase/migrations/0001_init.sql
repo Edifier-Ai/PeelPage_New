@@ -109,7 +109,7 @@ insert into public.app_remote_config (config_key, config_value, description) val
   "extra_journal_fish": 10,
   "daily_journal_fish_cap": 60,
   "streak_7_bonus_fish": 100,
-  "pro_fish_multiplier": 1.5
+  "pro_fish_multiplier": 1.25
 }'::jsonb, 'Fish rewards and the daily journal cap'),
 ('paywall_config', '{
   "default_trial_days": 7,
@@ -391,7 +391,7 @@ begin
 
     v_rules := public.economy_rules();
     v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
-    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.5) else 1 end;
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
 
     v_journal_key := 'journal:' || p_date_key || ':' || p_entry_id;
     if not exists (select 1 from public.fish_ledger where idempotency_key = v_journal_key) then

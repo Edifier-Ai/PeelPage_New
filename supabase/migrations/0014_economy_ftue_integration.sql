@@ -106,10 +106,10 @@ insert into public.app_remote_config (config_key, config_value, description) val
       "daily_first_journal_fish": 30,
       "extra_journal_fish": 10,
       "daily_journal_fish_cap": 60,
-      "pro_daily_journal_fish_cap": 90,
+      "pro_daily_journal_fish_cap": 75,
       "quick_checkin_fish": 10,
       "streak_7_bonus_fish": 100,
-      "pro_fish_multiplier": 1.5
+      "pro_fish_multiplier": 1.25
     }'::jsonb,
     'Core journal economy rules (Pro cap 90, quick check-in 10)'
 )
@@ -243,7 +243,7 @@ begin
 
     v_rules := public.economy_rules();
     v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
-    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.5) else 1 end;
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
 
     v_journal_key := (case when v_entry_kind = 'quick_checkin' then 'checkin:' else 'journal:' end) || v_date_key || ':' || v_entry_id;
     select user_id into v_existing_journal_user
@@ -287,7 +287,7 @@ begin
         v_daily_cap := case when v_is_pro
             then greatest(
                 coalesce((v_rules->>'daily_journal_fish_cap')::int, 60),
-                coalesce((v_rules->>'pro_daily_journal_fish_cap')::int, 90)
+                coalesce((v_rules->>'pro_daily_journal_fish_cap')::int, 75)
             )
             else coalesce((v_rules->>'daily_journal_fish_cap')::int, 60)
         end;
@@ -1247,31 +1247,31 @@ grant execute on function public.purchase_item(text, integer, text) to authentic
 -- ============================================================
 -- 6. Catalog & Shop Item Price / Metadata Calibration
 -- ============================================================
-update public.sticker_packs set regular_price_fish = 300, pro_price_fish = 150 where slug = 'cozy_winter';
-update public.sticker_packs set regular_price_fish = 300, pro_price_fish = 150 where slug = 'daily_life';
-update public.sticker_packs set regular_price_fish = 240, pro_price_fish = 120 where slug = 'starry_camp';
-update public.sticker_packs set regular_price_fish = 260, pro_price_fish = 130 where slug = 'pressed_botanicals';
-update public.sticker_packs set regular_price_fish = 220, pro_price_fish = 110 where slug = 'rainy_window';
-update public.sticker_packs set regular_price_fish = 280, pro_price_fish = 140 where slug = 'glacier_post';
-update public.sticker_packs set regular_price_fish = 260, pro_price_fish = 130 where slug = 'ocean_friends';
-update public.sticker_packs set regular_price_fish = 120, pro_price_fish = 60  where slug = 'sage_washi';
-update public.sticker_packs set regular_price_fish = 160, pro_price_fish = 80  where slug = 'floral_washi_tapes';
-update public.sticker_packs set regular_price_fish = 50,  pro_price_fish = 25  where slug = 'cream_frames';
-update public.sticker_packs set regular_price_fish = 180, pro_price_fish = 90  where slug = 'vintage_photo_frames';
+update public.sticker_packs set regular_price_fish = 300, pro_price_fish = 225 where slug = 'cozy_winter';
+update public.sticker_packs set regular_price_fish = 300, pro_price_fish = 225 where slug = 'daily_life';
+update public.sticker_packs set regular_price_fish = 240, pro_price_fish = 180 where slug = 'starry_camp';
+update public.sticker_packs set regular_price_fish = 260, pro_price_fish = 195 where slug = 'pressed_botanicals';
+update public.sticker_packs set regular_price_fish = 220, pro_price_fish = 165 where slug = 'rainy_window';
+update public.sticker_packs set regular_price_fish = 280, pro_price_fish = 210 where slug = 'glacier_post';
+update public.sticker_packs set regular_price_fish = 260, pro_price_fish = 195 where slug = 'ocean_friends';
+update public.sticker_packs set regular_price_fish = 120, pro_price_fish = 90  where slug = 'sage_washi';
+update public.sticker_packs set regular_price_fish = 160, pro_price_fish = 120  where slug = 'floral_washi_tapes';
+update public.sticker_packs set regular_price_fish = 50,  pro_price_fish = 38  where slug = 'cream_frames';
+update public.sticker_packs set regular_price_fish = 180, pro_price_fish = 135  where slug = 'vintage_photo_frames';
 
 -- Starter outfit, decor outlier, consumables, gacha & bundles
-update public.shop_items set regular_price_fish = 50,  pro_price_fish = 35  where id = 'outfit_head_bow';
-update public.shop_items set regular_price_fish = 25,  pro_price_fish = 15  where id = 'item_adventure_compass';
+update public.shop_items set regular_price_fish = 50,  pro_price_fish = 38  where id = 'outfit_head_bow';
+update public.shop_items set regular_price_fish = 25,  pro_price_fish = 19  where id = 'item_adventure_compass';
 update public.shop_items set is_available = false                           where id = 'item_gacha_voucher';
 update public.shop_items set regular_price_fish = 60,  pro_price_fish = 45  where id = 'gacha_antarctic_box';
 update public.shop_items set metadata_json = '{"slot":"keepsake","theme_tag":"starlight"}' where id = 'pro_monthly_gift_item';
 update public.shop_items set metadata_json = '{"slot":"keepsake","theme_tag":"aurora"}'    where id = 'item_aurora_snow_charm';
-update public.shop_items set regular_price_fish = 280, pro_price_fish = 190 where id = 'decor_shelf_jar';
-update public.shop_items set regular_price_fish = 780, pro_price_fish = 520 where id = 'bundle_aurora_cottage';
-update public.shop_items set regular_price_fish = 755, pro_price_fish = 515 where id = 'bundle_woodland_hygge';
-update public.shop_items set regular_price_fish = 380, pro_price_fish = 260 where id = 'bundle_starlight_nook';
-update public.shop_items set regular_price_fish = 345, pro_price_fish = 240 where id = 'bundle_artist_pip';
-update public.shop_items set regular_price_fish = 380, pro_price_fish = 260 where id = 'bundle_explorer_pip';
+update public.shop_items set regular_price_fish = 280, pro_price_fish = 210 where id = 'decor_shelf_jar';
+update public.shop_items set regular_price_fish = 780, pro_price_fish = 585 where id = 'bundle_aurora_cottage';
+update public.shop_items set regular_price_fish = 755, pro_price_fish = 566 where id = 'bundle_woodland_hygge';
+update public.shop_items set regular_price_fish = 380, pro_price_fish = 285 where id = 'bundle_starlight_nook';
+update public.shop_items set regular_price_fish = 345, pro_price_fish = 259 where id = 'bundle_artist_pip';
+update public.shop_items set regular_price_fish = 380, pro_price_fish = 285 where id = 'bundle_explorer_pip';
 
 -- Milestone outfit unlock_level previews
 update public.shop_items set metadata_json = '{"slot":"neck","unlock_level":3}'  where id = 'outfit_neck_scarf';

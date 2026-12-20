@@ -699,14 +699,6 @@ fun RootScreen(
                             val imm = context.getSystemService(InputMethodManager::class.java)
                             imm?.hideSoftInputFromWindow(rootView.windowToken, 0)
                             appStore.syncOnForeground()
-                            val closedEntry = appStore.state.value.entries.firstOrNull { it.id == closedEntryId }
-                            val attachmentCount = appStore.state.value.attachmentsByEntry[closedEntryId]?.size ?: 0
-                            if (closedEntry != null && closedEntry.hasContent(attachmentCount)) {
-                                interstitialAdManager?.showIfReady(
-                                    scenario = "journal_editor_close",
-                                    isPro = appStore.state.value.isPro
-                                )
-                            }
                         }
                     )
                 }

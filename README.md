@@ -1,20 +1,21 @@
 # PeelPage
 
-> 2.2.2（6）为联调候选版。见[本轮验证与上线前待办](reports/verification-2.2.2.md)及[此前的整合审计](reports/integration-audit-2026-12-19.md)。
+> 2.2.3（7）为当前联调候选版。
 
-![Version](https://img.shields.io/badge/version-2.2.2-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
+![Version](https://img.shields.io/badge/version-2.2.3-8AA889) ![iOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
 
-企鹅手账 **PeelPage**（当前版本 **`v2.2.2`** / iOS Build `6` / Android `versionCode = 6` / Admin `2.2.2`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
+企鹅手账 **PeelPage**（当前版本 **`v2.2.3`** / iOS Build `7` / Android `versionCode = 7` / Admin `2.2.3`）——覆盖 iOS、iPadOS 与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
 
 日记正文与个人照片保存在设备本地（iOS Pro 可选同步至个人私有 CloudKit 容器，Android Pro 可选本地加密备份导出与恢复）；南极市集、小鱼干账本、任务与扭蛋、好友轻互动及会员状态由 Supabase 与 Next.js 15 运营后台支撑。
 
 ---
 
-## v2.2.2 更新摘要
+## v2.2.3 更新摘要
 
-- iOS、组件和 Android 的构建号更新为 6。管理后台同步至 2.2.2。
-- 修复 macOS 网络卷上的 AppleDouble 文件干扰资源及数据库检查的问题。
-- 新增 [Android 真机测试及 R8 警告复核](reports/verification-2.2.2.md)。
+- 移除 Android 写作关闭后的插屏，新用户前 3 个会话免开屏和全屏插屏。
+- Paywall 修复深色模式与多语言价格卡截断，首页显示每日剩余小鱼干额度。
+- Pro 奖励调整为 1.25 倍，Pro 每日写作额度调整为 75，小鱼干商品统一为约 25% 会员折扣。
+- iOS、Android 与管理后台版本统一为 `2.2.3`，iOS Build 与 Android `versionCode` 统一为 `7`。
 
 ## v2.2.1 更新摘要
 
@@ -50,7 +51,7 @@
   - `supabase/bootstrap.sql`：整合迁移 `0001`–`20261219115333` 与 15 套贴纸包及全量商品种子的完整初始化脚本
   - `supabase/migrations/0001_init.sql` – `20261219115333_verified_store_entitlements.sql`：增量数据库迁移
   - `supabase/functions/claim-journal-reward`、`verify-pro-receipt` 与 `revenuecat-webhook` 分别处理日记奖励、商店验单及会员事件
-- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.2`）
+- `admin`：Next.js 15 + React 19 + Tailwind CSS 运营后台（`peelpage-admin@2.2.3`）
 - `docs/swarm` & `reports`：设计规范、构建验证指南（`docs/swarm/BUILD.md`）、集成追踪表与功能实现审计报告（`reports/peelpage-feature-audit.md`）
 
 ---
@@ -70,7 +71,7 @@
 ### 南极市集、经济系统与 Pro 权益
 - **市集与扭蛋机**：底部第 4 主栏**市集（Market）**包含贴纸（15 套贴纸/胶带/相框包）、零食、装扮、家具、道具/主题礼包、扭蛋 6 大分类；支持拖拽摇杆扭蛋机、扭蛋券兑换、重复抽中返还小鱼干与滑动撕袋开箱。
 - **双价结算、账本与差额补给**：支持普通价 / Pro 会员价与限时折扣、礼包自动拆包入库、未购贴纸入画布试贴、离线目录缓存与离线队列重放、小鱼干收支账本，以及余额不足时的补给面板（可选激励补给 `+15` 小鱼干，每日上限 15，实际取决于远端配置、去写手账或开通 Pro）。
-- **Pro 权益**：iOS 个人私有 CloudKit 同步 / Android 本地加密备份导出与恢复、全部信纸/字体/灵感卡与无限照片张数、市集会员价与会员专属贴纸/装扮/家具、写作小鱼干 `1.5x` 收益、探险耗时减半与双倍明信片、每月免费连胜冻结卡、自定义 PNG 贴纸、**免广告直接领取全部激励点位奖励**，支持周/月/年订阅与永久买断（服务端自动保护买断与后台赠予权益不被覆盖）。
+- **Pro 权益**：iOS 个人私有 CloudKit 同步 / Android 本地加密备份导出与恢复、全部信纸/字体/灵感卡与无限照片张数、市集会员价与会员专属贴纸/装扮/家具、写作小鱼干 `1.25x` 收益、探险耗时减半与双倍明信片、每月免费连胜冻结卡、自定义 PNG 贴纸、**免广告直接领取全部激励点位奖励**，支持周/月/年订阅与永久买断（服务端自动保护买断与后台赠予权益不被覆盖）。
 
 ### 轻社交、隐私安全与平台生态
 - **轻社交（零正文暴露）**：好友短码串门、每日问候（`+5` 小鱼干，`3/日`）、赠送好友贴纸包，以及拍立得 / 心情罐 / 正文可选打码分享卡。

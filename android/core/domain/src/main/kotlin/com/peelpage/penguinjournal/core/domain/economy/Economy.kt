@@ -18,10 +18,10 @@ data class EconomyRules(
     @SerialName("daily_first_journal_fish") val dailyFirstJournalFish: Int = 30,
     @SerialName("extra_journal_fish") val extraJournalFish: Int = 10,
     @SerialName("daily_journal_fish_cap") val dailyJournalFishCap: Int = 60,
-    @SerialName("pro_daily_journal_fish_cap") val proDailyJournalFishCap: Int = 90,
+    @SerialName("pro_daily_journal_fish_cap") val proDailyJournalFishCap: Int = 75,
     @SerialName("quick_checkin_fish") val quickCheckInFish: Int = 10,
     @SerialName("streak_7_bonus_fish") val streak7BonusFish: Int = 100,
-    @SerialName("pro_fish_multiplier") val proFishMultiplier: Double = 1.5
+    @SerialName("pro_fish_multiplier") val proFishMultiplier: Double = 1.25
 ) {
     fun effectiveDailyCap(isPro: Boolean): Int =
         if (isPro) max(dailyJournalFishCap, proDailyJournalFishCap) else dailyJournalFishCap

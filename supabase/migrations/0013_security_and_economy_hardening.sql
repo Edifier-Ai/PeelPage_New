@@ -903,7 +903,7 @@ begin
 
     v_rules := public.economy_rules();
     v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
-    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.5) else 1 end;
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
 
     v_journal_key := 'journal:' || v_date_key || ':' || v_entry_id;
     select user_id into v_existing_journal_user
