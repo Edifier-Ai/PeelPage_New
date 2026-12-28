@@ -8,6 +8,46 @@ import {
 } from "@/lib/backend";
 import { AdminError } from "@/lib/types";
 
+const MAX_MULTIPART_BODY_BYTES = MAX_UPLOAD_BYTES + 128 * 1024;
+
+async function readBoundedFormData(request: Request): Promise<FormData> {
+  const declaredLength = Number(request.headers.get("content-length") || "");
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_MULTIPART_BODY_BYTES) {
+    throw new AdminError("上传请求体超过大小上限");
+  }
+
+  if (!request.body) {
+    return request.formData();
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_MULTIPART_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new AdminError("上传请求体超过大小上限");
+    }
+    chunks.push(value);
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  const headers = new Headers();
+  const contentType = request.headers.get("content-type");
+  if (contentType) headers.set("content-type", contentType);
+  return new Response(merged, { headers }).formData();
+}
+
 export async function GET(request: Request) {
   const session = await verifyAdminRequest(request);
   if (!session) {
@@ -39,7 +79,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const formData = await request.formData();
+    const formData = await readBoundedFormData(request);
     const packId = String(formData.get("id") || formData.get("packId") || "").trim();
     const file = formData.get("file");
     if (!packId) {
@@ -67,7 +107,11 @@ export async function POST(request: Request) {
     });
     return Response.json({ ok: true, filename: uploaded.filename, coverUrl: uploaded.coverUrl });
   } catch (error) {
-    const message = error instanceof AdminError ? error.message : "Upload failed";
-    return Response.json({ error: message }, { status: 400 });
+    if (error instanceof AdminError) {
+      const status = error.message.includes("请求体超过大小上限") ? 413 : 400;
+      return Response.json({ error: error.message }, { status });
+    }
+    console.error("[peelpage-admin] POST /api/uploads unexpected error:", error);
+    return Response.json({ error: "Upload failed" }, { status: 500 });
   }
 }

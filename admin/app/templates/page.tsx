@@ -2,6 +2,7 @@ import Link from "next/link";
 import { deleteTemplateAction, saveTemplateAction, toggleEntityAction } from "@/app/actions";
 import { Drawer } from "@/components/Drawer";
 import { EntityForm } from "@/components/EntityForm";
+import { LocalDateTimeInput } from "@/components/FormControls";
 import { JsonField, LocaleFields } from "@/components/FormFields";
 import { DeleteButton, QuickToggle } from "@/components/RowActions";
 import { SearchInput } from "@/components/SearchInput";
@@ -15,17 +16,27 @@ import {
   LocaleBadge,
   PageHeader,
   PrimaryLink,
+  StatusBadge,
   SwitchField,
   TableCard,
 } from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
 import { listTemplates } from "@/lib/backend";
+import { formatRange, windowStatus, type LiveStatus } from "@/lib/status";
 import { DEFAULT_CANVAS_DOCUMENT, displayTitle, type CuratedTemplate } from "@/lib/types";
 import { buildHref, matchesQuery, type QueryParams } from "@/lib/url";
+
+const TPL_STATUS_LABELS: Partial<Record<LiveStatus, string>> = {
+  live: "在架",
+  scheduled: "待上架",
+  ended: "已过期",
+  off: "已下架",
+};
 
 export default async function TemplatesPage({ searchParams }: { searchParams: Promise<QueryParams> }) {
   await requireAdminSession();
   const params = await searchParams;
+  const now = Date.now();
   const category = params.category || "all";
   const query = params.q || "";
   const all = await listTemplates();
@@ -67,11 +78,13 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
           </>
         }
       >
-        <table className="data-table min-w-[720px]">
+        <table className="data-table min-w-[820px]">
           <thead>
             <tr>
               <th>模板</th>
               <th>分类</th>
+              <th>状态</th>
+              <th>上架时间</th>
               <th className="text-right">画布元素</th>
               <th className="text-right">排序</th>
               <th>语种</th>
@@ -85,6 +98,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
               const elementCount = Array.isArray((t.canvas_json as { items?: unknown[] }).items)
                 ? ((t.canvas_json as { items: unknown[] }).items.length)
                 : 0;
+              const st = windowStatus(t.is_active, t.available_from, t.available_until, now);
               return (
                 <tr key={t.id} className={`row-link ${editing?.id === t.id ? "row-active" : ""}`}>
                   <td>
@@ -97,6 +111,10 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
                     </Link>
                   </td>
                   <td className="text-mute">{t.category}</td>
+                  <td>
+                    <StatusBadge status={st} labels={TPL_STATUS_LABELS} />
+                  </td>
+                  <td className="whitespace-nowrap text-mute">{formatRange(t.available_from, t.available_until)}</td>
                   <td className="text-right tabular-nums">{elementCount}</td>
                   <td className="text-right tabular-nums">{t.sort_order}</td>
                   <td>
@@ -113,7 +131,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
                 </tr>
               );
             })}
-            {rows.length === 0 ? <EmptyRow colSpan={7}>没有符合条件的模板</EmptyRow> : null}
+            {rows.length === 0 ? <EmptyRow colSpan={9}>没有符合条件的模板</EmptyRow> : null}
           </tbody>
         </table>
       </TableCard>
@@ -179,6 +197,14 @@ function TemplateForm({
           </Field>
           <Field label="预览资源键" className="sm:col-span-3">
             <input name="preview_asset_key" defaultValue={template?.preview_asset_key ?? ""} placeholder="stk_act_movie" />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="开始上架（本地时区）" hint="留空表示立即">
+            <LocalDateTimeInput name="available_from" defaultValue={template?.available_from ?? null} required={false} />
+          </Field>
+          <Field label="结束上架（本地时区）" hint="留空表示长期">
+            <LocalDateTimeInput name="available_until" defaultValue={template?.available_until ?? null} required={false} />
           </Field>
         </div>
         <div className="flex flex-wrap gap-x-6">

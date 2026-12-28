@@ -3,6 +3,9 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createPack,
+  deletePack,
+  deleteStickerItem,
   listAuditLogs,
   listPackSales,
   loadAnalyticsOverview,
@@ -10,6 +13,7 @@ import {
   readUpload,
   recordAuditLog,
   sanitizeSupabaseError,
+  saveStickerItemUpload,
   saveUpload,
   toFiniteNumber,
   updatePack,
@@ -84,6 +88,8 @@ describe("backend local & Supabase mode hardening", () => {
     process.env.ADMIN_DATA_DIR = tmpDir;
     delete process.env.SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.PUBLIC_STORAGE_BASE_URL;
+    delete process.env.PUBLIC_STORAGE_TENANT_ID;
   });
 
   afterEach(() => {
@@ -824,6 +830,101 @@ describe("backend local & Supabase mode hardening", () => {
       const subDir = path.join(getUploadsDir(), "subdir");
       fs.mkdirSync(subDir, { recursive: true });
       expect(readUpload("subdir")).toBeNull();
+    });
+
+    it("writes direct Cloudflare R2 public URLs when PUBLIC_STORAGE_BASE_URL is configured and rejects non-HTTPS values before upload", async () => {
+      process.env.SUPABASE_URL = "https://api-peelpage.poyocraft.com";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-key";
+      process.env.PUBLIC_STORAGE_BASE_URL = "https://assets.poyocraft.com/";
+      process.env.PUBLIC_STORAGE_TENANT_ID = "stub";
+
+      let patchedCoverUrl = "";
+      const calledUrls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          calledUrls.push(url);
+          if (url.includes("/rest/v1/sticker_packs?id=eq.pack-r2&select=id")) {
+            return jsonResponse([{ id: "pack-r2" }]);
+          }
+          if (url.includes("/storage/v1/object/info/authenticated/stickers/")) {
+            return jsonResponse({ version: "v-r2-uuid-1234" }, 200);
+          }
+          if (url.includes("/storage/v1/object/stickers/")) {
+            return jsonResponse({ Key: "stickers/ok" }, 200);
+          }
+          if (url.includes("/rest/v1/sticker_packs?id=eq.pack-r2") && init?.method === "PATCH") {
+            const body = JSON.parse(String(init.body)) as { cover_image_url: string };
+            patchedCoverUrl = body.cover_image_url;
+            return new Response(null, { status: 204 });
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        })
+      );
+
+      const uploaded = await saveUpload("pack-r2", VALID_PNG_BYTES, "cover.png");
+      expect(uploaded.coverUrl).toBe(
+        `https://assets.poyocraft.com/stub/stickers/${uploaded.filename}/v-r2-uuid-1234`
+      );
+      expect(patchedCoverUrl).toBe(uploaded.coverUrl);
+      expect(calledUrls.some((u) => u.includes("api-peelpage.poyocraft.com/storage/v1/object/stickers/"))).toBe(true);
+
+      // Without PUBLIC_STORAGE_BASE_URL, falls back to Supabase public storage URL
+      delete process.env.PUBLIC_STORAGE_BASE_URL;
+      const fallbackUploaded = await saveUpload("pack-r2", VALID_PNG_BYTES, "cover.png");
+      expect(fallbackUploaded.coverUrl).toBe(
+        `https://api-peelpage.poyocraft.com/storage/v1/object/public/stickers/${fallbackUploaded.filename}`
+      );
+      expect(patchedCoverUrl).toBe(fallbackUploaded.coverUrl);
+
+      // Non-HTTPS PUBLIC_STORAGE_BASE_URL must fail before hitting Storage API
+      process.env.PUBLIC_STORAGE_BASE_URL = "http://assets.poyocraft.com";
+      const beforeCount = calledUrls.length;
+      await expect(saveUpload("pack-r2", VALID_PNG_BYTES, "cover.png")).rejects.toThrow(AdminError);
+      expect(calledUrls.length).toBe(beforeCount);
+    });
+
+    it("supports creating packs, uploading individual sticker items to R2, and deleting items/packs", async () => {
+      const created = await createPack({
+        slug: "new_year_2027_test",
+        category: "sticker_pack",
+        title_i18n: { en: "Hello 2027", zh: "2027 跨年" },
+        description_i18n: { en: "New Year pack", zh: "跨年贴纸包" },
+        cover_image_url: "",
+        badge_tag: "new",
+        regular_price_fish: 240,
+        pro_price_fish: 180,
+        sale_price_fish: 180,
+        sale_until: "2027-01-05T00:00:00.000Z",
+        is_pro_exclusive: false,
+        status: "published",
+        sort_order: 12,
+        available_from: "2026-12-26T00:00:00.000Z",
+        available_until: "2027-01-31T23:59:59.000Z",
+        author_name: "PeelPage Studio",
+        author_url: "",
+      });
+      expect(created.id).toBeTruthy();
+      expect(created.slug).toBe("new_year_2027_test");
+
+      const uploaded = await saveStickerItemUpload(created.id, "stk_ny27_test", VALID_PNG_BYTES, {
+        sortOrder: 0,
+      });
+      expect(uploaded.itemKey).toBe("stk_ny27_test");
+      expect(uploaded.imageUrl.startsWith("/api/uploads/")).toBe(true);
+      expect(uploaded.thumbnailUrl.startsWith("/api/uploads/thumb-")).toBe(true);
+
+      let packAfter = loadStore().packs.find((p) => p.id === created.id);
+      expect(packAfter?.items.length).toBe(1);
+      expect(packAfter?.asset_version).toBe(2);
+
+      await deleteStickerItem(created.id, "stk_ny27_test");
+      packAfter = loadStore().packs.find((p) => p.id === created.id);
+      expect(packAfter?.items.length).toBe(0);
+
+      await deletePack(created.id);
+      expect(loadStore().packs.some((p) => p.id === created.id)).toBe(false);
     });
   });
 

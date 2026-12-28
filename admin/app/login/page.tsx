@@ -4,11 +4,8 @@ import { ADMIN_VERSION } from "@/components/Shell";
 
 function resolveLoginErrorMessage(code: string | undefined): string | null {
   if (!code) return null;
-  if (code === "config") {
-    return "服务端尚未配置 ADMIN_PASSWORD 环境变量，请先完成配置。";
-  }
-  if (code === "secret") {
-    return "服务端尚未配置独立的 ADMIN_SESSION_SECRET 环境变量，请先完成配置。";
+  if (code === "config" || code === "secret") {
+    return "登录服务暂不可用，请联系运维管理员检查服务端配置。";
   }
   if (code === "rate") {
     return "登录尝试次数过多，请 10 分钟后再试。";
@@ -37,7 +34,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ) : null}
           <label className="field">
             <span className="field-label">管理员邮箱</span>
-            <input name="email" type="email" autoComplete="username" required defaultValue="admin@peelpage.app" />
+            <input name="email" type="email" autoComplete="username" required placeholder="admin@example.com" />
           </label>
           <label className="field">
             <span className="field-label">登录密码</span>

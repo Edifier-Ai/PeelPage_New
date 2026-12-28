@@ -5,7 +5,13 @@ import { defineConfig } from "@playwright/test";
 
 const port = Number(process.env.PLAYWRIGHT_PORT || 3107);
 const baseURL = `http://127.0.0.1:${port}`;
-const executablePath = process.env.CHROME_EXECUTABLE || "/usr/bin/google-chrome";
+const chromeCandidates = [
+  process.env.CHROME_EXECUTABLE,
+  "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+].filter((p): p is string => Boolean(p));
+const executablePath = chromeCandidates.find((p) => fs.existsSync(p));
 
 let e2eDataDir = process.env.PLAYWRIGHT_E2E_DATA_DIR || "";
 if (!e2eDataDir) {

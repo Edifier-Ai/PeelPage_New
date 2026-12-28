@@ -142,7 +142,8 @@ describe("local store hardening", () => {
           const s = loadStore();
           expect(Array.isArray(s.rules)).toBe(false);
           expect(s.rules.welcome_bonus_fish).toBe(50);
-          expect(s.rules.pro_fish_multiplier).toBe(1.5);
+          expect(s.rules.pro_fish_multiplier).toBe(1.25);
+          expect(s.rules.pro_daily_journal_fish_cap).toBe(75);
         },
       },
       {
@@ -152,7 +153,8 @@ describe("local store hardening", () => {
           const s = loadStore();
           expect(s.rules.welcome_bonus_fish).toBe(99);
           expect(s.rules.extra_journal_fish).toBe(10);
-          expect(s.rules.pro_fish_multiplier).toBe(1.5);
+          expect(s.rules.pro_fish_multiplier).toBe(1.25);
+          expect(s.rules.pro_daily_journal_fish_cap).toBe(75);
           expect(s.rules.daily_journal_fish_cap).toBe(60);
         },
       },

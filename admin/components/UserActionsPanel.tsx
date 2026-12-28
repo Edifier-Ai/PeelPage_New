@@ -4,7 +4,7 @@ import { useState } from "react";
 import { EntityForm } from "@/components/EntityForm";
 import type { ActionResult } from "@/lib/types";
 
-type Tab = "fish" | "pack" | "pro";
+type Tab = "fish" | "pack" | "pro" | "delete";
 
 export function UserActionsPanel({
   userId,
@@ -15,6 +15,7 @@ export function UserActionsPanel({
   adjustFish,
   grantPack,
   grantPro,
+  deleteAccount,
 }: {
   userId: string;
   displayCode: string;
@@ -24,6 +25,7 @@ export function UserActionsPanel({
   adjustFish: (formData: FormData) => Promise<ActionResult>;
   grantPack: (formData: FormData) => Promise<ActionResult>;
   grantPro: (formData: FormData) => Promise<ActionResult>;
+  deleteAccount: (formData: FormData) => Promise<ActionResult>;
 }) {
   const [tab, setTab] = useState<Tab>("fish");
   const [delta, setDelta] = useState("");
@@ -37,9 +39,10 @@ export function UserActionsPanel({
   const packOwned = packs.find((p) => p.id === packId)?.owned ?? false;
 
   const tabs: Array<{ key: Tab; label: string }> = [
-    { key: "fish", label: "调整小鱼干" },
-    { key: "pack", label: "赠予贴纸包" },
-    { key: "pro", label: "发放 Pro" },
+    { key: "fish", label: "小鱼干" },
+    { key: "pack", label: "贴纸包" },
+    { key: "pro", label: "发 Pro" },
+    { key: "delete", label: "注销" },
   ];
 
   const hidden = (
@@ -51,7 +54,7 @@ export function UserActionsPanel({
 
   return (
     <section className="rounded-2xl border border-line bg-surface">
-      <div className="flex border-b border-line px-2" role="tablist">
+      <div className="grid grid-cols-4 border-b border-line px-1" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -59,8 +62,12 @@ export function UserActionsPanel({
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-semibold ${
-              tab === t.key ? "border-lavender text-ink" : "border-transparent text-mute hover:text-ink"
+            className={`-mb-px whitespace-nowrap border-b-2 px-1.5 py-2.5 text-center text-xs font-semibold ${
+              tab === t.key
+                ? t.key === "delete"
+                  ? "border-coral text-coral"
+                  : "border-lavender text-ink"
+                : "border-transparent text-mute hover:text-ink"
             }`}
           >
             {t.label}
@@ -194,6 +201,34 @@ export function UserActionsPanel({
               </label>
             </EntityForm>
           )
+        ) : null}
+
+        {tab === "delete" ? (
+          <EntityForm
+            key="delete"
+            mode="inline"
+            action={deleteAccount}
+            submitLabel="永久删除账号"
+            pendingLabel="删除中…"
+            successMessage="云端账号已删除"
+            idempotent
+            hotkey={false}
+            resetOnSuccess
+            confirm={{
+              title: `永久注销 ${displayCode}？`,
+              message: "将永久删除该用户的云端鉴权账号、小鱼干余额、已购资产与好友关系（不可恢复），仅保留去标识化订单哈希。",
+              confirmLabel: "确认永久删除",
+            }}
+          >
+            {hidden}
+            <p className="rounded-xl border border-coral/40 bg-coral/10 px-3 py-2.5 text-xs text-ink">
+              仅用于处理用户 GDPR / Google Play 删号申请；操作不可恢复并写入审计日志。
+            </p>
+            <label className="field">
+              <span className="field-label">工单或删除原因</span>
+              <input name="reason" required minLength={2} placeholder="例如：用户邮件申请删号" />
+            </label>
+          </EntityForm>
         ) : null}
       </div>
     </section>

@@ -51,13 +51,16 @@ import {
   deleteQuestAction,
   deleteShopItemAction,
   deleteTemplateAction,
+  deleteUserAccountAction,
   grantPackAction,
   grantProAction,
   login,
   saveAchievementAction,
   saveAnnouncementAction,
+  saveClientOpsConfigAction,
   saveEventAction,
   savePack,
+  savePaywallConfigAction,
   saveQuestAction,
   saveRewardRulesAction,
   saveRulesAction,
@@ -810,5 +813,118 @@ describe("Server Actions & /api/uploads audit logging, idempotency, filter prese
       })
     );
     expect(subdirRes.status).toBe(404);
+  });
+
+  it("preserves pro_daily_journal_fish_cap/quick_checkin_fish, saves remote ops & paywall configs, and deletes user accounts with audit logs", async () => {
+    expect(
+      await runAction(() =>
+        saveRulesAction(
+          makeFormData({
+            welcome_bonus_fish: "50",
+            daily_first_journal_fish: "30",
+            extra_journal_fish: "10",
+            daily_journal_fish_cap: "60",
+            streak_7_bonus_fish: "100",
+            pro_fish_multiplier: "1.25",
+          })
+        )
+      )
+    ).toBe("/economy?saved=1");
+    expect(loadStore().rules.pro_daily_journal_fish_cap).toBe(75);
+    expect(loadStore().rules.quick_checkin_fish).toBe(10);
+
+    expect(
+      await runAction(() =>
+        saveRulesAction(
+          makeFormData({
+            welcome_bonus_fish: "50",
+            daily_first_journal_fish: "30",
+            extra_journal_fish: "10",
+            daily_journal_fish_cap: "60",
+            pro_daily_journal_fish_cap: "85",
+            quick_checkin_fish: "12",
+            streak_7_bonus_fish: "100",
+            pro_fish_multiplier: "1.25",
+          })
+        )
+      )
+    ).toBe("/economy?saved=1");
+    expect(loadStore().rules.pro_daily_journal_fish_cap).toBe(85);
+    expect(loadStore().rules.quick_checkin_fish).toBe(12);
+
+    expect(
+      await runAction(() =>
+        saveClientOpsConfigAction(
+          makeFormData({
+            ads_enabled: "on",
+            splash_ads_enabled: "on",
+            interstitial_ads_enabled: "",
+            rewarded_ads_enabled: "on",
+            intro_ad_free_sessions: "4",
+            hot_start_splash_cooldown_seconds: "90",
+            interstitial_cooldown_seconds: "120",
+            interstitial_daily_cap: "8",
+            min_supported_android_version_code: "7",
+            min_supported_ios_build: "7",
+            maintenance_mode: "on",
+            maintenance_message_zh: "临时维护通知",
+          })
+        )
+      )
+    ).toBe("/ops?saved=1");
+    const opsCfg = loadStore().clientOpsConfig;
+    expect(opsCfg?.interstitial_ads_enabled).toBe(false);
+    expect(opsCfg?.intro_ad_free_sessions).toBe(4);
+    expect(opsCfg?.interstitial_daily_cap).toBe(8);
+    expect(opsCfg?.maintenance_mode).toBe(true);
+    expect(opsCfg?.maintenance_message_i18n.zh).toBe("临时维护通知");
+
+    expect(
+      await runAction(() =>
+        savePaywallConfigAction(
+          makeFormData({
+            show_weekly_option: "on",
+            show_lifetime_option: "",
+            highlight_plan: "monthly",
+            default_trial_days: "14",
+            winback_cooldown_days: "21",
+          })
+        )
+      )
+    ).toBe("/ops?saved=1");
+    const paywallCfg = loadStore().paywallConfig;
+    expect(paywallCfg?.show_weekly_option).toBe(true);
+    expect(paywallCfg?.show_lifetime_option).toBe(false);
+    expect(paywallCfg?.winback_cooldown_days).toBe(21);
+
+    const store = loadStore();
+    const targetId = "00000000-0000-0000-0000-000000000777";
+    store.users.push({
+      id: targetId,
+      display_code: "PG-DEL777",
+      revenuecat_app_user_id: targetId,
+      fish_balance: 50,
+      is_pro: false,
+      pro_source: "none",
+      pro_expires_at: null,
+      owned_pack_ids: [],
+    });
+    saveStore(store);
+
+    const delLoc = await runAction(() =>
+      deleteUserAccountAction(
+        makeFormData({
+          userId: targetId,
+          code: "PG-DEL777",
+          idempotency_key: crypto.randomUUID(),
+          reason: "GDPR 邮件申请删号",
+        })
+      )
+    );
+    expect(delLoc).toContain("saved=1");
+    expect(loadStore().users.some((u) => u.id === targetId)).toBe(false);
+    const logs = await listAuditLogs({ actionType: "delete_user_account" });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.target_user_id).toBeNull();
   });
 });

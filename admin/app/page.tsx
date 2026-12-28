@@ -12,6 +12,8 @@ import {
   loadAnalyticsOverview,
   loadQuests,
 } from "@/lib/backend";
+import { formatBillingTime, formatUsd, loadMonitorDashboardData } from "@/lib/monitor";
+import type { MonitorDashboardData } from "@/lib/monitor-types";
 import { isSaleActive, relativeTime, startsWithin, windowStatus } from "@/lib/status";
 import { countFilledLocales, displayTitle, formatNumber, LOCALES, type AnalyticsOverview } from "@/lib/types";
 
@@ -22,7 +24,7 @@ type Entry = { key: string; label: string; meta: string; href: string; tag: stri
 export default async function OverviewPage() {
   await requireAdminSession();
   const now = Date.now();
-  const [events, announcements, items, packs, quests, achievements, templates, analytics] = await Promise.all([
+  const [events, announcements, items, packs, quests, achievements, templates, analytics, monitor] = await Promise.all([
     listEvents(),
     listAnnouncements(),
     listShopItems(),
@@ -31,6 +33,7 @@ export default async function OverviewPage() {
     loadAchievements(),
     listTemplates(),
     loadAnalyticsOverview().catch((): AnalyticsOverview | null => null),
+    loadMonitorDashboardData().catch((): MonitorDashboardData | null => null),
   ]);
 
   const live: Entry[] = [
@@ -110,6 +113,8 @@ export default async function OverviewPage() {
   ].filter((t) => t.count > 0);
 
   const proRate = analytics && analytics.totalUsers > 0 ? Math.round((analytics.proUsers / analytics.totalUsers) * 100) : 0;
+  const monitorCrit = monitor ? monitor.checks.filter((c) => c.severity === "crit").length : 0;
+  const monitorWarn = monitor ? monitor.checks.filter((c) => c.severity === "warn").length : 0;
 
   return (
     <Shell>
@@ -117,6 +122,9 @@ export default async function OverviewPage() {
         title="运营概览"
         actions={
           <>
+            <Link href="/monitor" className="btn btn-secondary">
+              运维监控
+            </Link>
             <Link href="/events?new=1" className="btn btn-secondary">
               新建活动
             </Link>
@@ -126,6 +134,32 @@ export default async function OverviewPage() {
           </>
         }
       />
+
+      {monitor ? (
+        <Link
+          href="/monitor"
+          className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm transition-colors ${
+            monitorCrit > 0 || monitor.config.circuit_state === "countdown" || monitor.config.circuit_state === "stopped"
+              ? "border-[#c95240]/60 bg-[#f7e0dc]/50 text-[#7c2317]"
+              : monitorWarn > 0
+                ? "border-[#d39a3a]/60 bg-[#f8ead2]/50 text-[#7a4e10]"
+                : "border-line bg-surface text-ink hover:border-lavender/60"
+          }`}
+        >
+          <span className="flex flex-wrap items-center gap-2 font-medium">
+            <Badge tone={monitorCrit > 0 ? "red" : monitorWarn > 0 ? "amber" : "green"} dot>
+              {monitorCrit > 0 ? `严重 ${monitorCrit}` : monitorWarn > 0 ? `预警 ${monitorWarn}` : "运维正常"}
+            </Badge>
+            <span>
+              本月云费用 {formatUsd(monitor.budget.effectiveCostUsd)} / {formatUsd(monitor.budget.budgetUsd)}（{monitor.budget.usedPercent}%）
+              <span className="ml-2 text-xs font-normal text-mute">
+                {monitor.budget.billingBasisLabel} · 基于 {formatBillingTime(monitor.budget.billingAsOf)} 获取的账单
+              </span>
+            </span>
+          </span>
+          <span className="text-xs text-mute">查看费用、用量与熔断详情 ›</span>
+        </Link>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

@@ -1,13 +1,38 @@
+import type {
+  AlertEventRow,
+  AlertStateRow,
+  BillingSnapshot,
+  MonitorConfig,
+} from "./monitor-types";
+
 export type StickerItem = {
+  id?: string;
   item_key: string;
   is_mood_eligible: boolean;
   sort_order: number;
   image_url?: string;
   thumbnail_url?: string;
+  width_px?: number;
+  height_px?: number;
 };
 
 export const PACK_STATUSES = ["published", "draft"] as const;
 export type PackStatus = (typeof PACK_STATUSES)[number];
+
+export const PACK_CATEGORIES = [
+  "mood_set",
+  "sticker_pack",
+  "washi_tape",
+  "polaroid_frame",
+] as const;
+export type PackCategory = (typeof PACK_CATEGORIES)[number];
+
+export const PACK_CATEGORY_LABELS: Record<PackCategory, string> = {
+  mood_set: "心情贴纸组",
+  sticker_pack: "主题贴纸包",
+  washi_tape: "和纸胶带",
+  polaroid_frame: "拍立得相框",
+};
 
 export type Pack = {
   id: string;
@@ -19,9 +44,12 @@ export type Pack = {
   badge_tag: string | null;
   regular_price_fish: number;
   pro_price_fish: number;
+  sale_price_fish?: number | null;
+  sale_until?: string | null;
   is_pro_exclusive: boolean;
   status: string;
   sort_order: number;
+  asset_version?: number;
   available_from: string | null;
   available_until: string | null;
   author_name: string;
@@ -86,6 +114,8 @@ export type ShopItem = {
   sale_until: string | null;
   is_pro_exclusive: boolean;
   is_available: boolean;
+  available_from?: string | null;
+  available_until?: string | null;
   stackable: boolean;
   max_owned: number | null;
   sort_order: number;
@@ -143,6 +173,35 @@ export type EconomyRules = {
   quick_checkin_fish?: number;
   streak_7_bonus_fish: number;
   pro_fish_multiplier: number;
+};
+
+export type PaywallConfig = {
+  default_trial_days: number;
+  highlight_plan: "annual" | "monthly" | "lifetime";
+  show_weekly_option: boolean;
+  show_lifetime_option: boolean;
+  winback_cooldown_days: number;
+  annual_display?: string;
+  annual_winback_display?: string;
+  monthly_display?: string;
+  weekly_display?: string;
+  lifetime_display?: string;
+  starter_pack_display?: string;
+};
+
+export type ClientOpsConfig = {
+  ads_enabled: boolean;
+  splash_ads_enabled: boolean;
+  interstitial_ads_enabled: boolean;
+  rewarded_ads_enabled: boolean;
+  intro_ad_free_sessions: number;
+  hot_start_splash_cooldown_seconds: number;
+  interstitial_cooldown_seconds: number;
+  interstitial_daily_cap: number;
+  min_supported_android_version_code: number;
+  min_supported_ios_build: number;
+  maintenance_mode: boolean;
+  maintenance_message_i18n: Record<string, string>;
 };
 
 export type RewardRule = {
@@ -283,6 +342,8 @@ export type CuratedTemplate = {
   canvas_json: Record<string, unknown>;
   is_pro_only: boolean;
   is_active: boolean;
+  available_from?: string | null;
+  available_until?: string | null;
   sort_order: number;
 };
 
@@ -340,12 +401,18 @@ export type Store = {
   audit: AuditRow[];
   rules: EconomyRules;
   rewardRules: RewardRules;
+  paywallConfig?: PaywallConfig;
+  clientOpsConfig?: ClientOpsConfig;
   quests: QuestDef[];
   achievements: AchievementDef[];
   events: SeasonalEvent[];
   announcements: Announcement[];
   templates: CuratedTemplate[];
   analyticsEvents: AnalyticsEvent[];
+  monitorConfig?: MonitorConfig;
+  monitorBudgetSnapshots?: BillingSnapshot[];
+  monitorAlertStates?: AlertStateRow[];
+  monitorAlertEvents?: AlertEventRow[];
 };
 
 export const LOCALES = ["en", "ja", "ko", "de", "fr", "es", "zh"] as const;
@@ -373,6 +440,7 @@ export const REASON_LABELS: Record<string, string> = {
   ad_fish_topup: "激励小鱼干补给",
   penguin_level_gift: "亲密升级谢礼",
   penguin_level_gift_double: "亲密升级双倍谢礼",
+  starter_pack: "新手暖心礼盒",
   admin_adjust: "客服调账",
 };
 
@@ -428,6 +496,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   delete_announcement: "删除公告/来信",
   upsert_template: "保存精选模板",
   delete_template: "删除精选模板",
+  toggle_entity: "切换启停状态",
+  update_client_ops_config: "更新客户端运维开关",
+  update_paywall_config: "更新付费墙展示策略",
+  delete_user_account: "注销用户账号",
+  update_monitor_config: "更新运维监控与预算阈值",
+  override_budget_circuit: "手动解除预算熔断保护",
+  manual_vm_control: "手动启停后端主机",
+  auto_stop_budget_circuit: "触发预算超额自动停机保护",
+  send_monitor_test_alert: "发送运维监控测试告警",
 };
 
 export function auditActionLabel(action: string): string {

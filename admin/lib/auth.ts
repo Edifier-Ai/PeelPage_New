@@ -1,8 +1,9 @@
 export const ADMIN_COOKIE_NAME = "peel_admin";
-export const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
+export const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 4; // 4 hours
 
 export interface AdminSessionPayload {
   sub: string;
+  jti?: string;
   iat: number;
   exp: number;
 }
@@ -17,6 +18,7 @@ type RateLimitBucket = {
 
 const loginBuckets = new Map<string, RateLimitBucket>();
 const actionNonceCache = new Map<string, number>();
+const revokedSessionIds = new Map<string, number>();
 
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
@@ -27,6 +29,12 @@ function pruneLoginBuckets(nowMs: number) {
   if (loginBuckets.size <= MAX_TRACKED_KEYS) return;
   for (const [key, bucket] of loginBuckets) {
     if (bucket.resetAt <= nowMs) loginBuckets.delete(key);
+  }
+  // Enforce hard upper bound via oldest-key eviction to prevent memory growth under IP floods.
+  while (loginBuckets.size >= MAX_TRACKED_KEYS) {
+    const oldest = loginBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    loginBuckets.delete(oldest);
   }
 }
 
@@ -89,6 +97,12 @@ export function resolveClientKeyFromHeaders(
     return "direct";
   }
 
+  const trustCloudflare = (env.ADMIN_TRUST_CLOUDFLARE || "").trim().toLowerCase();
+  if (trustCloudflare === "true" || trustCloudflare === "1") {
+    const cfIp = (reqHeaders.get("cf-connecting-ip") || "").trim();
+    if (cfIp) return cfIp;
+  }
+
   const rawHops = (env.ADMIN_TRUSTED_PROXY_HOPS || "1").trim();
   const parsedHops = /^\d+$/.test(rawHops) ? Number.parseInt(rawHops, 10) : Number.NaN;
   const trustedHops = Number.isInteger(parsedHops) && parsedHops >= 1 ? parsedHops : 1;
@@ -112,6 +126,11 @@ export function claimActionIdempotencyKey(scope: string, nonce: string, nowMs: n
   if (actionNonceCache.size > MAX_TRACKED_KEYS) {
     for (const [key, expiresAt] of actionNonceCache) {
       if (expiresAt <= nowMs) actionNonceCache.delete(key);
+    }
+    while (actionNonceCache.size >= MAX_TRACKED_KEYS) {
+      const oldest = actionNonceCache.keys().next().value;
+      if (oldest === undefined) break;
+      actionNonceCache.delete(oldest);
     }
   }
   const composite = `${scope}:${trimmed}`;
@@ -144,6 +163,13 @@ export function resolveSessionSecret(env: Record<string, string | undefined> = p
         return "";
       }
       return DEV_SESSION_FALLBACK_SECRET;
+    }
+    if (isProd && sessionSecret.length < 32) {
+      warnSecretOnce(
+        "weak_prod_secret",
+        "[peelpage-admin] SECURITY ERROR: ADMIN_SESSION_SECRET must be at least 32 characters in production."
+      );
+      return "";
     }
     return sessionSecret;
   }
@@ -195,14 +221,36 @@ function fromBase64Url(input: string): Uint8Array | null {
   }
 }
 
+async function deriveSigningMaterial(secret: string): Promise<string> {
+  const password = (process.env.ADMIN_PASSWORD || "").trim();
+  if (!password) return secret;
+  // Bind session signatures to the password digest so password rotation immediately invalidates old tokens.
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(password) as BufferSource);
+  const hashB64 = toBase64Url(new Uint8Array(digest));
+  return `${secret}:${hashB64}`;
+}
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
+  const material = await deriveSigningMaterial(secret);
   return globalThis.crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret) as BufferSource,
+    encoder.encode(material) as BufferSource,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"]
   );
+}
+
+export async function revokeAdminSessionToken(token: string | undefined | null): Promise<void> {
+  const payload = await verifyAdminSessionToken(token);
+  if (!payload?.jti) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (revokedSessionIds.size > MAX_TRACKED_KEYS) {
+    for (const [id, exp] of revokedSessionIds) {
+      if (exp <= nowSec) revokedSessionIds.delete(id);
+    }
+  }
+  revokedSessionIds.set(payload.jti, payload.exp);
 }
 
 export async function createAdminSessionToken(
@@ -216,6 +264,7 @@ export async function createAdminSessionToken(
   const now = Math.floor(Date.now() / 1000);
   const payload: AdminSessionPayload = {
     sub: email,
+    jti: globalThis.crypto.randomUUID(),
     iat: now,
     exp: now + ttlSeconds,
   };
@@ -261,12 +310,20 @@ export async function verifyAdminSessionToken(
       !parsed.sub.trim() ||
       typeof parsed.exp !== "number" ||
       !Number.isFinite(parsed.exp) ||
-      parsed.exp <= now
+      parsed.exp <= now ||
+      (typeof parsed.iat === "number" && parsed.iat > now + 60)
     ) {
       return null;
     }
+    if (typeof parsed.jti === "string" && parsed.jti) {
+      const revokedExp = revokedSessionIds.get(parsed.jti);
+      if (revokedExp && revokedExp > now) {
+        return null;
+      }
+    }
     return {
       sub: parsed.sub,
+      jti: typeof parsed.jti === "string" ? parsed.jti : undefined,
       iat: typeof parsed.iat === "number" ? parsed.iat : now,
       exp: parsed.exp,
     };

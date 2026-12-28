@@ -1,7 +1,10 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {
   defaultAchievements,
+  defaultClientOpsConfig,
+  defaultPaywallConfig,
   defaultQuests,
   defaultRewardRules,
   getUploadsDir,
@@ -15,6 +18,7 @@ import {
   AdminError,
   ANNOUNCEMENT_KINDS,
   isGachaPoolPrize,
+  PACK_CATEGORIES,
   PACK_STATUSES,
   QUEST_TRIGGER_TYPES,
   SHOP_ITEM_KINDS,
@@ -24,19 +28,23 @@ import {
   type AnalyticsOverview,
   type Announcement,
   type AuditRow,
+  type ClientOpsConfig,
   type CuratedTemplate,
   type EconomyRules,
   type ItemSalesStat,
   type LedgerRow,
   type Pack,
+  type PackCategory,
   type PackSalesStat,
   type PackStatus,
+  type PaywallConfig,
   type Profile,
   type QuestDef,
   type QuestTriggerType,
   type RewardRules,
   type SeasonalEvent,
   type ShopItem,
+  type StickerItem,
   type UserOwnedItem,
 } from "./types";
 
@@ -370,11 +378,14 @@ export async function listPacks(): Promise<Pack[]> {
   return rows.map((row) => ({
     ...row,
     cover_image_url: row.cover_image_url || "",
+    sale_price_fish: row.sale_price_fish ?? null,
+    sale_until: row.sale_until ?? null,
+    asset_version: row.asset_version ?? 1,
     available_from: row.available_from ?? null,
     available_until: row.available_until ?? null,
     author_name: row.author_name || "",
     author_url: row.author_url || "",
-    items: row.sticker_items || row.items || [],
+    items: (row.sticker_items || row.items || []).slice().sort((a, b) => a.sort_order - b.sort_order),
   }));
 }
 
@@ -408,49 +419,246 @@ export async function listPackSales(): Promise<Record<string, PackSalesStat>> {
   return stats;
 }
 
-export async function updatePack(input: Pack) {
+const SLUG_OR_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{1,79}$/;
+
+function validatePackInput(input: Omit<Pack, "id" | "items"> & { id?: string }) {
+  const slug = input.slug.trim();
+  if (!SLUG_OR_KEY_PATTERN.test(slug)) {
+    throw new AdminError("Slug 须由 2-80 位小写字母、数字、下划线或连字符组成");
+  }
+  if (!PACK_CATEGORIES.includes(input.category as PackCategory)) {
+    throw new AdminError("贴纸包分类不合法");
+  }
   integer(input.regular_price_fish, "普通价");
   integer(input.pro_price_fish, "Pro 价");
   integer(input.sort_order, "排序");
   if (input.regular_price_fish < 0 || input.pro_price_fish < 0) throw new AdminError("价格不能是负数");
+  const salePrice = input.sale_price_fish ?? null;
+  if (salePrice !== null) {
+    integer(salePrice, "促销价");
+    if (salePrice < 0) throw new AdminError("促销价不能是负数");
+  }
   if (!PACK_STATUSES.includes(input.status as PackStatus)) {
     throw new AdminError("上架状态仅支持 published 或 draft");
   }
   const normalizedAuthorUrl = validateOptionalHttpUrl(input.author_url, "创作者主页 URL");
+  const normalizedCoverUrl = validateCoverImageUrl(input.cover_image_url);
   validateTimeWindow(input.available_from, input.available_until, "开始上架时间", "结束上架时间");
+  const normalizedBadge = input.badge_tag?.trim() || null;
 
-  const normalizedInput: Pack = {
-    ...input,
+  return {
+    slug,
+    category: input.category,
+    title_i18n: input.title_i18n,
+    description_i18n: input.description_i18n,
+    badge_tag: normalizedBadge,
+    regular_price_fish: input.regular_price_fish,
+    pro_price_fish: input.pro_price_fish,
+    sale_price_fish: salePrice,
+    sale_until: input.sale_until ?? null,
+    is_pro_exclusive: input.is_pro_exclusive,
+    status: input.status,
+    sort_order: input.sort_order,
+    available_from: input.available_from,
+    available_until: input.available_until,
+    cover_image_url: normalizedCoverUrl,
+    author_name: input.author_name.trim(),
     author_url: normalizedAuthorUrl,
   };
+}
+
+export async function createPack(
+  input: Omit<Pack, "id" | "items"> & { id?: string }
+): Promise<Pack> {
+  const normalized = validatePackInput(input);
+  const explicitId = input.id?.trim();
+  if (explicitId && !UUID_PATTERN.test(explicitId)) {
+    throw new AdminError("贴纸包 ID 必须是合法的 UUID");
+  }
 
   if (!usingRemote()) {
     const store = loadStore();
-    const pack = store.packs.find((item) => item.id === normalizedInput.id);
+    if (store.packs.some((pack) => pack.slug === normalized.slug)) {
+      throw new AdminError("相同 Slug 的贴纸包已存在");
+    }
+    const created: Pack = {
+      id: explicitId || crypto.randomUUID(),
+      ...normalized,
+      asset_version: 1,
+      items: [],
+    };
+    store.packs.push(created);
+    saveStore(store);
+    return created;
+  }
+
+  const body: Record<string, unknown> = { ...normalized };
+  if (explicitId) body.id = explicitId;
+  const rows = (await supabase("/rest/v1/sticker_packs", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify(body),
+  })) as Pack[];
+  const created = rows[0];
+  if (!created) throw new AdminError("创建贴纸包失败");
+  return {
+    ...created,
+    cover_image_url: created.cover_image_url || "",
+    sale_price_fish: created.sale_price_fish ?? null,
+    sale_until: created.sale_until ?? null,
+    asset_version: created.asset_version ?? 1,
+    available_from: created.available_from ?? null,
+    available_until: created.available_until ?? null,
+    author_name: created.author_name || "",
+    author_url: created.author_url || "",
+    items: [],
+  };
+}
+
+export async function updatePack(input: Pack) {
+  const normalized = validatePackInput(input);
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    const pack = store.packs.find((item) => item.id === input.id);
     if (!pack) throw new AdminError("未找到该贴纸包");
-    Object.assign(pack, normalizedInput, { items: pack.items });
+    Object.assign(pack, normalized, { items: pack.items });
     saveStore(store);
     return;
   }
-  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(normalizedInput.id)}`, {
+  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(input.id)}`, {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
-      title_i18n: normalizedInput.title_i18n,
-      description_i18n: normalizedInput.description_i18n,
-      badge_tag: normalizedInput.badge_tag,
-      regular_price_fish: normalizedInput.regular_price_fish,
-      pro_price_fish: normalizedInput.pro_price_fish,
-      is_pro_exclusive: normalizedInput.is_pro_exclusive,
-      status: normalizedInput.status,
-      sort_order: normalizedInput.sort_order,
-      available_from: normalizedInput.available_from,
-      available_until: normalizedInput.available_until,
-      cover_image_url: normalizedInput.cover_image_url,
-      author_name: normalizedInput.author_name,
-      author_url: normalizedInput.author_url,
+      category: normalized.category,
+      title_i18n: normalized.title_i18n,
+      description_i18n: normalized.description_i18n,
+      badge_tag: normalized.badge_tag,
+      regular_price_fish: normalized.regular_price_fish,
+      pro_price_fish: normalized.pro_price_fish,
+      sale_price_fish: normalized.sale_price_fish,
+      sale_until: normalized.sale_until,
+      is_pro_exclusive: normalized.is_pro_exclusive,
+      status: normalized.status,
+      sort_order: normalized.sort_order,
+      available_from: normalized.available_from,
+      available_until: normalized.available_until,
+      cover_image_url: normalized.cover_image_url,
+      author_name: normalized.author_name,
+      author_url: normalized.author_url,
     }),
   });
+}
+
+export async function deletePack(id: string) {
+  const trimmed = id.trim();
+  if (!trimmed) throw new AdminError("缺少贴纸包 ID");
+  if (!usingRemote()) {
+    const store = loadStore();
+    store.packs = store.packs.filter((item) => item.id !== trimmed);
+    saveStore(store);
+    return;
+  }
+  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmed)}`, {
+    method: "DELETE",
+    headers: { Prefer: "return=minimal" },
+  });
+}
+
+async function bumpPackAssetVersion(packId: string) {
+  if (!usingRemote()) {
+    const store = loadStore();
+    const pack = store.packs.find((p) => p.id === packId);
+    if (pack) {
+      pack.asset_version = Math.max(1, pack.asset_version ?? 1) + 1;
+      saveStore(store);
+    }
+    return;
+  }
+  const rows = (await supabase(
+    `/rest/v1/sticker_packs?id=eq.${encodeURIComponent(packId)}&select=asset_version&limit=1`
+  )) as Array<{ asset_version?: number }>;
+  const nextVersion = Math.max(1, rows[0]?.asset_version ?? 1) + 1;
+  await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(packId)}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ asset_version: nextVersion }),
+  });
+}
+
+export async function upsertStickerItem(packId: string, input: StickerItem) {
+  const trimmedPackId = packId.trim();
+  const itemKey = input.item_key.trim();
+  if (!trimmedPackId) throw new AdminError("缺少贴纸包 ID");
+  if (!SLUG_OR_KEY_PATTERN.test(itemKey)) {
+    throw new AdminError("贴纸资源键须由 2-80 位小写字母、数字、下划线或连字符组成");
+  }
+  integer(input.sort_order, "排序");
+  const imageUrl = validateCoverImageUrl(input.image_url);
+  const thumbnailUrl = validateCoverImageUrl(input.thumbnail_url);
+  const widthPx = input.width_px && input.width_px > 0 ? Math.round(input.width_px) : 512;
+  const heightPx = input.height_px && input.height_px > 0 ? Math.round(input.height_px) : 512;
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    const pack = store.packs.find((item) => item.id === trimmedPackId);
+    if (!pack) throw new AdminError("未找到该贴纸包");
+    const nextItem: StickerItem = {
+      item_key: itemKey,
+      is_mood_eligible: Boolean(input.is_mood_eligible),
+      sort_order: input.sort_order,
+      image_url: imageUrl,
+      thumbnail_url: thumbnailUrl,
+      width_px: widthPx,
+      height_px: heightPx,
+    };
+    const idx = pack.items.findIndex((i) => i.item_key === itemKey);
+    if (idx >= 0) pack.items[idx] = { ...pack.items[idx], ...nextItem };
+    else pack.items.push(nextItem);
+    pack.items.sort((a, b) => a.sort_order - b.sort_order);
+    pack.asset_version = Math.max(1, pack.asset_version ?? 1) + 1;
+    saveStore(store);
+    return;
+  }
+
+  await supabase("/rest/v1/sticker_items?on_conflict=item_key", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({
+      pack_id: trimmedPackId,
+      item_key: itemKey,
+      is_mood_eligible: Boolean(input.is_mood_eligible),
+      sort_order: input.sort_order,
+      image_url: imageUrl,
+      thumbnail_url: thumbnailUrl,
+      width_px: widthPx,
+      height_px: heightPx,
+    }),
+  });
+  await bumpPackAssetVersion(trimmedPackId);
+}
+
+export async function deleteStickerItem(packId: string, itemKey: string) {
+  const trimmedPackId = packId.trim();
+  const trimmedKey = itemKey.trim();
+  if (!trimmedPackId || !trimmedKey) throw new AdminError("缺少贴纸包 ID 或资源键");
+  if (!usingRemote()) {
+    const store = loadStore();
+    const pack = store.packs.find((item) => item.id === trimmedPackId);
+    if (!pack) throw new AdminError("未找到该贴纸包");
+    pack.items = pack.items.filter((i) => i.item_key !== trimmedKey);
+    pack.asset_version = Math.max(1, pack.asset_version ?? 1) + 1;
+    saveStore(store);
+    return;
+  }
+  await supabase(
+    `/rest/v1/sticker_items?pack_id=eq.${encodeURIComponent(trimmedPackId)}&item_key=eq.${encodeURIComponent(trimmedKey)}`,
+    {
+      method: "DELETE",
+      headers: { Prefer: "return=minimal" },
+    }
+  );
+  await bumpPackAssetVersion(trimmedPackId);
 }
 
 export type SaveUploadResult = {
@@ -462,34 +670,112 @@ export type SaveUploadResult = {
 
 const INVALID_IMAGE_ERROR_MESSAGE =
   "图片文件已损坏或格式无效，请上传有效的 PNG、JPEG 或 WebP 图片";
+const MAX_IMAGE_DIMENSION = 4096;
+const MAX_IMAGE_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
+const MAX_COVER_EXPORT_DIMENSION = 1024;
+const FORBIDDEN_RULE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-async function decodeAndBuildThumbnail(
+function validateCoverImageUrl(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/api/uploads/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return trimmed;
+  } catch {
+    // Fall through to error.
+  }
+  throw new AdminError("封面图片 URL 仅允许站内上传路径或 HTTPS 链接");
+}
+
+async function sanitizeAndDecodeImage(
   bytes: Buffer,
-  expectedFormat: DetectedImageFormat
-): Promise<Buffer> {
+  expectedFormat: DetectedImageFormat,
+  buildThumbnail: boolean
+): Promise<{ cleanImage: Buffer; thumbBuffer: Buffer | null }> {
   const expectedSharpFormat = expectedFormat.ext === "jpg" ? "jpeg" : expectedFormat.ext;
   try {
     const sharpMod = await import("sharp");
     const sharpFn = sharpMod.default ?? sharpMod;
-    const metadata = await sharpFn(bytes, { failOn: "error" }).metadata();
+    const sharpOpts = {
+      failOn: "error" as const,
+      limitInputPixels: MAX_IMAGE_PIXELS,
+      sequentialRead: true,
+    };
+    const metadata = await sharpFn(bytes, sharpOpts).metadata();
     if (
       metadata.format !== expectedSharpFormat ||
       typeof metadata.width !== "number" ||
       typeof metadata.height !== "number" ||
       metadata.width <= 0 ||
-      metadata.height <= 0
+      metadata.height <= 0 ||
+      metadata.width > MAX_IMAGE_DIMENSION ||
+      metadata.height > MAX_IMAGE_DIMENSION ||
+      (typeof metadata.pages === "number" && metadata.pages > 1)
     ) {
       throw new AdminError(INVALID_IMAGE_ERROR_MESSAGE);
     }
-    return await sharpFn(bytes, { failOn: "error" })
+
+    const basePipeline = sharpFn(bytes, sharpOpts)
       .rotate()
-      .resize(256, 256, { fit: "inside", withoutEnlargement: true })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
+      .resize(MAX_COVER_EXPORT_DIMENSION, MAX_COVER_EXPORT_DIMENSION, {
+        fit: "inside",
+        withoutEnlargement: true,
+      });
+
+    let cleanImage: Buffer;
+    if (expectedSharpFormat === "jpeg") {
+      cleanImage = await basePipeline.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+    } else if (expectedSharpFormat === "webp") {
+      cleanImage = await basePipeline.webp({ quality: 88 }).toBuffer();
+    } else {
+      cleanImage = await basePipeline.png({ compressionLevel: 9 }).toBuffer();
+    }
+
+    const thumbBuffer = buildThumbnail
+      ? await sharpFn(cleanImage, sharpOpts)
+          .resize(256, 256, { fit: "inside", withoutEnlargement: true })
+          .png({ compressionLevel: 9 })
+          .toBuffer()
+      : null;
+
+    return { cleanImage, thumbBuffer };
   } catch (error) {
     if (error instanceof AdminError) throw error;
     throw new AdminError(INVALID_IMAGE_ERROR_MESSAGE);
   }
+}
+
+function normalizePublicStorageBaseUrl(publicStorageBaseUrl: string | undefined): string {
+  const normalizedBase = (publicStorageBaseUrl || "").trim().replace(/\/+$/, "");
+  if (!normalizedBase) return "";
+  let parsed: URL;
+  try {
+    parsed = new URL(normalizedBase);
+  } catch {
+    throw new AdminError("PUBLIC_STORAGE_BASE_URL 配置无效，必须为合法的 https:// 域名");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new AdminError("PUBLIC_STORAGE_BASE_URL 必须使用 https:// 协议");
+  }
+  return normalizedBase;
+}
+
+export function resolvePublicStickerUrl(
+  filename: string,
+  supabaseRoot: string,
+  publicStorageBaseUrl: string | undefined,
+  storageTenantId: string | undefined,
+  objectVersion?: string
+): string {
+  const normalizedBase = normalizePublicStorageBaseUrl(publicStorageBaseUrl);
+  const version = (objectVersion || "").trim();
+  if (!normalizedBase || !version) {
+    return `${supabaseRoot}/storage/v1/object/public/stickers/${filename}`;
+  }
+  const tenantId = (storageTenantId || "stub").trim().replace(/^\/+|\/+$/g, "") || "stub";
+  return `${normalizedBase}/${tenantId}/stickers/${filename}/${encodeURIComponent(version)}`;
 }
 
 export async function saveUpload(
@@ -507,8 +793,6 @@ export async function saveUpload(
     throw new AdminError("仅支持有效的 PNG、JPEG 或 WebP 图片");
   }
 
-  const thumbBuffer = await decodeAndBuildThumbnail(bytes, format);
-
   const safePackPrefix =
     trimmedPackId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 8) || "pack";
   const baseName =
@@ -519,6 +803,10 @@ export async function saveUpload(
   const stamp = `${safePackPrefix}-${Date.now()}-${baseName}.${format.ext}`;
 
   if (usingRemote()) {
+    const root = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
+    // Validate PUBLIC_STORAGE_BASE_URL before mutating Storage to prevent orphan objects.
+    const publicBase = normalizePublicStorageBaseUrl(process.env.PUBLIC_STORAGE_BASE_URL);
+
     const existingRows = (await supabase(
       `/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmedPackId)}&select=id&limit=1`
     )) as Array<{ id: string }>;
@@ -526,8 +814,9 @@ export async function saveUpload(
       throw new AdminError("未找到该贴纸包");
     }
 
+    const { cleanImage } = await sanitizeAndDecodeImage(bytes, format, false);
+
     const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-    const root = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
     let uploadResponse: Response;
     try {
       uploadResponse = await fetch(`${root}/storage/v1/object/stickers/${stamp}`, {
@@ -537,9 +826,10 @@ export async function saveUpload(
           apikey: key,
           Authorization: `Bearer ${key}`,
           "Content-Type": format.mime,
+          "cache-control": "public, max-age=31536000, immutable",
           "x-upsert": "true",
         },
-        body: new Uint8Array(bytes),
+        body: new Uint8Array(cleanImage),
       });
     } catch {
       throw new AdminError("上传至对象存储失败，请稍后重试");
@@ -549,7 +839,40 @@ export async function saveUpload(
         sanitizeSupabaseError(uploadResponse.status, await uploadResponse.text(), "storage")
       );
     }
-    const coverUrl = `${root}/storage/v1/object/public/stickers/${stamp}`;
+
+    // Supabase Storage v1.19+ stores versioned objects in S3/R2 as {tenant}/{bucket}/{name}/{version}.
+    let objectVersion = "";
+    if (publicBase) {
+      try {
+        const infoResponse = await fetch(
+          `${root}/storage/v1/object/info/authenticated/stickers/${stamp}`,
+          {
+            method: "GET",
+            signal: AbortSignal.timeout(10_000),
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${key}`,
+            },
+          }
+        );
+        if (infoResponse.ok) {
+          const info = (await infoResponse.json()) as { version?: unknown };
+          if (typeof info.version === "string") {
+            objectVersion = info.version.trim();
+          }
+        }
+      } catch {
+        // Fall back safely to the Supabase public storage URL if metadata lookup fails.
+      }
+    }
+
+    const coverUrl = resolvePublicStickerUrl(
+      stamp,
+      root,
+      publicBase,
+      process.env.PUBLIC_STORAGE_TENANT_ID,
+      objectVersion
+    );
     await supabase(`/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmedPackId)}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
@@ -557,12 +880,14 @@ export async function saveUpload(
         cover_image_url: coverUrl,
       }),
     });
-    return { filename: stamp, coverUrl, mime: format.mime, bytes: bytes.byteLength };
+    return { filename: stamp, coverUrl, mime: format.mime, bytes: cleanImage.byteLength };
   }
 
   const store = loadStore();
   const pack = store.packs.find((item) => item.id === trimmedPackId);
   if (!pack) throw new AdminError("未找到该贴纸包");
+
+  const { cleanImage, thumbBuffer } = await sanitizeAndDecodeImage(bytes, format, true);
 
   const uploadsDir = path.resolve(getUploadsDir());
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -575,9 +900,9 @@ export async function saveUpload(
   ) {
     throw new AdminError("上传文件名无效");
   }
-  fs.writeFileSync(full, bytes);
+  fs.writeFileSync(full, cleanImage);
   try {
-    fs.writeFileSync(thumb, thumbBuffer);
+    if (thumbBuffer) fs.writeFileSync(thumb, thumbBuffer);
   } catch (error) {
     try {
       if (fs.existsSync(full)) fs.unlinkSync(full);
@@ -590,7 +915,194 @@ export async function saveUpload(
   pack.cover_image_url = coverUrl;
   if (pack.items[0]) pack.items[0].thumbnail_url = `/api/uploads/${thumbName}`;
   saveStore(store);
-  return { filename: stamp, coverUrl, mime: format.mime, bytes: bytes.byteLength };
+  return { filename: stamp, coverUrl, mime: format.mime, bytes: cleanImage.byteLength };
+}
+
+export type SaveStickerItemUploadResult = {
+  itemKey: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  mime: DetectedImageFormat["mime"];
+  bytes: number;
+  widthPx: number;
+  heightPx: number;
+};
+
+async function uploadBufferToSupabaseStorage(
+  root: string,
+  serviceKey: string,
+  objectName: string,
+  buffer: Buffer,
+  contentType: string,
+  publicBase: string
+): Promise<string> {
+  let uploadResponse: Response;
+  try {
+    uploadResponse = await fetch(`${root}/storage/v1/object/stickers/${objectName}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        "Content-Type": contentType,
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-upsert": "true",
+      },
+      body: new Uint8Array(buffer),
+    });
+  } catch {
+    throw new AdminError("上传至对象存储失败，请稍后重试");
+  }
+  if (!uploadResponse.ok) {
+    throw new AdminError(
+      sanitizeSupabaseError(uploadResponse.status, await uploadResponse.text(), "storage")
+    );
+  }
+
+  let objectVersion = "";
+  if (publicBase) {
+    try {
+      const infoResponse = await fetch(
+        `${root}/storage/v1/object/info/authenticated/stickers/${objectName}`,
+        {
+          method: "GET",
+          signal: AbortSignal.timeout(10_000),
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+        }
+      );
+      if (infoResponse.ok) {
+        const info = (await infoResponse.json()) as { version?: unknown };
+        if (typeof info.version === "string") {
+          objectVersion = info.version.trim();
+        }
+      }
+    } catch {
+      // Fall back to Supabase public storage URL if version metadata lookup fails.
+    }
+  }
+  return resolvePublicStickerUrl(
+    objectName,
+    root,
+    publicBase,
+    process.env.PUBLIC_STORAGE_TENANT_ID,
+    objectVersion
+  );
+}
+
+export async function saveStickerItemUpload(
+  packId: string,
+  itemKey: string,
+  bytes: Buffer,
+  options: { isMoodEligible?: boolean; sortOrder?: number } = {}
+): Promise<SaveStickerItemUploadResult> {
+  const trimmedPackId = packId.trim();
+  const trimmedKey = itemKey.trim();
+  if (!trimmedPackId) throw new AdminError("缺少贴纸包 ID");
+  if (!SLUG_OR_KEY_PATTERN.test(trimmedKey)) {
+    throw new AdminError("贴纸资源键须由 2-80 位小写字母、数字、下划线或连字符组成");
+  }
+  if (bytes.byteLength === 0) throw new AdminError("上传文件不能为空");
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new AdminError("贴纸文件大小不能超过 5MB");
+
+  const format = detectImageFormat(bytes);
+  if (!format) {
+    throw new AdminError("仅支持有效的 PNG、JPEG 或 WebP 图片");
+  }
+
+  const { cleanImage, thumbBuffer } = await sanitizeAndDecodeImage(bytes, format, true);
+  const sharpMod = await import("sharp");
+  const sharpFn = sharpMod.default ?? sharpMod;
+  const meta = await sharpFn(cleanImage).metadata();
+  const widthPx = typeof meta.width === "number" && meta.width > 0 ? meta.width : 512;
+  const heightPx = typeof meta.height === "number" && meta.height > 0 ? meta.height : 512;
+
+  const safePackPrefix = trimmedPackId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 8) || "pack";
+  const safeItem = trimmedKey.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "item";
+  const ts = Date.now();
+  const mainName = `${safePackPrefix}-${safeItem}-${ts}.${format.ext}`;
+  const thumbName = `thumb-${safePackPrefix}-${safeItem}-${ts}.png`;
+
+  if (usingRemote()) {
+    const root = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
+    const publicBase = normalizePublicStorageBaseUrl(process.env.PUBLIC_STORAGE_BASE_URL);
+    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+
+    const existingRows = (await supabase(
+      `/rest/v1/sticker_packs?id=eq.${encodeURIComponent(trimmedPackId)}&select=id&limit=1`
+    )) as Array<{ id: string }>;
+    if (!existingRows[0]) throw new AdminError("未找到该贴纸包");
+
+    const imageUrl = await uploadBufferToSupabaseStorage(
+      root,
+      serviceKey,
+      mainName,
+      cleanImage,
+      format.mime,
+      publicBase
+    );
+    const thumbnailUrl = thumbBuffer
+      ? await uploadBufferToSupabaseStorage(
+          root,
+          serviceKey,
+          thumbName,
+          thumbBuffer,
+          "image/png",
+          publicBase
+        )
+      : imageUrl;
+
+    await upsertStickerItem(trimmedPackId, {
+      item_key: trimmedKey,
+      is_mood_eligible: Boolean(options.isMoodEligible),
+      sort_order: options.sortOrder ?? 0,
+      image_url: imageUrl,
+      thumbnail_url: thumbnailUrl,
+      width_px: widthPx,
+      height_px: heightPx,
+    });
+    return {
+      itemKey: trimmedKey,
+      imageUrl,
+      thumbnailUrl,
+      mime: format.mime,
+      bytes: cleanImage.byteLength,
+      widthPx,
+      heightPx,
+    };
+  }
+
+  const uploadsDir = path.resolve(getUploadsDir());
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const full = path.resolve(uploadsDir, mainName);
+  const thumb = path.resolve(uploadsDir, thumbName);
+  if (!full.startsWith(`${uploadsDir}${path.sep}`) || !thumb.startsWith(`${uploadsDir}${path.sep}`)) {
+    throw new AdminError("上传文件名无效");
+  }
+  fs.writeFileSync(full, cleanImage);
+  if (thumbBuffer) fs.writeFileSync(thumb, thumbBuffer);
+  const imageUrl = `/api/uploads/${mainName}`;
+  const thumbnailUrl = thumbBuffer ? `/api/uploads/${thumbName}` : imageUrl;
+  await upsertStickerItem(trimmedPackId, {
+    item_key: trimmedKey,
+    is_mood_eligible: Boolean(options.isMoodEligible),
+    sort_order: options.sortOrder ?? 0,
+    image_url: imageUrl,
+    thumbnail_url: thumbnailUrl,
+    width_px: widthPx,
+    height_px: heightPx,
+  });
+  return {
+    itemKey: trimmedKey,
+    imageUrl,
+    thumbnailUrl,
+    mime: format.mime,
+    bytes: cleanImage.byteLength,
+    widthPx,
+    heightPx,
+  };
 }
 
 // ============================================================
@@ -615,6 +1127,12 @@ export async function upsertShopItem(input: ShopItem) {
   if (input.sale_until !== null && Number.isNaN(new Date(input.sale_until).getTime())) {
     throw new AdminError("促销截止时间格式不合法");
   }
+  validateTimeWindow(
+    input.available_from ?? null,
+    input.available_until ?? null,
+    "开始上架时间",
+    "结束上架时间"
+  );
   if (input.max_owned !== null) {
     integer(input.max_owned, "持有上限");
     if (input.max_owned < 1) throw new AdminError("持有上限至少为 1");
@@ -880,6 +1398,9 @@ export async function adjustFish(userId: string, delta: number, reason: string, 
   requireReason(reason);
   integer(delta, "鱼干变动");
   if (delta === 0) throw new AdminError("变动不能为 0", { retryableIdempotency: true });
+  if (Math.abs(delta) > 100_000) {
+    throw new AdminError("单次鱼干变动绝对值不能超过 100000", { retryableIdempotency: true });
+  }
   if (!usingRemote()) {
     const store = loadStore();
     const user = store.users.find((item) => item.id === userId);
@@ -1022,6 +1543,60 @@ export async function grantPro(userId: string, days: number, reason: string, act
   });
 }
 
+export async function deleteUserAccount(userId: string, reason: string, actorEmail: string) {
+  requireReason(reason);
+  const trimmedId = userId.trim();
+  if (!UUID_PATTERN.test(trimmedId)) {
+    throw new AdminError("用户 ID 格式不合法", { retryableIdempotency: true });
+  }
+  if (!usingRemote()) {
+    const store = loadStore();
+    const idx = store.users.findIndex((item) => item.id === trimmedId);
+    if (idx === -1) throw new AdminError("未找到该用户", { retryableIdempotency: true });
+    const removed = store.users[idx]!;
+    store.users.splice(idx, 1);
+    if (store.userItems) {
+      delete store.userItems[trimmedId];
+    }
+    store.ledger = store.ledger.filter((row) => row.user_id !== trimmedId);
+    for (const auditRow of store.audit) {
+      if (auditRow.target_user_id === trimmedId) {
+        auditRow.target_user_id = null;
+      }
+    }
+    store.audit.push({
+      id: crypto.randomUUID(),
+      admin_email: actorEmail,
+      target_user_id: null,
+      action_type: "delete_user_account",
+      note: `${removed.display_code}: ${reason.trim()}`,
+      payload: {
+        deleted_user_id: trimmedId,
+        deleted_display_code: removed.display_code,
+        note: reason.trim(),
+      },
+      created_at: new Date().toISOString(),
+    });
+    saveStore(store);
+    return;
+  }
+
+  await supabase("/rest/v1/rpc/service_prepare_account_deletion", {
+    method: "POST",
+    body: JSON.stringify({ p_user_id: trimmedId }),
+  });
+  await supabase(`/auth/v1/admin/users/${encodeURIComponent(trimmedId)}`, {
+    method: "DELETE",
+  });
+  await recordAuditLog({
+    adminEmail: actorEmail,
+    targetUserId: null,
+    actionType: "delete_user_account",
+    note: reason.trim(),
+    payload: { deleted_user_id: trimmedId },
+  });
+}
+
 // ============================================================
 // Economy & Reward Rules
 // ============================================================
@@ -1061,8 +1636,11 @@ export async function saveRules(rules: EconomyRules) {
     integer(rules.quick_checkin_fish, "轻打卡奖励");
     if (rules.quick_checkin_fish < 0) throw new AdminError("轻打卡奖励不能为负数");
   }
-  if (!Number.isFinite(rules.pro_fish_multiplier) || rules.pro_fish_multiplier < 1) {
-    throw new AdminError("Pro 倍率必须为不小于 1 的数值");
+  if (!Number.isFinite(rules.pro_fish_multiplier) || rules.pro_fish_multiplier < 1 || rules.pro_fish_multiplier > 5) {
+    throw new AdminError("Pro 倍率必须在 1 到 5 之间");
+  }
+  if (rules.welcome_bonus_fish > 5000 || rules.daily_journal_fish_cap > 2000) {
+    throw new AdminError("经济奖励数值超出安全上限");
   }
 
   if (!usingRemote()) {
@@ -1077,28 +1655,146 @@ export async function saveRules(rules: EconomyRules) {
 export async function loadRewardRules(): Promise<RewardRules> {
   if (!usingRemote()) return loadStore().rewardRules;
   const entry = await getRemoteConfigEntry<RewardRules>("reward_rules");
-  return {
-    ...defaultRewardRules,
-    ...(entry.exists && isPlainObject(entry.value) ? entry.value : {}),
-  };
+  const merged: RewardRules = { ...defaultRewardRules };
+  if (entry.exists && isPlainObject(entry.value)) {
+    for (const [key, value] of Object.entries(entry.value)) {
+      if (!FORBIDDEN_RULE_KEYS.has(key)) {
+        merged[key] = value;
+      }
+    }
+  }
+  return merged;
 }
 
 export async function saveRewardRules(rewardRules: RewardRules) {
+  const sanitized: RewardRules = {};
   for (const [reason, rule] of Object.entries(rewardRules)) {
-    if (!/^[a-z0-9_]+$/.test(reason)) {
+    if (FORBIDDEN_RULE_KEYS.has(reason) || !/^[a-z0-9_]+$/.test(reason)) {
       throw new AdminError(`奖励规则键名 "${reason}" 仅允许小写字母、数字和下划线`);
     }
     integer(rule.amount, `${reason} 单次奖励`);
     integer(rule.daily_cap, `${reason} 每日上限`);
     if (rule.amount < 0 || rule.daily_cap < 0) throw new AdminError(`${reason} 奖励数值不能为负数`);
+    if (rule.amount > 5000 || rule.daily_cap > 20000) {
+      throw new AdminError(`${reason} 奖励数值超出安全上限`);
+    }
+    sanitized[reason] = rule;
   }
   if (!usingRemote()) {
     const store = loadStore();
-    store.rewardRules = rewardRules;
+    store.rewardRules = sanitized;
     saveStore(store);
     return;
   }
-  await upsertRemoteConfig("reward_rules", rewardRules, "Generic reward amounts and daily caps by reason");
+  await upsertRemoteConfig("reward_rules", sanitized, "Generic reward amounts and daily caps by reason");
+}
+
+// ============================================================
+// Remote Client Ops & Paywall Config
+// ============================================================
+export async function loadClientOpsConfig(): Promise<ClientOpsConfig> {
+  if (!usingRemote()) {
+    const store = loadStore();
+    return {
+      ...defaultClientOpsConfig,
+      ...(store.clientOpsConfig ?? {}),
+      maintenance_message_i18n: {
+        ...defaultClientOpsConfig.maintenance_message_i18n,
+        ...(store.clientOpsConfig?.maintenance_message_i18n ?? {}),
+      },
+    };
+  }
+  const entry = await getRemoteConfigEntry<Partial<ClientOpsConfig>>("client_ops_config");
+  const raw = entry.exists && isPlainObject(entry.value) ? entry.value : {};
+  return {
+    ...defaultClientOpsConfig,
+    ...raw,
+    maintenance_message_i18n: {
+      ...defaultClientOpsConfig.maintenance_message_i18n,
+      ...(isPlainObject(raw.maintenance_message_i18n) ? raw.maintenance_message_i18n : {}),
+    },
+  };
+}
+
+export async function saveClientOpsConfig(cfg: ClientOpsConfig) {
+  integer(cfg.intro_ad_free_sessions, "新用户免全屏广告会话数");
+  if (cfg.intro_ad_free_sessions < 0 || cfg.intro_ad_free_sessions > 20) {
+    throw new AdminError("新用户免全屏广告会话数须在 0 到 20 之间");
+  }
+  integer(cfg.hot_start_splash_cooldown_seconds, "热启动开屏冷却秒数");
+  if (cfg.hot_start_splash_cooldown_seconds < 1 || cfg.hot_start_splash_cooldown_seconds > 86400) {
+    throw new AdminError("热启动开屏冷却秒数须在 1 到 86400 之间");
+  }
+  integer(cfg.interstitial_cooldown_seconds, "插屏全局冷却秒数");
+  if (cfg.interstitial_cooldown_seconds < 1 || cfg.interstitial_cooldown_seconds > 86400) {
+    throw new AdminError("插屏全局冷却秒数须在 1 到 86400 之间");
+  }
+  integer(cfg.interstitial_daily_cap, "插屏每日次数上限");
+  if (cfg.interstitial_daily_cap < 0 || cfg.interstitial_daily_cap > 200) {
+    throw new AdminError("插屏每日次数上限须在 0 到 200 之间（0 表示不限）");
+  }
+  integer(cfg.min_supported_android_version_code, "Android 最低版本构建号");
+  if (cfg.min_supported_android_version_code < 1) {
+    throw new AdminError("Android 最低版本构建号不能小于 1");
+  }
+  integer(cfg.min_supported_ios_build, "iOS 最低版本构建号");
+  if (cfg.min_supported_ios_build < 1) {
+    throw new AdminError("iOS 最低版本构建号不能小于 1");
+  }
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    store.clientOpsConfig = cfg;
+    saveStore(store);
+    return;
+  }
+  await upsertRemoteConfig(
+    "client_ops_config",
+    cfg,
+    "Remote ad switches, frequency controls, minimum version gate, and maintenance notice"
+  );
+}
+
+export async function loadPaywallConfig(): Promise<PaywallConfig> {
+  if (!usingRemote()) {
+    const store = loadStore();
+    return {
+      ...defaultPaywallConfig,
+      ...(store.paywallConfig ?? {}),
+    };
+  }
+  const entry = await getRemoteConfigEntry<Partial<PaywallConfig>>("paywall_config");
+  const raw = entry.exists && isPlainObject(entry.value) ? entry.value : {};
+  return {
+    ...defaultPaywallConfig,
+    ...raw,
+  };
+}
+
+export async function savePaywallConfig(cfg: PaywallConfig) {
+  integer(cfg.default_trial_days, "默认试用天数");
+  if (cfg.default_trial_days < 0 || cfg.default_trial_days > 90) {
+    throw new AdminError("默认试用天数须在 0 到 90 之间");
+  }
+  integer(cfg.winback_cooldown_days, "挽留优惠冷却天数");
+  if (cfg.winback_cooldown_days < 1 || cfg.winback_cooldown_days > 365) {
+    throw new AdminError("挽留优惠冷却天数须在 1 到 365 之间");
+  }
+  if (!["annual", "monthly", "lifetime"].includes(cfg.highlight_plan)) {
+    throw new AdminError("主推方案仅支持 annual / monthly / lifetime");
+  }
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    store.paywallConfig = cfg;
+    saveStore(store);
+    return;
+  }
+  await upsertRemoteConfig(
+    "paywall_config",
+    cfg,
+    "Paywall display and winback defaults when store prices are unavailable"
+  );
 }
 
 // ============================================================
@@ -1289,6 +1985,9 @@ export async function upsertAnnouncement(input: Announcement): Promise<string> {
   if (input.gift_fish < 0) {
     throw new AdminError("附赠小鱼干不能是负数", { retryableIdempotency: true });
   }
+  if (input.gift_fish > 5000) {
+    throw new AdminError("单条公告附赠小鱼干不能超过 5000", { retryableIdempotency: true });
+  }
   validateTimeWindow(input.starts_at, input.ends_at, "开始时间", "结束时间");
 
   const giftItemId = input.gift_item_id?.trim() || null;
@@ -1410,9 +2109,17 @@ export async function listTemplates(): Promise<CuratedTemplate[]> {
 export async function upsertTemplate(input: CuratedTemplate) {
   if (!input.id.trim()) throw new AdminError("模板 ID 不能为空");
   integer(input.sort_order, "排序");
+  validateTimeWindow(
+    input.available_from ?? null,
+    input.available_until ?? null,
+    "开始上架时间",
+    "结束上架时间"
+  );
   const validatedCanvas = validateCanvasDocument(input.canvas_json);
   const payload: CuratedTemplate = {
     ...input,
+    available_from: input.available_from ?? null,
+    available_until: input.available_until ?? null,
     canvas_json: validatedCanvas,
   };
 
@@ -1725,9 +2432,60 @@ export function readUpload(name: string): Buffer | null {
   const full = path.resolve(uploadsRoot, name);
   if (!full.startsWith(`${uploadsRoot}${path.sep}`)) return null;
   try {
-    const stat = fs.statSync(full);
-    if (!stat.isFile()) return null;
-    return fs.readFileSync(full);
+    const lstat = fs.lstatSync(full);
+    if (!lstat.isFile() || lstat.isSymbolicLink()) return null;
+    const realRoot = fs.realpathSync(uploadsRoot);
+    const realFull = fs.realpathSync(full);
+    if (!realFull.startsWith(`${realRoot}${path.sep}`)) return null;
+    return fs.readFileSync(realFull);
+  } catch {
+    return null;
+  }
+}
+
+export async function checkDistributedLoginRateLimit(
+  bucketKey: string,
+  mode: "check" | "record_failure" | "clear"
+): Promise<{ allowed: boolean } | null> {
+  if (!usingRemote()) return null;
+  try {
+    const res = (await supabase("/rest/v1/rpc/service_check_admin_rate_limit", {
+      method: "POST",
+      body: JSON.stringify({
+        p_bucket_key: bucketKey,
+        p_max_attempts: 5,
+        p_window_seconds: 600,
+        p_mode: mode,
+      }),
+    })) as { allowed?: boolean } | null;
+    if (res && typeof res.allowed === "boolean") {
+      return { allowed: res.allowed };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function claimDistributedIdempotencyKey(
+  scope: string,
+  nonce: string,
+  ttlSeconds: number = 600
+): Promise<boolean | null> {
+  if (!usingRemote()) return null;
+  try {
+    const res = (await supabase("/rest/v1/rpc/service_claim_admin_idempotency_key", {
+      method: "POST",
+      body: JSON.stringify({
+        p_scope: scope,
+        p_nonce: nonce,
+        p_ttl_seconds: ttlSeconds,
+      }),
+    })) as { claimed?: boolean } | null;
+    if (res && typeof res.claimed === "boolean") {
+      return res.claimed;
+    }
+    return null;
   } catch {
     return null;
   }

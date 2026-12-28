@@ -1,4 +1,4 @@
-import { adjustFishAction, grantPackAction, grantProAction } from "@/app/actions";
+import { adjustFishAction, deleteUserAccountAction, grantPackAction, grantProAction } from "@/app/actions";
 import { Shell } from "@/components/Shell";
 import { UserActionsPanel } from "@/components/UserActionsPanel";
 import { Badge, PageHeader } from "@/components/ui";
@@ -154,6 +154,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 adjustFish={adjustFishAction}
                 grantPack={grantPackAction}
                 grantPro={grantProAction}
+                deleteAccount={deleteUserAccountAction}
               />
 
               <section className="rounded-2xl border border-line bg-surface p-4">

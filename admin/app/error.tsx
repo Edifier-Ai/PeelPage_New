@@ -9,7 +9,11 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const detail = error?.message?.trim() || "连接超时或服务暂时不可用";
+  const rawMessage = error?.message?.trim() || "";
+  const containsInternalDetail = /SUPABASE_|ADMIN_|postgres:\/\/|ECONNREFUSED|service_role/i.test(rawMessage);
+  const detail = !rawMessage || containsInternalDetail
+    ? "连接超时或服务暂时不可用"
+    : rawMessage;
   return (
     <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-6">
       <div className="rounded-2xl border border-coral bg-surface p-6">

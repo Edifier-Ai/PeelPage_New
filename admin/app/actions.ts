@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, timingSafeEqual } from "crypto";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -16,13 +17,20 @@ import {
   releaseActionIdempotencyKey,
   requireAdminSession,
   resolveClientKeyFromHeaders,
+  revokeAdminSessionToken,
 } from "@/lib/auth";
 import {
   adjustFish,
+  checkDistributedLoginRateLimit,
+  claimDistributedIdempotencyKey,
+  createPack,
   deleteAnnouncement,
   deleteEvent,
+  deletePack,
   deleteShopItem,
+  deleteStickerItem,
   deleteTemplate,
+  deleteUserAccount,
   grantPack,
   grantPro,
   listAnnouncements,
@@ -31,21 +39,35 @@ import {
   listShopItems,
   listTemplates,
   loadAchievements,
+  loadClientOpsConfig,
+  loadPaywallConfig,
   loadQuests,
   loadRewardRules,
+  loadRules,
   MAX_UPLOAD_BYTES,
   recordAuditLog,
   saveAchievements,
+  saveClientOpsConfig,
+  savePaywallConfig,
   saveQuests,
   saveRewardRules,
   saveRules,
+  saveStickerItemUpload,
   saveUpload,
   updatePack,
   upsertAnnouncement,
   upsertEvent,
   upsertShopItem,
+  upsertStickerItem,
   upsertTemplate,
 } from "@/lib/backend";
+import {
+  manualControlBackendVm,
+  overrideBudgetCircuit,
+  runMonitorCheck,
+  saveMonitorConfig,
+  sendMonitorTestAlert,
+} from "@/lib/monitor";
 import {
   ACHIEVEMENT_METRICS,
   AdminError,
@@ -56,7 +78,9 @@ import {
   LOCALES,
   type AchievementMetric,
   type AnnouncementKind,
+  type ClientOpsConfig,
   type EconomyRules,
+  type PaywallConfig,
   type RewardRules,
   type ShopItemKind,
 } from "@/lib/types";
@@ -168,6 +192,10 @@ async function runWithIdempotency<T>(
   nonce: string,
   fn: () => Promise<T>
 ): Promise<T> {
+  const remoteClaim = await claimDistributedIdempotencyKey(scope, nonce);
+  if (remoteClaim === false) {
+    throw new AdminError("请勿重复提交同一笔操作");
+  }
   if (!claimActionIdempotencyKey(scope, nonce, Date.now())) {
     throw new AdminError("请勿重复提交同一笔操作");
   }
@@ -182,15 +210,9 @@ async function runWithIdempotency<T>(
 }
 
 function constantTimeEquals(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const aBytes = enc.encode(a);
-  const bBytes = enc.encode(b);
-  const len = Math.max(aBytes.length, bBytes.length);
-  let diff = aBytes.length ^ bBytes.length;
-  for (let i = 0; i < len; i += 1) {
-    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
-  }
-  return diff === 0;
+  const hashA = createHash("sha256").update(a, "utf8").digest();
+  const hashB = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(hashA, hashB);
 }
 
 async function resolveClientKey(): Promise<string> {
@@ -200,8 +222,17 @@ async function resolveClientKey(): Promise<string> {
 
 export async function login(formData: FormData) {
   const nowMs = Date.now();
-  const clientKey = await resolveClientKey();
-  if (isLoginRateLimited(clientKey, nowMs)) {
+  const email = String(formData.get("email") || "").trim();
+  const password = String(formData.get("password") || "");
+  const rawClientKey = await resolveClientKey();
+  // Scope direct bucket by lowercase email to prevent unauthenticated global DoS when proxy trust is off.
+  const rateLimitKey = rawClientKey === "direct"
+    ? `direct:${email.toLowerCase().slice(0, 80) || "empty"}`
+    : rawClientKey;
+
+  const remoteCheck = await checkDistributedLoginRateLimit(rateLimitKey, "check");
+  if ((remoteCheck && !remoteCheck.allowed) || isLoginRateLimited(rateLimitKey, nowMs)) {
+    console.warn("[peelpage-admin] Login rate limited", { bucket: rateLimitKey });
     redirect("/login?error=rate");
   }
 
@@ -212,17 +243,21 @@ export async function login(formData: FormData) {
     redirect("/login?error=config");
   }
 
-  const email = String(formData.get("email") || "").trim();
-  const password = String(formData.get("password") || "");
-  const expectedEmail = (process.env.ADMIN_EMAIL || "admin@peelpage.app").trim();
+  const expectedEmail = (process.env.ADMIN_EMAIL || "admin@poyocraft.com").trim();
   const expectedPassword = configuredPassword || "peelpage-admin";
 
-  if (!constantTimeEquals(email, expectedEmail) || !constantTimeEquals(password, expectedPassword)) {
-    recordLoginFailure(clientKey, nowMs);
+  // Evaluate both comparisons unconditionally to avoid timing side channels via short-circuiting.
+  const emailMatches = constantTimeEquals(email, expectedEmail);
+  const passwordMatches = constantTimeEquals(password, expectedPassword);
+  if (!emailMatches || !passwordMatches) {
+    recordLoginFailure(rateLimitKey, nowMs);
+    await checkDistributedLoginRateLimit(rateLimitKey, "record_failure");
+    console.warn("[peelpage-admin] Failed admin login attempt", { bucket: rateLimitKey });
     redirect("/login?error=1");
   }
 
-  clearLoginFailures(clientKey);
+  clearLoginFailures(rateLimitKey);
+  await checkDistributedLoginRateLimit(rateLimitKey, "clear");
   let token: string;
   try {
     token = await createAdminSessionToken(email);
@@ -232,16 +267,24 @@ export async function login(formData: FormData) {
   const jar = await cookies();
   jar.set(ADMIN_COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: getSessionCookieSecure(),
     path: "/",
     maxAge: ADMIN_SESSION_TTL_SECONDS,
   });
+  await recordAuditLog({
+    adminEmail: email,
+    actionType: "admin_login",
+    note: "管理员登录成功",
+    payload: { client: rawClientKey },
+  }).catch(() => {});
   redirect("/");
 }
 
 export async function logout() {
   const jar = await cookies();
+  const existingToken = jar.get(ADMIN_COOKIE_NAME)?.value;
+  await revokeAdminSessionToken(existingToken);
   jar.delete(ADMIN_COOKIE_NAME);
   redirect("/login");
 }
@@ -251,40 +294,109 @@ export async function logout() {
 // ============================================================
 export async function savePack(formData: FormData): Promise<ActionResult> {
   const session = await requireAdminSession();
+  const isNew = formData.get("is_new") === "1";
   const id = String(formData.get("id") || "").trim();
   try {
     const packs = await listPacks();
-    const current = packs.find((pack) => pack.id === id);
-    if (!current) throw new AdminError("未找到该贴纸包");
-    const title = readI18n(formData, "title", current.title_i18n);
-    const description = readI18n(formData, "desc", current.description_i18n);
-    requireBilingualOnCreate(title, false, "标题");
-    const nextPack = {
-      ...current,
-      title_i18n: title,
-      description_i18n: description,
-      regular_price_fish: Number(formData.get("regular")),
-      pro_price_fish: Number(formData.get("pro")),
-      is_pro_exclusive: formData.get("exclusive") === "on",
-      status: String(formData.get("status") || "draft"),
-      sort_order: Number(formData.get("sort_order") || current.sort_order),
-      available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
-      available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
-      author_name: String(formData.get("author_name") || "").trim(),
-      author_url: String(formData.get("author_url") || "").trim(),
-    };
-    await updatePack(nextPack);
+    const saleRaw = String(formData.get("sale_price_fish") || "").trim();
+    const salePrice = saleRaw ? Number(saleRaw) : null;
+    const saleUntil = parseOptionalTimestamp(formData.get("sale_until"), "促销截止时间");
+    const badgeTag = String(formData.get("badge_tag") || "").trim() || null;
+
+    if (isNew) {
+      const slug = String(formData.get("slug") || "").trim();
+      const existingBySlug = packs.find((pack) => pack.slug === slug);
+      rejectDuplicateId(formData, existingBySlug, "贴纸包 Slug");
+      const title = readI18n(formData, "title", {});
+      const description = readI18n(formData, "desc", {});
+      requireBilingualOnCreate(title, true, "标题");
+      const created = await createPack({
+        slug,
+        category: String(formData.get("category") || "sticker_pack"),
+        title_i18n: title,
+        description_i18n: description,
+        cover_image_url: "",
+        badge_tag: badgeTag,
+        regular_price_fish: Number(formData.get("regular")),
+        pro_price_fish: Number(formData.get("pro")),
+        sale_price_fish: salePrice,
+        sale_until: saleUntil,
+        is_pro_exclusive: formData.get("exclusive") === "on",
+        status: String(formData.get("status") || "draft"),
+        sort_order: Number(formData.get("sort_order") || 100),
+        available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
+        available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
+        author_name: String(formData.get("author_name") || "PeelPage Studio").trim(),
+        author_url: String(formData.get("author_url") || "").trim(),
+      });
+      await recordAuditLog({
+        adminEmail: session.sub,
+        actionType: "create_pack",
+        note: `新建贴纸包 ${created.slug} (${created.id})`,
+        payload: {
+          pack_id: created.id,
+          slug: created.slug,
+          category: created.category,
+          status: created.status,
+          regular_price_fish: created.regular_price_fish,
+          pro_price_fish: created.pro_price_fish,
+        },
+      });
+    } else {
+      const current = packs.find((pack) => pack.id === id);
+      if (!current) throw new AdminError("未找到该贴纸包");
+      const title = readI18n(formData, "title", current.title_i18n);
+      const description = readI18n(formData, "desc", current.description_i18n);
+      requireBilingualOnCreate(title, false, "标题");
+      const nextPack = {
+        ...current,
+        category: String(formData.get("category") || current.category),
+        badge_tag: formData.has("badge_tag") ? badgeTag : current.badge_tag,
+        title_i18n: title,
+        description_i18n: description,
+        regular_price_fish: Number(formData.get("regular")),
+        pro_price_fish: Number(formData.get("pro")),
+        sale_price_fish: formData.has("sale_price_fish") ? salePrice : current.sale_price_fish ?? null,
+        sale_until: formData.has("sale_until") ? saleUntil : current.sale_until ?? null,
+        is_pro_exclusive: formData.get("exclusive") === "on",
+        status: String(formData.get("status") || "draft"),
+        sort_order: Number(formData.get("sort_order") || current.sort_order),
+        available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
+        available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
+        author_name: String(formData.get("author_name") || "").trim(),
+        author_url: String(formData.get("author_url") || "").trim(),
+      };
+      await updatePack(nextPack);
+      await recordAuditLog({
+        adminEmail: session.sub,
+        actionType: "update_pack",
+        note: `更新贴纸包 ${current.slug} (${id})`,
+        payload: {
+          pack_id: id,
+          slug: current.slug,
+          status: nextPack.status,
+          regular_price_fish: nextPack.regular_price_fish,
+          pro_price_fish: nextPack.pro_price_fish,
+          sale_price_fish: nextPack.sale_price_fish,
+        },
+      });
+    }
+  } catch (error) {
+    return respond(formData, "/packs", fail(error));
+  }
+  return respond(formData, "/packs", done(["/packs"]));
+}
+
+export async function deletePackAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  const id = String(formData.get("id") || "").trim();
+  try {
+    await deletePack(id);
     await recordAuditLog({
       adminEmail: session.sub,
-      actionType: "update_pack",
-      note: `更新贴纸包 ${current.slug} (${id})`,
-      payload: {
-        pack_id: id,
-        slug: current.slug,
-        status: nextPack.status,
-        regular_price_fish: nextPack.regular_price_fish,
-        pro_price_fish: nextPack.pro_price_fish,
-      },
+      actionType: "delete_pack",
+      note: `删除贴纸包 ${id}`,
+      payload: { pack_id: id },
     });
   } catch (error) {
     return respond(formData, "/packs", fail(error));
@@ -319,6 +431,77 @@ export async function uploadCover(formData: FormData): Promise<ActionResult> {
   return respond(formData, "/packs", done(["/packs"]));
 }
 
+export async function saveStickerItemAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  const packId = String(formData.get("pack_id") || "").trim();
+  const itemKey = String(formData.get("item_key") || "").trim();
+  const sortOrder = Number(formData.get("sort_order") || 0);
+  const isMoodEligible = formData.get("is_mood_eligible") === "on";
+  const file = formData.get("file");
+  try {
+    if (file instanceof File && file.size > 0) {
+      if (file.size > MAX_UPLOAD_BYTES) throw new AdminError("贴纸文件大小不能超过 5MB");
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const uploaded = await saveStickerItemUpload(packId, itemKey, bytes, {
+        isMoodEligible,
+        sortOrder,
+      });
+      await recordAuditLog({
+        adminEmail: session.sub,
+        actionType: "upload_sticker_item",
+        note: `上传贴纸 ${itemKey} → ${packId}`,
+        payload: {
+          pack_id: packId,
+          item_key: itemKey,
+          image_url: uploaded.imageUrl,
+          bytes: uploaded.bytes,
+        },
+      });
+    } else {
+      const existingPacks = await listPacks();
+      const existingItem = existingPacks
+        .find((p) => p.id === packId)
+        ?.items.find((i) => i.item_key === itemKey);
+      await upsertStickerItem(packId, {
+        item_key: itemKey,
+        is_mood_eligible: isMoodEligible,
+        sort_order: sortOrder,
+        image_url: String(formData.get("image_url") || existingItem?.image_url || "").trim(),
+        thumbnail_url: String(formData.get("thumbnail_url") || existingItem?.thumbnail_url || "").trim(),
+        width_px: existingItem?.width_px ?? 512,
+        height_px: existingItem?.height_px ?? 512,
+      });
+      await recordAuditLog({
+        adminEmail: session.sub,
+        actionType: "upsert_sticker_item",
+        note: `更新贴纸元素 ${itemKey} → ${packId}`,
+        payload: { pack_id: packId, item_key: itemKey, sort_order: sortOrder },
+      });
+    }
+  } catch (error) {
+    return respond(formData, "/packs", fail(error));
+  }
+  return respond(formData, "/packs", done(["/packs"]));
+}
+
+export async function deleteStickerItemAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  const packId = String(formData.get("pack_id") || "").trim();
+  const itemKey = String(formData.get("item_key") || "").trim();
+  try {
+    await deleteStickerItem(packId, itemKey);
+    await recordAuditLog({
+      adminEmail: session.sub,
+      actionType: "delete_sticker_item",
+      note: `删除贴纸元素 ${itemKey} (${packId})`,
+      payload: { pack_id: packId, item_key: itemKey },
+    });
+  } catch (error) {
+    return respond(formData, "/packs", fail(error));
+  }
+  return respond(formData, "/packs", done(["/packs"]));
+}
+
 // ============================================================
 // Shop Items CRUD
 // ============================================================
@@ -329,6 +512,7 @@ export async function saveShopItemAction(formData: FormData): Promise<ActionResu
     if (!id) throw new AdminError("商品 ID 不能为空");
     const allItems = await listShopItems();
     const existing = allItems.find((item) => item.id === id);
+    rejectDuplicateId(formData, existing, "商品 ID");
     const isNew = !existing;
     const title = readI18n(formData, "title", existing?.title_i18n);
     const description = readI18n(formData, "desc", existing?.description_i18n);
@@ -349,6 +533,8 @@ export async function saveShopItemAction(formData: FormData): Promise<ActionResu
       sale_until: parseOptionalTimestamp(formData.get("sale_until"), "促销截止时间"),
       is_pro_exclusive: formData.get("is_pro_exclusive") === "on",
       is_available: formData.get("is_available") === "on",
+      available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
+      available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
       stackable: formData.get("stackable") === "on",
       max_owned: maxOwnedRaw ? Number(maxOwnedRaw) : null,
       sort_order: Number(formData.get("sort_order") ?? 100),
@@ -455,20 +641,48 @@ export async function grantProAction(formData: FormData): Promise<ActionResult> 
   return respond(formData, "/users", done(["/users"]));
 }
 
+export async function deleteUserAccountAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const nonce = requireValidIdempotencyKey(formData);
+    const userId = String(formData.get("userId") || "").trim();
+    const reason = String(formData.get("reason") || "");
+    if (!userId) throw new AdminError("未找到该用户");
+    if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的删除原因");
+    await runWithIdempotency("delete_user_account", nonce, () =>
+      deleteUserAccount(userId, reason, session.sub)
+    );
+  } catch (error) {
+    return respond(formData, "/users", fail(error));
+  }
+  return respond(formData, "/users", done(["/users", "/audit"]));
+}
+
 // ============================================================
 // Economy & Reward Rules
 // ============================================================
 export async function saveRulesAction(formData: FormData): Promise<ActionResult> {
   const session = await requireAdminSession();
-  const rules: EconomyRules = {
-    welcome_bonus_fish: Number(formData.get("welcome_bonus_fish")),
-    daily_first_journal_fish: Number(formData.get("daily_first_journal_fish")),
-    extra_journal_fish: Number(formData.get("extra_journal_fish")),
-    daily_journal_fish_cap: Number(formData.get("daily_journal_fish_cap")),
-    streak_7_bonus_fish: Number(formData.get("streak_7_bonus_fish")),
-    pro_fish_multiplier: Number(formData.get("pro_fish_multiplier")),
-  };
   try {
+    const current = await loadRules();
+    const rawProCap = formData.get("pro_daily_journal_fish_cap");
+    const rawQuickCheckin = formData.get("quick_checkin_fish");
+    const rules: EconomyRules = {
+      welcome_bonus_fish: Number(formData.get("welcome_bonus_fish")),
+      daily_first_journal_fish: Number(formData.get("daily_first_journal_fish")),
+      extra_journal_fish: Number(formData.get("extra_journal_fish")),
+      daily_journal_fish_cap: Number(formData.get("daily_journal_fish_cap")),
+      pro_daily_journal_fish_cap:
+        rawProCap !== null && String(rawProCap).trim() !== ""
+          ? Number(rawProCap)
+          : current.pro_daily_journal_fish_cap,
+      quick_checkin_fish:
+        rawQuickCheckin !== null && String(rawQuickCheckin).trim() !== ""
+          ? Number(rawQuickCheckin)
+          : current.quick_checkin_fish,
+      streak_7_bonus_fish: Number(formData.get("streak_7_bonus_fish")),
+      pro_fish_multiplier: Number(formData.get("pro_fish_multiplier")),
+    };
     await saveRules(rules);
     await recordAuditLog({
       adminEmail: session.sub,
@@ -480,6 +694,73 @@ export async function saveRulesAction(formData: FormData): Promise<ActionResult>
     return respond(formData, "/economy", fail(error));
   }
   return respond(formData, "/economy", done(["/economy"]));
+}
+
+export async function saveClientOpsConfigAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const current = await loadClientOpsConfig();
+    const messageI18n = { ...current.maintenance_message_i18n };
+    for (const locale of LOCALES) {
+      const val = formData.get(`maintenance_message_${locale}`);
+      if (val !== null) {
+        const trimmed = String(val).trim();
+        if (trimmed) messageI18n[locale] = trimmed;
+      }
+    }
+    const cfg: ClientOpsConfig = {
+      ads_enabled: formData.get("ads_enabled") === "on",
+      splash_ads_enabled: formData.get("splash_ads_enabled") === "on",
+      interstitial_ads_enabled: formData.get("interstitial_ads_enabled") === "on",
+      rewarded_ads_enabled: formData.get("rewarded_ads_enabled") === "on",
+      intro_ad_free_sessions: Number(formData.get("intro_ad_free_sessions")),
+      hot_start_splash_cooldown_seconds: Number(formData.get("hot_start_splash_cooldown_seconds")),
+      interstitial_cooldown_seconds: Number(formData.get("interstitial_cooldown_seconds")),
+      interstitial_daily_cap: Number(formData.get("interstitial_daily_cap")),
+      min_supported_android_version_code: Number(formData.get("min_supported_android_version_code")),
+      min_supported_ios_build: Number(formData.get("min_supported_ios_build")),
+      maintenance_mode: formData.get("maintenance_mode") === "on",
+      maintenance_message_i18n: messageI18n,
+    };
+    await saveClientOpsConfig(cfg);
+    await recordAuditLog({
+      adminEmail: session.sub,
+      actionType: "update_client_ops_config",
+      note: `更新客户端运维开关（广告=${cfg.ads_enabled ? "开" : "关"}，维护=${cfg.maintenance_mode ? "开" : "关"}）`,
+      payload: { ...cfg },
+    });
+  } catch (error) {
+    return respond(formData, "/ops", fail(error));
+  }
+  return respond(formData, "/ops", done(["/ops", "/audit"]));
+}
+
+export async function savePaywallConfigAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const current = await loadPaywallConfig();
+    const highlight = String(formData.get("highlight_plan") || current.highlight_plan).trim();
+    const cfg: PaywallConfig = {
+      ...current,
+      default_trial_days: Number(formData.get("default_trial_days")),
+      highlight_plan: (["annual", "monthly", "lifetime"].includes(highlight)
+        ? highlight
+        : "annual") as PaywallConfig["highlight_plan"],
+      show_weekly_option: formData.get("show_weekly_option") === "on",
+      show_lifetime_option: formData.get("show_lifetime_option") === "on",
+      winback_cooldown_days: Number(formData.get("winback_cooldown_days")),
+    };
+    await savePaywallConfig(cfg);
+    await recordAuditLog({
+      adminEmail: session.sub,
+      actionType: "update_paywall_config",
+      note: `更新付费墙展示策略（周订阅=${cfg.show_weekly_option ? "显示" : "隐藏"}，挽留冷却=${cfg.winback_cooldown_days}天）`,
+      payload: { ...cfg },
+    });
+  } catch (error) {
+    return respond(formData, "/ops", fail(error));
+  }
+  return respond(formData, "/ops", done(["/ops", "/audit"]));
 }
 
 export async function saveRewardRulesAction(formData: FormData): Promise<ActionResult> {
@@ -495,10 +776,18 @@ export async function saveRewardRulesAction(formData: FormData): Promise<ActionR
     }
     const newReason = String(formData.get("new_reason") || "").trim();
     if (newReason) {
-      next[newReason] = {
-        amount: Number(formData.get("new_amount") || 0),
-        daily_cap: Number(formData.get("new_cap") || 0),
-      };
+      if (newReason === "__proto__" || newReason === "constructor" || newReason === "prototype") {
+        throw new AdminError(`奖励规则键名 "${newReason}" 不被允许`);
+      }
+      Object.defineProperty(next, newReason, {
+        value: {
+          amount: Number(formData.get("new_amount") || 0),
+          daily_cap: Number(formData.get("new_cap") || 0),
+        },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     await saveRewardRules(next);
     await recordAuditLog({
@@ -828,6 +1117,8 @@ export async function saveTemplateAction(formData: FormData): Promise<ActionResu
       ),
       is_pro_only: formData.get("is_pro_only") === "on",
       is_active: formData.get("is_active") === "on",
+      available_from: parseOptionalTimestamp(formData.get("available_from"), "开始上架时间"),
+      available_until: parseOptionalTimestamp(formData.get("available_until"), "结束上架时间"),
       sort_order: Number(formData.get("sort_order") ?? 100),
     });
     await recordAuditLog({
@@ -927,5 +1218,116 @@ export async function toggleEntityAction(formData: FormData): Promise<ActionResu
     throw new AdminError(`不支持的记录类型：${entity}`);
   } catch (error) {
     return fail(error);
+  }
+}
+
+// ============================================================
+// Operations Monitoring & Budget Circuit Breaker
+// ============================================================
+export async function saveMonitorConfigAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const next = await saveMonitorConfig({
+      monthly_budget_usd: Number(formData.get("monthly_budget_usd") ?? 45),
+      warn_percent: Number(formData.get("warn_percent") ?? 80),
+      crit_percent: Number(formData.get("crit_percent") ?? 100),
+      hard_stop_percent: Number(formData.get("hard_stop_percent") ?? 130),
+      hard_stop_grace_hours: Number(formData.get("hard_stop_grace_hours") ?? 4),
+      auto_stop_enabled: formData.get("auto_stop_enabled") === "on",
+      alert_email: String(formData.get("alert_email") ?? "").trim(),
+      alert_cooldown_minutes: Number(formData.get("alert_cooldown_minutes") ?? 360),
+      disk_warn_percent: Number(formData.get("disk_warn_percent") ?? 75),
+      disk_crit_percent: Number(formData.get("disk_crit_percent") ?? 85),
+      egress_warn_gb: Number(formData.get("egress_warn_gb") ?? 140),
+      egress_crit_gb: Number(formData.get("egress_crit_gb") ?? 180),
+      db_conn_warn_percent: Number(formData.get("db_conn_warn_percent") ?? 70),
+      db_conn_crit_percent: Number(formData.get("db_conn_crit_percent") ?? 85),
+      backup_max_age_hours: Number(formData.get("backup_max_age_hours") ?? 26),
+      signup_1h_warn: Number(formData.get("signup_1h_warn") ?? 200),
+      signup_1h_crit: Number(formData.get("signup_1h_crit") ?? 1000),
+    });
+    await recordAuditLog({
+      adminEmail: session.sub,
+      actionType: "update_monitor_config",
+      note: `更新预算与监控阈值（$${next.monthly_budget_usd} / ${next.warn_percent}% / ${next.crit_percent}% / ${next.hard_stop_percent}%）`,
+      payload: {
+        monthly_budget_usd: next.monthly_budget_usd,
+        warn_percent: next.warn_percent,
+        crit_percent: next.crit_percent,
+        hard_stop_percent: next.hard_stop_percent,
+        hard_stop_grace_hours: next.hard_stop_grace_hours,
+        auto_stop_enabled: next.auto_stop_enabled,
+        alert_email: next.alert_email,
+      },
+    });
+  } catch (error) {
+    return respond(formData, "/monitor", fail(error));
+  }
+  return respond(formData, "/monitor", done(["/monitor"], "监控与预算规则已保存"));
+}
+
+export async function runMonitorCheckNowAction(formData: FormData): Promise<ActionResult> {
+  await requireAdminSession();
+  try {
+    const notify = formData.get("notify") === "1";
+    const result = await runMonitorCheck({
+      trigger: "manual",
+      sendNotifications: notify,
+    });
+    const crit = result.dashboard.checks.filter((c) => c.severity === "crit").length;
+    const warn = result.dashboard.checks.filter((c) => c.severity === "warn").length;
+    return respond(
+      formData,
+      "/monitor",
+      done(["/monitor"], `巡检完成：严重 ${crit} 项，预警 ${warn} 项${result.notificationsSent > 0 ? `，已发送 ${result.notificationsSent} 条通知` : ""}`)
+    );
+  } catch (error) {
+    return respond(formData, "/monitor", fail(error));
+  }
+}
+
+export async function sendMonitorTestAlertAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const delivery = await sendMonitorTestAlert(session.sub);
+    const msg = delivery.delivered
+      ? `测试告警已提交（渠道：${delivery.channels.join(", ")}）`
+      : "已记录测试事件（当前为本地调试模式，部署至 Cloud Run 后将自动发送邮件）";
+    return respond(formData, "/monitor", done(["/monitor"], msg));
+  } catch (error) {
+    return respond(formData, "/monitor", fail(error));
+  }
+}
+
+export async function overrideBudgetCircuitAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const note = String(formData.get("note") || "").trim();
+    const resumeVm = formData.get("resume_vm") === "1";
+    const res = await overrideBudgetCircuit(session.sub, note, resumeVm);
+    const extra = resumeVm
+      ? res.vmStarted
+        ? "，并已发送主机恢复启动指令"
+        : `，但主机启动未成功：${res.vmError || "请手动确认"}`
+      : "";
+    return respond(formData, "/monitor", done(["/monitor", "/ops"], `已解除本月自动停机熔断${extra}`));
+  } catch (error) {
+    return respond(formData, "/monitor", fail(error));
+  }
+}
+
+export async function manualVmControlAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const action = formData.get("vm_action") === "start" ? "start" : "stop";
+    const note = String(formData.get("note") || "").trim();
+    await manualControlBackendVm(action, session.sub, note);
+    return respond(
+      formData,
+      "/monitor",
+      done(["/monitor"], action === "stop" ? "已向 GCP 发送停止主机指令" : "已向 GCP 发送启动主机指令")
+    );
+  } catch (error) {
+    return respond(formData, "/monitor", fail(error));
   }
 }

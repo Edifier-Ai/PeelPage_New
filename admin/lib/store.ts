@@ -2,16 +2,25 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {
+  DEFAULT_MONITOR_CONFIG,
+  type AlertEventRow,
+  type AlertStateRow,
+  type BillingSnapshot,
+  type MonitorConfig,
+} from "./monitor-types";
+import {
   AdminError,
   type AchievementDef,
   type AchievementMetric,
   type AnalyticsEvent,
   type Announcement,
   type AuditRow,
+  type ClientOpsConfig,
   type CuratedTemplate,
   type EconomyRules,
   type LedgerRow,
   type Pack,
+  type PaywallConfig,
   type Profile,
   type QuestDef,
   type RewardRules,
@@ -54,10 +63,47 @@ export const defaultRules: EconomyRules = {
   daily_first_journal_fish: 30,
   extra_journal_fish: 10,
   daily_journal_fish_cap: 60,
-  pro_daily_journal_fish_cap: 90,
+  pro_daily_journal_fish_cap: 75,
   quick_checkin_fish: 10,
   streak_7_bonus_fish: 100,
-  pro_fish_multiplier: 1.5,
+  pro_fish_multiplier: 1.25,
+};
+
+export const defaultPaywallConfig: PaywallConfig = {
+  default_trial_days: 7,
+  highlight_plan: "annual",
+  show_weekly_option: false,
+  show_lifetime_option: true,
+  winback_cooldown_days: 30,
+  annual_display: "$29.99",
+  annual_winback_display: "$19.99",
+  monthly_display: "$6.99",
+  weekly_display: "$3.99",
+  lifetime_display: "$99.99",
+  starter_pack_display: "$1.99",
+};
+
+export const defaultClientOpsConfig: ClientOpsConfig = {
+  ads_enabled: true,
+  splash_ads_enabled: true,
+  interstitial_ads_enabled: true,
+  rewarded_ads_enabled: true,
+  intro_ad_free_sessions: 3,
+  hot_start_splash_cooldown_seconds: 60,
+  interstitial_cooldown_seconds: 60,
+  interstitial_daily_cap: 12,
+  min_supported_android_version_code: 1,
+  min_supported_ios_build: 1,
+  maintenance_mode: false,
+  maintenance_message_i18n: {
+    en: "PeelPage is undergoing brief maintenance. Your local journal remains safely available on this device.",
+    ja: "PeelPageは現在メンテナンス中です。端末内の日記はそのままご利用いただけます。",
+    ko: "PeelPage가 잠시 점검 중입니다. 기기에 저장된 일기는 안전하게 보관되어 있습니다.",
+    de: "PeelPage wird kurz gewartet. Dein lokales Tagebuch bleibt sicher auf diesem Gerät verfügbar.",
+    fr: "PeelPage est en courte maintenance. Votre journal local reste disponible sur cet appareil.",
+    es: "PeelPage está en breve mantenimiento. Tu diario local sigue disponible de forma segura en este dispositivo.",
+    zh: "PeelPage 正在进行短暂维护，本机手账内容不受影响。",
+  },
 };
 
 export const defaultRewardRules: RewardRules = {
@@ -503,6 +549,9 @@ function seedPacks(): Pack[] {
   return raw.packs.map((pack) => ({
     ...pack,
     cover_image_url: pack.cover_image_url ?? "",
+    sale_price_fish: pack.sale_price_fish ?? null,
+    sale_until: pack.sale_until ?? null,
+    asset_version: pack.asset_version ?? 1,
     available_from: pack.available_from ?? null,
     available_until: pack.available_until ?? null,
     author_name: pack.author_name ?? "PeelPage Studio",
@@ -533,6 +582,12 @@ function sanitizeEconomyRules(raw: unknown, fallback: EconomyRules): EconomyRule
     daily_journal_fish_cap: isFiniteNumber(raw.daily_journal_fish_cap)
       ? raw.daily_journal_fish_cap
       : fallback.daily_journal_fish_cap,
+    pro_daily_journal_fish_cap: isFiniteNumber(raw.pro_daily_journal_fish_cap)
+      ? raw.pro_daily_journal_fish_cap
+      : fallback.pro_daily_journal_fish_cap,
+    quick_checkin_fish: isFiniteNumber(raw.quick_checkin_fish)
+      ? raw.quick_checkin_fish
+      : fallback.quick_checkin_fish,
     streak_7_bonus_fish: isFiniteNumber(raw.streak_7_bonus_fish)
       ? raw.streak_7_bonus_fish
       : fallback.streak_7_bonus_fish,
@@ -584,6 +639,11 @@ function emptyStore(): Store {
     audit: [],
     rules: { ...defaultRules },
     rewardRules: sanitizeRewardRules(undefined, defaultRewardRules),
+    paywallConfig: { ...defaultPaywallConfig },
+    clientOpsConfig: {
+      ...defaultClientOpsConfig,
+      maintenance_message_i18n: { ...defaultClientOpsConfig.maintenance_message_i18n },
+    },
     quests: defaultQuests,
     achievements: defaultAchievements,
     events: [],
@@ -660,6 +720,21 @@ export function loadStore(): Store {
       : [],
     rules: sanitizeEconomyRules(parsed.rules, base.rules),
     rewardRules: sanitizeRewardRules(parsed.rewardRules, base.rewardRules),
+    paywallConfig: isPlainObject(parsed.paywallConfig)
+      ? { ...defaultPaywallConfig, ...(parsed.paywallConfig as Partial<PaywallConfig>) }
+      : base.paywallConfig,
+    clientOpsConfig: isPlainObject(parsed.clientOpsConfig)
+      ? {
+          ...defaultClientOpsConfig,
+          ...(parsed.clientOpsConfig as Partial<ClientOpsConfig>),
+          maintenance_message_i18n: {
+            ...defaultClientOpsConfig.maintenance_message_i18n,
+            ...(isPlainObject(parsed.clientOpsConfig.maintenance_message_i18n)
+              ? (parsed.clientOpsConfig.maintenance_message_i18n as Record<string, string>)
+              : {}),
+          },
+        }
+      : base.clientOpsConfig,
     quests: Array.isArray(parsed.quests)
       ? parsed.quests.filter(
           (q): q is QuestDef => isPlainObject(q) && typeof q.id === "string" && q.id.length > 0
@@ -680,6 +755,18 @@ export function loadStore(): Store {
       : [],
     analyticsEvents: Array.isArray(parsed.analyticsEvents)
       ? parsed.analyticsEvents.filter((ev): ev is AnalyticsEvent => isPlainObject(ev))
+      : [],
+    monitorConfig: isPlainObject(parsed.monitorConfig)
+      ? { ...DEFAULT_MONITOR_CONFIG, ...(parsed.monitorConfig as Partial<MonitorConfig>) }
+      : { ...DEFAULT_MONITOR_CONFIG },
+    monitorBudgetSnapshots: Array.isArray(parsed.monitorBudgetSnapshots)
+      ? parsed.monitorBudgetSnapshots.filter((row): row is BillingSnapshot => isPlainObject(row))
+      : [],
+    monitorAlertStates: Array.isArray(parsed.monitorAlertStates)
+      ? parsed.monitorAlertStates.filter((row): row is AlertStateRow => isPlainObject(row))
+      : [],
+    monitorAlertEvents: Array.isArray(parsed.monitorAlertEvents)
+      ? parsed.monitorAlertEvents.filter((row): row is AlertEventRow => isPlainObject(row))
       : [],
   };
 }
@@ -722,5 +809,5 @@ export function usingRemote(): boolean {
 }
 
 export function adminEmail() {
-  return process.env.ADMIN_EMAIL || "admin@peelpage.app";
+  return process.env.ADMIN_EMAIL || "admin@poyocraft.com";
 }

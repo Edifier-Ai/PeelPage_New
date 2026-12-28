@@ -54,9 +54,9 @@ export default async function AnalyticsPage() {
           )}
         </Panel>
 
-        <Panel title="近 7 天行为事件">
+        <Panel title="近 7 天行为事件" extra="主埋点在 Firebase / Adjust">
           {data.eventCounts.length === 0 ? (
-            <Empty>暂无埋点数据</Empty>
+            <Empty>客户端行为、广告 ILRD 与内购转化直接上报至 Firebase Analytics（GA4）与 Adjust，此处仅展示历史入库事件</Empty>
           ) : (
             <ul className="space-y-2.5">
               {data.eventCounts.map((row) => (

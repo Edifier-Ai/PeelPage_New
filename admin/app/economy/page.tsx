@@ -16,14 +16,16 @@ const RULE_GROUPS: Array<{
       { key: "welcome_bonus_fish", label: "新手赠送", unit: "小鱼干", min: 0, step: "1" },
       { key: "daily_first_journal_fish", label: "每日首篇手账", unit: "小鱼干", min: 0, step: "1" },
       { key: "extra_journal_fish", label: "同日额外手账", unit: "小鱼干 / 篇", min: 0, step: "1" },
-      { key: "daily_journal_fish_cap", label: "每日写作奖励上限", unit: "小鱼干", min: 0, step: "1" },
+      { key: "quick_checkin_fish", label: "10 秒心情打卡", unit: "小鱼干", min: 0, step: "1" },
+      { key: "daily_journal_fish_cap", label: "普通每日写作上限", unit: "小鱼干", min: 0, step: "1" },
     ],
   },
   {
     title: "连胜与会员",
     fields: [
       { key: "streak_7_bonus_fish", label: "连续 7 天额外奖励", unit: "小鱼干", min: 0, step: "1" },
-      { key: "pro_fish_multiplier", label: "Pro 写作收益倍率", unit: "倍（≥ 1）", min: 1, step: "0.1" },
+      { key: "pro_daily_journal_fish_cap", label: "Pro 每日写作上限", unit: "小鱼干", min: 0, step: "1" },
+      { key: "pro_fish_multiplier", label: "Pro 写作收益倍率", unit: "倍（≥ 1）", min: 1, step: "0.05" },
     ],
   },
 ];

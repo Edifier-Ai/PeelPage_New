@@ -110,6 +110,7 @@ test.describe.serial("PeelPage Admin E2E hardening verification", () => {
       { path: "/announcements", heading: "公告与来信" },
       { path: "/templates", heading: "精选模板" },
       { path: "/analytics", heading: "数据分析" },
+      { path: "/monitor", heading: "运维监控" },
       { path: "/users", heading: "用户与资产" },
       { path: "/audit", heading: "审计日志" },
     ];

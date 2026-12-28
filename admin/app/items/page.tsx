@@ -17,12 +17,13 @@ import {
   LocaleBadge,
   PageHeader,
   PrimaryLink,
+  StatusBadge,
   SwitchField,
   TableCard,
 } from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
 import { listShopItems } from "@/lib/backend";
-import { formatShortDate, isSaleActive } from "@/lib/status";
+import { formatRange, formatShortDate, isSaleActive, windowStatus, type LiveStatus } from "@/lib/status";
 import {
   displayTitle,
   formatNumber,
@@ -33,6 +34,13 @@ import {
   type ShopItem,
 } from "@/lib/types";
 import { buildHref, matchesQuery, type QueryParams } from "@/lib/url";
+
+const ITEM_WINDOW_LABELS: Partial<Record<LiveStatus, string>> = {
+  live: "在售",
+  scheduled: "待上架",
+  ended: "已过期",
+  off: "已下架",
+};
 
 const STATUS_VIEWS = [
   { key: "all", label: "全部" },
@@ -135,7 +143,18 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                       <span>{SHOP_ITEM_KIND_LABELS[item.kind] || item.kind}</span>
                       {isGachaPoolPrize(item) ? <Badge tone="purple">扭蛋奖池</Badge> : null}
                       {item.is_pro_exclusive ? <Badge tone="amber">Pro 专属</Badge> : null}
+                      {item.available_from || item.available_until ? (
+                        <StatusBadge
+                          status={windowStatus(item.is_available, item.available_from, item.available_until, now)}
+                          labels={ITEM_WINDOW_LABELS}
+                        />
+                      ) : null}
                     </div>
+                    {item.available_from || item.available_until ? (
+                      <span className="mt-0.5 block text-xs text-mute">
+                        {formatRange(item.available_from, item.available_until)}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="text-right tabular-nums">{formatNumber(item.regular_price_fish)}</td>
                   <td className="text-right tabular-nums">{formatNumber(item.pro_price_fish)}</td>
@@ -253,6 +272,14 @@ function ItemForm({ item, closeHref, defaultKind }: { defaultKind: string; item?
       </FormSection>
 
       <FormSection title="售卖设置">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="开始上架（本地时区）" hint="留空表示立即">
+            <LocalDateTimeInput name="available_from" defaultValue={item?.available_from ?? null} required={false} />
+          </Field>
+          <Field label="结束上架（本地时区）" hint="留空表示长期">
+            <LocalDateTimeInput name="available_until" defaultValue={item?.available_until ?? null} required={false} />
+          </Field>
+        </div>
         <div className="flex flex-wrap gap-x-6 gap-y-1">
           <SwitchField name="is_available" label="上架普通商店" defaultChecked={item?.is_available ?? true} />
           <SwitchField name="is_pro_exclusive" label="仅限 Pro" defaultChecked={item?.is_pro_exclusive ?? false} />

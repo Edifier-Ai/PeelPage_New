@@ -13,6 +13,7 @@ export function DeleteButton({
   message,
   label = "删除",
   successMessage = "已删除",
+  keepOpen = false,
 }: {
   action: (formData: FormData) => Promise<ActionResult>;
   fields: Record<string, string>;
@@ -20,6 +21,7 @@ export function DeleteButton({
   message: string;
   label?: string;
   successMessage?: string;
+  keepOpen?: boolean;
 }) {
   const router = useRouter();
   const drawer = useDrawer();
@@ -39,8 +41,10 @@ export function DeleteButton({
         return;
       }
       toast("success", result.message || successMessage);
-      drawer?.setDirty(false);
-      if (drawer) router.push(drawer.closeHref, { scroll: false });
+      if (!keepOpen) {
+        drawer?.setDirty(false);
+        if (drawer) router.push(drawer.closeHref, { scroll: false });
+      }
       router.refresh();
     });
   };

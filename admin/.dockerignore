@@ -1,0 +1,12 @@
+node_modules
+.next
+.test-dist
+data
+e2e
+playwright-report
+test-results
+.env
+.env.*
+!.env.example
+.DS_Store
+*.tsbuildinfo
