@@ -1109,12 +1109,10 @@ describe("backend local & Supabase mode hardening", () => {
         "00000000-0000-0000-0000-000000000101": [
           {
             receipt_key: "android:token_abc",
-            platform: "android",
-            product_id: "peelpage_pro_annual",
-            status: "active",
+            product_id: "peelpage.pro.annual",
+            active: true,
             expires_at: "2027-02-01T00:00:00.000Z",
-            created_at: "2026-12-20T00:00:00.000Z",
-            updated_at: "2026-12-20T00:00:00.000Z",
+            checked_at: "2026-12-20T00:00:00.000Z",
           },
         ],
       };
@@ -1122,8 +1120,7 @@ describe("backend local & Supabase mode hardening", () => {
         "00000000-0000-0000-0000-000000000101": [
           {
             alias_user_id: "00000000-0000-0000-0000-000000000999",
-            linked_via: "google_link",
-            created_at: "2026-12-20T00:00:00.000Z",
+            linked_at: "2026-12-20T00:00:00.000Z",
           },
         ],
       };
@@ -1132,9 +1129,10 @@ describe("backend local & Supabase mode hardening", () => {
       const found = await searchUser("PG-MOD01");
       expect(found).not.toBeNull();
       expect(found?.receipts).toHaveLength(1);
-      expect(found?.receipts[0]?.product_id).toBe("peelpage_pro_annual");
+      expect(found?.receipts[0]?.product_id).toBe("peelpage.pro.annual");
+      expect(found?.receipts[0]?.active).toBe(true);
       expect(found?.aliases).toHaveLength(1);
-      expect(found?.aliases[0]?.linked_via).toBe("google_link");
+      expect(found?.aliases[0]?.linked_at).toBe("2026-12-20T00:00:00.000Z");
 
       await revokePro("00000000-0000-0000-0000-000000000101", "误发回收", "ops@peelpage.app");
       const after = await searchUser("PG-MOD01");

@@ -134,18 +134,15 @@ export type UserOwnedItem = {
 
 export type StoreReceiptRow = {
   receipt_key: string;
-  platform: string;
   product_id: string;
-  status: string;
+  active: boolean;
   expires_at: string | null;
-  created_at: string;
-  updated_at: string;
+  checked_at: string;
 };
 
 export type LinkedAliasRow = {
   alias_user_id: string;
-  linked_via: string;
-  created_at: string;
+  linked_at: string;
 };
 
 export type ReportStatus = "open" | "resolved" | "dismissed";

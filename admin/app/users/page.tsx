@@ -134,23 +134,28 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       </tr>
                     </thead>
                     <tbody>
-                      {found.receipts.map((row) => (
-                        <tr key={row.receipt_key}>
-                          <td className="uppercase">{row.platform}</td>
-                          <td className="font-mono text-xs">{row.product_id}</td>
-                          <td>
-                            <Badge tone={row.status === "active" ? "green" : row.status === "revoked" ? "red" : "gray"}>
-                              {row.status}
-                            </Badge>
-                          </td>
-                          <td className="whitespace-nowrap text-mute">
-                            {row.expires_at ? formatDateTime(row.expires_at) : "—"}
-                          </td>
-                          <td className="font-mono text-xs text-mute" title={row.receipt_key}>
-                            {row.receipt_key.length > 26 ? `${row.receipt_key.slice(0, 26)}…` : row.receipt_key}
-                          </td>
-                        </tr>
-                      ))}
+                      {found.receipts.map((row) => {
+                        const platform = row.receipt_key.includes(":")
+                          ? row.receipt_key.split(":", 1)[0]
+                          : "—";
+                        return (
+                          <tr key={row.receipt_key}>
+                            <td className="uppercase">{platform}</td>
+                            <td className="font-mono text-xs">{row.product_id}</td>
+                            <td>
+                              <Badge tone={row.active ? "green" : "gray"}>
+                                {row.active ? "active" : "inactive"}
+                              </Badge>
+                            </td>
+                            <td className="whitespace-nowrap text-mute">
+                              {row.expires_at ? formatDateTime(row.expires_at) : "—"}
+                            </td>
+                            <td className="font-mono text-xs text-mute" title={row.receipt_key}>
+                              {row.receipt_key.length > 26 ? `${row.receipt_key.slice(0, 26)}…` : row.receipt_key}
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {found.receipts.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-6 text-center text-mute">
@@ -223,7 +228,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <li key={alias.alias_user_id} className="space-y-0.5 py-2">
                         <p className="break-all font-mono text-ink">{alias.alias_user_id}</p>
                         <p className="text-mute">
-                          来源：{alias.linked_via} · {formatDateTime(alias.created_at)}
+                          合并时间：{formatDateTime(alias.linked_at)}
                         </p>
                       </li>
                     ))}

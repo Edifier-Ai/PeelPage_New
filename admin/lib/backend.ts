@@ -1275,10 +1275,10 @@ export async function searchUser(query: string): Promise<{
       `/rest/v1/admin_audit_logs?target_user_id=eq.${encodedId}&select=id,admin_email,target_user_id,action_type,payload,created_at&order=created_at.desc&limit=30`
     ) as Promise<Array<AuditRow & { payload?: { note?: string; delta?: number; days?: number; pack_id?: string } }>>,
     (supabase(
-      `/rest/v1/verified_store_purchases?user_id=eq.${encodedId}&select=receipt_key,platform,product_id,status,expires_at,created_at,updated_at&order=updated_at.desc&limit=20`
+      `/rest/v1/verified_store_purchases?user_id=eq.${encodedId}&select=receipt_key,product_id,active,expires_at,checked_at&order=checked_at.desc&limit=20`
     ) as Promise<StoreReceiptRow[]>).catch(() => []),
     (supabase(
-      `/rest/v1/user_linked_account_aliases?canonical_user_id=eq.${encodedId}&select=alias_user_id,linked_via,created_at&order=created_at.desc&limit=20`
+      `/rest/v1/user_linked_account_aliases?primary_user_id=eq.${encodedId}&select=alias_user_id,linked_at&order=linked_at.desc&limit=20`
     ) as Promise<LinkedAliasRow[]>).catch(() => []),
   ]);
 
