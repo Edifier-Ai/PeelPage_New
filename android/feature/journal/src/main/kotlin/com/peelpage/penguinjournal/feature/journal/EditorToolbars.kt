@@ -288,6 +288,7 @@ internal fun EditorTopBar(
 @Composable
 internal fun DictationLiveBanner(
     partialTranscript: String,
+    isOnDevice: Boolean = true,
     lang: String,
     onStop: () -> Unit
 ) {
@@ -313,7 +314,12 @@ internal fun DictationLiveBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = partialTranscript.ifBlank { L10n.text("editor.dictation.listening", lang) },
+                text = partialTranscript.ifBlank {
+                    L10n.text(
+                        if (isOnDevice) "editor.dictation.listening" else "dictation.listeningSystem",
+                        lang
+                    )
+                },
                 style = PeelTypography.body(sizeSp = 13.5f),
                 color = colors.ink,
                 maxLines = 3,
@@ -1253,7 +1259,7 @@ internal fun QuickPeelArtwork(
             } else {
                 StickerArtwork(
                     assetKey = key,
-                    remoteUrl = payload.item.assetUrl,
+                    remoteUrl = payload.item.resolvedRemoteUrl,
                     size = sizeDp,
                     modifier = modifier
                 )

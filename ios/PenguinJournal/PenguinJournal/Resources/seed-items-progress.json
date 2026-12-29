@@ -204,7 +204,7 @@
       "regular_price_fish": 0,
       "pro_price_fish": 0,
       "is_pro_exclusive": true,
-      "is_available": true,
+      "is_available": false,
       "stackable": true,
       "sort_order": 30,
       "metadata_json": "{\"slot\":\"keepsake\",\"theme_tag\":\"starlight\"}"

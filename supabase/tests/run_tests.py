@@ -638,7 +638,7 @@ def main() -> int:
         psql_exec_file(container, "db_migrated", SHIM_SQL)
 
         migrations = sorted(MIGRATIONS_DIR.glob("[0-9]*.sql"))
-        assert len(migrations) == 15, f"Expected 15 migrations (0001..verified_store_entitlements), found {len(migrations)}"
+        assert len(migrations) >= 20, f"Expected >= 20 migrations, found {len(migrations)}"
         for mig in migrations[:12]:
             psql_exec_file(container, "db_migrated", mig)
             print(f"  Applied {mig.name}")

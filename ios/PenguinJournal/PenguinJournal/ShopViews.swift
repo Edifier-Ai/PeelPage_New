@@ -48,6 +48,9 @@ struct ShopView: View {
     @State private var showLedger = false
     @State private var shopkeeperBounceToken = 0
     @State private var claimedProMonths: Set<String> = []
+    @State private var starterPackPrice = Billing.fallbackStarterPackPriceString
+    @State private var isBuyingStarterPack = false
+    @State private var showStarterPackOdds = false
 
     private var quietMode: Bool { app.penguin.state.quietMode }
 
@@ -167,12 +170,20 @@ struct ShopView: View {
                 tab = .gacha
             }
         }
-        .sheet(isPresented: $showQuests) {
+        .sheet(isPresented: $showQuests, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "quests_close", isPro: app.commerce.isPro)
+        }) {
             QuestSheetView()
+        }
+        .sheet(isPresented: $showStarterPackOdds) {
+            GachaOddsSheet()
         }
         .onAppear {
             claimedProMonths = ProgressLocalStore.claimedProMonths(userID: app.commerce.currentUserId)
             handleDeepLinkIfNeeded()
+        }
+        .task {
+            starterPackPrice = await Billing.loadStarterPackDisplayPrice()
         }
         .onChange(of: app.commerce.snapshot) { _, _ in
             claimedProMonths = ProgressLocalStore.claimedProMonths(userID: app.commerce.currentUserId)
@@ -337,10 +348,8 @@ struct ShopView: View {
                 if app.commerce.isPro {
                     ZStack(alignment: .topTrailing) {
                         StickerImageView(asset: .badgeProCrown, size: CGSize(width: 22, height: 22))
-                            .frame(width: 36, height: 36)
-                            .background(Palette.paperCream.opacity(0.95), in: Circle())
-                            .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                            .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                            .shadow(color: Palette.shadow.opacity(0.16), radius: 1.8, x: 0, y: 1)
+                            .stationeryCircleChrome(size: 36)
 
                         if canClaimProMonthlyGift {
                             Circle()
@@ -385,10 +394,8 @@ struct ShopView: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 StickerImageView(asset: .badgeStreak, size: CGSize(width: 22, height: 22))
-                    .frame(width: 36, height: 36)
-                    .background(Palette.paperCream.opacity(0.95), in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                    .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+                    .shadow(color: Palette.shadow.opacity(0.16), radius: 1.8, x: 0, y: 1)
+                    .stationeryCircleChrome(size: 36)
 
                 if hasUnclaimedQuestRewards {
                     Circle()
@@ -410,11 +417,8 @@ struct ShopView: View {
             PeelHaptics.soft(quietMode: quietMode)
             app.showSettings = true
         } label: {
-            HandDrawnGearStickerIcon(size: 23)
-                .frame(width: 36, height: 36)
-                .background(Palette.paperCream.opacity(0.95), in: Circle())
-                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                .shadow(color: Palette.shadow.opacity(0.12), radius: 4, x: 0, y: 2)
+            StationeryGearIcon(side: 23, tiltDegrees: -6)
+                .stationeryCircleChrome(size: 36)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -553,6 +557,11 @@ struct ShopView: View {
                 .padding(.horizontal, 16)
             }
 
+            if !app.commerce.isStarterPackClaimed {
+                starterPackBanner
+                    .padding(.horizontal, 16)
+            }
+
             if app.commerce.isLoadingShop && orderedPacks.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(0..<4, id: \.self) { _ in SkeletonBlock(height: 146) }
@@ -563,6 +572,83 @@ struct ShopView: View {
             } else {
                 woodenStickerShelf(packs: orderedPacks)
                     .padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private var starterPackBanner: some View {
+        DeckledPaperCard(
+            fill: Palette.butterSoft,
+            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
+            seed: 67
+        ) {
+            HStack(spacing: 12) {
+                HStack(spacing: -8) {
+                    StickerArtwork(name: "stk_outfit_head_beret", label: "", tint: Palette.paperCream)
+                        .frame(width: 40, height: 40)
+                    StickerArtwork(name: UIStickerAsset.badgeFishCoin.rawValue, label: "", tint: Palette.paperCream)
+                        .frame(width: 34, height: 34)
+                        .offset(y: 4)
+                    StickerArtwork(name: "stk_item_gacha_voucher", label: "", tint: Palette.paperCream)
+                        .frame(width: 34, height: 34)
+                        .offset(y: -2)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(app.text("shopv2.starterBox.title"))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+
+                        Button {
+                            PeelHaptics.soft(quietMode: quietMode)
+                            showStarterPackOdds = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .frame(minWidth: 28, minHeight: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(GachaOddsSheet.titleText(languageCode: app.languageCode))
+                    }
+
+                    Text(app.text("shopv2.starterBox.contents"))
+                        .font(PeelTypography.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+
+                Spacer(minLength: 4)
+
+                StitchedPillButton(role: .primary, compact: true) {
+                    guard !isBuyingStarterPack else { return }
+                    isBuyingStarterPack = true
+                    PeelHaptics.soft(quietMode: quietMode)
+                    Task { @MainActor in
+                        let purchased = await Billing.purchaseStarterPack(app: app)
+                        isBuyingStarterPack = false
+                        if purchased {
+                            PeelHaptics.celebrate(quietMode: quietMode)
+                            SoundPlayer.shared.playSFX(.chime, quietMode: quietMode)
+                            app.showToast(app.text("shopv2.starterBox.claimed"), stickerAsset: "stk_outfit_head_beret")
+                        }
+                    }
+                } label: {
+                    if isBuyingStarterPack {
+                        ProgressView()
+                            .tint(Palette.stickerWhite)
+                    } else {
+                        Text(starterPackPrice)
+                            .font(PeelTypography.fishDigits(size: 14.5, weight: .bold))
+                            .lineLimit(1)
+                    }
+                }
+                .disabled(isBuyingStarterPack)
             }
         }
     }
@@ -1388,92 +1474,7 @@ struct ProMonthlyPerksCard: View {
     }
 }
 
-// MARK: - Hand-Drawn Sticker Gear Icon & Compact Market Wood Tag Shapes
-
-private struct HandDrawnGearStickerIcon: View {
-    var size: CGFloat = 22
-
-    var body: some View {
-        let gearShape = HandDrawnGearShape(teeth: 8)
-        let walnutOutline = Color(red: 0.36, green: 0.25, blue: 0.17)
-
-        ZStack {
-            // Die-cut white sticker backing halo
-            gearShape
-                .stroke(Color(red: 0.99, green: 0.97, blue: 0.93), style: StrokeStyle(lineWidth: 3.0, lineJoin: .round))
-                .shadow(color: Palette.shadow.opacity(0.20), radius: 1.5, x: 0, y: 1)
-
-            // Warm hand-painted wooden/brass cog fill
-            gearShape
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.95, green: 0.81, blue: 0.56),
-                            Color(red: 0.82, green: 0.63, blue: 0.41)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-
-            gearShape
-                .stroke(walnutOutline, style: StrokeStyle(lineWidth: 1.35, lineJoin: .round))
-
-            // Cozy stitched inner collar
-            Circle()
-                .fill(Color(red: 0.98, green: 0.94, blue: 0.86))
-                .frame(width: size * 0.42, height: size * 0.42)
-                .overlay(
-                    Circle()
-                        .strokeBorder(walnutOutline, lineWidth: 1.25)
-                )
-
-            Circle()
-                .fill(walnutOutline.opacity(0.85))
-                .frame(width: size * 0.16, height: size * 0.16)
-        }
-        .frame(width: size, height: size)
-        .rotationEffect(.degrees(-8))
-        .accessibilityHidden(true)
-    }
-}
-
-private struct HandDrawnGearShape: Shape {
-    let teeth: Int
-
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let rOuter = min(rect.width, rect.height) * 0.46
-        let rInner = rOuter * 0.72
-        let count = max(6, teeth)
-        let step = (2.0 * .pi) / Double(count)
-        var path = Path()
-
-        for i in 0..<count {
-            let base = Double(i) * step
-            let a0 = base
-            let a1 = base + step * 0.18
-            let a2 = base + step * 0.46
-            let a3 = base + step * 0.64
-
-            let p0 = CGPoint(x: center.x + CGFloat(cos(a0)) * rInner, y: center.y + CGFloat(sin(a0)) * rInner)
-            let p1 = CGPoint(x: center.x + CGFloat(cos(a1)) * rOuter, y: center.y + CGFloat(sin(a1)) * rOuter)
-            let p2 = CGPoint(x: center.x + CGFloat(cos(a2)) * rOuter, y: center.y + CGFloat(sin(a2)) * rOuter)
-            let p3 = CGPoint(x: center.x + CGFloat(cos(a3)) * rInner, y: center.y + CGFloat(sin(a3)) * rInner)
-
-            if i == 0 {
-                path.move(to: p0)
-            } else {
-                path.addLine(to: p0)
-            }
-            path.addLine(to: p1)
-            path.addLine(to: p2)
-            path.addLine(to: p3)
-        }
-        path.closeSubpath()
-        return path
-    }
-}
+// MARK: - Compact Market Wood Tag Shapes
 
 private struct MarketTwineHangerShape: Shape {
     func path(in rect: CGRect) -> Path {
@@ -1537,9 +1538,8 @@ struct ShopItemCard: View {
 
                 HStack(spacing: 5) {
                     if !item.stackable && owned >= 1 {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11.5, weight: .semibold))
+                        HStack(spacing: 4) {
+                            StationeryCheckBadgeIcon(checked: true, style: .sage, size: 13.5)
                             Text(app.text("editor.owned"))
                                 .font(PeelTypography.body(size: 11.5, weight: .bold))
                                 .lineLimit(1)
@@ -1686,8 +1686,7 @@ struct ShopItemDetail: View {
 
                         if quote.status == "already_owned" {
                             HStack(spacing: 6) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .foregroundStyle(Palette.waxSage)
+                                StationeryCheckBadgeIcon(checked: true, style: .sage, size: 18)
                                 Text(app.text("editor.owned"))
                                     .font(PeelTypography.cardTitle)
                                     .foregroundStyle(Palette.waxSage)
@@ -1881,8 +1880,7 @@ struct PackDetail: View {
 
                         if quote.status == "already_owned" {
                             HStack(spacing: 6) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .foregroundStyle(Palette.waxSage)
+                                StationeryCheckBadgeIcon(checked: true, style: .sage, size: 18)
                                 Text(app.text("shop.owned"))
                                     .font(PeelTypography.cardTitle)
                                     .foregroundStyle(Palette.waxSage)

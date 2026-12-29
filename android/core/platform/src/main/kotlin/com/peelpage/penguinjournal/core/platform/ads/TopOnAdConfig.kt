@@ -13,6 +13,7 @@ data class TopOnAdConfig(
     val defaultRewardedPlacementId: String,
     val rewardedPlacementIds: Map<String, String> = emptyMap(),
     val adjustAppToken: String = "",
+    val adjustEventTokens: Map<String, String> = emptyMap(),
     val splashTimeoutMillis: Int = DEFAULT_SPLASH_TIMEOUT_MILLIS,
     val hotStartSplashCooldownSeconds: Long = DEFAULT_HOT_START_COOLDOWN_SECONDS,
     val interstitialCooldownSeconds: Long = DEFAULT_INTERSTITIAL_COOLDOWN_SECONDS,
@@ -40,13 +41,20 @@ data class TopOnAdConfig(
         return if (fallback.isNotEmpty() && !fallback.startsWith("YOUR_")) fallback else ""
     }
 
+    fun adjustEventTokenFor(eventKey: String): String {
+        val raw = adjustEventTokens[eventKey]?.trim().orEmpty()
+        return if (raw.isNotEmpty() && !raw.startsWith("YOUR_")) raw else ""
+    }
+
     companion object {
         const val DEFAULT_SPLASH_TIMEOUT_MILLIS = 8000
-        const val DEFAULT_HOT_START_COOLDOWN_SECONDS = 60L
-        const val DEFAULT_INTERSTITIAL_COOLDOWN_SECONDS = 60L
+        const val DEFAULT_HOT_START_COOLDOWN_SECONDS = 300L
+        const val DEFAULT_INTERSTITIAL_COOLDOWN_SECONDS = 180L
 
         const val PRIVACY_POLICY_URL = "https://bitraode.com/privacyPolicy.html"
         const val TERMS_OF_SERVICE_URL = "https://bitraode.com/termsOfService.html"
+        const val ACCOUNT_DELETION_URL = "https://bitraode.com/accountDeletion.html"
+        const val SUPPORT_URL = "https://bitraode.com"
         const val OFFICIAL_WEBSITE_URL = "https://bitraode.com"
 
         val empty = TopOnAdConfig(

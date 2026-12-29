@@ -641,7 +641,7 @@ private fun FriendGiftPackRow(
     }
 
     val coverKey = pack.items.firstOrNull()?.itemKey ?: pack.coverAssetKey
-    val coverUrl = pack.items.firstOrNull()?.assetUrl
+    val coverUrl = pack.items.firstOrNull()?.resolvedRemoteUrl ?: pack.coverImageUrl?.takeIf { it.isNotBlank() }
 
     DeckledPaperCard(
         seed = index * 13 + 17,

@@ -88,6 +88,7 @@ struct JournalHomeView: View {
     @State private var selectedStampDay: StampDaySelection?
     @State private var deferredStampSheetAction: (() -> Void)?
     @State private var day1GuideDismissed = UserDefaults.standard.bool(forKey: "peel.home.day1GuideDismissed")
+    @State private var cloudSyncNudgeDismissed = UserDefaults.standard.bool(forKey: "peel.home.cloudSyncNudgeDismissed")
     @Namespace private var viewModeNamespace
 
     private var isPad: Bool {
@@ -227,6 +228,9 @@ struct JournalHomeView: View {
                     if shouldShowDay1Guide {
                         day1GuideCard
                     }
+                    if shouldShowCloudSyncNudge {
+                        cloudSyncNudgeCard
+                    }
                     todayCard
                         .padding(.top, 2)
                     if let memory = onThisDayMemory {
@@ -282,10 +286,14 @@ struct JournalHomeView: View {
                 _ = await JournalStore.evaluateAndApplyFreezes(entries: entries, jarRecords: jarRecords, commerce: app.commerce)
             }
         }
-        .sheet(isPresented: $showQuests) {
+        .sheet(isPresented: $showQuests, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "quests_close", isPro: app.commerce.isPro)
+        }) {
             QuestSheetView()
         }
-        .sheet(isPresented: $showReadingMode) {
+        .sheet(isPresented: $showReadingMode, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "reading_mode_close", isPro: app.commerce.isPro)
+        }) {
             ReadingModeView(entries: visible, notebookTitle: currentNotebookTitle)
         }
         .sheet(isPresented: $showNotebookExport) {
@@ -399,6 +407,56 @@ struct JournalHomeView: View {
         !day1GuideDismissed && !(day1Step1Done && day1Step2Done && day1Step3Done)
     }
 
+    private var shouldShowCloudSyncNudge: Bool {
+        PaywallPricingMath.shouldShowCloudSyncNudge(
+            isPro: app.commerce.isPro,
+            recordedEntryCount: recorded.count,
+            dismissed: cloudSyncNudgeDismissed
+        )
+    }
+
+    private var cloudSyncNudgeCard: some View {
+        DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 10),
+            seed: 59
+        ) {
+            HStack(spacing: 10) {
+                StickerArtwork(name: "stk_ui_cloud_sync", label: "", tint: Palette.glacierSoft)
+                    .frame(width: 34, height: 34)
+
+                Text(app.format("home.cloudNudge.title", recorded.count))
+                    .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 4)
+
+                StitchedPillButton(app.text("home.cloudNudge.cta"), role: .primary, compact: true) {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    app.showPaywall = true
+                }
+
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    cloudSyncNudgeDismissed = true
+                    UserDefaults.standard.set(true, forKey: "peel.home.cloudSyncNudgeDismissed")
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(Palette.canvas, in: Circle())
+                        .frame(minWidth: 36, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.text("common.close"))
+            }
+        }
+    }
+
     private var day1GuideCard: some View {
         DeckledPaperCard(
             fill: Palette.paperCream,
@@ -447,9 +505,7 @@ struct JournalHomeView: View {
             action()
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(done ? Palette.waxSage : Palette.lavender)
+                StationeryCheckBadgeIcon(checked: done, style: .sage, size: 17)
                 Text(title)
                     .font(PeelTypography.body(size: 14, weight: .semibold))
                     .foregroundStyle(done ? Palette.inkSecondary : Palette.ink)
@@ -493,6 +549,7 @@ struct JournalHomeView: View {
                         )
                         .frame(width: 24, height: 24)
                     StickerImageView(asset: .badgeStreak, size: CGSize(width: 20, height: 20))
+                        .shadow(color: Palette.shadow.opacity(0.16), radius: 1.8, x: 0, y: 1)
                 }
                 Text(app.format("home.streak", streakDays))
                     .font(PeelTypography.fishDigits(size: 14, weight: .semibold))
@@ -508,7 +565,22 @@ struct JournalHomeView: View {
                 ),
                 in: Capsule()
             )
-            .overlay(Capsule().strokeBorder(Palette.fish.opacity(0.55), lineWidth: 1))
+            .overlay(
+                Capsule()
+                    .inset(by: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.14 : 0.70),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.9
+                    )
+            )
+            .overlay(Capsule().strokeBorder(Palette.fish.opacity(0.60), lineWidth: 1))
             .overlay(alignment: .topTrailing) {
                 if showRedDot {
                     Circle()
@@ -532,11 +604,8 @@ struct JournalHomeView: View {
             PeelHaptics.soft(quietMode: quietMode)
             app.showSettings = true
         } label: {
-            StickerGearBadgeIcon(side: 23, tiltDegrees: -5)
-                .frame(width: 36, height: 36)
-                .background(Palette.paperCream, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.75), lineWidth: 1))
-                .shadow(color: Palette.shadow.opacity(0.10), radius: 3, x: 0, y: 1.5)
+            StationeryGearIcon(side: 23, tiltDegrees: -6)
+                .stationeryCircleChrome(size: 36)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -736,12 +805,9 @@ struct JournalHomeView: View {
                         HStack(alignment: .center, spacing: 8) {
                             HStack(alignment: .center, spacing: 5.5) {
                                 if tier == .energized && !progress.isCloseToLevelUp {
-                                    Text("✨")
-                                        .font(.system(size: 11))
+                                    StationerySparkleIcon(style: .gold, size: 13.5)
                                 } else {
-                                    Circle()
-                                        .fill(statusDotTint)
-                                        .frame(width: 6.5, height: 6.5)
+                                    StationeryStatusDot(color: statusDotTint, size: 7.5)
                                 }
                                 Text(statusLineText)
                                     .font(PeelTypography.fishDigits(size: 13, weight: .semibold))
@@ -870,9 +936,7 @@ struct JournalHomeView: View {
                         compose(selectedFolder, promptText)
                     } label: {
                         HStack(alignment: .center, spacing: 6) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Palette.lavender)
+                            StationerySparkleIcon(style: .lavender, size: 15)
 
                             Text(promptText)
                                 .font(PeelTypography.body(size: 13.5, weight: .semibold))
@@ -914,15 +978,8 @@ struct JournalHomeView: View {
                                 promptOffset = (promptOffset + 1) % unlockedPromptKeys.count
                             }
                         } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Palette.inkSecondary)
-                                .frame(width: 28, height: 28)
-                                .background(Palette.paperCream.opacity(0.82), in: Circle())
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 0.9)
-                                )
+                            StationeryRefreshIcon(size: 13.5, tint: Palette.inkSecondary)
+                                .stationeryCircleChrome(size: 28)
                                 .frame(width: 34, height: 36)
                                 .contentShape(Rectangle())
                         }
@@ -1195,12 +1252,12 @@ struct JournalHomeView: View {
         HStack(spacing: 2) {
             viewModeToggleSegment(
                 isTimeline: false,
-                systemImage: "rectangle.grid.1x2",
+                mode: .pages,
                 accessibilityTitle: app.text("home.pagesTab")
             )
             viewModeToggleSegment(
                 isTimeline: true,
-                systemImage: "calendar.day.timeline.left",
+                mode: .timeline,
                 accessibilityTitle: app.text("journal.view.timeline")
             )
         }
@@ -1208,14 +1265,14 @@ struct JournalHomeView: View {
         .background {
             Capsule()
                 .fill(Palette.elevated)
-                .overlay(Capsule().strokeBorder(Palette.line.opacity(0.8), lineWidth: 0.8))
+                .overlay(Capsule().strokeBorder(Palette.line.opacity(0.85), lineWidth: 0.9))
                 .frame(height: 34)
         }
     }
 
     private func viewModeToggleSegment(
         isTimeline: Bool,
-        systemImage: String,
+        mode: StationeryViewModeIcon.Mode,
         accessibilityTitle: String
     ) -> some View {
         let isSelected = isTimelineMode == isTimeline
@@ -1226,16 +1283,26 @@ struct JournalHomeView: View {
                 isTimelineMode = isTimeline
             }
         } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
+            StationeryViewModeIcon(mode: mode, isSelected: isSelected, size: 15)
                 .frame(width: 31, height: 28)
                 .background {
                     if isSelected {
                         Capsule()
                             .fill(Palette.paperCream)
-                            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.5), lineWidth: 0.8))
-                            .shadow(color: Palette.shadow.opacity(0.12), radius: 2.5, x: 0, y: 1.2)
+                            .overlay(
+                                Capsule()
+                                    .inset(by: 0.8)
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(colorScheme == .dark ? 0.14 : 0.70), Color.clear],
+                                            startPoint: .top,
+                                            endPoint: .center
+                                        ),
+                                        lineWidth: 0.8
+                                    )
+                            )
+                            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.58), lineWidth: 0.85))
+                            .shadow(color: Palette.shadow.opacity(0.14), radius: 2.5, x: 0, y: 1.2)
                             .matchedGeometryEffect(id: "peel.home.viewMode.active", in: viewModeNamespace)
                     }
                 }
@@ -1283,13 +1350,8 @@ struct JournalHomeView: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 34, height: 34)
-                .background(Palette.paperCream, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 1))
-                .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1.5)
+            StationeryMoreDotsIcon(size: 16)
+                .stationeryCircleChrome(size: 34)
                 .frame(minWidth: 38, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -1393,13 +1455,8 @@ struct JournalHomeView: View {
                 isSearchFilterExpanded.toggle()
             }
         } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 34, height: 34)
-                .background(circleFill, in: Circle())
-                .overlay(Circle().strokeBorder(borderColor, lineWidth: 1))
-                .shadow(color: Palette.shadow.opacity(0.08), radius: 3, y: 1.5)
+            StationerySearchIcon(size: 15.5)
+                .stationeryCircleChrome(size: 34, fill: circleFill, borderColor: borderColor)
                 .overlay(alignment: .topTrailing) {
                     if isActive {
                         Text("\(activeSearchOrFilterCount)")

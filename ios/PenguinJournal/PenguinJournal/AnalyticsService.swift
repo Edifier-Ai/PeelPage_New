@@ -2,6 +2,9 @@
 import FirebaseAnalytics
 import FirebaseCore
 #endif
+#if canImport(FirebaseCrashlytics)
+import FirebaseCrashlytics
+#endif
 import Foundation
 
 enum AnalyticsEventName {
@@ -21,6 +24,14 @@ enum AnalyticsEventName {
     static let paywallView = "paywall_view"
     static let paywallPurchaseTap = "paywall_purchase_tap"
     static let paywallPurchaseSuccess = "paywall_purchase_success"
+    static let starterPackPurchaseSuccess = "starter_pack_purchase_success"
+    static let purchase = "purchase"
+    static let adRequest = "ad_request"
+    static let adLoaded = "ad_loaded"
+    static let adLoadFailed = "ad_load_failed"
+    static let adImpression = "ad_impression"
+    static let adClick = "ad_click"
+    static let adRevenue = "ad_revenue"
 }
 
 enum AnalyticsParamKey {
@@ -54,6 +65,13 @@ enum AnalyticsParamKey {
     static let viaProBypass = "via_pro_bypass"
     static let offerID = "offer_id"
     static let isLifetime = "is_lifetime"
+    static let adFormat = "ad_format"
+    static let adNetwork = "ad_network"
+    static let scenario = "scenario"
+    static let errorCode = "error_code"
+    static let currency = "currency"
+    static let value = "value"
+    static let transactionID = "transaction_id"
 }
 
 struct AnalyticsEvent: Codable, Equatable, Sendable {
@@ -86,10 +104,20 @@ final class AnalyticsService {
                 Analytics.setAnalyticsCollectionEnabled(!isOptedOut)
             }
             #endif
+            #if canImport(FirebaseCrashlytics)
+            if isFirebaseConfigured {
+                Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(!isOptedOut)
+            }
+            #endif
             if isOptedOut {
                 #if canImport(FirebaseAnalytics) && canImport(FirebaseCore)
                 if isFirebaseConfigured {
                     Analytics.setUserID(nil)
+                }
+                #endif
+                #if canImport(FirebaseCrashlytics)
+                if isFirebaseConfigured {
+                    Crashlytics.crashlytics().setUserID("")
                 }
                 #endif
                 currentUserID = nil
@@ -130,6 +158,23 @@ final class AnalyticsService {
             ])
         }
         #endif
+        #if canImport(FirebaseCrashlytics)
+        if isFirebaseConfigured {
+            Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(!isOptedOut)
+        }
+        #endif
+    }
+
+    func updateConsent(_ state: UmpConsentState) {
+        #if canImport(FirebaseAnalytics) && canImport(FirebaseCore)
+        guard isFirebaseConfigured else { return }
+        Analytics.setConsent([
+            .analyticsStorage: isOptedOut ? .denied : .granted,
+            .adStorage: (!isOptedOut && state.adStorageGranted) ? .granted : .denied,
+            .adUserData: (!isOptedOut && state.adUserDataGranted) ? .granted : .denied,
+            .adPersonalization: (!isOptedOut && state.adPersonalizationGranted) ? .granted : .denied
+        ])
+        #endif
     }
 
     func syncUserID(_ rawUserID: String) {
@@ -143,6 +188,74 @@ final class AnalyticsService {
             Analytics.setUserID(normalized)
         }
         #endif
+        #if canImport(FirebaseCrashlytics)
+        if isFirebaseConfigured {
+            Crashlytics.crashlytics().setUserID(normalized ?? "")
+        }
+        #endif
+    }
+
+    func trackPurchase(productID: String, price: Double, currencyCode: String, transactionID: String) {
+        guard !isOptedOut else { return }
+        let cleanCurrency = currencyCode.isEmpty ? "USD" : currencyCode
+        #if canImport(FirebaseAnalytics) && canImport(FirebaseCore)
+        if isFirebaseConfigured {
+            let params: [String: Any] = [
+                AnalyticsParameterCurrency: cleanCurrency,
+                AnalyticsParameterValue: price,
+                AnalyticsParameterTransactionID: String(transactionID.prefix(64)),
+                AnalyticsParameterItems: [[AnalyticsParameterItemID: productID]]
+            ]
+            Analytics.logEvent(AnalyticsEventPurchase, parameters: params)
+        }
+        #endif
+        recordBufferedOnly(
+            AnalyticsEventName.purchase,
+            properties: [
+                AnalyticsParamKey.offerID: productID,
+                AnalyticsParamKey.currency: cleanCurrency,
+                AnalyticsParamKey.value: String(format: "%.2f", price),
+                AnalyticsParamKey.transactionID: transactionID
+            ]
+        )
+    }
+
+    func trackAdLifecycle(_ event: AdLifecycleEvent) {
+        var props: [String: String] = [
+            AnalyticsParamKey.adFormat: event.adFormat,
+            AnalyticsParamKey.placement: event.placementId
+        ]
+        if !event.scenario.isEmpty { props[AnalyticsParamKey.scenario] = event.scenario }
+        if !event.networkName.isEmpty { props[AnalyticsParamKey.adNetwork] = event.networkName }
+        if !event.errorCode.isEmpty { props[AnalyticsParamKey.errorCode] = event.errorCode }
+        track(event.eventName, properties: props)
+    }
+
+    func trackAdRevenue(_ event: AdRevenueEvent) {
+        guard !isOptedOut else { return }
+        #if canImport(FirebaseAnalytics) && canImport(FirebaseCore)
+        if isFirebaseConfigured {
+            let params: [String: Any] = [
+                AnalyticsParameterAdPlatform: "TopOn",
+                AnalyticsParameterAdSource: String(event.adSource.prefix(Self.ga4ValueLimit)),
+                AnalyticsParameterAdFormat: String(event.adFormat.prefix(Self.ga4ValueLimit)),
+                AnalyticsParameterAdUnitName: String((event.placementId.isEmpty ? event.adUnitName : event.placementId).prefix(Self.ga4ValueLimit)),
+                AnalyticsParameterCurrency: event.currency.isEmpty ? "USD" : event.currency,
+                AnalyticsParameterValue: event.revenue
+            ]
+            Analytics.logEvent(AnalyticsEventAdImpression, parameters: params)
+        }
+        #endif
+        recordBufferedOnly(
+            AnalyticsEventName.adImpression,
+            properties: [
+                AnalyticsParamKey.adFormat: event.adFormat,
+                AnalyticsParamKey.adNetwork: event.adSource,
+                AnalyticsParamKey.placement: event.placementId,
+                AnalyticsParamKey.currency: event.currency,
+                AnalyticsParamKey.value: String(format: "%.6f", event.revenue)
+            ]
+        )
     }
 
     func trackScreen(_ screenName: String, screenClass: String) {
@@ -167,6 +280,17 @@ final class AnalyticsService {
         }
         #endif
 
+        appendNormalizedEvent(normalizedName, sanitized: sanitized)
+    }
+
+    private func recordBufferedOnly(_ eventName: String, properties: [String: String]) {
+        guard !isOptedOut else { return }
+        let normalizedName = Self.normalizeGA4Identifier(eventName)
+        guard !normalizedName.isEmpty else { return }
+        appendNormalizedEvent(normalizedName, sanitized: Self.sanitizeParameters(properties))
+    }
+
+    private func appendNormalizedEvent(_ normalizedName: String, sanitized: [String: String]) {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.3"
         let event = AnalyticsEvent(
             eventName: normalizedName,
@@ -186,6 +310,30 @@ final class AnalyticsService {
     func flush(commerce: CommerceService) async {
         configureFirebaseIfAvailable()
         syncUserID(commerce.currentUserId)
+        guard !isOptedOut, !buffer.isEmpty, commerce.remote != nil else { return }
+        let batch = Array(buffer.prefix(40))
+        let formatter = ISO8601DateFormatter()
+        let payloadEvents: [[String: Any]] = batch.map { item in
+            [
+                "event_name": item.eventName,
+                "properties": item.properties,
+                "app_version": item.appVersion,
+                "platform": "ios",
+                "created_at": formatter.string(from: item.createdAt)
+            ]
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["p_events": payloadEvents]) else { return }
+        if let (_, http) = try? await commerce.sendAuthorizedRequest(
+            path: "rest/v1/rpc/record_analytics_events",
+            method: "POST",
+            body: body,
+            idempotent: true
+        ), (200..<300).contains(http.statusCode) {
+            let removeCount = min(batch.count, buffer.count)
+            buffer.removeFirst(removeCount)
+            bufferedCount = buffer.count
+            Self.saveBuffer(buffer)
+        }
     }
 
     func clearBuffer() {

@@ -1,0 +1,338 @@
+name: peelpage-supabase
+
+x-default-security: &default-security
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  caddy:
+    <<: *default-security
+    image: caddy:2.9.1-alpine
+    restart: unless-stopped
+    mem_limit: 192m
+    depends_on:
+      kong:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - frontend
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api-peelpage.poyocraft.com}
+      CADDY_EMAIL: ${CADDY_EMAIL:-support@poyocraft.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  kong:
+    <<: *default-security
+    image: kong:2.8.1
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_started
+      storage:
+        condition: service_healthy
+      functions:
+        condition: service_started
+    expose:
+      - "8000"
+    networks:
+      - frontend
+      - backend
+    environment:
+      KONG_DATABASE: "off"
+      KONG_ADMIN_LISTEN: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth,rate-limiting,request-size-limiting
+      KONG_TRUSTED_IPS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      KONG_REAL_IP_HEADER: X-Real-IP
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
+    volumes:
+      - ./volumes/api/kong.yml:/home/kong/temp.yml:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        sed -e "s|__SUPABASE_ANON_KEY__|$${SUPABASE_ANON_KEY}|g" \
+            -e "s|__SUPABASE_SERVICE_KEY__|$${SUPABASE_SERVICE_KEY}|g" \
+            /home/kong/temp.yml > /home/kong/kong.yml && \
+        exec /docker-entrypoint.sh kong docker-start
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  auth:
+    <<: *default-security
+    image: supabase/gotrue:v2.170.0
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${API_EXTERNAL_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: ${SITE_URL:-https://poyocraft.com}
+      GOTRUE_URI_ALLOW_LIST: ${SITE_URL:-https://poyocraft.com}
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_RATE_LIMIT_HEADER: ${GOTRUE_RATE_LIMIT_HEADER:-X-Real-IP}
+      GOTRUE_RATE_LIMIT_ANONYMOUS_USERS: ${GOTRUE_RATE_LIMIT_ANONYMOUS_USERS:-15}
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: ${GOTRUE_RATE_LIMIT_TOKEN_REFRESH:-60}
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: ${GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED:-true}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${GOTRUE_EXTERNAL_GOOGLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOTRUE_EXTERNAL_GOOGLE_SECRET:-}
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
+      GOTRUE_EXTERNAL_GOOGLE_SKIP_NONCE_CHECK: ${GOTRUE_EXTERNAL_GOOGLE_SKIP_NONCE_CHECK:-true}
+      GOTRUE_EXTERNAL_APPLE_ENABLED: ${GOTRUE_EXTERNAL_APPLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_APPLE_CLIENT_ID: ${GOTRUE_EXTERNAL_APPLE_CLIENT_ID:-com.peelpage.penguinjournal}
+      GOTRUE_EXTERNAL_APPLE_SECRET: ${GOTRUE_EXTERNAL_APPLE_SECRET:-}
+      GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rest:
+    <<: *default-security
+    image: postgrest/postgrest:v12.2.8
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_DB_MAX_ROWS: ${PGRST_DB_MAX_ROWS:-200}
+      PGRST_DB_POOL: ${PGRST_DB_POOL:-20}
+      PGRST_DB_POOL_ACQUISITION_TIMEOUT: 10
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+    command: ["postgrest"]
+
+  storage:
+    <<: *default-security
+    image: supabase/storage-api:v1.19.3
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+      rest:
+        condition: service_started
+    networks:
+      - backend
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      FILE_SIZE_LIMIT: 5242880
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-file}
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: ${STORAGE_TENANT_ID:-stub}
+      REGION: ${S3_REGION:-local}
+      GLOBAL_S3_BUCKET: ${S3_BUCKET:-stub}
+      GLOBAL_S3_ENDPOINT: ${S3_ENDPOINT:-}
+      GLOBAL_S3_PROTOCOL: ${S3_PROTOCOL:-https}
+      GLOBAL_S3_FORCE_PATH_STYLE: "true"
+      # Cloudflare R2 rejects S3 object tagging on uploads; disable TUS S3 tags for R2 compatibility.
+      TUS_ALLOW_S3_TAGS: "false"
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - storage_data:/var/lib/storage
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  functions:
+    <<: *default-security
+    image: supabase/edge-runtime:v1.67.4
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_started
+    networks:
+      - backend
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_PLAY_RTDN_AUDIENCE: ${GOOGLE_PLAY_RTDN_AUDIENCE:-https://api-peelpage.poyocraft.com/functions/v1/google-play-rtdn}
+      GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL: ${GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL:-}
+      GOOGLE_PLAY_RTDN_TOKEN: ${GOOGLE_PLAY_RTDN_TOKEN:-}
+      APPLE_APP_STORE_ISSUER_ID: ${APPLE_APP_STORE_ISSUER_ID:-}
+      APPLE_APP_STORE_KEY_ID: ${APPLE_APP_STORE_KEY_ID:-}
+      APPLE_APP_STORE_PRIVATE_KEY: ${APPLE_APP_STORE_PRIVATE_KEY:-}
+      APPLE_APP_STORE_SERVER_API_BEARER: ${APPLE_APP_STORE_SERVER_API_BEARER:-}
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-com.peelpage.penguinjournal}
+      APPLE_SIGNIN_CLIENT_ID: ${APPLE_SIGNIN_CLIENT_ID:-${GOTRUE_EXTERNAL_APPLE_CLIENT_ID:-com.peelpage.penguinjournal}}
+      APPLE_SIGNIN_CLIENT_SECRET: ${APPLE_SIGNIN_CLIENT_SECRET:-${GOTRUE_EXTERNAL_APPLE_SECRET:-}}
+      ALLOW_APPLE_SANDBOX_FALLBACK: ${ALLOW_APPLE_SANDBOX_FALLBACK:-true}
+      GOTRUE_EXTERNAL_APPLE_CLIENT_ID: ${GOTRUE_EXTERNAL_APPLE_CLIENT_ID:-com.peelpage.penguinjournal}
+      GOTRUE_EXTERNAL_APPLE_SECRET: ${GOTRUE_EXTERNAL_APPLE_SECRET:-}
+      REVENUECAT_SECRET_API_KEY: ${REVENUECAT_SECRET_API_KEY:-}
+      REVENUECAT_PRO_ENTITLEMENT_ID: ${REVENUECAT_PRO_ENTITLEMENT_ID:-pro}
+      REVENUECAT_WEBHOOK_SECRET: ${REVENUECAT_WEBHOOK_SECRET:-}
+      ALLOW_STORE_TEST_PURCHASES: ${ALLOW_STORE_TEST_PURCHASES:-false}
+    volumes:
+      - ./volumes/functions/main:/home/deno/main:ro
+      - ../../supabase/functions:/home/deno/functions:ro
+    command: ["start", "--main-service", "/home/deno/main"]
+    healthcheck:
+      test: ["CMD-SHELL", "cat /proc/1/cmdline | tr '\\0' ' ' | grep -q edge-runtime"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  db:
+    <<: *default-security
+    image: supabase/postgres:15.8.1.048
+    restart: unless-stopped
+    mem_limit: 1536m
+    expose:
+      - "5432"
+    networks:
+      - backend
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXP: ${JWT_EXPIRY:-3600}
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_messages=warning
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./volumes/db/init-roles.sql:/docker-entrypoint-initdb.d/migrations/99-peelpage-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  meta:
+    <<: *default-security
+    image: supabase/postgres-meta:v0.86.0
+    profiles: ["studio"]
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    environment:
+      PG_META_PORT: 8080
+      PG_META_DB_HOST: db
+      PG_META_DB_PORT: 5432
+      PG_META_DB_NAME: postgres
+      PG_META_DB_USER: supabase_admin
+      PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+  studio:
+    <<: *default-security
+    image: supabase/studio:20250224-d10db0f
+    profiles: ["studio"]
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      meta:
+        condition: service_started
+    ports:
+      - "127.0.0.1:3001:3000"
+    networks:
+      - backend
+    environment:
+      STUDIO_PG_META_URL: http://meta:8080
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DEFAULT_ORGANIZATION_NAME: PoyoCraft
+      DEFAULT_PROJECT_NAME: PeelPage
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_PUBLIC_URL: ${API_EXTERNAL_URL}
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+
+volumes:
+  db_data:
+  storage_data:
+  caddy_data:
+  caddy_config:

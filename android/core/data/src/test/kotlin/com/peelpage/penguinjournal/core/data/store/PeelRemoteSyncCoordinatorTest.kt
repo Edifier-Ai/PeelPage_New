@@ -137,6 +137,22 @@ class PeelRemoteSyncCoordinatorTest {
         override suspend fun purgeOwnedItemsNotMatchingUser(userId: String) {
             ownedItems.entries.removeIf { it.value.userId != userId }
         }
+
+        override suspend fun deleteAllProfiles() {
+            profile = null
+        }
+
+        override suspend fun deleteAllOwnedPacks() {
+            ownedPacks.clear()
+        }
+
+        override suspend fun deleteAllOwnedItems() {
+            ownedItems.clear()
+        }
+
+        override suspend fun deleteAllLedger() {
+            ledger.clear()
+        }
     }
 
     @Before
@@ -764,6 +780,36 @@ class PeelRemoteSyncCoordinatorTest {
     }
 
     @Test
+    fun applyRemoteProfilePrefersAuthoritativeServerSubscriptionExpiryOverLocalEstimate() = runBlocking {
+        val now = 1_700_000_000_000L
+        val localAnnualEstimate = now + 365L * 86_400_000L
+        val serverTrialEnd = now + 7L * 86_400_000L
+        val dao = FakeCommerceDao()
+        dao.profile = CommerceProfileEntity(
+            revenuecatAppUserId = testUserId,
+            displayCode = "PG-TRIAL1",
+            isProFlag = true,
+            proSource = "subscription",
+            proExpiresAtEpochMillis = localAnnualEstimate
+        )
+        val coordinator = newCoordinator(dao)
+        coordinator.applyRemoteProfile(
+            remote = RemoteUserProfileDto(
+                id = testUserId,
+                displayCode = "PG-TRIAL1",
+                fishBalance = 100,
+                isPro = true,
+                proSource = "subscription",
+                proExpiresAtIso = java.time.Instant.ofEpochMilli(serverTrialEnd).toString()
+            ),
+            hasLocalSubscriptionEntitlement = true,
+            nowEpochMillis = now
+        )
+        assertTrue(dao.getProfile()?.isProFlag == true)
+        assertEquals(serverTrialEnd, dao.getProfile()?.proExpiresAtEpochMillis)
+    }
+
+    @Test
     fun flushWelcomeRowsNeverReplaysClaimReward() = runBlocking {
         val dao = FakeCommerceDao()
         seedProfile(dao, fishBalance = 50)
@@ -821,6 +867,36 @@ class PeelRemoteSyncCoordinatorTest {
         }
     }
 
+    @Test
+    fun flushPenguinLevelGiftFlushesPenguinStateAndCallsLevelGiftRpc() = runBlocking {
+        val dao = FakeCommerceDao()
+        seedProfile(dao, fishBalance = 100)
+        dao.upsertLedger(
+            FishLedgerEntity(
+                idempotencyKey = "level_gift:$testUserId:2",
+                userId = testUserId,
+                delta = 30,
+                balanceAfter = 130,
+                reasonType = RewardCalculator.PENGUIN_LEVEL_GIFT_DOUBLE_REASON,
+                refID = "lv_2",
+                createdAtEpochMillis = 1_000L,
+                remoteSynced = false
+            )
+        )
+        val coordinator = newCoordinator(dao)
+        coordinator.flushPendingLedger { }
+
+        val paths = recordedRequests.map { it.path }
+        val saveIdx = paths.indexOf("/rest/v1/rpc/save_penguin_state")
+        val claimIdx = paths.indexOf("/rest/v1/rpc/claim_penguin_level_gift")
+        assertTrue("save_penguin_state must be called before claim_penguin_level_gift", saveIdx >= 0 && claimIdx > saveIdx)
+        val claimReq = recordedRequests[claimIdx]
+        assertTrue(claimReq.body.contains("\"p_level\":2"))
+        assertTrue(claimReq.body.contains("\"p_doubled\":true"))
+        assertTrue(dao.getUnsyncedLedger().isEmpty())
+        assertEquals(130, dao.getProfile()?.fishBalance)
+    }
+
     private fun routeRequest(req: RecordedHttpRequest): Pair<Int, String> = when {
         req.path == "/auth/v1/signup" -> signupResponder.get().invoke()
         req.path == "/auth/v1/token?grant_type=refresh_token" -> refreshResponder.get().invoke(req.body)
@@ -828,6 +904,10 @@ class PeelRemoteSyncCoordinatorTest {
             recordedClaimRewardPayloads += req.body
             claimRewardResponder.get().invoke(req)
         }
+        req.path == "/rest/v1/rpc/save_penguin_state" ->
+            200 to """{"status":"saved"}"""
+        req.path == "/rest/v1/rpc/claim_penguin_level_gift" ->
+            200 to """{"status":"claimed","level":2,"doubled":true,"delta":30,"fish_balance":130}"""
         req.path == "/rest/v1/rpc/pull_gacha" ->
             200 to """{"status":"pulled","item_id":"gacha_ice_tea","fish_balance":150,"used_voucher":true}"""
         req.path == "/rest/v1/rpc/claim_journal_reward" -> claimJournalResponder.get().invoke(req)

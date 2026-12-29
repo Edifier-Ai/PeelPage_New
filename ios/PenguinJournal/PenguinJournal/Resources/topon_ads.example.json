@@ -1,0 +1,28 @@
+{
+  "platform": "ios",
+  "appId": "YOUR_IOS_TOPON_APP_ID",
+  "appKey": "YOUR_IOS_TOPON_APP_KEY",
+  "admobAppId": "YOUR_IOS_ADMOB_APP_ID",
+  "splashPlacementId": "YOUR_IOS_TOPON_SPLASH_PLACEMENT_ID",
+  "interstitialPlacementId": "YOUR_IOS_TOPON_INTERSTITIAL_PLACEMENT_ID",
+  "defaultRewardedPlacementId": "YOUR_IOS_TOPON_REWARDED_PLACEMENT_ID",
+  "rewardedPlacementIds": {
+    "daily_free_treat": "YOUR_IOS_TOPON_REWARDED_PLACEMENT_ID",
+    "fish_shortfall_topup": "YOUR_IOS_TOPON_REWARDED_PLACEMENT_ID",
+    "level_up_double_gift": "YOUR_IOS_TOPON_REWARDED_PLACEMENT_ID"
+  },
+  "adjustAppToken": "YOUR_IOS_ADJUST_APP_TOKEN",
+  "adjustEventTokens": {
+    "subscription_purchase": "YOUR_IOS_ADJUST_SUBSCRIPTION_TOKEN",
+    "lifetime_purchase": "YOUR_IOS_ADJUST_LIFETIME_TOKEN",
+    "starter_pack_purchase": "YOUR_IOS_ADJUST_STARTER_PACK_TOKEN",
+    "onboarding_adopt": "YOUR_IOS_ADJUST_ONBOARDING_ADOPT_TOKEN",
+    "first_journal_save": "YOUR_IOS_ADJUST_FIRST_JOURNAL_TOKEN"
+  },
+  "splashTimeoutMillis": 8000,
+  "hotStartSplashCooldownSeconds": 60,
+  "interstitialCooldownSeconds": 60,
+  "enableUmpConsent": true,
+  "enableAttPrompt": true,
+  "enableNetworkLogDebug": false
+}

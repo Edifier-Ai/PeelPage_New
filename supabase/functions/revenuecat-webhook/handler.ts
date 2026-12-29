@@ -1,3 +1,7 @@
+import { readJsonBodyWithLimit, timingSafeEqualString } from "../_shared/security.ts";
+
+export { timingSafeEqualString };
+
 export type RpcResult = {
   data?: unknown;
   error?: { message?: string } | null;
@@ -26,21 +30,8 @@ export const HANDLED_REVENUECAT_EVENTS = new Set([
   "TRANSFER",
 ]);
 
-const encoder = new TextEncoder();
-
-export async function timingSafeEqualString(a: string, b: string): Promise<boolean> {
-  const [hashA, hashB] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(a)),
-    crypto.subtle.digest("SHA-256", encoder.encode(b)),
-  ]);
-  const bytesA = new Uint8Array(hashA);
-  const bytesB = new Uint8Array(hashB);
-  let diff = a.length === b.length ? 0 : 1;
-  for (let i = 0; i < bytesA.length; i++) {
-    diff |= bytesA[i] ^ bytesB[i];
-  }
-  return diff === 0;
-}
+const MAX_RC_BODY_BYTES = 64 * 1024;
+const MAX_RC_ARRAY_LEN = 20;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -124,16 +115,14 @@ export async function handleRevenueCatWebhook(
     return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    const parsed: unknown = await req.json();
-    if (!isPlainObject(parsed)) {
-      return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
-    }
-    payload = parsed;
-  } catch {
-    return Response.json({ error: "BAD_JSON" }, { status: 400 });
+  const parsedBody = await readJsonBodyWithLimit(req, MAX_RC_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return Response.json({ error: parsedBody.error }, { status: parsedBody.status });
   }
+  if (!isPlainObject(parsedBody.value)) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
+  const payload = parsedBody.value;
 
   const event = isPlainObject(payload.event) ? payload.event : payload;
   const type = readTrimmedString(event.type).toUpperCase();
@@ -158,6 +147,13 @@ export async function handleRevenueCatWebhook(
   const rawAliases = readStringArray(event.aliases);
   const transferredFrom = readStringArray(event.transferred_from);
   const transferredTo = readStringArray(event.transferred_to);
+  if (
+    rawAliases.length > MAX_RC_ARRAY_LEN ||
+    transferredFrom.length > MAX_RC_ARRAY_LEN ||
+    transferredTo.length > MAX_RC_ARRAY_LEN
+  ) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
 
   const aliasSet = new Set<string>();
   const aliases: string[] = [];
@@ -216,10 +212,15 @@ export async function handleRevenueCatWebhook(
     expiresAt = expiresDate.toISOString();
   }
   const productID = readTrimmedString(event.product_id);
-  if (event.environment === "SANDBOX" && deps.getEnv("ALLOW_STORE_TEST_PURCHASES") !== "true") {
-    return Response.json({ ignored: "SANDBOX" });
+  const allowTest = deps.getEnv("ALLOW_STORE_TEST_PURCHASES") === "true";
+  const envName = readTrimmedString(event.environment).toUpperCase();
+  if (envName && envName !== "PRODUCTION" && !allowTest) {
+    return Response.json({ ignored: envName });
   }
-  if (productID && !/^peelpage\.pro\.(weekly|monthly|annual|yearly|lifetime)$/.test(productID)) {
+  if (type === "NON_RENEWING_PURCHASE" && !productID) {
+    return Response.json({ error: "BAD_PAYLOAD" }, { status: 400 });
+  }
+  if (productID && !/^peelpage\.pro\.(weekly|monthly|annual|annual\.winback|yearly|lifetime)$/.test(productID)) {
     return Response.json({ ignored: "UNKNOWN_PRODUCT" });
   }
 

@@ -53,9 +53,22 @@ final class EditorCustomStickerStore {
         }
     }
 
+    private func resolvedSafeFileURL(filename: String) -> URL? {
+        guard filename.range(of: #"^[0-9a-fA-F-]+\.png$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        let basePath = folderURL.standardizedFileURL.path
+        let candidate = folderURL.appendingPathComponent(filename).standardizedFileURL
+        guard candidate.path.hasPrefix(basePath + "/") else {
+            return nil
+        }
+        return candidate
+    }
+
     func delete(_ entry: CustomStickerEntry) {
-        let fileURL = folderURL.appendingPathComponent(entry.filename)
-        try? FileManager.default.removeItem(at: fileURL)
+        if let fileURL = resolvedSafeFileURL(filename: entry.filename) {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
         cache[entry.filename] = nil
         var entries = list()
         entries.removeAll { $0.id == entry.id }
@@ -69,8 +82,8 @@ final class EditorCustomStickerStore {
     func image(forURI uri: String) -> UIImage? {
         guard uri.hasPrefix("local-custom://") else { return nil }
         let filename = String(uri.dropFirst("local-custom://".count))
+        guard let fileURL = resolvedSafeFileURL(filename: filename) else { return nil }
         if let cached = cache[filename] { return cached }
-        let fileURL = folderURL.appendingPathComponent(filename)
         guard let data = try? Data(contentsOf: fileURL), let img = UIImage(data: data) else { return nil }
         cache[filename] = img
         return img

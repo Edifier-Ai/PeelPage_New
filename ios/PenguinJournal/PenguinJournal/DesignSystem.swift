@@ -167,19 +167,84 @@ struct StickerArtwork: View {
 
 actor StickerImageCache {
     static let shared = StickerImageCache()
-    private let folder = URL.cachesDirectory.appending(path: "PeelPage-Stickers", directoryHint: .isDirectory)
-    private let catalogCacheFile = URL.cachesDirectory.appending(path: "PeelPage-sticker-catalog.json")
+    private static let cacheFolder = URL.cachesDirectory.appending(path: "PeelPage-Stickers", directoryHint: .isDirectory)
+    private static let catalogFile = URL.cachesDirectory.appending(path: "PeelPage-sticker-catalog.json")
+    private let folder = StickerImageCache.cacheFolder
+    private let catalogCacheFile = StickerImageCache.catalogFile
     private var cachedURLVersions: [String: Int] = [:]
     private var lastCatalogModified: Date?
 
     private struct RawCatalogVersionRow: Decodable {
         struct RawItem: Decodable {
+            var item_key: String?
             var image_url: String?
             var thumbnail_url: String?
         }
         var asset_version: Int?
         var cover_image_url: String?
         var sticker_items: [RawItem]?
+    }
+
+    private static func hashKey(_ input: String) -> String {
+        SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func loadCatalogSnapshot() -> (urlVersions: [String: Int], itemURLs: [String: [String]]) {
+        var versions: [String: Int] = [:]
+        var itemURLs: [String: [String]] = [:]
+        guard let data = try? Data(contentsOf: catalogFile),
+              let rows = try? JSONDecoder().decode([RawCatalogVersionRow].self, from: data) else {
+            return (versions, itemURLs)
+        }
+        for row in rows {
+            let version = max(1, row.asset_version ?? 1)
+            if let cover = row.cover_image_url, !cover.isEmpty {
+                versions[cover] = version
+            }
+            for item in row.sticker_items ?? [] {
+                var urls: [String] = []
+                if let img = item.image_url, !img.isEmpty {
+                    versions[img] = version
+                    urls.append(img)
+                }
+                if let thumb = item.thumbnail_url, !thumb.isEmpty {
+                    versions[thumb] = version
+                    if !urls.contains(thumb) {
+                        urls.append(thumb)
+                    }
+                }
+                if let key = item.item_key, !key.isEmpty, !urls.isEmpty {
+                    itemURLs[key] = urls
+                }
+            }
+        }
+        return (versions, itemURLs)
+    }
+
+    nonisolated static func cachedImageSync(stickerID: String, remoteURL: String?) -> UIImage? {
+        let snapshot = loadCatalogSnapshot()
+        var candidates: [String] = []
+        if let address = remoteURL?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
+            candidates.append(address)
+        }
+        for catalogURL in snapshot.itemURLs[stickerID] ?? [] where !candidates.contains(catalogURL) {
+            candidates.append(catalogURL)
+        }
+        for address in candidates {
+            let version = snapshot.urlVersions[address] ?? 1
+            var keyInputs = ["\(address)#asset_version=\(version)"]
+            if version != 1 {
+                keyInputs.append("\(address)#asset_version=1")
+            }
+            keyInputs.append(address)
+            for keyInput in keyInputs {
+                let file = cacheFolder.appending(path: hashKey(keyInput))
+                if let data = try? Data(contentsOf: file), let cached = UIImage(data: data) {
+                    return cached
+                }
+            }
+        }
+        return UIImage(named: stickerID)
     }
 
     private func resolvedVersion(for address: String, explicitVersion: Int?) -> Int {
@@ -190,25 +255,7 @@ actor StickerImageCache {
         let modDate = attrs?[.modificationDate] as? Date
         if modDate != lastCatalogModified {
             lastCatalogModified = modDate
-            var nextMap: [String: Int] = [:]
-            if let data = try? Data(contentsOf: catalogCacheFile),
-               let rows = try? JSONDecoder().decode([RawCatalogVersionRow].self, from: data) {
-                for row in rows {
-                    let version = max(1, row.asset_version ?? 1)
-                    if let cover = row.cover_image_url, !cover.isEmpty {
-                        nextMap[cover] = version
-                    }
-                    for item in row.sticker_items ?? [] {
-                        if let img = item.image_url, !img.isEmpty {
-                            nextMap[img] = version
-                        }
-                        if let thumb = item.thumbnail_url, !thumb.isEmpty {
-                            nextMap[thumb] = version
-                        }
-                    }
-                }
-            }
-            cachedURLVersions = nextMap
+            cachedURLVersions = Self.loadCatalogSnapshot().urlVersions
         }
         return cachedURLVersions[address] ?? 1
     }
@@ -217,7 +264,7 @@ actor StickerImageCache {
         guard let url = URL(string: address), url.scheme == "https", url.host != nil else { return nil }
         let version = resolvedVersion(for: address, explicitVersion: assetVersion)
         let cacheKeyInput = "\(address)#asset_version=\(version)"
-        let key = SHA256.hash(data: Data(cacheKeyInput.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = Self.hashKey(cacheKeyInput)
         let file = folder.appending(path: key)
         if let cached = try? Data(contentsOf: file) { return cached }
         var req = URLRequest(url: url)
@@ -233,91 +280,10 @@ actor StickerImageCache {
 
 struct StickerGearBadgeIcon: View {
     var side: CGFloat = 22
-    var tiltDegrees: Double = -5
+    var tiltDegrees: Double = -6
 
     var body: some View {
-        Canvas { context, size in
-            let w = min(size.width, size.height)
-            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-            let teeth = 6
-            let outerR = w * 0.42
-            let valleyR = w * 0.30
-            let holeR = w * 0.13
-
-            func gearPath(scale: CGFloat) -> Path {
-                var path = Path()
-                let totalSteps = teeth * 4
-                let rOut = outerR * scale
-                let rIn = valleyR * scale
-                var pts: [CGPoint] = []
-                pts.reserveCapacity(totalSteps)
-                for step in 0..<totalSteps {
-                    let frac = Double(step) / Double(totalSteps)
-                    let angle = frac * .pi * 2.0 - .pi * 0.5
-                    let phase = step % 4
-                    let radius = (phase == 1 || phase == 2) ? rOut : rIn
-                    let angleJitter = (phase == 1 ? -0.05 : (phase == 2 ? 0.05 : 0.0))
-                    pts.append(CGPoint(
-                        x: center.x + CGFloat(cos(angle + angleJitter)) * radius,
-                        y: center.y + CGFloat(sin(angle + angleJitter)) * radius
-                    ))
-                }
-                guard let first = pts.first, let last = pts.last else { return path }
-                let startMid = CGPoint(x: (last.x + first.x) * 0.5, y: (last.y + first.y) * 0.5)
-                path.move(to: startMid)
-                for idx in 0..<pts.count {
-                    let curr = pts[idx]
-                    let next = pts[(idx + 1) % pts.count]
-                    let mid = CGPoint(x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5)
-                    path.addQuadCurve(to: mid, control: curr)
-                }
-                path.closeSubpath()
-                return path
-            }
-
-            let dieCut = gearPath(scale: 1.13)
-            context.fill(dieCut, with: .color(Palette.stickerWhite))
-
-            let bodyGear = gearPath(scale: 0.96)
-            context.fill(
-                bodyGear,
-                with: .linearGradient(
-                    Gradient(colors: [Palette.sageSoft, Palette.waxSage]),
-                    startPoint: CGPoint(x: center.x - outerR, y: center.y - outerR),
-                    endPoint: CGPoint(x: center.x + outerR, y: center.y + outerR)
-                )
-            )
-            context.stroke(
-                bodyGear,
-                with: .color(Palette.woodWalnut.opacity(0.88)),
-                style: StrokeStyle(lineWidth: max(1.15, w * 0.058), lineCap: .round, lineJoin: .round)
-            )
-
-            let innerRing = Path(ellipseIn: CGRect(
-                x: center.x - holeR * 1.65,
-                y: center.y - holeR * 1.65,
-                width: holeR * 3.3,
-                height: holeR * 3.3
-            ))
-            context.fill(innerRing, with: .color(Palette.butterSoft))
-            context.stroke(
-                innerRing,
-                with: .color(Palette.woodWalnut.opacity(0.75)),
-                lineWidth: max(0.9, w * 0.042)
-            )
-
-            let rivet = Path(ellipseIn: CGRect(
-                x: center.x - holeR * 0.78,
-                y: center.y - holeR * 0.78,
-                width: holeR * 1.56,
-                height: holeR * 1.56
-            ))
-            context.fill(rivet, with: .color(Palette.paperCream))
-        }
-        .frame(width: side, height: side)
-        .rotationEffect(.degrees(tiltDegrees))
-        .shadow(color: Palette.shadow.opacity(0.18), radius: 2, x: 0, y: 1.2)
-        .accessibilityHidden(true)
+        StationeryGearIcon(side: side, tiltDegrees: tiltDegrees)
     }
 }
 
@@ -459,6 +425,7 @@ struct SkeletonBlock: View {
 }
 
 struct FishChip: View {
+    @Environment(\.colorScheme) private var colorScheme
     let amount: Int
     var action: () -> Void
 
@@ -466,16 +433,47 @@ struct FishChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 22, height: 22))
+                    .shadow(color: Palette.shadow.opacity(0.16), radius: 1.8, x: 0, y: 1)
                 Text("\(amount)")
                     .font(PeelTypography.fishDigits)
                     .foregroundStyle(Palette.ink)
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
-            .background(Palette.paperCream, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.7), lineWidth: 1))
+            .background {
+                ZStack {
+                    Capsule().fill(Palette.paperCream)
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.06 : 0.34),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            }
+            .overlay(
+                Capsule()
+                    .inset(by: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.14 : 0.68),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.9
+                    )
+            )
+            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.76), lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(colorScheme == .dark ? 0.24 : 0.10), radius: 3, x: 0, y: 1.5)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StickerPressStyle())
         .frame(minWidth: 44, minHeight: 44)
         .flightAnchor(.fishChip)
         .accessibilityLabel("\(amount)")

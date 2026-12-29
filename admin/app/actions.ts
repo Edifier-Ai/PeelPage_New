@@ -33,6 +33,8 @@ import {
   deleteUserAccount,
   grantPack,
   grantPro,
+  handleAdReport,
+  handleUserReport,
   listAnnouncements,
   listEvents,
   listPacks,
@@ -46,6 +48,7 @@ import {
   loadRules,
   MAX_UPLOAD_BYTES,
   recordAuditLog,
+  revokePro,
   saveAchievements,
   saveClientOpsConfig,
   savePaywallConfig,
@@ -658,6 +661,63 @@ export async function deleteUserAccountAction(formData: FormData): Promise<Actio
   return respond(formData, "/users", done(["/users", "/audit"]));
 }
 
+export async function revokeProAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const nonce = requireValidIdempotencyKey(formData);
+    const userId = String(formData.get("userId") || "").trim();
+    const reason = String(formData.get("reason") || "");
+    if (!userId) throw new AdminError("未找到该用户");
+    if (reason.trim().length < 2) throw new AdminError("请填写至少两个字的撤销原因");
+    await runWithIdempotency("revoke_pro", nonce, () =>
+      revokePro(userId, reason, session.sub)
+    );
+  } catch (error) {
+    return respond(formData, "/users", fail(error));
+  }
+  return respond(formData, "/users", done(["/users", "/audit"], "已撤销该用户的 Pro 会员"));
+}
+
+export async function handleUserReportAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const reportId = String(formData.get("report_id") || "").trim();
+    const rawStatus = String(formData.get("status") || "resolved").trim();
+    const status = rawStatus === "dismissed" ? "dismissed" : "resolved";
+    const note = String(formData.get("note") || "");
+    const resetPenguinName = formData.get("reset_penguin_name") === "on";
+    await handleUserReport({
+      reportId,
+      status,
+      note,
+      resetPenguinName,
+      actorEmail: session.sub,
+    });
+  } catch (error) {
+    return respond(formData, "/reports", fail(error));
+  }
+  return respond(formData, "/reports", done(["/reports", "/audit"], "用户举报已处理"));
+}
+
+export async function handleAdReportAction(formData: FormData): Promise<ActionResult> {
+  const session = await requireAdminSession();
+  try {
+    const reportId = String(formData.get("report_id") || "").trim();
+    const rawStatus = String(formData.get("status") || "resolved").trim();
+    const status = rawStatus === "dismissed" ? "dismissed" : "resolved";
+    const note = String(formData.get("note") || "");
+    await handleAdReport({
+      reportId,
+      status,
+      note,
+      actorEmail: session.sub,
+    });
+  } catch (error) {
+    return respond(formData, "/reports", fail(error));
+  }
+  return respond(formData, "/reports", done(["/reports", "/audit"], "广告举报已处理"));
+}
+
 // ============================================================
 // Economy & Reward Rules
 // ============================================================
@@ -708,15 +768,41 @@ export async function saveClientOpsConfigAction(formData: FormData): Promise<Act
         if (trimmed) messageI18n[locale] = trimmed;
       }
     }
+    const hasScopedFields = formData.has("android_intro_ad_free_sessions") || formData.has("ios_intro_ad_free_sessions");
+    const readPlatformOps = (prefix: "android" | "ios", fallback: NonNullable<ClientOpsConfig["android"]>) => {
+      if (!hasScopedFields) {
+        return {
+          ads_enabled: formData.get("ads_enabled") === "on",
+          splash_ads_enabled: formData.get("splash_ads_enabled") === "on",
+          interstitial_ads_enabled: formData.get("interstitial_ads_enabled") === "on",
+          rewarded_ads_enabled: formData.get("rewarded_ads_enabled") === "on",
+          intro_ad_free_sessions: Number(formData.get("intro_ad_free_sessions")),
+          hot_start_splash_cooldown_seconds: Number(formData.get("hot_start_splash_cooldown_seconds")),
+          interstitial_cooldown_seconds: Number(formData.get("interstitial_cooldown_seconds")),
+          interstitial_daily_cap: Number(formData.get("interstitial_daily_cap")),
+        };
+      }
+      return {
+        ads_enabled: formData.get(`${prefix}_ads_enabled`) === "on",
+        splash_ads_enabled: formData.get(`${prefix}_splash_ads_enabled`) === "on",
+        interstitial_ads_enabled: formData.get(`${prefix}_interstitial_ads_enabled`) === "on",
+        rewarded_ads_enabled: formData.get(`${prefix}_rewarded_ads_enabled`) === "on",
+        intro_ad_free_sessions: Number(formData.get(`${prefix}_intro_ad_free_sessions`) ?? fallback.intro_ad_free_sessions),
+        hot_start_splash_cooldown_seconds: Number(
+          formData.get(`${prefix}_hot_start_splash_cooldown_seconds`) ?? fallback.hot_start_splash_cooldown_seconds
+        ),
+        interstitial_cooldown_seconds: Number(
+          formData.get(`${prefix}_interstitial_cooldown_seconds`) ?? fallback.interstitial_cooldown_seconds
+        ),
+        interstitial_daily_cap: Number(formData.get(`${prefix}_interstitial_daily_cap`) ?? fallback.interstitial_daily_cap),
+      };
+    };
+    const androidOps = readPlatformOps("android", current.android ?? current);
+    const iosOps = readPlatformOps("ios", current.ios ?? current);
     const cfg: ClientOpsConfig = {
-      ads_enabled: formData.get("ads_enabled") === "on",
-      splash_ads_enabled: formData.get("splash_ads_enabled") === "on",
-      interstitial_ads_enabled: formData.get("interstitial_ads_enabled") === "on",
-      rewarded_ads_enabled: formData.get("rewarded_ads_enabled") === "on",
-      intro_ad_free_sessions: Number(formData.get("intro_ad_free_sessions")),
-      hot_start_splash_cooldown_seconds: Number(formData.get("hot_start_splash_cooldown_seconds")),
-      interstitial_cooldown_seconds: Number(formData.get("interstitial_cooldown_seconds")),
-      interstitial_daily_cap: Number(formData.get("interstitial_daily_cap")),
+      ...androidOps,
+      android: androidOps,
+      ios: iosOps,
       min_supported_android_version_code: Number(formData.get("min_supported_android_version_code")),
       min_supported_ios_build: Number(formData.get("min_supported_ios_build")),
       maintenance_mode: formData.get("maintenance_mode") === "on",
@@ -726,7 +812,7 @@ export async function saveClientOpsConfigAction(formData: FormData): Promise<Act
     await recordAuditLog({
       adminEmail: session.sub,
       actionType: "update_client_ops_config",
-      note: `更新客户端运维开关（广告=${cfg.ads_enabled ? "开" : "关"}，维护=${cfg.maintenance_mode ? "开" : "关"}）`,
+      note: `更新客户端运维开关（Android广告=${androidOps.ads_enabled ? "开" : "关"}，iOS广告=${iosOps.ads_enabled ? "开" : "关"}，维护=${cfg.maintenance_mode ? "开" : "关"}）`,
       payload: { ...cfg },
     });
   } catch (error) {

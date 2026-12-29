@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.peelpage.penguinjournal.core.domain.date.DateKeys
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.secmtp.sdk.core.api.ATAdInfo
 import com.secmtp.sdk.core.api.ATAdRevenueListener
 import com.secmtp.sdk.core.api.ATShowConfig
@@ -23,6 +25,7 @@ class TopOnInterstitialAdManager(
     private val onAdRevenuePaid: (AdRevenueEvent) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _isReady = MutableStateFlow(false)
@@ -32,13 +35,14 @@ class TopOnInterstitialAdManager(
     private var isLoading: Boolean = false
     private var retryAttempt: Int = 0
     private var lastShownAtMillis: Long = 0L
+    private var activeScenario: String = ""
 
     private val retryRunnable = Runnable {
         loadInternal()
     }
 
     fun preload() {
-        if (!adManager.isInitialized || !adManager.config.isInterstitialConfigured) return
+        if (!adManager.isInitialized || !adManager.config.isInterstitialConfigured || !adManager.isInterstitialAdsEnabled) return
         if (adManager.isCachedProUser()) return
         mainHandler.post {
             val ad = ensureInterstitialAd() ?: return@post
@@ -54,7 +58,7 @@ class TopOnInterstitialAdManager(
     }
 
     fun isInterstitialReady(): Boolean {
-        if (!adManager.isInitialized || !adManager.config.isInterstitialConfigured) return false
+        if (!adManager.isInitialized || !adManager.config.isInterstitialConfigured || !adManager.isInterstitialAdsEnabled) return false
         return runCatching { interstitialAd?.isAdReady == true }.getOrDefault(false)
     }
 
@@ -65,13 +69,19 @@ class TopOnInterstitialAdManager(
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
         if (isPro || adManager.isFullscreenAdsSuppressedForCurrentSession() ||
-            !adManager.isInitialized || !adManager.config.isInterstitialConfigured
+            !adManager.isInitialized || !adManager.config.isInterstitialConfigured ||
+            !adManager.isInterstitialAdsEnabled
         ) {
             return false
         }
         if (adManager.isAdPresentationActive) return false
 
-        val cooldownMillis = adManager.config.interstitialCooldownSeconds.coerceAtLeast(1L) * MILLIS_PER_SECOND
+        val dailyCap = adManager.effectiveInterstitialDailyCap
+        if (dailyCap <= 0 || shownCountToday(nowMillis) >= dailyCap) {
+            return false
+        }
+
+        val cooldownMillis = adManager.effectiveInterstitialCooldownSeconds * MILLIS_PER_SECOND
         if (!bypassCooldown && lastShownAtMillis > 0L && nowMillis - lastShownAtMillis < cooldownMillis) {
             return false
         }
@@ -83,6 +93,7 @@ class TopOnInterstitialAdManager(
             return false
         }
 
+        activeScenario = scenario
         adManager.setAdPresentationActive(true)
         val showConfig = ATShowConfig.Builder()
             .scenarioId(scenario)
@@ -97,6 +108,17 @@ class TopOnInterstitialAdManager(
             preload()
         }.getOrDefault(false)
     }
+
+    private fun shownCountToday(nowMillis: Long): Int =
+        prefs.getInt(dailyCountKey(DateKeys.day(nowMillis)), 0)
+
+    private fun incrementShownCountToday(nowMillis: Long) {
+        val key = dailyCountKey(DateKeys.day(nowMillis))
+        val next = prefs.getInt(key, 0) + 1
+        prefs.edit().putInt(key, next).apply()
+    }
+
+    private fun dailyCountKey(dayKey: String): String = "interstitial_shown_$dayKey"
 
     private fun ensureInterstitialAd(): ATInterstitial? {
         interstitialAd?.let { return it }
@@ -116,28 +138,72 @@ class TopOnInterstitialAdManager(
                 isLoading = false
                 retryAttempt = 0
                 _isReady.value = true
+                adManager.emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_LOADED,
+                        adFormat = FORMAT_INTERSTITIAL,
+                        placementId = placementId
+                    )
+                )
                 Log.i(TAG, "Interstitial ad loaded for placement=$placementId")
             }
 
             override fun onInterstitialAdLoadFail(adError: AdError) {
                 isLoading = false
                 _isReady.value = false
+                adManager.emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_LOAD_FAIL,
+                        adFormat = FORMAT_INTERSTITIAL,
+                        placementId = placementId,
+                        errorCode = adError.code.orEmpty()
+                    )
+                )
                 Log.w(TAG, "Interstitial ad load failed placement=$placementId: ${adError.fullErrorInfo}")
                 scheduleBackoffRetry()
             }
 
             override fun onInterstitialAdClicked(adInfo: ATAdInfo) {
+                adManager.emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_CLICK,
+                        adFormat = FORMAT_INTERSTITIAL,
+                        placementId = placementId,
+                        scenario = activeScenario,
+                        networkName = adInfo.networkName.orEmpty()
+                    )
+                )
                 Log.i(TAG, "Interstitial ad clicked network=${adInfo.networkName}")
             }
 
             override fun onInterstitialAdShow(adInfo: ATAdInfo) {
-                lastShownAtMillis = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                lastShownAtMillis = now
+                incrementShownCountToday(now)
                 _isReady.value = false
+                adManager.emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_SHOW,
+                        adFormat = FORMAT_INTERSTITIAL,
+                        placementId = placementId,
+                        scenario = activeScenario,
+                        networkName = adInfo.networkName.orEmpty()
+                    )
+                )
                 Log.i(TAG, "Interstitial ad show placement=$placementId network=${adInfo.networkName}")
             }
 
             override fun onInterstitialAdClose(adInfo: ATAdInfo) {
                 Log.i(TAG, "Interstitial ad closed placement=$placementId")
+                adManager.emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_DISMISS,
+                        adFormat = FORMAT_INTERSTITIAL,
+                        placementId = placementId,
+                        scenario = activeScenario,
+                        networkName = adInfo.networkName.orEmpty()
+                    )
+                )
                 adManager.setAdPresentationActive(false)
                 _isReady.value = false
                 preload()
@@ -162,6 +228,13 @@ class TopOnInterstitialAdManager(
         val ad = ensureInterstitialAd() ?: return
         if (isLoading || ad.isAdReady) return
         isLoading = true
+        adManager.emitLifecycle(
+            AdLifecycleEvent(
+                eventName = AnalyticsEventName.AD_REQUEST,
+                adFormat = FORMAT_INTERSTITIAL,
+                placementId = adManager.config.interstitialPlacementId
+            )
+        )
         ad.load()
     }
 
@@ -176,6 +249,8 @@ class TopOnInterstitialAdManager(
 
     companion object {
         private const val TAG = "TopOnInterstitialAd"
+        private const val PREFS_NAME = "peel.topon.interstitial"
+        private const val FORMAT_INTERSTITIAL = "interstitial"
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val MILLIS_PER_SECOND = 1000L
     }

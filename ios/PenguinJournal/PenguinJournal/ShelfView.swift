@@ -3,6 +3,7 @@ import CryptoKit
 import LocalAuthentication
 import PenguinCore
 import Security
+import StoreKit
 import SwiftData
 import SwiftUI
 import UIKit
@@ -19,8 +20,14 @@ struct SettingsSheet: View {
 
     @State private var showPaywall = false
     @State private var showPrivacy = false
+    @State private var showManageSubscriptions = false
     @State private var showAnalyticsInfo = false
     @State private var confirmErase = false
+    @State private var confirmDeleteAccount = false
+    @State private var isDeletingAccount = false
+    @State private var showReportAdDialog = false
+    @State private var reportAdDetails = ""
+    @State private var isReportingAd = false
     @State private var appleNonce = ""
     @State private var scheduler = NotificationScheduler.shared
     @State private var analytics = AnalyticsService.shared
@@ -101,11 +108,29 @@ struct SettingsSheet: View {
         .sheet(isPresented: $showAnalyticsInfo) {
             AnalyticsPrivacyInfoSheet()
         }
+        .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .confirmationDialog(deviceAdaptedText("shelf.deleteAll"), isPresented: $confirmErase, titleVisibility: .visible) {
             Button(app.text("common.delete"), role: .destructive) { eraseJournal() }
             Button(app.text("common.cancel"), role: .cancel) {}
         } message: {
             Text(deviceAdaptedText("shelf.deleteAllBody"))
+        }
+        .confirmationDialog(app.text("shelf.deleteAccount"), isPresented: $confirmDeleteAccount, titleVisibility: .visible) {
+            Button(app.text("common.delete"), role: .destructive) { deleteCloudAccount() }
+            Button(app.text("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(app.text("shelf.deleteAccountBody"))
+        }
+        .alert(app.text("settings.reportAd"), isPresented: $showReportAdDialog) {
+            TextField(app.text("settings.reportAdPlaceholder"), text: $reportAdDetails)
+            Button(app.text("common.done")) {
+                submitInappropriateAdReport()
+            }
+            Button(app.text("common.cancel"), role: .cancel) {
+                reportAdDetails = ""
+            }
+        } message: {
+            Text(app.text("settings.reportAdBody"))
         }
     }
 
@@ -161,6 +186,7 @@ struct SettingsSheet: View {
 
             stationeryGroupCard {
                 // 1. PeelPage Pro
+                let proStatus = app.commerce.membershipStatus()
                 Button {
                     PeelHaptics.soft(quietMode: quietMode)
                     showPaywall = true
@@ -169,14 +195,22 @@ struct SettingsSheet: View {
                         StickerArtwork(name: UIStickerAsset.badgeProCrown.rawValue, label: "", tint: Palette.lavenderSoft)
                             .frame(width: 28, height: 28)
 
-                        Text(app.text("shelf.pro"))
-                            .font(PeelTypography.body(size: 15.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.text("shelf.pro"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                            if let subtitle = proStatusSubtitle(proStatus) {
+                                Text(subtitle)
+                                    .font(PeelTypography.caption)
+                                    .foregroundStyle(proStatus.alertKind == .expiringSoon ? Palette.coral : Palette.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
 
                         Spacer(minLength: 6)
 
-                        if app.commerce.isPro {
+                        if proStatus.isPro {
                             statusCapsule(text: app.text("paywall.current"), fill: Palette.sageSoft, textColor: Palette.waxSage)
                         } else {
                             statusCapsule(text: "Pro", fill: Palette.lavenderSoft, textColor: Palette.lavender)
@@ -190,6 +224,33 @@ struct SettingsSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                if proStatus.isPro && !proStatus.isLifetime && proStatus.tier != .adminGrant {
+                    groupDivider
+
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        showManageSubscriptions = true
+                    } label: {
+                        HStack(spacing: 11) {
+                            StationeryIconMedallion(systemName: "creditcard", tint: Palette.lavender, size: 28, iconSize: 13.5)
+
+                            Text(app.text("android.paywall.manageSubscription"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+
+                            Spacer(minLength: 6)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 groupDivider
 
@@ -218,7 +279,19 @@ struct SettingsSheet: View {
                           let tokenData = credential.identityToken,
                           let token = String(data: tokenData, encoding: .utf8) else { return }
                     let nonce = appleNonce
-                    Task { await app.commerce.linkApple(sub: credential.user, identityToken: token, nonce: nonce) }
+                    let authCode = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+                    Task {
+                        await app.commerce.linkApple(
+                            sub: credential.user,
+                            identityToken: token,
+                            nonce: nonce,
+                            authorizationCode: authCode
+                        )
+                        if let err = app.commerce.shopError, !err.isEmpty {
+                            app.showToast(err)
+                        }
+                        await Billing.refresh(app: app)
+                    }
                 }
                 .signInWithAppleButtonStyle(colorScheme == .dark ? .whiteOutline : .black)
                 .frame(height: 42)
@@ -236,9 +309,7 @@ struct SettingsSheet: View {
 
                     Spacer(minLength: 6)
 
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.waxSage)
+                    StationeryCheckBadgeIcon(checked: true, style: .sage, size: 18)
                 }
                 .frame(minHeight: 44)
             }
@@ -483,8 +554,7 @@ struct SettingsSheet: View {
                     showPrivacy = true
                 } label: {
                     HStack(spacing: 11) {
-                        StickerArtwork(name: UIStickerAsset.navJournal.rawValue, label: "", tint: Palette.sageSoft)
-                            .frame(width: 28, height: 28)
+                        StationeryLockShieldIcon(size: 28)
 
                         Text(app.text("shelf.privacy"))
                             .font(PeelTypography.body(size: 15.5, weight: .semibold))
@@ -546,6 +616,73 @@ struct SettingsSheet: View {
                 }
                 .frame(minHeight: 44)
 
+                if UmpConsentManager.shared.isPrivacyOptionsRequired {
+                    groupDivider
+
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        Task {
+                            _ = await UmpConsentManager.shared.showPrivacyOptionsForm(
+                                from: TopOnAdManager.topViewController()
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 11) {
+                            StickerArtwork(name: "stk_ui_world_map", label: "", tint: Palette.glacierSoft)
+                                .frame(width: 28, height: 28)
+
+                            Text(adPrivacyOptionsTitle)
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+
+                            Spacer(minLength: 6)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !app.commerce.isPro && app.commerce.remote != nil {
+                    groupDivider
+
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        reportAdDetails = ""
+                        showReportAdDialog = true
+                    } label: {
+                        HStack(spacing: 11) {
+                            StationeryIconMedallion(systemName: "flag", tint: Palette.coral, size: 28, iconSize: 13.5)
+
+                            Text(app.text("settings.reportAd"))
+                                .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+
+                            Spacer(minLength: 6)
+
+                            if isReportingAd {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Palette.inkSecondary)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReportingAd)
+                }
+
                 groupDivider
 
                 // 3. Restrained Local Erase Row
@@ -554,10 +691,7 @@ struct SettingsSheet: View {
                     confirmErase = true
                 } label: {
                     HStack(spacing: 11) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Palette.coral)
-                            .frame(width: 28, height: 28)
+                        StationeryIconMedallion(systemName: "trash", tint: Palette.coral, size: 28, iconSize: 13.5)
 
                         Text(deviceAdaptedText("shelf.deleteAll"))
                             .font(PeelTypography.body(size: 15.5, weight: .semibold))
@@ -571,6 +705,35 @@ struct SettingsSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                groupDivider
+
+                // 4. Delete Cloud Account Row
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    confirmDeleteAccount = true
+                } label: {
+                    HStack(spacing: 11) {
+                        StationeryIconMedallion(systemName: "person.crop.circle.badge.xmark", tint: Palette.coral, size: 28, iconSize: 13.5)
+
+                        Text(app.text("shelf.deleteAccount"))
+                            .font(PeelTypography.body(size: 15.5, weight: .semibold))
+                            .foregroundStyle(Palette.coral)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+
+                        Spacer(minLength: 0)
+
+                        if isDeletingAccount {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isDeletingAccount)
             }
         }
     }
@@ -596,6 +759,60 @@ struct SettingsSheet: View {
                     .padding(.vertical, 6)
                     .frame(minHeight: 36)
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                Link(destination: URL(string: "https://poyocraft.com/peelpage/privacy")!) {
+                    Text(app.text("paywallv2.privacyLink"))
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Text("·")
+                    .font(PeelTypography.caption)
+                    .foregroundStyle(Palette.inkTertiary)
+                    .accessibilityHidden(true)
+
+                Link(destination: URL(string: "https://poyocraft.com/peelpage/terms")!) {
+                    Text(app.text("paywallv2.termsLink"))
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                Link(destination: URL(string: "https://poyocraft.com/peelpage/account-deletion")!) {
+                    Text(app.text("shelf.accountDeletionLink"))
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Text("·")
+                    .font(PeelTypography.caption)
+                    .foregroundStyle(Palette.inkTertiary)
+                    .accessibilityHidden(true)
+
+                Link(destination: URL(string: "https://poyocraft.com/peelpage/support")!) {
+                    Text(app.text("shelf.supportLink"))
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -661,7 +878,143 @@ struct SettingsSheet: View {
         for folder in folders { context.delete(folder) }
         for jar in jars { context.delete(jar) }
         try? context.save()
+        AppModel.cleanupStaleExports(maxAgeSeconds: 0)
         app.refreshWidgetSnapshot()
+    }
+
+    private func proStatusSubtitle(_ status: ProMembershipStatus) -> String? {
+        guard status.isPro else { return nil }
+        if status.tier == .adminGrant {
+            return app.text("android.paywall.adminGrant")
+        }
+        if status.isLifetime {
+            return app.text("android.paywall.lifetimeForever")
+        }
+        if status.alertKind == .expiringSoon, let days = status.daysRemaining {
+            return app.format("android.paywall.expiringSoon", "\(days)")
+        }
+        if let exp = status.expiresAt {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: app.systemLocaleIdentifier)
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            let formatted = formatter.string(from: exp)
+            let key = status.isAutoRenewing ? "android.paywall.renewsOn" : "android.paywall.expiresOn"
+            return app.format(key, formatted)
+        }
+        return nil
+    }
+
+    private var adPrivacyOptionsTitle: String {
+        switch String(app.languageCode.prefix(2)).lowercased() {
+        case "zh": return "广告隐私选项"
+        case "ja": return "広告プライバシー設定"
+        case "ko": return "광고 개인정보 옵션"
+        case "de": return "Werbe-Datenschutzoptionen"
+        case "fr": return "Options de confidentialité pub"
+        case "es": return "Opciones de privacidad de anuncios"
+        default: return "Ad privacy options"
+        }
+    }
+
+    private func submitInappropriateAdReport() {
+        guard !isReportingAd else { return }
+        isReportingAd = true
+        let details = reportAdDetails
+        reportAdDetails = ""
+        let lastAd = TopOnAdManager.shared.lastShownAd
+        Task {
+            let ok = await app.commerce.reportInappropriateAd(
+                networkName: lastAd?.networkName,
+                placementId: lastAd?.placementId,
+                adFormat: lastAd?.adFormat,
+                details: details
+            )
+            await MainActor.run {
+                isReportingAd = false
+                app.showToast(app.text(ok ? "settings.reportAdSubmitted" : "settings.reportAdFailed"))
+            }
+        }
+    }
+
+    private func deleteCloudAccount() {
+        guard !isDeletingAccount else { return }
+        isDeletingAccount = true
+        let needsAppleRevoke = !app.commerce.profile.appleSub.isEmpty && app.commerce.remote != nil
+        Task {
+            var appleAuthCode: String? = nil
+            if needsAppleRevoke {
+                appleAuthCode = await AppleReauthAuthorizationHelper.requestAuthorizationCode()
+                if appleAuthCode == nil {
+                    await MainActor.run {
+                        isDeletingAccount = false
+                        app.showToast(app.text("shelf.deleteAccountFailed"))
+                    }
+                    return
+                }
+            }
+            let deleted = await app.commerce.deleteCloudAccount(appleAuthorizationCode: appleAuthCode)
+            await MainActor.run {
+                isDeletingAccount = false
+                if deleted {
+                    app.penguin.reloadFromProfile()
+                    app.refreshWidgetSnapshot()
+                    app.showToast(app.text("shelf.deleteAccountSuccess"))
+                } else {
+                    app.showToast(app.text("shelf.deleteAccountFailed"))
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private final class AppleReauthAuthorizationHelper: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private static var active: AppleReauthAuthorizationHelper?
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    static func requestAuthorizationCode() async -> String? {
+        await withCheckedContinuation { cont in
+            let helper = AppleReauthAuthorizationHelper()
+            helper.continuation = cont
+            active = helper
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = []
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = helper
+            controller.presentationContextProvider = helper
+            controller.performRequests()
+        }
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+            ?? UIWindow()
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        let code: String?
+        if let cred = authorization.credential as? ASAuthorizationAppleIDCredential,
+           let codeData = cred.authorizationCode {
+            code = String(data: codeData, encoding: .utf8)
+        } else {
+            code = nil
+        }
+        finish(with: code)
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        finish(with: nil)
+    }
+
+    private func finish(with code: String?) {
+        let cont = continuation
+        continuation = nil
+        Self.active = nil
+        cont?.resume(returning: code)
     }
 }
 
@@ -690,12 +1043,14 @@ private struct PrivacySheet: View {
     @State private var first = ""
     @State private var second = ""
     @State private var mismatch = false
-    @State private var hasActivePIN = PrivacyPIN.hasPIN && UserDefaults.standard.bool(forKey: "peel.lock.on")
-    @State private var lockOn = PrivacyPIN.hasPIN && UserDefaults.standard.bool(forKey: "peel.lock.on")
+    @State private var hasActivePIN = PrivacyPIN.isLockEnabled
+    @State private var lockOn = PrivacyPIN.isLockEnabled
     @State private var faceOn = UserDefaults.standard.bool(forKey: "peel.face.on")
     @State private var isVerifyingDisable = false
     @State private var verifyPin = ""
     @State private var verifyWrong = false
+    @State private var currentPinForChange = ""
+    @State private var currentPinWrong = false
 
     private var quietMode: Bool { app.penguin.state.quietMode }
     private var langPrefix: String { String(app.languageCode.prefix(2)).lowercased() }
@@ -759,9 +1114,7 @@ private struct PrivacySheet: View {
 
                                 if hasActivePIN {
                                     HStack(spacing: 6) {
-                                        Image(systemName: "checkmark.seal.fill")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(Palette.waxSage)
+                                        StationeryCheckBadgeIcon(checked: true, style: .sage, size: 14.5)
                                         Text(pinEnabledChangeLabel)
                                             .font(PeelTypography.body(size: 13, weight: .semibold))
                                             .foregroundStyle(Palette.waxSage)
@@ -819,6 +1172,20 @@ private struct PrivacySheet: View {
                                 }
                             }
                         } else if lockOn {
+                            if hasActivePIN {
+                                PinBulletInputField(
+                                    placeholder: app.text("privacy.enter"),
+                                    text: $currentPinForChange
+                                )
+                                .onChange(of: currentPinForChange) { _, _ in
+                                    currentPinWrong = false
+                                }
+                                if currentPinWrong {
+                                    Text(app.text("privacy.wrong"))
+                                        .font(PeelTypography.caption)
+                                        .foregroundStyle(Palette.coral)
+                                }
+                            }
                             PinBulletInputField(
                                 placeholder: app.text("privacy.set"),
                                 text: $first
@@ -940,6 +1307,14 @@ private struct PrivacySheet: View {
     }
 
     private func savePIN() {
+        if hasActivePIN {
+            let currentCleaned = currentPinForChange.filter(\.isNumber)
+            guard PrivacyPIN.matches(currentCleaned) else {
+                PeelHaptics.soft(intensity: 0.85, quietMode: quietMode)
+                currentPinWrong = true
+                return
+            }
+        }
         let a = first.filter(\.isNumber)
         let b = second.filter(\.isNumber)
         guard (4...6).contains(a.count), a == b else {
@@ -951,6 +1326,8 @@ private struct PrivacySheet: View {
         hasActivePIN = true
         lockOn = true
         mismatch = false
+        currentPinWrong = false
+        currentPinForChange = ""
         first = ""
         second = ""
         app.refreshWidgetSnapshot()
@@ -978,9 +1355,7 @@ private struct AnalyticsPrivacyInfoSheet: View {
                     ) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
-                                Image(systemName: "lock.shield.fill")
-                                    .foregroundStyle(Palette.waxSage)
-                                    .font(.system(size: 18, weight: .semibold))
+                                StationeryLockShieldIcon(size: 24)
                                 Text(app.text("shelf.analyticsAllowTitle"))
                                     .font(PeelTypography.cardTitle)
                                     .foregroundStyle(Palette.ink)

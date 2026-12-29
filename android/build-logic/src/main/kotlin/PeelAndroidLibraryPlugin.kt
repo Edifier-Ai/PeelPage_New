@@ -14,7 +14,7 @@ class PeelAndroidLibraryPlugin : Plugin<Project> {
         pluginManager.apply("io.gitlab.arturbosch.detekt")
 
         extensions.configure<LibraryExtension> {
-            compileSdk = 35
+            compileSdk = 36
             defaultConfig {
                 minSdk = 26
                 testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -13,6 +13,8 @@ import android.os.Process
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebView
+import com.peelpage.penguinjournal.core.data.supabase.RemoteClientOpsConfig
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.secmtp.sdk.core.api.ATAdConst
 import com.secmtp.sdk.core.api.ATAdInfo
 import com.secmtp.sdk.core.api.ATAdRevenueListener
@@ -23,6 +25,12 @@ import com.secmtp.sdk.splashad.api.ATSplashAdExtraInfo
 import com.secmtp.sdk.splashad.api.ATSplashAdListener
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+
+data class ShownAdMetadata(
+    val networkName: String,
+    val placementId: String,
+    val adFormat: String
+)
 
 interface TopOnSplashCallbacks {
     fun onSplashReady(isTimeout: Boolean)
@@ -82,6 +90,9 @@ class TopOnAdManager(
     private var adPresentationActive: Boolean = false
 
     @Volatile
+    private var adPresentationStartedAtMillis: Long = 0L
+
+    @Volatile
     private var lastBackgroundedAtMillis: Long = 0L
 
     @Volatile
@@ -99,11 +110,76 @@ class TopOnAdManager(
     @Volatile
     private var adRevenueObserver: ((AdRevenueEvent) -> Unit)? = null
 
+    @Volatile
+    private var adLifecycleObserver: ((AdLifecycleEvent) -> Unit)? = null
+
+    @Volatile
+    var lastShownAd: ShownAdMetadata? = null
+        private set
+
+    @Volatile
+    private var remoteAdsEnabled: Boolean = prefs.getBoolean(KEY_OPS_ADS_ENABLED, true)
+
+    @Volatile
+    private var remoteSplashAdsEnabled: Boolean = prefs.getBoolean(KEY_OPS_SPLASH_ENABLED, true)
+
+    @Volatile
+    private var remoteInterstitialAdsEnabled: Boolean = prefs.getBoolean(KEY_OPS_INTERSTITIAL_ENABLED, true)
+
+    @Volatile
+    private var remoteRewardedAdsEnabled: Boolean = prefs.getBoolean(KEY_OPS_REWARDED_ENABLED, true)
+
+    @Volatile
+    private var remoteIntroAdFreeSessions: Int =
+        prefs.getInt(KEY_OPS_INTRO_FREE_SESSIONS, INTRO_AD_FREE_SESSIONS)
+
+    @Volatile
+    private var remoteHotStartCooldownSeconds: Long =
+        prefs.getLong(KEY_OPS_HOT_START_COOLDOWN, config.hotStartSplashCooldownSeconds)
+
+    @Volatile
+    private var remoteInterstitialCooldownSeconds: Long =
+        prefs.getLong(KEY_OPS_INTERSTITIAL_COOLDOWN, config.interstitialCooldownSeconds)
+
+    @Volatile
+    private var remoteInterstitialDailyCap: Int =
+        prefs.getInt(KEY_OPS_INTERSTITIAL_DAILY_CAP, DEFAULT_INTERSTITIAL_DAILY_CAP)
+
+    val isAdsEnabled: Boolean
+        get() = remoteAdsEnabled
+
+    val isSplashAdsEnabled: Boolean
+        get() = remoteAdsEnabled && remoteSplashAdsEnabled
+
+    val isInterstitialAdsEnabled: Boolean
+        get() = remoteAdsEnabled && remoteInterstitialAdsEnabled
+
+    val isRewardedAdsEnabled: Boolean
+        get() = remoteAdsEnabled && remoteRewardedAdsEnabled
+
+    val effectiveHotStartSplashCooldownSeconds: Long
+        get() = remoteHotStartCooldownSeconds.coerceAtLeast(1L)
+
+    val effectiveInterstitialCooldownSeconds: Long
+        get() = remoteInterstitialCooldownSeconds.coerceAtLeast(1L)
+
+    val effectiveInterstitialDailyCap: Int
+        get() = remoteInterstitialDailyCap.coerceAtLeast(0)
+
     val isInitialized: Boolean
         get() = initialized.get()
 
     val isAdPresentationActive: Boolean
-        get() = adPresentationActive
+        get() {
+            if (!adPresentationActive) return false
+            val started = adPresentationStartedAtMillis
+            if (started > 0L && System.currentTimeMillis() - started > AD_PRESENTATION_TIMEOUT_MILLIS) {
+                adPresentationActive = false
+                adPresentationStartedAtMillis = 0L
+                return false
+            }
+            return true
+        }
 
     val currentActivity: Activity?
         get() = currentActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
@@ -181,8 +257,45 @@ class TopOnAdManager(
         adRevenueObserver = observer
     }
 
+    fun setAdLifecycleObserver(observer: ((AdLifecycleEvent) -> Unit)?) {
+        adLifecycleObserver = observer
+    }
+
+    fun applyRemoteOpsConfig(ops: RemoteClientOpsConfig) {
+        remoteAdsEnabled = ops.effectiveAndroidAdsEnabled
+        remoteSplashAdsEnabled = ops.effectiveAndroidSplashAdsEnabled
+        remoteInterstitialAdsEnabled = ops.effectiveAndroidInterstitialAdsEnabled
+        remoteRewardedAdsEnabled = ops.effectiveAndroidRewardedAdsEnabled
+        remoteIntroAdFreeSessions = ops.effectiveAndroidIntroAdFreeSessions.coerceIn(0, 20)
+        remoteHotStartCooldownSeconds = ops.effectiveAndroidHotStartSplashCooldownSeconds.coerceAtLeast(1L)
+        remoteInterstitialCooldownSeconds = ops.effectiveAndroidInterstitialCooldownSeconds.coerceAtLeast(1L)
+        remoteInterstitialDailyCap = ops.effectiveAndroidInterstitialDailyCap.coerceAtLeast(0)
+        prefs.edit()
+            .putBoolean(KEY_OPS_ADS_ENABLED, remoteAdsEnabled)
+            .putBoolean(KEY_OPS_SPLASH_ENABLED, remoteSplashAdsEnabled)
+            .putBoolean(KEY_OPS_INTERSTITIAL_ENABLED, remoteInterstitialAdsEnabled)
+            .putBoolean(KEY_OPS_REWARDED_ENABLED, remoteRewardedAdsEnabled)
+            .putInt(KEY_OPS_INTRO_FREE_SESSIONS, remoteIntroAdFreeSessions)
+            .putLong(KEY_OPS_HOT_START_COOLDOWN, remoteHotStartCooldownSeconds)
+            .putLong(KEY_OPS_INTERSTITIAL_COOLDOWN, remoteInterstitialCooldownSeconds)
+            .putInt(KEY_OPS_INTERSTITIAL_DAILY_CAP, remoteInterstitialDailyCap)
+            .apply()
+    }
+
+    internal fun emitLifecycle(event: AdLifecycleEvent) {
+        if (event.eventName == AnalyticsEventName.AD_SHOW) {
+            lastShownAd = ShownAdMetadata(
+                networkName = event.networkName,
+                placementId = event.placementId,
+                adFormat = event.adFormat
+            )
+        }
+        adLifecycleObserver?.invoke(event)
+    }
+
     fun setAdPresentationActive(active: Boolean) {
         adPresentationActive = active
+        adPresentationStartedAtMillis = if (active) System.currentTimeMillis() else 0L
     }
 
     fun updateCachedProStatus(isPro: Boolean) {
@@ -197,7 +310,7 @@ class TopOnAdManager(
         if (sessionActive) return currentSessionAdsSuppressed
         sessionActive = true
         val used = prefs.getInt(KEY_FULLSCREEN_AD_FREE_SESSIONS_USED, 0)
-        currentSessionAdsSuppressed = used < INTRO_AD_FREE_SESSIONS
+        currentSessionAdsSuppressed = used < remoteIntroAdFreeSessions
         if (currentSessionAdsSuppressed) {
             prefs.edit().putInt(KEY_FULLSCREEN_AD_FREE_SESSIONS_USED, used + 1).apply()
         }
@@ -205,6 +318,9 @@ class TopOnAdManager(
     }
 
     fun isFullscreenAdsSuppressedForCurrentSession(): Boolean = currentSessionAdsSuppressed
+
+    fun hasRemainingIntroAdFreeSessions(): Boolean =
+        prefs.getInt(KEY_FULLSCREEN_AD_FREE_SESSIONS_USED, 0) < remoteIntroAdFreeSessions
 
     fun onAppBackgrounded(nowMillis: Long = System.currentTimeMillis()) {
         if (!adPresentationActive) {
@@ -219,13 +335,13 @@ class TopOnAdManager(
         isLocked: Boolean,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        if (!isInitialized || !config.isSplashConfigured || isPro || isLocked || adPresentationActive ||
-            isFullscreenAdsSuppressedForCurrentSession()
-        ) {
+        val unavailable = !isInitialized || !config.isSplashConfigured || !isSplashAdsEnabled
+        val suppressed = isPro || isLocked || adPresentationActive || isFullscreenAdsSuppressedForCurrentSession()
+        if (unavailable || suppressed) {
             return false
         }
         if (lastBackgroundedAtMillis <= 0L) return false
-        val cooldownMillis = config.hotStartSplashCooldownSeconds.coerceAtLeast(1L) * MILLIS_PER_SECOND
+        val cooldownMillis = effectiveHotStartSplashCooldownSeconds * MILLIS_PER_SECOND
         val backgroundElapsed = nowMillis - lastBackgroundedAtMillis
         val sinceLastSplash = nowMillis - lastSplashShownAtMillis
         return backgroundElapsed >= cooldownMillis && sinceLastSplash >= cooldownMillis && isSplashPreloaded()
@@ -240,9 +356,11 @@ class TopOnAdManager(
         runCatching { preloadSplashAd?.isAdReady == true }.getOrDefault(false)
 
     fun preloadSplashAd() {
-        if (!isInitialized || !config.isSplashConfigured || isCachedProUser() ||
-            isFullscreenAdsSuppressedForCurrentSession()
-        ) return
+        val unavailable = !isInitialized || !config.isSplashConfigured || !isSplashAdsEnabled
+        val suppressed = isCachedProUser() ||
+            isFullscreenAdsSuppressedForCurrentSession() ||
+            hasRemainingIntroAdFreeSessions()
+        if (unavailable || suppressed) return
         mainHandler.post {
             val existing = preloadSplashAd
             if (existing != null && runCatching { existing.isAdReady }.getOrDefault(false)) {
@@ -288,38 +406,94 @@ class TopOnAdManager(
         activity: Activity,
         callbacks: TopOnSplashCallbacks
     ): TopOnSplashSession? {
-        if (!isInitialized || !config.isSplashConfigured) return null
+        if (!isInitialized || !config.isSplashConfigured || !isSplashAdsEnabled) return null
+
+        val placementId = config.splashPlacementId
+        emitLifecycle(
+            AdLifecycleEvent(
+                eventName = AnalyticsEventName.AD_REQUEST,
+                adFormat = FORMAT_SPLASH,
+                placementId = placementId
+            )
+        )
 
         val listener = object : ATSplashAdListener {
             override fun onAdLoaded(isTimeout: Boolean) {
                 Log.i(TAG, "Splash onAdLoaded (isTimeout=$isTimeout)")
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_LOADED,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId
+                    )
+                )
                 callbacks.onSplashReady(isTimeout)
             }
 
             override fun onAdLoadTimeout() {
                 Log.w(TAG, "Splash onAdLoadTimeout")
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_LOAD_FAIL,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId,
+                        errorCode = "timeout"
+                    )
+                )
                 callbacks.onSplashFinished("timeout")
             }
 
             override fun onNoAdError(adError: AdError) {
                 Log.w(TAG, "Splash onNoAdError: ${adError.fullErrorInfo}")
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_LOAD_FAIL,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId,
+                        errorCode = adError.code.orEmpty()
+                    )
+                )
                 callbacks.onSplashFinished("no_ad:${adError.code}")
             }
 
             override fun onAdShow(entity: ATAdInfo) {
                 markSplashShown()
                 Log.i(TAG, "Splash onAdShow network=${entity.networkName} placement=${entity.placementId}")
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_SHOW,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId,
+                        networkName = entity.networkName.orEmpty()
+                    )
+                )
                 callbacks.onSplashShown(entity.networkName.orEmpty())
             }
 
             override fun onAdClick(entity: ATAdInfo) {
                 Log.i(TAG, "Splash onAdClick network=${entity.networkName}")
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_CLICK,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId,
+                        networkName = entity.networkName.orEmpty()
+                    )
+                )
             }
 
             override fun onAdDismiss(entity: ATAdInfo, splashAdExtraInfo: ATSplashAdExtraInfo) {
                 Log.i(
                     TAG,
                     "Splash onAdDismiss type=${splashAdExtraInfo.dismissType} network=${entity.networkName}"
+                )
+                emitLifecycle(
+                    AdLifecycleEvent(
+                        eventName = AnalyticsEventName.AD_DISMISS,
+                        adFormat = FORMAT_SPLASH,
+                        placementId = placementId,
+                        networkName = entity.networkName.orEmpty()
+                    )
                 )
                 callbacks.onSplashFinished("dismiss:${splashAdExtraInfo.dismissType}")
             }
@@ -346,8 +520,19 @@ class TopOnAdManager(
         private const val PREFS_NAME = "peel.topon.ads"
         private const val KEY_CACHED_IS_PRO = "cached_is_pro"
         private const val KEY_FULLSCREEN_AD_FREE_SESSIONS_USED = "fullscreen_ad_free_sessions_used"
+        private const val KEY_OPS_ADS_ENABLED = "ops_ads_enabled"
+        private const val KEY_OPS_SPLASH_ENABLED = "ops_splash_enabled"
+        private const val KEY_OPS_INTERSTITIAL_ENABLED = "ops_interstitial_enabled"
+        private const val KEY_OPS_REWARDED_ENABLED = "ops_rewarded_enabled"
+        private const val KEY_OPS_INTRO_FREE_SESSIONS = "ops_intro_free_sessions"
+        private const val KEY_OPS_HOT_START_COOLDOWN = "ops_hot_start_cooldown"
+        private const val KEY_OPS_INTERSTITIAL_COOLDOWN = "ops_interstitial_cooldown"
+        private const val KEY_OPS_INTERSTITIAL_DAILY_CAP = "ops_interstitial_daily_cap"
         private const val INTRO_AD_FREE_SESSIONS = 3
+        private const val DEFAULT_INTERSTITIAL_DAILY_CAP = 12
+        private const val FORMAT_SPLASH = "splash"
         private const val MILLIS_PER_SECOND = 1000L
+        private const val AD_PRESENTATION_TIMEOUT_MILLIS = 180_000L
 
         fun configureProcessWebView(application: Application) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

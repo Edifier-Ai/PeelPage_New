@@ -122,7 +122,9 @@ struct CalendarScreen: View {
                 dayEntriesSheet(for: key)
             }
         }
-        .sheet(isPresented: $showJar) {
+        .sheet(isPresented: $showJar, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "mood_jar_close", isPro: app.commerce.isPro)
+        }) {
             StickerJarView(
                 monthKey: monthKey,
                 monthName: monthShortName,
@@ -133,7 +135,9 @@ struct CalendarScreen: View {
                 open(entryID)
             }
         }
-        .sheet(isPresented: $showReport) {
+        .sheet(isPresented: $showReport, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "report_close", isPro: app.commerce.isPro)
+        }) {
             ReportView(entries: entries, selectedMonth: month)
         }
         .onAppear { consumeCalendarDeepLinkSheet() }
@@ -161,13 +165,11 @@ struct CalendarScreen: View {
                     PeelHaptics.selection(quietMode: quietMode)
                     shift(-1)
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.inkSecondary)
+                    StationeryChevronCircle(direction: .left, size: 30)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StickerPressStyle())
                 .accessibilityLabel(app.text("cal.prevMonth"))
 
                 Text(monthTitle)
@@ -180,13 +182,11 @@ struct CalendarScreen: View {
                     PeelHaptics.selection(quietMode: quietMode)
                     shift(1)
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.inkSecondary)
+                    StationeryChevronCircle(direction: .right, size: 30)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StickerPressStyle())
                 .accessibilityLabel(app.text("cal.nextMonth"))
             }
 
@@ -1256,9 +1256,7 @@ struct StickerJarView: View {
 
                                 if overflowStickerCount > 0 {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "sparkles")
-                                            .font(.system(size: 10.5, weight: .bold))
-                                            .foregroundStyle(Palette.lavender)
+                                        StationerySparkleIcon(style: .lavender, size: 12.5)
                                         Text("+\(overflowStickerCount)")
                                             .font(PeelTypography.fishDigits(size: 12.5, weight: .bold))
                                             .foregroundStyle(Palette.ink)

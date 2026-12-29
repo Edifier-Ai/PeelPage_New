@@ -1,0 +1,161 @@
+PODS:
+  - Adjust (5.8.2):
+    - Adjust/Adjust (= 5.8.2)
+  - Adjust/Adjust (5.8.2):
+    - AdjustSignature (= 5.8.0)
+  - AdjustSignature (5.8.0)
+  - Ads-Global (7.8.0.6):
+    - Ads-Global/BUAdSDK (= 7.8.0.6)
+  - Ads-Global/BUAdSDK (7.8.0.6):
+    - Ads-Global/PangleSDK
+    - Ads-Global/TikTokBusinessSDK
+  - Ads-Global/PangleSDK (7.8.0.6)
+  - Ads-Global/TikTokBusinessSDK (7.8.0.6)
+  - AppLovinSDK (13.5.0)
+  - BigoADS (5.0.0)
+  - FBAudienceNetwork (6.21.1)
+  - Google-Mobile-Ads-SDK (12.12.0):
+    - GoogleUserMessagingPlatform (>= 1.1)
+  - GoogleUserMessagingPlatform (3.1.0)
+  - InMobiSDK (10.8.6)
+  - IronSourceAdQualitySDK (7.26.2)
+  - IronSourceSDK (8.11.0.0):
+    - IronSourceSDK/AdQuality (= 8.11.0.0)
+    - IronSourceSDK/Ads (= 8.11.0.0)
+  - IronSourceSDK/AdQuality (8.11.0.0):
+    - IronSourceAdQualitySDK (~> 7.26.1)
+  - IronSourceSDK/Ads (8.11.0.0)
+  - MintegralAdSDK/All (7.7.9):
+    - MintegralAdSDK/BannerAd
+    - MintegralAdSDK/BidNativeAd
+    - MintegralAdSDK/InterstitialVideoAd
+    - MintegralAdSDK/NativeAd
+    - MintegralAdSDK/NativeAdvancedAd
+    - MintegralAdSDK/NewInterstitialAd
+    - MintegralAdSDK/RewardVideoAd
+    - MintegralAdSDK/SplashAd
+  - MintegralAdSDK/BannerAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/BidNativeAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/InterstitialVideoAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/NativeAd (7.7.9)
+  - MintegralAdSDK/NativeAdvancedAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/NewInterstitialAd (7.7.9):
+    - MintegralAdSDK/InterstitialVideoAd
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/RewardVideoAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - MintegralAdSDK/SplashAd (7.7.9):
+    - MintegralAdSDK/NativeAd
+  - TPNAdmobSDKAdapter (6.4.93.1):
+    - Google-Mobile-Ads-SDK (= 12.12.0)
+    - TPNiOS (= 6.4.93)
+  - TPNApplovinSDKAdapter (6.4.93.7):
+    - AppLovinSDK (= 13.5.0)
+    - TPNiOS (= 6.4.93)
+  - TPNBigoSDKAdapter (6.4.93.1):
+    - BigoADS (= 5.0.0)
+    - TPNiOS (= 6.4.93)
+  - TPNFacebookSDKAdapter (6.4.93.8):
+    - FBAudienceNetwork (= 6.21.1)
+    - TPNiOS (= 6.4.93)
+  - TPNInmobiSDKAdapter (6.4.93):
+    - InMobiSDK (= 10.8.6)
+    - TPNiOS (= 6.4.93)
+  - TPNiOS (6.4.93):
+    - TPNiOS/TPNSDK (= 6.4.93)
+  - TPNiOS/TPNSDK (6.4.93)
+  - TPNIronSourceSDKAdapter (6.4.93.1):
+    - IronSourceSDK (= 8.11.0)
+    - TPNiOS (= 6.4.93)
+  - TPNMintegralSDKAdapter (6.4.93):
+    - MintegralAdSDK/All (= 7.7.9)
+    - TPNiOS (= 6.4.93)
+  - TPNPangleSDKAdapter (6.4.93.6):
+    - Ads-Global (= 7.8.0.6)
+    - TPNiOS (= 6.4.93)
+  - TPNUnityAdsSDKAdapter (6.4.93.5):
+    - TPNiOS (= 6.4.93)
+    - UnityAds (= 4.16.4)
+  - TPNVungleSDKAdapter (6.4.93):
+    - TPNiOS (= 6.4.93)
+    - VungleAds (= 7.5.3)
+  - UnityAds (4.16.4)
+  - VungleAds (7.5.3)
+
+DEPENDENCIES:
+  - Adjust (~> 5.0)
+  - GoogleUserMessagingPlatform (~> 3.0)
+  - TPNAdmobSDKAdapter (= 6.4.93.1)
+  - TPNApplovinSDKAdapter (= 6.4.93.7)
+  - TPNBigoSDKAdapter (= 6.4.93.1)
+  - TPNFacebookSDKAdapter (= 6.4.93.8)
+  - TPNInmobiSDKAdapter (= 6.4.93)
+  - TPNiOS (= 6.4.93)
+  - TPNIronSourceSDKAdapter (= 6.4.93.1)
+  - TPNMintegralSDKAdapter (= 6.4.93)
+  - TPNPangleSDKAdapter (= 6.4.93.6)
+  - TPNUnityAdsSDKAdapter (= 6.4.93.5)
+  - TPNVungleSDKAdapter (= 6.4.93)
+
+SPEC REPOS:
+  trunk:
+    - Adjust
+    - AdjustSignature
+    - Ads-Global
+    - AppLovinSDK
+    - BigoADS
+    - FBAudienceNetwork
+    - Google-Mobile-Ads-SDK
+    - GoogleUserMessagingPlatform
+    - InMobiSDK
+    - IronSourceAdQualitySDK
+    - IronSourceSDK
+    - MintegralAdSDK
+    - TPNAdmobSDKAdapter
+    - TPNApplovinSDKAdapter
+    - TPNBigoSDKAdapter
+    - TPNFacebookSDKAdapter
+    - TPNInmobiSDKAdapter
+    - TPNiOS
+    - TPNIronSourceSDKAdapter
+    - TPNMintegralSDKAdapter
+    - TPNPangleSDKAdapter
+    - TPNUnityAdsSDKAdapter
+    - TPNVungleSDKAdapter
+    - UnityAds
+    - VungleAds
+
+SPEC CHECKSUMS:
+  Adjust: f334eb5bdb64c1f55dafb5106f59160f1b27b016
+  AdjustSignature: 0b2c808c9d58e21ff394f4edc7feea70c2ee84fc
+  Ads-Global: 86d6121b766b5301395fb45dc78864a93d5d37a4
+  AppLovinSDK: bf8974163120910e6b902e9610e7c5a2c0f577b6
+  BigoADS: 789ca51394adb1adb405e7e01ec8e43d3dc14f15
+  FBAudienceNetwork: 85d18a65c9e35bc426bd4664cf3ae2a1172d7b60
+  Google-Mobile-Ads-SDK: 4dde70a8c18d96b14f9548759b8cec6ecb0bc3e6
+  GoogleUserMessagingPlatform: befe603da6501006420c206222acd449bba45a9c
+  InMobiSDK: a6e7bfbecb698c83183f42c5a3cfa1ac52f16bff
+  IronSourceAdQualitySDK: 03888a0ac60e1f24ff6277672c3184f00813af64
+  IronSourceSDK: 32eeb199f608b590112a8263028a485e50f8d1b7
+  MintegralAdSDK: 054814f99bb7e967b8974fe635d9005b225cbe42
+  TPNAdmobSDKAdapter: 1fbc79f47a928b14a2d754d303ba90b24232eace
+  TPNApplovinSDKAdapter: 32e508f45efa4b010386eca1ef13aa9bbffa44fa
+  TPNBigoSDKAdapter: ed618310d108cd775425194743919fd6ba002391
+  TPNFacebookSDKAdapter: 0152caab8561b86bfca63531aef71d561adc2cd8
+  TPNInmobiSDKAdapter: 6942e9076af9e2e29321b675628ad60068692e3f
+  TPNiOS: 59234b839faeac2cd8b8dba8377301512319656f
+  TPNIronSourceSDKAdapter: 37ccf8b61c371ae7068132192937aec2d31b5f1e
+  TPNMintegralSDKAdapter: dbaa2e5a1a1aeca587821682488d7bce240e2c7b
+  TPNPangleSDKAdapter: 5b767b218cbaa6205c2500ef27542a3c2be265ed
+  TPNUnityAdsSDKAdapter: 974e314f5d1977b95af39f766ace5520c54d39d7
+  TPNVungleSDKAdapter: 89ac6e8d8ef77f1650af22d8781c549fb3bcc3c9
+  UnityAds: 91a5d786c1e79fcbf702c525af4700158aeb36c8
+  VungleAds: 3b273eba0219680dbef90d51e690d165422702d9
+
+PODFILE CHECKSUM: fb485cb5cce23df896a7d11ee5ae6ebe525457a9
+
+COCOAPODS: 1.17.0

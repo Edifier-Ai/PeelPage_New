@@ -1,6 +1,7 @@
 package com.peelpage.penguinjournal
 
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -25,10 +26,12 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private var pendingDeepLink by mutableStateOf<PeelDeepLink?>(null)
+    private var lastForegroundSyncAtMillis: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
 
         val peelApp = application as PeelPageApplication
         peelApp.topOnAdManager.beginSession()
@@ -38,17 +41,18 @@ class MainActivity : AppCompatActivity() {
         val interstitialAdManager = peelApp.interstitialAdManager
         val umpConsentManager = peelApp.umpConsentManager
         val analyticsService = peelApp.analyticsService
+        val googleSignInManager = peelApp.googleSignInManager
 
         applySecureWindowFlag(appStore.isLockEnabledInPrefs())
         if (savedInstanceState == null && peelApp.topOnAdManager.config.enableUmpConsent) {
             if (!peelApp.topOnAdManager.isInitialized) {
-                umpConsentManager.requestConsentAndShowIfRequired(this) { allowed ->
-                    peelApp.ensureAdsInitialized(personalizedAdsAllowed = allowed)
+                umpConsentManager.requestConsentAndShowIfRequired(this) { consentState ->
+                    peelApp.ensureAdsInitialized(consentState)
                     peelApp.preloadPostSplashAdsIfNeeded()
                 }
             } else {
-                umpConsentManager.requestConsentAndShowIfRequired(this) { allowed ->
-                    peelApp.ensureAdsInitialized(personalizedAdsAllowed = allowed)
+                umpConsentManager.requestConsentAndShowIfRequired(this) { consentState ->
+                    peelApp.ensureAdsInitialized(consentState)
                 }
             }
         }
@@ -78,10 +82,14 @@ class MainActivity : AppCompatActivity() {
                                 eventName = "app_open",
                                 optedOut = optedOut
                             )
-                            lifecycleOwner.lifecycleScope.launch {
-                                billingWrapper.restorePurchases()
-                                appStore.syncOnForeground()
-                                analyticsService.flush(appStore.remoteClient, optedOut)
+                            val nowMillis = System.currentTimeMillis()
+                            if (nowMillis - lastForegroundSyncAtMillis >= FOREGROUND_SYNC_COOLDOWN_MILLIS) {
+                                lastForegroundSyncAtMillis = nowMillis
+                                lifecycleOwner.lifecycleScope.launch {
+                                    billingWrapper.restorePurchases()
+                                    appStore.syncOnForeground()
+                                    analyticsService.flush(appStore.remoteClient, optedOut)
+                                }
                             }
                         }
                         Lifecycle.Event.ON_PAUSE -> {
@@ -118,6 +126,8 @@ class MainActivity : AppCompatActivity() {
                     rewardedAdService = rewardedAdService,
                     interstitialAdManager = interstitialAdManager,
                     umpConsentManager = umpConsentManager,
+                    googleSignInManager = googleSignInManager,
+                    lastShownAdProvider = { peelApp.topOnAdManager.lastShownAd },
                     pendingDeepLink = pendingDeepLink,
                     onConsumeDeepLink = { pendingDeepLink = null }
                 )
@@ -144,5 +154,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    companion object {
+        private const val FOREGROUND_SYNC_COOLDOWN_MILLIS = 30_000L
     }
 }

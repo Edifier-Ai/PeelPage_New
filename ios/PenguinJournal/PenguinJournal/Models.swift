@@ -56,9 +56,9 @@ enum KeychainTokenStore {
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(addQuery as CFDictionary, nil)
         #if targetEnvironment(simulator)
-        if status == errSecMissingEntitlement || status != errSecSuccess {
-            UserDefaults.standard.set(value, forKey: simDefaultsKey(for: account))
-        } else {
+        if status == errSecSuccess {
+            UserDefaults.standard.removeObject(forKey: simDefaultsKey(for: account))
+        } else if status == errSecMissingEntitlement {
             UserDefaults.standard.set(value, forKey: simDefaultsKey(for: account))
         }
         #else

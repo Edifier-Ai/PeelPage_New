@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleIcon
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleStyle
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
 import com.peelpage.penguinjournal.core.designsystem.component.UIStickerAsset
 import com.peelpage.penguinjournal.core.designsystem.component.WashiTapeStrip
@@ -386,17 +388,18 @@ internal fun PenguinTierPillBadge(
             )
     ) {
         if (tier == PenguinFullnessTier.ENERGIZED) {
-            Text(
-                text = "✨",
-                style = PeelTypography.body(sizeSp = if (compact) 10.5f else 11.5f, weight = FontWeight.Bold)
+            StationerySparkleIcon(
+                style = StationerySparkleStyle.GOLD,
+                size = if (compact) 11.5.dp else 13.dp
             )
         } else {
-            val dotSize = if (compact) 5.5.dp else 6.5.dp
+            val dotSize = if (compact) 6.5.dp else 7.5.dp
             Box(
                 modifier = Modifier
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(PenguinFullnessTierStyle.dotTint(tier, colors))
+                    .border(0.75.dp, colors.woodWalnut.copy(alpha = 0.28f), CircleShape)
             )
         }
         Text(

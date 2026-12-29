@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>url</key>
-	<string>https://YOUR_PROJECT.supabase.co</string>
+	<string>https://api-peelpage.poyocraft.com</string>
 	<key>anonKey</key>
 	<string>YOUR_SUPABASE_ANON_KEY</string>
 </dict>

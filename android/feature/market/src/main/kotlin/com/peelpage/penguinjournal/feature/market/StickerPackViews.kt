@@ -1105,7 +1105,7 @@ private fun BurstedStickersFan(
 
             StickerArtwork(
                 assetKey = item.itemKey,
-                remoteUrl = item.assetUrl,
+                remoteUrl = item.resolvedRemoteUrl,
                 size = 82.dp,
                 modifier = Modifier
                     .offset(x = offsetX.dp, y = offsetY.dp)

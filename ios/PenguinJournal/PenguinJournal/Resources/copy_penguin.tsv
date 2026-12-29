@@ -61,13 +61,13 @@ penguin.bond.nextGiftShort	Lv.%d +%d fish	Lv.%dで+%d小魚	Lv.%d +%d생선	Lv.%
 penguin.tier.energizedBuffShort	Pet +8 XP · Page +10 fish	なで+8XP・日記+10小魚	쓰다듬기+8XP·일기+10생선	Streicheln +8 · Seite +10	Caresse +8 · Page +10	Mimo +8 · Página +10	摸摸+8XP·手账+10小鱼干
 penguin.tier.energizedActiveShort	Bonus active	元気ボーナス中	활력 보너스 중	Bonus aktiv	Bonus actif	Bono activo	元气加成中
 penguin.tier.feedToEnergizeShort	85+ unlocks bonus	85以上で元気ボーナス	85+ 활력 보너스	85+ aktiviert Bonus	85+ active le bonus	85+ activa bono	喂至85+享元气加成
-penguin.feed.line.full_belly	Tummy's round and full, yet there's always room for your treat ♡	おなかぽんぽんだけど、あなたのおやつは別腹だよ ♡	배가 볼록하지만 네가 주는 간식은 언제나 환영이야 ♡	Kugelrund satt, aber für deinen Snack ist immer Platz ♡	Tout rassasié, mais j'ai toujours une place pour ta douceur ♡	Barriguita llena, ¡pero siempre cabe tu premio! ♡	肚肚圆滚滚啦，不过你给的点心永远吃得下 ♡
-penguin.feed.fullBellyGain	Full belly · +%d XP ♡	満腹 · +%d XP ♡	배부름 · +%d XP ♡	Satt · +%d XP ♡	Rassasié · +%d XP ♡	Lleno · +%d XP ♡	饱腹已满 · +%d XP ♡
+penguin.feed.line.full_belly	Tummy's round and full, yet there's always room for your treat	おなかぽんぽんだけど、あなたのおやつは別腹だよ	배가 볼록하지만 네가 주는 간식은 언제나 환영이야	Kugelrund satt, aber für deinen Snack ist immer Platz	Tout rassasié, mais j'ai toujours une place pour ta douceur	Barriguita llena, ¡pero siempre cabe tu premio!	肚肚圆滚滚啦，不过你给的点心永远吃得下
+penguin.feed.fullBellyGain	Full belly · +%d XP	満腹 · +%d XP	배부름 · +%d XP	Satt · +%d XP	Rassasié · +%d XP	Lleno · +%d XP	饱腹已满 · +%d XP
 penguin.feed.dailyTreatTitle	Hearty Treat	ごほうびおやつ	사랑의 간식	Herz-Snack	Douceur du jour	Merienda	爱心加餐
 penguin.feed.dailyDone	Done today	本日受取済	오늘 완료	Heute erledigt	Pris aujourd'hui	Listo hoy	明日再来
-penguin.feed.directLevelUpTag	Lv.%d Up ✨	Lv.%d UP ✨	Lv.%d 달성 ✨	Lv.%d Up ✨	Niv.%d ✨	Nv.%d ✨	直升 Lv.%d ✨
+penguin.feed.directLevelUpTag	Lv.%d Up	Lv.%d UP	Lv.%d 달성	Lv.%d Up	Niv.%d	Nv.%d	直升 Lv.%d
 penguin.pet.gainNormal	+%d Bond XP (%d/%d)	+%d なかよしXP (%d/%d)	+%d 친밀XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d XP (%d/%d)	+%d 亲密 XP (%d/%d)
-penguin.pet.gainEnergized	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ 元気加算 (%d/%d)	+%d XP ✨ 활력 (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bonus (%d/%d)	+%d XP ✨ Bono (%d/%d)	+%d XP ✨ 元气加成 (%d/%d)
+penguin.pet.gainEnergized	+%d XP · Bonus (%d/%d)	+%d XP · 元気加算 (%d/%d)	+%d XP · 활력 (%d/%d)	+%d XP · Bonus (%d/%d)	+%d XP · Bonus (%d/%d)	+%d XP · Bono (%d/%d)	+%d XP · 元气加成 (%d/%d)
 penguin.pet.capFeedNudge	Pets full · Feed for +XP	なで満タン・おやつで+XP	쓰다듬기 완료·간식으로 +XP	Limit voll · Snack gibt +XP	Caresses max · Goûter +XP	Mimos llenos · Snack +XP	今日摸满啦，喂零食加亲密
 penguin.levelUp.unlockedOutfit	Unlocked: %@	解放：%@	해금: %@	Freigeschaltet: %@	Débloqué : %@	Desbloqueado: %@	已解锁装扮：%@
 penguin.levelUp.giftBadge	Bond gift +%d fish	なかよし礼 +%d 小魚	레벨업 선물 +%d 생선	Geschenk +%d Fische	Cadeau +%d poissons	Regalo +%d peces	亲密升级谢礼 +%d 小鱼干

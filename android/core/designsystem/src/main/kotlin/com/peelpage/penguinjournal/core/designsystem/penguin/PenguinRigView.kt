@@ -478,20 +478,38 @@ fun PenguinRigView(
 
             drawFaceFeatures(pose, world, cx, cy, baseSide)
 
-            // Z3: Body outfit / apron
+            // Z3: Body outfit / apron (fitted garments clipped strictly inside bodyOuterPath to meet wing roots seamlessly)
             if (bodyBmp != null) {
                 val isApron = bodyAsset == "rig_penguin_apron"
-                drawSocketSprite(
-                    bitmap = bodyBmp,
-                    bone = world.getValue(PenguinBoneID.BODY_SOCKET),
-                    cx = cx,
-                    cy = cy,
-                    baseSide = baseSide,
-                    wRatio = if (isApron) 0.58f else 0.62f,
-                    hRatio = if (isApron) 0.46f else 0.52f,
-                    pivotX = 0.5f,
-                    pivotY = if (isApron) 0.30f else 0.48f
-                )
+                val isOveralls = bodyAsset == "stk_outfit_body_overalls"
+                val bodyBone = world.getValue(PenguinBoneID.BODY_SOCKET)
+                if (isApron) {
+                    drawSocketSprite(
+                        bitmap = bodyBmp,
+                        bone = bodyBone,
+                        cx = cx,
+                        cy = cy,
+                        baseSide = baseSide,
+                        wRatio = 0.58f,
+                        hRatio = 0.46f,
+                        pivotX = 0.5f,
+                        pivotY = 0.30f
+                    )
+                } else {
+                    clipPath(bodyOuterPath) {
+                        drawSocketSprite(
+                            bitmap = bodyBmp,
+                            bone = bodyBone,
+                            cx = cx,
+                            cy = cy,
+                            baseSide = baseSide,
+                            wRatio = if (isOveralls) 0.66f else 0.61f,
+                            hRatio = if (isOveralls) 0.54f else 0.61f,
+                            pivotX = 0.5f,
+                            pivotY = if (isOveralls) 0.48f else 0.50f
+                        )
+                    }
+                }
             }
 
             // Z4a & Z4b: Spring scarf or static neck accessory
@@ -608,14 +626,17 @@ fun PenguinRigView(
             if (handBmp != null) {
                 val handSocket = world.getValue(PenguinBoneID.HAND_SOCKET)
                 val isPencil = handAsset == "rig_penguin_pencil_pad"
-                val adjustedHand = if (isPencil) {
-                    handSocket.copy(
+                val isUprightProp = handAsset == "stk_outfit_hand_teacup" || handAsset == "stk_outfit_hand_lantern"
+                val adjustedHand = when {
+                    isPencil -> handSocket.copy(
                         x = handSocket.x - 0.018,
                         y = handSocket.y + 0.105,
                         rotationDeg = handSocket.rotationDeg - 28.0
                     )
-                } else {
-                    handSocket
+                    isUprightProp -> handSocket.copy(
+                        rotationDeg = (handSocket.rotationDeg * 0.10).coerceIn(-8.0, 8.0)
+                    )
+                    else -> handSocket
                 }
                 drawSocketSprite(
                     bitmap = handBmp,

@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,9 +126,16 @@ private fun FishShortfallCardBody(
     val limit = RewardedAdPlacement.FISH_SHORTFALL_TOP_UP.dailyLimit ?: 1
 
     var adQuotaTick by remember { mutableIntStateOf(0) }
-    var displayedShortfall by remember(shortfall) { mutableIntStateOf(max(1, shortfall)) }
+    val targetFishCost = rememberSaveable(shortfall) { appState.fishBalance + max(1, shortfall) }
+    val liveShortfall = (targetFishCost - appState.fishBalance).coerceAtLeast(0)
     var isWatching by remember { mutableStateOf(false) }
     val adReadinessVersion by rewardedAdService.adReadinessVersion.collectAsState()
+
+    LaunchedEffect(liveShortfall) {
+        if (liveShortfall <= 0) {
+            onDismiss()
+        }
+    }
 
     val remaining = remember(userId, adQuotaTick) {
         rewardedAdService.remainingToday(userId, RewardedAdPlacement.FISH_SHORTFALL_TOP_UP)
@@ -199,8 +207,7 @@ private fun FishShortfallCardBody(
                 null,
                 null
             )
-            displayedShortfall = (displayedShortfall - granted).coerceAtLeast(0)
-            if (displayedShortfall <= 0) {
+            if (targetFishCost - (appState.fishBalance + granted) <= 0) {
                 onDismiss()
             }
         }
@@ -217,7 +224,7 @@ private fun FishShortfallCardBody(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FishShortfallHeaderRow(
-                    shortfall = displayedShortfall,
+                    shortfall = liveShortfall,
                     languageCode = lang
                 )
 

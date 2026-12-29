@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
@@ -92,6 +91,8 @@ import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.EmptyStage
 import com.peelpage.penguinjournal.core.designsystem.component.FishChip
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleIcon
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleStyle
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
 import com.peelpage.penguinjournal.core.designsystem.component.StickerGearBadgeIcon
 import com.peelpage.penguinjournal.core.designsystem.component.StickerImageView
@@ -111,6 +112,7 @@ import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinFullnessTier
 import com.peelpage.penguinjournal.core.domain.policy.PromptPolicy
+import com.peelpage.penguinjournal.core.domain.pricing.PaywallPricingPolicy
 import com.peelpage.penguinjournal.core.domain.world.WorldAtmosphere
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -200,6 +202,8 @@ fun JournalHomeScreen(
     val day1Step2Done = appState.caredPenguinToday || appState.penguinState.affectionXP > 0
     val day1Step3Done = appState.ledger.any { it.delta < 0 }
     val showDay1Guide = !appState.day1GuideDismissed && !(day1Step1Done && day1Step2Done && day1Step3Done)
+    // Android v1 keeps journal entries strictly on-device; do not nudge users to buy Pro for cloud backup.
+    val showCloudSyncNudge = false
 
     val memory = remember(recordedEntries, todayKey, lang) {
         OnThisDayFinder.find(recordedEntries, todayKey, lang)
@@ -278,6 +282,21 @@ fun JournalHomeScreen(
                     onTapStep2 = { callbacks.onSwitchTab(PeelDockTab.PENGUIN) },
                     onTapStep3 = { callbacks.onSwitchTab(PeelDockTab.SHELF) },
                     onDismiss = { appStore.dismissDay1Guide() }
+                )
+            }
+
+            if (showCloudSyncNudge) {
+                CloudSyncNudgeBanner(
+                    recordedCount = recordedEntries.size,
+                    lang = lang,
+                    onOpenPaywall = {
+                        PeelHaptics.soft(context)
+                        callbacks.onOpenPaywall()
+                    },
+                    onDismiss = {
+                        PeelHaptics.soft(context)
+                        appStore.dismissCloudSyncNudge()
+                    }
                 )
             }
 
@@ -700,7 +719,7 @@ private fun CottagePeekBanner(
         progress.isCloseToLevelUp ->
             L10n.format("penguin.bond.nearNextTiny", lang, progress.remainingXP)
         tier == PenguinFullnessTier.ENERGIZED ->
-            "✨ ${L10n.text("home.peek.energizedMeta", lang)}"
+            L10n.text("home.peek.energizedMeta", lang)
         else ->
             "${L10n.text("penguin.hunger.short", lang)} $hunger% · ${L10n.format("penguin.level", lang, progress.level)}"
     }
@@ -792,7 +811,12 @@ private fun CottagePeekBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (tier != PenguinFullnessTier.ENERGIZED || progress.isCloseToLevelUp) {
+                if (tier == PenguinFullnessTier.ENERGIZED && !progress.isCloseToLevelUp) {
+                    StationerySparkleIcon(
+                        style = StationerySparkleStyle.GOLD,
+                        size = 13.5.dp
+                    )
+                } else {
                     val dotColor = when {
                         tier == PenguinFullnessTier.HUNGRY -> colors.coral
                         progress.isCloseToLevelUp -> colors.lavender
@@ -801,9 +825,10 @@ private fun CottagePeekBanner(
                     }
                     Box(
                         modifier = Modifier
-                            .size(6.5.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(dotColor)
+                            .border(0.75.dp, colors.woodWalnut.copy(alpha = 0.28f), CircleShape)
                     )
                 }
                 Text(
@@ -1088,11 +1113,9 @@ private fun TodayInspirationCard(
                                 onStartPromptEntry(promptText)
                             }
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = colors.lavender,
-                            modifier = Modifier.size(14.dp)
+                        StationerySparkleIcon(
+                            style = StationerySparkleStyle.LAVENDER,
+                            size = 15.dp
                         )
                         Text(
                             text = promptText,
@@ -2300,6 +2323,67 @@ private fun PolaroidCardsResponsiveGrid(
                         sameDayCount = dayEntryCounts[entry.entryDateKey] ?: 1,
                         lang = lang,
                         actions = actions
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudSyncNudgeBanner(
+    recordedCount: Int,
+    lang: String,
+    onOpenPaywall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = Palette.current
+    DeckledPaperCard(
+        seed = 59,
+        contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 10.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            StickerArtwork(assetKey = "stk_ui_cloud_sync", size = 34.dp)
+
+            Text(
+                text = L10n.format("home.cloudNudge.title", lang, recordedCount),
+                style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            StitchedPillButton(
+                text = L10n.text("home.cloudNudge.cta", lang),
+                onClick = onOpenPaywall,
+                role = StitchedPillRole.PRIMARY,
+                compact = true
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                    .clickable(onClick = onDismiss)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(colors.canvas)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = L10n.text("common.close", lang),
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }

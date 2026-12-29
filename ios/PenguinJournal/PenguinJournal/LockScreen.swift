@@ -259,6 +259,14 @@ struct LockScreen: View {
     }
 
     private func appendDigit(_ digit: String) {
+        let lockout = PrivacyPIN.remainingLockoutSeconds()
+        if lockout > 0 {
+            PeelHaptics.soft(intensity: 0.9, quietMode: quietMode)
+            wrong = true
+            pin = ""
+            app.showToast("\(app.text("privacy.wrong")) (\(lockout)s)")
+            return
+        }
         if wrong {
             pin = ""
             wrong = false
@@ -269,14 +277,20 @@ struct LockScreen: View {
 
         if pin.count == requiredDigits {
             if PrivacyPIN.matches(pin) {
+                PrivacyPIN.resetFailedAttempts()
                 completeUnlock()
             } else {
+                let cooldown = PrivacyPIN.recordFailedAttempt()
+                if cooldown > 0 {
+                    app.showToast("\(app.text("privacy.wrong")) (\(cooldown)s)")
+                }
                 triggerWrong()
             }
         }
     }
 
     private func completeUnlock() {
+        PrivacyPIN.resetFailedAttempts()
         PeelHaptics.celebrate(quietMode: quietMode)
         wrong = false
         pin = ""

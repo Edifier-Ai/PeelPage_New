@@ -122,6 +122,37 @@ data class FriendsSnapshot(
     val friends: List<FriendRecord> = emptyList()
 )
 
+enum class ProReceiptVerificationStatus {
+    VERIFIED,
+    ACCOUNT_CONFLICT,
+    REJECTED,
+    UNAVAILABLE
+}
+
+@Serializable
+data class ProReceiptVerifyResponseDto(
+    val status: String = "",
+    val active: Boolean? = null,
+    @SerialName("product_id") val productId: String? = null,
+    @SerialName("expires_at") val expiresAtIso: String? = null,
+    val acknowledged: Boolean = false,
+    val granted: Boolean? = null,
+    @SerialName("fish_balance") val fishBalance: Int? = null
+)
+
+data class ProReceiptVerificationResult(
+    val status: ProReceiptVerificationStatus,
+    val active: Boolean? = null,
+    val productId: String? = null,
+    val expiresAtEpochMillis: Long? = null,
+    val acknowledged: Boolean = false,
+    val granted: Boolean? = null,
+    val fishBalance: Int? = null
+) {
+    val isVerified: Boolean
+        get() = status == ProReceiptVerificationStatus.VERIFIED
+}
+
 data class RemoteHttpResult(
     val statusCode: Int,
     val body: String?,
@@ -188,6 +219,75 @@ class SupabaseRemoteClient(
 
     fun recordRemoteUserId(userId: String) {
         sessionStore?.recordRemoteUserId(userId)
+    }
+
+    fun clearSession() {
+        hasLinkedIdentity = false
+        sessionStore?.clearSession()
+    }
+
+    suspend fun deleteCloudAccount(): Boolean {
+        val body = buildJsonObject { put("confirm", true) }.toString()
+        val res = executeAuthorized(
+            path = "/functions/v1/delete-account",
+            method = HttpVerb.POST,
+            payloadJson = body,
+            preferMinimal = false,
+            explicitToken = null,
+            requireUserSession = true
+        )
+        return res.isSuccess
+    }
+
+    suspend fun reportFriend(friendId: String, reason: String = "inappropriate_name"): Boolean {
+        val body = buildJsonObject {
+            put("p_friend_id", friendId)
+            put("p_reason", reason)
+        }.toString()
+        return callRpcHttp("friend_report", body).isSuccess
+    }
+
+    suspend fun reportInappropriateAd(
+        networkName: String?,
+        placementId: String?,
+        adFormat: String?,
+        reason: String = "inappropriate_ad",
+        details: String? = null,
+        appVersion: String? = null
+    ): Boolean {
+        val body = buildJsonObject {
+            put("p_platform", "android")
+            if (!networkName.isNullOrBlank()) put("p_network_name", networkName)
+            if (!placementId.isNullOrBlank()) put("p_placement_id", placementId)
+            if (!adFormat.isNullOrBlank()) put("p_ad_format", adFormat)
+            put("p_reason", reason)
+            if (!details.isNullOrBlank()) put("p_details", details)
+            if (!appVersion.isNullOrBlank()) put("p_app_version", appVersion)
+        }.toString()
+        return callRpcHttp("report_inappropriate_ad", body).isSuccess
+    }
+
+    suspend fun linkAnonymousAccount(previousAccessToken: String): Boolean {
+        if (previousAccessToken.isBlank()) return false
+        val body = buildJsonObject {
+            put("platform", "android")
+            put("action", "link_anonymous")
+            put("previous_access_token", previousAccessToken)
+        }.toString()
+        return executeAuthorized(
+            path = "/functions/v1/verify-pro-receipt",
+            method = HttpVerb.POST,
+            payloadJson = body,
+            preferMinimal = false,
+            explicitToken = null,
+            requireUserSession = true
+        ).isSuccess
+    }
+
+    suspend fun fetchLinkedAccountAliases(): Set<String>? {
+        val raw = authorizedGet("/rest/v1/user_linked_account_aliases?select=alias_user_id") ?: return null
+        val rows = decodeOrNull<List<RemoteLinkedAliasDto>>(raw) ?: return null
+        return rows.map { it.aliasUserId.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
     }
 
     suspend fun ensureAuthenticatedSession(): SupabaseAuthSession? =
@@ -321,6 +421,19 @@ class SupabaseRemoteClient(
         }.toString()
     )
 
+    suspend fun claimPenguinLevelGift(
+        level: Int,
+        doubled: Boolean,
+        idempotencyKey: String
+    ): RemoteHttpResult = callRpcHttp(
+        rpcName = "claim_penguin_level_gift",
+        payloadJson = buildJsonObject {
+            put("p_level", level)
+            put("p_doubled", doubled)
+            put("p_idempotency_key", idempotencyKey)
+        }.toString()
+    )
+
     suspend fun purchaseStickerPack(
         packId: String,
         idempotencyKey: String
@@ -430,7 +543,15 @@ class SupabaseRemoteClient(
     suspend fun syncClientProStatus(
         productId: String?,
         purchaseToken: String? = null
-    ): Boolean {
+    ): Boolean = syncClientProStatusDetailed(
+        productId = productId,
+        purchaseToken = purchaseToken
+    ).isVerified
+
+    suspend fun syncClientProStatusDetailed(
+        productId: String?,
+        purchaseToken: String? = null
+    ): ProReceiptVerificationResult {
         val body = buildJsonObject {
             put("platform", "android")
             if (!productId.isNullOrBlank()) {
@@ -440,14 +561,33 @@ class SupabaseRemoteClient(
                 put("purchase_token", purchaseToken)
             }
         }.toString()
-        return executeAuthorized(
+        val res = executeAuthorized(
             path = "/functions/v1/verify-pro-receipt",
             method = HttpVerb.POST,
             payloadJson = body,
             preferMinimal = false,
             explicitToken = null,
             requireUserSession = true
-        ).isSuccess
+        )
+        if (res.isSuccess) {
+            val dto = res.body?.let { decodeOrNull<ProReceiptVerifyResponseDto>(it) }
+            return ProReceiptVerificationResult(
+                status = ProReceiptVerificationStatus.VERIFIED,
+                active = dto?.active,
+                productId = dto?.productId?.takeIf { it.isNotBlank() } ?: productId,
+                expiresAtEpochMillis = RemoteTimestamps.parseEpochMillis(dto?.expiresAtIso),
+                acknowledged = dto?.acknowledged == true,
+                granted = dto?.granted,
+                fishBalance = dto?.fishBalance
+            )
+        }
+        val status = when {
+            res.networkFailed || res.statusCode >= 500 || res.statusCode == 408 || res.statusCode == 429 ->
+                ProReceiptVerificationStatus.UNAVAILABLE
+            res.statusCode == 409 -> ProReceiptVerificationStatus.ACCOUNT_CONFLICT
+            else -> ProReceiptVerificationStatus.REJECTED
+        }
+        return ProReceiptVerificationResult(status = status)
     }
 
     suspend fun recordAnalyticsEvents(events: List<AnalyticsEventPayloadDto>): Boolean {

@@ -12,6 +12,15 @@ data class AdRevenueEvent(
     val revenue: Double
 )
 
+data class AdLifecycleEvent(
+    val eventName: String,
+    val adFormat: String,
+    val placementId: String,
+    val scenario: String = "",
+    val networkName: String = "",
+    val errorCode: String = ""
+)
+
 internal fun ATAdInfo.toAdRevenueEvent(): AdRevenueEvent {
     val computedRevenue = publisherRevenue ?: (ecpm / ECPM_DIVISOR)
     val resolvedCurrency = currency?.takeIf { it.isNotBlank() } ?: DEFAULT_CURRENCY

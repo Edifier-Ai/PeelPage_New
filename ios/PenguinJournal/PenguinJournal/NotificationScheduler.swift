@@ -1,4 +1,5 @@
 import Foundation
+import PenguinCore
 import UserNotifications
 
 @MainActor
@@ -13,6 +14,8 @@ final class NotificationScheduler {
 
     static let dailyReminderID = "peel.notif.daily"
     static let adventureReturnID = "peel.notif.adventure.return"
+    static let proExpiry3DayID = "peel.notif.proExpiry.3d"
+    static let proExpiry1DayID = "peel.notif.proExpiry.1d"
 
     var isEnabled: Bool {
         didSet { UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey) }
@@ -145,6 +148,43 @@ final class NotificationScheduler {
 
     func cancelAdventureReturn() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.adventureReturnID])
+    }
+
+    func syncProExpiryReminders(
+        status: ProMembershipStatus,
+        languageCode: String,
+        quietMode: Bool
+    ) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [Self.proExpiry3DayID, Self.proExpiry1DayID])
+
+        guard status.isPro, !status.isLifetime, status.tier != .adminGrant, let expiresAt = status.expiresAt else {
+            return
+        }
+        await refreshAuthorizationStatus()
+        guard authorizationStatus == .authorized || authorizationStatus == .provisional else { return }
+
+        let schedules: [(id: String, daysBefore: Int)] = [
+            (Self.proExpiry3DayID, 3),
+            (Self.proExpiry1DayID, 1)
+        ]
+        for item in schedules {
+            let fireDate = expiresAt.addingTimeInterval(-Double(item.daysBefore) * 86_400.0)
+            let interval = fireDate.timeIntervalSinceNow
+            guard interval > 60 else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = L10n.text("android.pro.notif.expiryTitle", language: languageCode)
+            let bodyKey = status.isAutoRenewing ? "android.pro.notif.renewBody" : "android.pro.notif.expiryBody"
+            let rawBody = String(
+                format: L10n.text(bodyKey, language: languageCode),
+                locale: Locale(identifier: languageCode),
+                "\(item.daysBefore)"
+            )
+            content.body = rawBody.replacingOccurrences(of: "Google Play", with: "App Store")
+            content.sound = quietMode ? nil : .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+        }
     }
 
     func cancelAll() {

@@ -172,6 +172,17 @@ fun FriendsTabContent(
         }
     }
 
+    fun reportById(friendId: String) {
+        scope.launch {
+            val ok = repository.reportFriend(friendId)
+            if (ok) {
+                callbacks.onShowToast(L10n.text("social.friends.reported", lang), null, null, null)
+            } else {
+                errorMessage = L10n.text("shop.offline", lang)
+            }
+        }
+    }
+
     fun cancelOutgoing(req: FriendRequestRecord) {
         removeById(req.requestId.ifBlank { req.userId })
     }
@@ -252,7 +263,8 @@ fun FriendsTabContent(
                         giftingFriend = friend
                     },
                     onRemove = { removeById(it.userId) },
-                    onBlock = { blockById(it.userId) }
+                    onBlock = { blockById(it.userId) },
+                    onReport = { reportById(it.userId) }
                 )
 
                 if (liveSnapshot.outgoingRequests.isNotEmpty()) {
@@ -603,7 +615,8 @@ private fun FriendsListSection(
     onVisit: (FriendRecord) -> Unit,
     onGift: (FriendRecord) -> Unit,
     onRemove: (FriendRecord) -> Unit,
-    onBlock: (FriendRecord) -> Unit
+    onBlock: (FriendRecord) -> Unit,
+    onReport: (FriendRecord) -> Unit
 ) {
     val colors = Palette.current
 
@@ -648,7 +661,8 @@ private fun FriendsListSection(
                     onVisit = { onVisit(friend) },
                     onGift = { onGift(friend) },
                     onRemove = { onRemove(friend) },
-                    onBlock = { onBlock(friend) }
+                    onBlock = { onBlock(friend) },
+                    onReport = { onReport(friend) }
                 )
             }
         }
@@ -665,7 +679,8 @@ private fun FriendItemCard(
     onVisit: () -> Unit,
     onGift: () -> Unit,
     onRemove: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onReport: () -> Unit
 ) {
     val colors = Palette.current
     val tapeStyles = remember {
@@ -690,7 +705,8 @@ private fun FriendItemCard(
                     stage = stage,
                     languageCode = languageCode,
                     onRemove = onRemove,
-                    onBlock = onBlock
+                    onBlock = onBlock,
+                    onReport = onReport
                 )
 
                 FriendCompactActionRow(
@@ -722,7 +738,8 @@ private fun FriendItemHeaderRow(
     stage: PenguinGrowthStage,
     languageCode: String,
     onRemove: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onReport: () -> Unit
 ) {
     val colors = Palette.current
 
@@ -779,7 +796,8 @@ private fun FriendItemHeaderRow(
         FriendOverflowMenuButton(
             languageCode = languageCode,
             onRemove = onRemove,
-            onBlock = onBlock
+            onBlock = onBlock,
+            onReport = onReport
         )
     }
 }
@@ -788,7 +806,8 @@ private fun FriendItemHeaderRow(
 private fun FriendOverflowMenuButton(
     languageCode: String,
     onRemove: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onReport: () -> Unit
 ) {
     val colors = Palette.current
     var expanded by remember { mutableStateOf(false) }
@@ -811,6 +830,15 @@ private fun FriendOverflowMenuButton(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
+            DropdownMenuItem(
+                text = {
+                    Text(text = L10n.text("social.friends.report", languageCode), color = colors.ink)
+                },
+                onClick = {
+                    expanded = false
+                    onReport()
+                }
+            )
             DropdownMenuItem(
                 text = {
                     Text(text = L10n.text("social.friends.remove", languageCode), color = colors.coral)

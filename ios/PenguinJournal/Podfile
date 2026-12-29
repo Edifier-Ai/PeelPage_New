@@ -1,0 +1,40 @@
+platform :ios, '17.0'
+use_frameworks! :linkage => :static
+inhibit_all_warnings!
+
+# PeelPage iOS Mediation & Attribution Dependencies (Non-China Global App Store Release)
+# Mirrors Android's 10 Tier-1 overseas Google Play networks in android/app/topon-adapters.gradle.kts.
+# Usage:
+#   1. Copy Resources/topon_ads.example.json -> Resources/topon_ads.json and fill iOS IDs.
+#   2. Replace GADApplicationIdentifier in Info.plist with your real iOS AdMob App ID.
+#   3. Run `xcodegen generate && pod install --repo-update`, then open PenguinJournal.xcworkspace.
+
+target 'PenguinJournal' do
+  # TopOn (AnyThink) Non-China Core SDK (pinned to 6.4.93 to match all 10 official overseas adapters)
+  pod 'TPNiOS', '6.4.93'
+
+  # 10 Tier-1 Overseas Ad Network Adapters (aligned 1:1 with Android)
+  pod 'TPNAdmobSDKAdapter', '6.4.93.1'
+  pod 'TPNApplovinSDKAdapter', '6.4.93.7'
+  pod 'TPNFacebookSDKAdapter', '6.4.93.8'
+  pod 'TPNUnityAdsSDKAdapter', '6.4.93.5'
+  pod 'TPNIronSourceSDKAdapter', '6.4.93.1'
+  pod 'TPNVungleSDKAdapter', '6.4.93'
+  pod 'TPNMintegralSDKAdapter', '6.4.93'
+  pod 'TPNPangleSDKAdapter', '6.4.93.6'
+  pod 'TPNInmobiSDKAdapter', '6.4.93'
+  pod 'TPNBigoSDKAdapter', '6.4.93.1'
+
+  # Consent Management (Google UMP) & Attribution (Adjust v5)
+  pod 'GoogleUserMessagingPlatform', '~> 3.0'
+  pod 'Adjust', '~> 5.0'
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
+      config.build_settings['ENABLE_BITCODE'] = 'NO'
+    end
+  end
+end

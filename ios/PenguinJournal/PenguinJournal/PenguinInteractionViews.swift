@@ -121,14 +121,14 @@ struct PenguinTierPillBadge: View {
     var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 4.5) {
             if tier == .energized {
-                Text("✨")
-                    .font(.system(size: compact ? 10.5 : 11.5))
+                StationerySparkleIcon(style: .gold, size: compact ? 11.5 : 13)
             } else {
-                Circle()
-                    .fill(PenguinFullnessTierStyle.dotTint(for: tier))
-                    .frame(width: compact ? 5.5 : 6.5, height: compact ? 5.5 : 6.5)
+                StationeryStatusDot(
+                    color: PenguinFullnessTierStyle.dotTint(for: tier),
+                    size: compact ? 6.5 : 7.5
+                )
             }
             Text(app.text(tier.titleKey))
                 .font(PeelTypography.body(size: compact ? 11 : 12, weight: .bold))
@@ -277,17 +277,7 @@ struct CottageCompanionStatusCard: View {
 
                     Spacer(minLength: 4)
 
-                    ZStack {
-                        Circle()
-                            .fill(Palette.ink.opacity(colorScheme == .dark ? 0.14 : 0.06))
-                        Circle()
-                            .strokeBorder(Palette.woodDark.opacity(colorScheme == .dark ? 0.36 : 0.28), lineWidth: 0.9)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .offset(x: 0.5)
-                    }
-                    .frame(width: 26, height: 26)
+                    StationeryChevronCircle(direction: .right, size: 26)
                 }
 
                 // Dual 10pt glossy stationery gauges aligned on shared columns
@@ -672,12 +662,17 @@ struct PenguinCottageProfileSheet: View {
                                 )
 
                                 HStack(spacing: 6) {
-                                    Text(app.penguin.currentFullnessTier == .energized
-                                         ? "✨ " + app.text("penguin.tier.energizedBuffShort")
-                                         : app.text("penguin.tier.feedToEnergizeShort"))
-                                        .font(PeelTypography.body(size: 11.5, weight: .semibold))
-                                        .foregroundStyle(Palette.inkSecondary)
-                                        .lineLimit(1)
+                                    HStack(spacing: 4) {
+                                        if app.penguin.currentFullnessTier == .energized {
+                                            StationerySparkleIcon(style: .gold, size: 12.5)
+                                        }
+                                        Text(app.penguin.currentFullnessTier == .energized
+                                             ? app.text("penguin.tier.energizedBuffShort")
+                                             : app.text("penguin.tier.feedToEnergizeShort"))
+                                            .font(PeelTypography.body(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(Palette.inkSecondary)
+                                            .lineLimit(1)
+                                    }
                                     Spacer(minLength: 6)
                                     if progress.level < PenguinLeveling.maxLevel {
                                         Text(app.format("penguin.bond.nextGiftShort", progress.level + 1, PenguinCare.levelUpGiftBaseFish))
@@ -1845,25 +1840,30 @@ struct CottageInlineFeedDrawer: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
 
-                Text(tier == .energized
-                     ? "✨ " + app.text("penguin.tier.energizedActiveShort")
-                     : app.text("penguin.tier.feedToEnergizeShort"))
-                    .font(PeelTypography.body(size: 11, weight: .semibold))
-                    .foregroundStyle(tier == .energized ? Palette.ink : Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        (tier == .energized ? Palette.butterSoft : Palette.paperCream).opacity(0.92),
-                        in: Capsule()
+                HStack(spacing: 4) {
+                    if tier == .energized {
+                        StationerySparkleIcon(style: .gold, size: 11.5)
+                    }
+                    Text(tier == .energized
+                         ? app.text("penguin.tier.energizedActiveShort")
+                         : app.text("penguin.tier.feedToEnergizeShort"))
+                        .font(PeelTypography.body(size: 11, weight: .semibold))
+                        .foregroundStyle(tier == .energized ? Palette.ink : Palette.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    (tier == .energized ? Palette.butterSoft : Palette.paperCream).opacity(0.92),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        tier == .energized ? Palette.fish.opacity(0.65) : Palette.stitchLine.opacity(0.55),
+                        lineWidth: 0.9
                     )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            tier == .energized ? Palette.fish.opacity(0.65) : Palette.stitchLine.opacity(0.55),
-                            lineWidth: 0.9
-                        )
-                    )
+                )
 
                 Spacer(minLength: 4)
 
@@ -1945,13 +1945,16 @@ struct CottageInlineFeedDrawer: View {
         let remaining = RewardedAdService.shared.remainingToday(for: .dailyFreeTreat, userID: uid) ?? 0
         let limit = RewardedAdPlacement.dailyFreeTreat.dailyLimit ?? 1
         let isClaiming = RewardedAdService.shared.activePlacement == .dailyFreeTreat
+        let isAdVisible = RewardedAdService.shared.shouldDisplayPlacement(isPro: app.commerce.isPro)
         let isAdReady = RewardedAdService.shared.isPlacementReady(for: .dailyFreeTreat, isPro: app.commerce.isPro)
         let treatXP = RewardedAdPlacement.freeTreatAffectionGain(isPro: app.commerce.isPro)
         let canClaim = remaining > 0 && isAdReady && !isFeeding && !RewardedAdService.shared.isPresenting
         let willLevel = remaining > 0 && progress.willLevelUp(addingXP: treatXP)
         let anchorID = FlightAnchorID.custom("cottage.feed.freeTreat")
 
-        return VStack(spacing: 5) {
+        return Group {
+            if isAdVisible {
+                VStack(spacing: 5) {
             // Top micro badge
             HStack {
                 if willLevel {
@@ -1997,8 +2000,11 @@ struct CottageInlineFeedDrawer: View {
                         ProgressView()
                             .controlSize(.mini)
                     } else if remaining > 0 && isAdReady {
-                        Image(systemName: app.commerce.isPro ? "crown.fill" : "heart.fill")
-                            .font(.system(size: 10, weight: .bold))
+                        if app.commerce.isPro {
+                            StickerImageView(asset: .badgeProCrown, size: CGSize(width: 14, height: 14))
+                        } else {
+                            StationeryHeartIcon(size: 11.5)
+                        }
                     }
                     Text(remaining <= 0
                          ? app.text("penguin.feed.dailyDone")
@@ -2037,7 +2043,12 @@ struct CottageInlineFeedDrawer: View {
             RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .strokeBorder(Palette.fish.opacity(0.65), lineWidth: 1.1)
         )
-        .shadow(color: Palette.shadow.opacity(0.10), radius: 5, y: 2)
+                .shadow(color: Palette.shadow.opacity(0.10), radius: 5, y: 2)
+                .onAppear {
+                    RewardedAdService.shared.preload(placement: .dailyFreeTreat)
+                }
+            }
+        }
     }
 
     private func snackCard(_ item: ShopItem) -> some View {
@@ -2146,15 +2157,18 @@ struct CottageInlineFeedDrawer: View {
     }
 
     private func levelUpTag(targetLevel: Int) -> some View {
-        Text(app.format("penguin.feed.directLevelUpTag", targetLevel))
-            .font(PeelTypography.body(size: 10, weight: .bold))
-            .foregroundStyle(Palette.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(Palette.lavenderSoft, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.8))
+        HStack(spacing: 3) {
+            StationerySparkleIcon(style: .lavender, size: 10.5)
+            Text(app.format("penguin.feed.directLevelUpTag", targetLevel))
+                .font(PeelTypography.body(size: 10, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 6.5)
+        .padding(.vertical, 2)
+        .background(Palette.lavenderSoft, in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.8))
     }
 }
 
@@ -2223,7 +2237,14 @@ struct FishShortfallReplenishSheet: View {
     var onWriteJournal: () -> Void
 
     @State private var showMembership = false
+    @State private var remainingShortfall: Int
     private var quietMode: Bool { app.penguin.state.quietMode }
+
+    init(context: FishShortfallContext, onWriteJournal: @escaping () -> Void) {
+        self.context = context
+        self.onWriteJournal = onWriteJournal
+        _remainingShortfall = State(initialValue: max(1, context.shortfall))
+    }
 
     var body: some View {
         let _ = app.commerce.snapshot
@@ -2232,6 +2253,7 @@ struct FishShortfallReplenishSheet: View {
         let remaining = RewardedAdService.shared.remainingToday(for: .fishShortfallTopUp, userID: uid) ?? 0
         let limit = RewardedAdPlacement.fishShortfallTopUp.dailyLimit ?? 1
         let isWatching = RewardedAdService.shared.activePlacement == .fishShortfallTopUp
+        let showRewardedOption = RewardedAdService.shared.shouldDisplayPlacement(isPro: app.commerce.isPro)
         let isAdReady = RewardedAdService.shared.isPlacementReady(for: .fishShortfallTopUp, isPro: app.commerce.isPro)
         let canWatchTopUp = remaining > 0 && isAdReady && !RewardedAdService.shared.isPresenting
         let nextJournalFish = app.commerce.nextFullJournalRewardEstimate()
@@ -2252,7 +2274,7 @@ struct FishShortfallReplenishSheet: View {
                                 StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 38, height: 38), tiltDegrees: -6)
                             }
 
-                            Text(app.format("fish.shortfall.title", context.shortfall))
+                            Text(app.format("fish.shortfall.title", remainingShortfall))
                                 .font(PeelTypography.sectionTitle)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
@@ -2262,54 +2284,60 @@ struct FishShortfallReplenishSheet: View {
                         }
 
                         // Option 1: Rewarded Video / Pro Instant +15 Fish (1/day)
-                        StitchedPillButton(
-                            role: canWatchTopUp ? .primary : .cream,
-                            fullWidth: true
-                        ) {
-                            guard canWatchTopUp else { return }
-                            Task {
-                                let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp, userID: uid) + 1
-                                let outcome = await RewardedAdService.shared.requestReward(
-                                    for: .fishShortfallTopUp,
-                                    isPro: app.commerce.isPro,
-                                    userID: uid
-                                )
-                                if case .rewarded = outcome {
-                                    let granted = await app.penguin.grantShortfallAdFish(slotIndex: slotIdx)
-                                    if granted > 0 {
-                                        SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
-                                        PeelHaptics.celebrate(quietMode: quietMode)
-                                        app.showToast(app.format("fish.shortfall.claimedToast", granted))
-                                        if context.shortfall <= granted {
-                                            dismiss()
+                        if showRewardedOption {
+                            StitchedPillButton(
+                                role: canWatchTopUp ? .primary : .cream,
+                                fullWidth: true
+                            ) {
+                                guard canWatchTopUp else { return }
+                                Task {
+                                    let slotIdx = RewardedAdService.shared.usedCountToday(for: .fishShortfallTopUp, userID: uid) + 1
+                                    let outcome = await RewardedAdService.shared.requestReward(
+                                        for: .fishShortfallTopUp,
+                                        isPro: app.commerce.isPro,
+                                        userID: uid
+                                    )
+                                    if case .rewarded = outcome {
+                                        let granted = await app.penguin.grantShortfallAdFish(slotIndex: slotIdx)
+                                        if granted > 0 {
+                                            SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                                            PeelHaptics.celebrate(quietMode: quietMode)
+                                            app.showToast(app.format("fish.shortfall.claimedToast", granted))
+                                            remainingShortfall = max(0, remainingShortfall - granted)
+                                            if remainingShortfall <= 0 {
+                                                dismiss()
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isWatching {
-                                    ProgressView()
-                                        .tint(Palette.stickerWhite)
-                                } else if remaining > 0 && isAdReady {
-                                    Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
-                                        .font(.subheadline.weight(.bold))
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isWatching {
+                                        ProgressView()
+                                            .tint(Palette.stickerWhite)
+                                    } else if remaining > 0 && isAdReady {
+                                        if app.commerce.isPro {
+                                            StickerImageView(asset: .badgeProCrown, size: CGSize(width: 17, height: 17))
+                                        } else {
+                                            StationeryPlayTicketIcon(size: 14.5)
+                                        }
+                                    }
+                                    Text(remaining <= 0
+                                         ? app.format("fish.shortfall.adExhausted", limit, limit)
+                                         : (!isAdReady
+                                            ? app.text("ad.unavailableShort")
+                                            : (isWatching
+                                               ? app.text("ad.watchingShort")
+                                               : (app.commerce.isPro
+                                                  ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
+                                                  : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit)))))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
                                 }
-                                Text(remaining <= 0
-                                     ? app.format("fish.shortfall.adExhausted", limit, limit)
-                                     : (!isAdReady
-                                        ? app.text("ad.unavailableShort")
-                                        : (isWatching
-                                           ? app.text("ad.watchingShort")
-                                           : (app.commerce.isPro
-                                              ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
-                                              : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit)))))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
                             }
+                            .disabled(!canWatchTopUp)
                         }
-                        .disabled(!canWatchTopUp)
 
                         // Option 2: Write Today's Journal (dynamically reflects remaining daily quota)
                         StitchedPillButton(
@@ -2388,12 +2416,16 @@ struct PenguinLevelUpGiftSheet: View {
         }?.title(language: app.languageCode)
     }
 
+    private var isStageMilestone: Bool {
+        unlockedOutfitTitle == nil && (context.level == 6 || context.level == 13)
+    }
+
     private var milestoneBadgeText: String {
         if let outfitTitle = unlockedOutfitTitle {
             return app.format("penguin.levelUp.unlockedOutfit", outfitTitle)
         }
         if context.level == 6 || context.level == 13 {
-            return "✨ " + app.text(stageForLevel.titleKey)
+            return app.text(stageForLevel.titleKey)
         }
         return app.format("penguin.levelUp.giftBadge", PenguinCare.levelUpGiftBaseFish)
     }
@@ -2403,6 +2435,7 @@ struct PenguinLevelUpGiftSheet: View {
         let baseFish = PenguinCare.levelUpGiftBaseFish
         let doubleFish = baseFish * 2
         let isWatching = RewardedAdService.shared.activePlacement == .levelUpDoubleGift
+        let showDoubleOption = RewardedAdService.shared.shouldDisplayPlacement(isPro: app.commerce.isPro)
         let isDoubleAdReady = RewardedAdService.shared.isPlacementReady(for: .levelUpDoubleGift, isPro: app.commerce.isPro)
 
         NavigationStack {
@@ -2428,60 +2461,70 @@ struct PenguinLevelUpGiftSheet: View {
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
 
-                        Text(milestoneBadgeText)
-                            .font(PeelTypography.body(size: 12.5, weight: .bold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(Palette.lavenderSoft, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
-
-                        StitchedPillButton(
-                            role: isDoubleAdReady ? .primary : .cream,
-                            fullWidth: true
-                        ) {
-                            guard !hasClaimed, isDoubleAdReady, !RewardedAdService.shared.isPresenting else { return }
-                            Task {
-                                let outcome = await RewardedAdService.shared.requestReward(
-                                    for: .levelUpDoubleGift,
-                                    isPro: app.commerce.isPro,
-                                    userID: app.commerce.currentUserId
-                                )
-                                if case .rewarded = outcome {
-                                    hasClaimed = true
-                                    let granted = await app.penguin.claimLevelUpGift(level: context.level, doubled: true)
-                                    SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
-                                    PeelHaptics.celebrate(quietMode: quietMode)
-                                    if granted > 0 {
-                                        app.showToast(app.format("fish.shortfall.claimedToast", granted))
-                                    }
-                                    dismiss()
-                                }
+                        HStack(spacing: 5) {
+                            if isStageMilestone {
+                                StationerySparkleIcon(style: .lavender, size: 13.5)
                             }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isWatching {
-                                    ProgressView()
-                                        .tint(Palette.stickerWhite)
-                                } else if isDoubleAdReady {
-                                    Image(systemName: app.commerce.isPro ? "crown.fill" : "play.rectangle.fill")
-                                        .font(.subheadline.weight(.bold))
-                                }
-                                Text(!isDoubleAdReady
-                                     ? app.text("ad.unavailableShort")
-                                     : (isWatching
-                                        ? app.text("ad.watchingShort")
-                                        : (app.commerce.isPro
-                                           ? app.format("penguin.levelUp.proDouble", doubleFish)
-                                           : app.format("penguin.levelUp.watchDouble", doubleFish))))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
-                            }
+                            Text(milestoneBadgeText)
+                                .font(PeelTypography.body(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                         }
-                        .disabled(hasClaimed || !isDoubleAdReady || RewardedAdService.shared.isPresenting)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Palette.lavenderSoft, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
+
+                        if showDoubleOption {
+                            StitchedPillButton(
+                                role: isDoubleAdReady ? .primary : .cream,
+                                fullWidth: true
+                            ) {
+                                guard !hasClaimed, isDoubleAdReady, !RewardedAdService.shared.isPresenting else { return }
+                                Task {
+                                    let outcome = await RewardedAdService.shared.requestReward(
+                                        for: .levelUpDoubleGift,
+                                        isPro: app.commerce.isPro,
+                                        userID: app.commerce.currentUserId
+                                    )
+                                    if case .rewarded = outcome {
+                                        hasClaimed = true
+                                        let granted = await app.penguin.claimLevelUpGift(level: context.level, doubled: true)
+                                        SoundPlayer.shared.playSFX(.fishChime, quietMode: quietMode)
+                                        PeelHaptics.celebrate(quietMode: quietMode)
+                                        if granted > 0 {
+                                            app.showToast(app.format("fish.shortfall.claimedToast", granted))
+                                        }
+                                        dismiss()
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isWatching {
+                                        ProgressView()
+                                            .tint(Palette.stickerWhite)
+                                    } else if isDoubleAdReady {
+                                        if app.commerce.isPro {
+                                            StickerImageView(asset: .badgeProCrown, size: CGSize(width: 17, height: 17))
+                                        } else {
+                                            StationeryPlayTicketIcon(size: 14.5)
+                                        }
+                                    }
+                                    Text(!isDoubleAdReady
+                                         ? app.text("ad.unavailableShort")
+                                         : (isWatching
+                                            ? app.text("ad.watchingShort")
+                                            : (app.commerce.isPro
+                                               ? app.format("penguin.levelUp.proDouble", doubleFish)
+                                               : app.format("penguin.levelUp.watchDouble", doubleFish))))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
+                                }
+                            }
+                            .disabled(hasClaimed || !isDoubleAdReady || RewardedAdService.shared.isPresenting)
+                        }
 
                         StitchedPillButton(
                             app.format("penguin.levelUp.claimBase", baseFish),

@@ -4,12 +4,27 @@ enum DeepLink: Equatable {
     case tab(DockTab)
     case compose
     case openToday
-    case paywall
+    case paywall(winback: Bool)
     case ledger
     case shop
     case shopTab(String)
     case item(id: String)
     case sheet(name: String)
+
+    private static let allowedSheets: Set<String> = [
+        "settings", "checkin", "moodjar", "report", "quests",
+        "feed", "wardrobe", "decor", "worldmap", "event", "door", "mailbox", "friends", "profile"
+    ]
+
+    private static func sanitizeToken(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 64,
+              trimmed.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return trimmed
+    }
 
     static func parse(_ url: URL) -> DeepLink? {
         guard url.scheme?.lowercased() == "peelpage" else { return nil }
@@ -41,28 +56,30 @@ enum DeepLink: Equatable {
         case "today", "entry":
             return .openToday
         case "paywall", "pro":
-            return .paywall
+            let winback = queryItems.first(where: { $0.name == "winback" })?.value == "1"
+                || pathParts.first?.lowercased() == "winback"
+            return .paywall(winback: winback)
         case "ledger", "fish":
             return .ledger
         case "shop":
-            if let id = queryItems.first(where: { $0.name == "item" })?.value, !id.isEmpty {
+            if let id = sanitizeToken(queryItems.first(where: { $0.name == "item" })?.value) {
                 return .item(id: id)
             }
-            if let t = queryItems.first(where: { $0.name == "tab" })?.value, !t.isEmpty {
+            if let t = sanitizeToken(queryItems.first(where: { $0.name == "tab" })?.value) {
                 return .shopTab(t.lowercased())
             }
-            if pathParts.first == "item", pathParts.count >= 2 {
-                return .item(id: pathParts[1])
+            if pathParts.first == "item", pathParts.count >= 2, let id = sanitizeToken(pathParts[1]) {
+                return .item(id: id)
             }
             return .shop
         case "item":
-            if let id = pathParts.first, !id.isEmpty {
+            if let id = sanitizeToken(pathParts.first) {
                 return .item(id: id)
             }
             return .shop
         case "sheet":
-            if let name = pathParts.first, !name.isEmpty {
-                return .sheet(name: name)
+            if let rawName = pathParts.first?.lowercased(), allowedSheets.contains(rawName) {
+                return .sheet(name: rawName)
             }
             return nil
         default:

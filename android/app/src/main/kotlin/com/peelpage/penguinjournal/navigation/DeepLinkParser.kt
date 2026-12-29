@@ -10,6 +10,7 @@ sealed interface PeelDeepLink {
     data object Compose : PeelDeepLink
     data object OpenToday : PeelDeepLink
     data object Paywall : PeelDeepLink
+    data object PaywallWinback : PeelDeepLink
     data object Ledger : PeelDeepLink
     data object QuickCheckIn : PeelDeepLink
     data object Settings : PeelDeepLink
@@ -25,6 +26,12 @@ object DeepLinkParser {
     private val cottageTargets = setOf(
         "feed", "wardrobe", "decor", "worldmap", "event", "door", "mailbox", "friends", "profile"
     )
+    private val safeTokenRegex = Regex("^[A-Za-z0-9._-]{1,64}$")
+
+    private fun sanitizeToken(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        return trimmed.takeIf { safeTokenRegex.matches(it) }
+    }
 
     fun parse(uri: Uri?): PeelDeepLink? = parse(uri?.toString())
 
@@ -49,7 +56,10 @@ object DeepLinkParser {
             "shelf", "market" -> PeelDeepLink.Tab(PeelDockTab.SHELF)
             "compose", "new" -> PeelDeepLink.Compose
             "today", "entry" -> PeelDeepLink.OpenToday
-            "paywall", "pro" -> PeelDeepLink.Paywall
+            "paywall", "pro" -> {
+                val winback = queryParams["winback"]?.lowercase()
+                if (winback == "1" || winback == "true") PeelDeepLink.PaywallWinback else PeelDeepLink.Paywall
+            }
             "ledger", "fish" -> PeelDeepLink.Ledger
             "checkin" -> PeelDeepLink.QuickCheckIn
             "settings" -> PeelDeepLink.Settings
@@ -57,16 +67,17 @@ object DeepLinkParser {
             "report" -> PeelDeepLink.Report
             "quests" -> PeelDeepLink.Quests
             "item" -> {
-                val id = rawSegments.firstOrNull()
-                if (!id.isNullOrBlank()) PeelDeepLink.ShopItemDetail(id) else PeelDeepLink.Tab(PeelDockTab.SHELF)
+                val id = sanitizeToken(rawSegments.firstOrNull())
+                if (id != null) PeelDeepLink.ShopItemDetail(id) else PeelDeepLink.Tab(PeelDockTab.SHELF)
             }
             "shop" -> {
-                val queryItem = queryParams["item"]
-                val queryTab = queryParams["tab"]
+                val queryItem = sanitizeToken(queryParams["item"])
+                val queryTab = sanitizeToken(queryParams["tab"])
+                val pathItem = if (segments.size >= 2 && segments[0] == "item") sanitizeToken(rawSegments[1]) else null
                 when {
-                    !queryItem.isNullOrBlank() -> PeelDeepLink.ShopItemDetail(queryItem)
-                    segments.size >= 2 && segments[0] == "item" -> PeelDeepLink.ShopItemDetail(rawSegments[1])
-                    !queryTab.isNullOrBlank() -> PeelDeepLink.ShopTab(queryTab.lowercase())
+                    queryItem != null -> PeelDeepLink.ShopItemDetail(queryItem)
+                    pathItem != null -> PeelDeepLink.ShopItemDetail(pathItem)
+                    queryTab != null -> PeelDeepLink.ShopTab(queryTab.lowercase())
                     else -> PeelDeepLink.Tab(PeelDockTab.SHELF)
                 }
             }

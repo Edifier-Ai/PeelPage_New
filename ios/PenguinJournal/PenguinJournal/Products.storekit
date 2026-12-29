@@ -5,7 +5,7 @@
   ],
   "products" : [
     {
-      "displayPrice" : "79.99",
+      "displayPrice" : "99.99",
       "familyShareable" : false,
       "internalID" : "E1000001",
       "localizations" : [
@@ -17,6 +17,21 @@
       ],
       "productID" : "peelpage.pro.lifetime",
       "referenceName" : "Lifetime",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "1.99",
+      "familyShareable" : false,
+      "internalID" : "E1000006",
+      "localizations" : [
+        {
+          "description" : "Caramel Artist Beret, 150 Fish & 1 Golden Gacha Token",
+          "displayName" : "Cozy Starter Box",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "peelpage.pack.starter",
+      "referenceName" : "Cozy Starter Box",
       "type" : "NonConsumable"
     }
   ],
@@ -40,7 +55,15 @@
       "subscriptions" : [
         {
           "adHocOffers" : [
-
+            {
+              "displayPrice" : "19.99",
+              "internalID" : "E1000002W",
+              "numberOfPeriods" : 1,
+              "offerID" : "winback_first_year",
+              "paymentMode" : "payUpFront",
+              "referenceName" : "Winback First Year",
+              "subscriptionPeriod" : "P1Y"
+            }
           ],
           "codeOffers" : [
 
@@ -76,7 +99,38 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "4.99",
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "E1000005",
+          "introductoryOffer" : {
+            "displayPrice" : "19.99",
+            "internalID" : "E1000005W",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "payUpFront",
+            "subscriptionPeriod" : "P1Y"
+          },
+          "localizations" : [
+            {
+              "description" : "Yearly PeelPage Pro First-Year Offer",
+              "displayName" : "Yearly Offer",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "peelpage.pro.annual.winback",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Annual Winback",
+          "subscriptionGroupID" : "PROGROUP",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "6.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "E1000003",
@@ -101,7 +155,7 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "1.99",
+          "displayPrice" : "3.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "E1000004",

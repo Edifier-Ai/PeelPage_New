@@ -84,12 +84,16 @@ final class PenguinStore {
 
     private func claimedGiftLevelsInLedger() -> Set<Int> {
         let uid = commerce.currentUserId
-        let prefix = "reward:penguin_level_gift:lv_"
+        let legacyPrefix = "reward:penguin_level_gift:lv_"
+        let scopedPrefix = uid.isEmpty ? legacyPrefix : "reward:\(uid):penguin_level_gift:lv_"
         let rows = (try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
         var levels: Set<Int> = []
         for row in rows where row.userId.isEmpty || uid.isEmpty || row.userId == uid {
-            if row.idempotencyKey.hasPrefix(prefix),
-               let lv = Int(row.idempotencyKey.dropFirst(prefix.count)) {
+            if row.idempotencyKey.hasPrefix(scopedPrefix),
+               let lv = Int(row.idempotencyKey.dropFirst(scopedPrefix.count)) {
+                levels.insert(lv)
+            } else if row.idempotencyKey.hasPrefix(legacyPrefix),
+                      let lv = Int(row.idempotencyKey.dropFirst(legacyPrefix.count)) {
                 levels.insert(lv)
             } else if (row.reasonType == "penguin_level_gift" || row.reasonType == "penguin_level_gift_double"),
                       row.refID.hasPrefix("lv_"),
@@ -374,7 +378,10 @@ final class PenguinStore {
     @discardableResult
     func grantEnergizedJournalBonusIfEligible(dateKey: String) -> Int {
         guard currentFullnessTier == .energized else { return 0 }
-        let key = "reward:penguin_energized_bonus:\(dateKey)"
+        let uid = commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = uid.isEmpty
+            ? "reward:penguin_energized_bonus:\(dateKey)"
+            : "reward:\(uid):penguin_energized_bonus:\(dateKey)"
         return grantCustomFishSynchronously(
             amount: PenguinCare.energizedJournalBonusFish,
             reasonType: "penguin_energized_bonus",
@@ -398,7 +405,65 @@ final class PenguinStore {
     func claimLevelUpGift(level: Int, doubled: Bool) async -> Int {
         let amount = doubled ? PenguinCare.levelUpGiftBaseFish * 2 : PenguinCare.levelUpGiftBaseFish
         let reason = doubled ? "penguin_level_gift_double" : "penguin_level_gift"
-        let key = "reward:penguin_level_gift:lv_\(level)"
+        let uid = commerce.currentUserId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = uid.isEmpty
+            ? "reward:penguin_level_gift:lv_\(level)"
+            : "reward:\(uid):penguin_level_gift:lv_\(level)"
+        if commerce.remote != nil {
+            await commerce.savePenguinStateRemote(state.encodeJSON())
+            let outcome = await commerce.claimPenguinLevelGiftRemote(
+                level: level,
+                doubled: doubled,
+                idempotencyKey: key
+            )
+            switch outcome {
+            case .granted(let delta, let balance):
+                commerce.profile.fishBalance = balance
+                if delta > 0 {
+                    let grant = FishGrant(
+                        delta: delta,
+                        reasonType: reason,
+                        idempotencyKey: key,
+                        refID: "lv_\(level)"
+                    )
+                    let existing = (try? commerce.context.fetch(FetchDescriptor<FishLedgerRecord>(predicate: #Predicate {
+                        $0.idempotencyKey == key
+                    }))) ?? []
+                    if !existing.contains(where: { $0.userId.isEmpty || uid.isEmpty || $0.userId == uid }) {
+                        let row = FishLedgerRecord(
+                            grant: grant,
+                            balanceAfter: balance,
+                            remoteSynced: true,
+                            userId: uid
+                        )
+                        commerce.context.insert(row)
+                    }
+                }
+                try? commerce.context.save()
+                commerce.snapshot += 1
+                onSave?()
+                markGiftLevelClaimed(level)
+                return delta
+            case .alreadyClaimed(let balance):
+                commerce.profile.fishBalance = balance
+                try? commerce.context.save()
+                commerce.snapshot += 1
+                onSave?()
+                markGiftLevelClaimed(level)
+                return 0
+            case .rejected:
+                return 0
+            case .offline:
+                let granted = grantCustomFishSynchronously(
+                    amount: amount,
+                    reasonType: reason,
+                    idempotencyKey: key,
+                    refID: "lv_\(level)"
+                )
+                markGiftLevelClaimed(level)
+                return granted
+            }
+        }
         let granted = grantCustomFishSynchronously(
             amount: amount,
             reasonType: reason,
@@ -406,9 +471,6 @@ final class PenguinStore {
             refID: "lv_\(level)"
         )
         markGiftLevelClaimed(level)
-        if granted > 0, commerce.remote != nil {
-            await commerce.flushRewards()
-        }
         return granted
     }
 
@@ -489,6 +551,8 @@ final class PenguinStore {
         save()
     }
 
+    private var remoteSaveTask: Task<Void, Never>?
+
     func save() {
         PeelHaptics.isQuietMode = state.quietMode
         let json = state.encodeJSON()
@@ -497,7 +561,10 @@ final class PenguinStore {
         commerce.snapshot += 1
         onSave?()
         if commerce.remote != nil {
-            Task { [commerce] in
+            remoteSaveTask?.cancel()
+            remoteSaveTask = Task { [commerce] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
                 await commerce.savePenguinStateRemote(json)
             }
         }

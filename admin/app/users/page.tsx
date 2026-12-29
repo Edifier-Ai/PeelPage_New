@@ -1,9 +1,9 @@
-import { adjustFishAction, deleteUserAccountAction, grantPackAction, grantProAction } from "@/app/actions";
+import { adjustFishAction, deleteUserAccountAction, grantPackAction, grantProAction, revokeProAction } from "@/app/actions";
 import { Shell } from "@/components/Shell";
 import { UserActionsPanel } from "@/components/UserActionsPanel";
 import { Badge, PageHeader } from "@/components/ui";
 import { requireAdminSession } from "@/lib/auth";
-import { isLifetimeProUser, listPacks, listShopItems, searchUser } from "@/lib/backend";
+import { isActiveProUser, isLifetimeProUser, listPacks, listShopItems, searchUser } from "@/lib/backend";
 import { formatDateTime } from "@/lib/status";
 import type { Tone } from "@/lib/status";
 import {
@@ -118,6 +118,51 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 </div>
               </section>
 
+              <section className="overflow-hidden rounded-2xl border border-line bg-surface">
+                <h3 className="border-b border-line px-4 py-3 text-sm font-semibold">
+                  商店验单记录（{found.receipts.length}）
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="data-table min-w-[560px]">
+                    <thead>
+                      <tr>
+                        <th>平台</th>
+                        <th>商品 ID</th>
+                        <th>状态</th>
+                        <th>到期时间</th>
+                        <th>收据标识</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {found.receipts.map((row) => (
+                        <tr key={row.receipt_key}>
+                          <td className="uppercase">{row.platform}</td>
+                          <td className="font-mono text-xs">{row.product_id}</td>
+                          <td>
+                            <Badge tone={row.status === "active" ? "green" : row.status === "revoked" ? "red" : "gray"}>
+                              {row.status}
+                            </Badge>
+                          </td>
+                          <td className="whitespace-nowrap text-mute">
+                            {row.expires_at ? formatDateTime(row.expires_at) : "—"}
+                          </td>
+                          <td className="font-mono text-xs text-mute" title={row.receipt_key}>
+                            {row.receipt_key.length > 26 ? `${row.receipt_key.slice(0, 26)}…` : row.receipt_key}
+                          </td>
+                        </tr>
+                      ))}
+                      {found.receipts.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-6 text-center text-mute">
+                            暂无商店验单记录
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
               <section className="rounded-2xl border border-line bg-surface">
                 <h3 className="border-b border-line px-4 py-3 text-sm font-semibold">后台操作记录（{found.audit.length}）</h3>
                 {found.audit.length === 0 ? (
@@ -145,6 +190,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 userId={found.user.id}
                 displayCode={found.user.display_code}
                 balance={found.user.fish_balance}
+                isActivePro={isActiveProUser(found.user)}
                 lifetimePro={isLifetimeProUser(found.user)}
                 packs={packs.map((p) => ({
                   id: p.id,
@@ -154,6 +200,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 adjustFish={adjustFishAction}
                 grantPack={grantPackAction}
                 grantPro={grantProAction}
+                revokePro={revokeProAction}
                 deleteAccount={deleteUserAccountAction}
               />
 
@@ -164,6 +211,24 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   <InfoRow label="会员来源" value={found.user.pro_source || "—"} />
                   <InfoRow label="RevenueCat ID" value={found.user.revenuecat_app_user_id} mono />
                 </dl>
+              </section>
+
+              <section className="rounded-2xl border border-line bg-surface p-4">
+                <h3 className="text-sm font-semibold">已合并匿名账号（{found.aliases.length}）</h3>
+                {found.aliases.length === 0 ? (
+                  <p className="mt-3 text-sm text-mute">暂无关联的旧匿名账号</p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-line text-xs">
+                    {found.aliases.map((alias) => (
+                      <li key={alias.alias_user_id} className="space-y-0.5 py-2">
+                        <p className="break-all font-mono text-ink">{alias.alias_user_id}</p>
+                        <p className="text-mute">
+                          来源：{alias.linked_via} · {formatDateTime(alias.created_at)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
 
               <section className="rounded-2xl border border-line bg-surface p-4">

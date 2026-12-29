@@ -37,13 +37,19 @@ struct RootView: View {
     @State private var deferredReturnGiftDays: Int?
     @State private var pendingDeepLink: URL?
     @State private var isKeyboardVisible = false
+    @State private var lastForegroundSyncAt: Date = .distantPast
 
-    private var isPad: Bool {
-        UIDevice.current.userInterfaceIdiom == .pad
+    private var currentBuildNumber: Int {
+        Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1") ?? 1
+    }
+
+    private var needsForceUpdate: Bool {
+        let minBuild = app.commerce.clientOpsConfig.minSupportedIosBuild
+        return minBuild > 1 && currentBuildNumber < minBuild
     }
 
     private var isModalBlocking: Bool {
-        app.isLocked || app.penguin.needsOnboarding
+        app.isLocked || app.penguin.needsOnboarding || needsForceUpdate
     }
 
     var body: some View {
@@ -72,7 +78,7 @@ struct RootView: View {
                         }
                     }
                 }
-                .frame(maxWidth: isPad ? 1080 : 720)
+                .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if !isModalBlocking && !isKeyboardVisible {
@@ -108,6 +114,14 @@ struct RootView: View {
                     .overlay(Palette.canvas.opacity(0.35))
                     .allowsHitTesting(false)
                     .zIndex(60)
+            }
+            if app.commerce.clientOpsConfig.maintenanceMode && !app.isLocked && !needsForceUpdate {
+                maintenanceBanner
+                    .zIndex(55)
+            }
+            if needsForceUpdate {
+                forceUpdateOverlay
+                    .zIndex(70)
             }
             PeelFlightOverlay(coordinator: app.flights)
                 .zIndex(80)
@@ -222,7 +236,10 @@ struct RootView: View {
                         pendingCheckInFeedback = (moodStickerIDs, grantedFish)
                     }
                 case .paywall:
-                    PaywallView()
+                    PaywallView(initialWinback: app.paywallStartsInWinback)
+                        .onDisappear {
+                            app.paywallStartsInWinback = false
+                        }
                 case .ledger:
                     FishLedgerView()
                 case .shop:
@@ -265,10 +282,11 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            let lockOn = UserDefaults.standard.bool(forKey: "peel.lock.on")
+            let lockOn = PrivacyPIN.isLockEnabled
             app.shield = lockOn && phase != .active
             if phase == .background {
-                if lockOn, PrivacyPIN.hasPIN {
+                TopOnAdManager.shared.onAppBackgrounded()
+                if lockOn {
                     app.isLocked = true
                     enforceLockIsolation()
                 }
@@ -279,10 +297,15 @@ struct RootView: View {
             }
             if phase == .active {
                 AppToastWindowPresenter.shared.attachIfNeeded(app: app)
-                Task {
-                    await Billing.refresh(app: app)
-                    if openEntry == nil { app.reconcileCloudSync() }
-                    await syncActiveState()
+                TopOnAdManager.shared.handleForegroundReturn(isPro: app.commerce.isPro, isLocked: app.isLocked)
+                let now = Date()
+                if now.timeIntervalSince(lastForegroundSyncAt) >= 30 {
+                    lastForegroundSyncAt = now
+                    Task {
+                        await Billing.refresh(app: app)
+                        if openEntry == nil { app.reconcileCloudSync() }
+                        await syncActiveState()
+                    }
                 }
             }
         }
@@ -292,11 +315,13 @@ struct RootView: View {
             if app.isLocked {
                 enforceLockIsolation()
             }
+            lastForegroundSyncAt = Date()
             await Billing.refresh(app: app)
             app.reconcileCloudSync()
             await syncActiveState()
             await app.commerce.refreshRemote()
             app.penguin.reloadFromProfile()
+            await TopOnAdManager.shared.bootstrapAdsIfNeeded(isPro: app.commerce.isPro, isLocked: app.isLocked)
             if let days = app.penguin.pendingReturnGiftDays() {
                 if isModalBlocking {
                     deferredReturnGiftDays = days
@@ -455,6 +480,7 @@ struct RootView: View {
     }
 
     private func handleRootModalDismissed() {
+        let completedQuickCheckIn = pendingCheckInFeedback != nil
         if pendingCheckInFeedback != nil || checkInEntry != nil {
             handleCheckInDismissed()
         }
@@ -462,6 +488,13 @@ struct RootView: View {
             if activeRootModal == nil {
                 returnGiftDays = nil
                 syncAppModalFlags(for: nil)
+                if completedQuickCheckIn {
+                    TopOnInterstitialAdManager.shared.showIfReady(
+                        scenario: "quick_checkin_complete",
+                        isPro: app.commerce.isPro,
+                        isBlocked: isModalBlocking
+                    )
+                }
             }
             return
         }
@@ -684,7 +717,8 @@ struct RootView: View {
                     }
                 }
             }
-        case .paywall:
+        case .paywall(let winback):
+            app.paywallStartsInWinback = winback
             requestRootModal(.paywall)
         case .ledger:
             requestRootModal(.ledger)
@@ -1098,6 +1132,66 @@ struct RootView: View {
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var maintenanceBanner: some View {
+        let message = app.commerce.clientOpsConfig.maintenanceMessage(languageCode: app.languageCode)
+        let displayText = message.isEmpty ? app.text("ops.maintenanceTitle") : message
+        return VStack {
+            HStack(spacing: 10) {
+                Image(systemName: "wrench.and.screwdriver.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.woodDark)
+                Text(displayText)
+                    .font(PeelTypography.body(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Palette.butterSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Palette.fish.opacity(0.45), lineWidth: 1)
+            )
+            .shadow(color: Palette.shadow.opacity(0.14), radius: 8, y: 3)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var forceUpdateOverlay: some View {
+        ZStack {
+            Palette.canvas.opacity(0.96).ignoresSafeArea()
+            DeckledPaperCard(
+                fill: Palette.paperCream,
+                padding: EdgeInsets(top: 24, leading: 22, bottom: 24, trailing: 22),
+                seed: 91
+            ) {
+                VStack(spacing: 14) {
+                    StickerImageView(asset: .badgeProCrown, size: CGSize(width: 56, height: 56))
+                    Text(app.text("ops.forceUpdateTitle"))
+                        .font(PeelTypography.pageTitle)
+                        .foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.center)
+                    Text(app.text("ops.forceUpdateBody"))
+                        .font(PeelTypography.body(size: 14.5, weight: .regular))
+                        .foregroundStyle(Palette.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    StitchedPillButton(app.text("ops.forceUpdateAction"), role: .primary, fullWidth: true) {
+                        if let url = URL(string: "https://apps.apple.com/app/peelpage") {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 26)
+        }
     }
 }
 

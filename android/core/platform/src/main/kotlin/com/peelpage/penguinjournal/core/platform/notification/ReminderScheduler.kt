@@ -42,16 +42,28 @@ class PeelNotificationWorker(
         val kind = inputData.getString("kind") ?: ReminderScheduler.KIND_DAILY
         val quiet = inputData.getBoolean("quiet", false)
         val penguinName = inputData.getString("penguinName") ?: "Pip"
+        val daysLeft = inputData.getInt("daysLeft", 1).coerceAtLeast(1)
+        val isAutoRenewing = inputData.getBoolean("autoRenewing", false)
 
-        val title = if (kind == ReminderScheduler.KIND_ADVENTURE) {
-            L10n.format("platform.notif.adventureTitle", lang, penguinName)
-        } else {
-            L10n.format("platform.notif.dailyTitle", lang, penguinName)
-        }
-        val body = if (kind == ReminderScheduler.KIND_ADVENTURE) {
-            L10n.text("platform.notif.adventureBody", lang)
-        } else {
-            L10n.text("platform.notif.dailyBody", lang)
+        val (title, body) = when (kind) {
+            ReminderScheduler.KIND_ADVENTURE -> {
+                L10n.format("platform.notif.adventureTitle", lang, penguinName) to
+                    L10n.text("platform.notif.adventureBody", lang)
+            }
+            ReminderScheduler.KIND_PRO_EXPIRY_3D,
+            ReminderScheduler.KIND_PRO_EXPIRY_1D -> {
+                val titleText = L10n.text("android.pro.notif.expiryTitle", lang)
+                val bodyKey = if (isAutoRenewing) {
+                    "android.pro.notif.renewBody"
+                } else {
+                    "android.pro.notif.expiryBody"
+                }
+                titleText to L10n.format(bodyKey, lang, daysLeft.toString())
+            }
+            else -> {
+                L10n.format("platform.notif.dailyTitle", lang, penguinName) to
+                    L10n.text("platform.notif.dailyBody", lang)
+            }
         }
 
         ReminderScheduler.ensureChannel(applicationContext)
@@ -110,27 +122,35 @@ object ReminderScheduler {
     const val CHANNEL_ID = "peelpage_gentle_reminders"
     const val KIND_DAILY = "daily"
     const val KIND_ADVENTURE = "adventure"
+    const val KIND_PRO_EXPIRY_3D = "pro_expiry_3d"
+    const val KIND_PRO_EXPIRY_1D = "pro_expiry_1d"
     const val DEEP_LINK_COMPOSE = "peelpage://compose"
     const val DEEP_LINK_PENGUIN = "peelpage://penguin"
+    const val DEEP_LINK_PAYWALL = "peelpage://paywall"
     const val NOTIF_ID_DAILY = 2001
     const val NOTIF_ID_ADVENTURE = 2002
+    const val NOTIF_ID_PRO_EXPIRY = 2003
 
     private const val DAILY_WORK_NAME = "peel.notif.daily"
     private const val ADVENTURE_WORK_NAME = "peel.notif.adventure.return"
+    private const val PRO_EXPIRY_3D_WORK_NAME = "peel.notif.pro.expiry.3d"
+    private const val PRO_EXPIRY_1D_WORK_NAME = "peel.notif.pro.expiry.1d"
+    private const val DAY_MILLIS = 86_400_000L
+    private const val MIN_SCHEDULE_DELAY_MILLIS = 60_000L
 
-    fun deepLinkUriForKind(kind: String): String =
-        if (kind.trim().equals(KIND_ADVENTURE, ignoreCase = true)) {
-            DEEP_LINK_PENGUIN
-        } else {
-            DEEP_LINK_COMPOSE
-        }
+    fun deepLinkUriForKind(kind: String): String = when {
+        kind.trim().equals(KIND_ADVENTURE, ignoreCase = true) -> DEEP_LINK_PENGUIN
+        kind.trim().equals(KIND_PRO_EXPIRY_3D, ignoreCase = true) ||
+            kind.trim().equals(KIND_PRO_EXPIRY_1D, ignoreCase = true) -> DEEP_LINK_PAYWALL
+        else -> DEEP_LINK_COMPOSE
+    }
 
-    fun notificationIdForKind(kind: String): Int =
-        if (kind.trim().equals(KIND_ADVENTURE, ignoreCase = true)) {
-            NOTIF_ID_ADVENTURE
-        } else {
-            NOTIF_ID_DAILY
-        }
+    fun notificationIdForKind(kind: String): Int = when {
+        kind.trim().equals(KIND_ADVENTURE, ignoreCase = true) -> NOTIF_ID_ADVENTURE
+        kind.trim().equals(KIND_PRO_EXPIRY_3D, ignoreCase = true) ||
+            kind.trim().equals(KIND_PRO_EXPIRY_1D, ignoreCase = true) -> NOTIF_ID_PRO_EXPIRY
+        else -> NOTIF_ID_DAILY
+    }
 
     fun computeDailyInitialDelayMinutes(
         now: LocalDateTime,
@@ -148,6 +168,17 @@ object ReminderScheduler {
 
     fun computeAdventureDelayMillis(nowEpochMillis: Long, returnsAtMillis: Long): Long =
         max(1000L, returnsAtMillis - nowEpochMillis)
+
+    fun computeProExpiryReminderDelayMillis(
+        nowEpochMillis: Long,
+        expiresAtEpochMillis: Long,
+        leadDays: Int
+    ): Long? {
+        if (leadDays <= 0 || expiresAtEpochMillis <= nowEpochMillis) return null
+        val triggerAt = expiresAtEpochMillis - leadDays.toLong() * DAY_MILLIS
+        val delay = triggerAt - nowEpochMillis
+        return if (delay >= MIN_SCHEDULE_DELAY_MILLIS) delay else null
+    }
 
     fun hasNotificationPermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -219,5 +250,87 @@ object ReminderScheduler {
 
     fun cancelAdventureReturn(context: Context) {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(ADVENTURE_WORK_NAME)
+    }
+
+    fun syncProExpiryReminders(
+        context: Context,
+        isPro: Boolean,
+        isLifetime: Boolean,
+        expiresAtMillis: Long?,
+        isAutoRenewing: Boolean,
+        languageCode: String,
+        penguinName: String,
+        quietMode: Boolean
+    ) {
+        val wm = WorkManager.getInstance(context.applicationContext)
+        if (!isPro || isLifetime || expiresAtMillis == null) {
+            wm.cancelUniqueWork(PRO_EXPIRY_3D_WORK_NAME)
+            wm.cancelUniqueWork(PRO_EXPIRY_1D_WORK_NAME)
+            return
+        }
+        val now = System.currentTimeMillis()
+        scheduleProExpirySingle(
+            wm = wm,
+            workName = PRO_EXPIRY_3D_WORK_NAME,
+            kind = KIND_PRO_EXPIRY_3D,
+            leadDays = 3,
+            shouldSchedule = !isAutoRenewing,
+            nowMillis = now,
+            expiresAtMillis = expiresAtMillis,
+            isAutoRenewing = false,
+            languageCode = languageCode,
+            penguinName = penguinName,
+            quietMode = quietMode
+        )
+        scheduleProExpirySingle(
+            wm = wm,
+            workName = PRO_EXPIRY_1D_WORK_NAME,
+            kind = KIND_PRO_EXPIRY_1D,
+            leadDays = 1,
+            shouldSchedule = true,
+            nowMillis = now,
+            expiresAtMillis = expiresAtMillis,
+            isAutoRenewing = isAutoRenewing,
+            languageCode = languageCode,
+            penguinName = penguinName,
+            quietMode = quietMode
+        )
+    }
+
+    private fun scheduleProExpirySingle(
+        wm: WorkManager,
+        workName: String,
+        kind: String,
+        leadDays: Int,
+        shouldSchedule: Boolean,
+        nowMillis: Long,
+        expiresAtMillis: Long,
+        isAutoRenewing: Boolean,
+        languageCode: String,
+        penguinName: String,
+        quietMode: Boolean
+    ) {
+        if (!shouldSchedule) {
+            wm.cancelUniqueWork(workName)
+            return
+        }
+        val delayMs = computeProExpiryReminderDelayMillis(nowMillis, expiresAtMillis, leadDays)
+        if (delayMs == null) {
+            wm.cancelUniqueWork(workName)
+            return
+        }
+        val data = Data.Builder()
+            .putString("kind", kind)
+            .putString("lang", languageCode)
+            .putString("penguinName", penguinName)
+            .putBoolean("quiet", quietMode)
+            .putInt("daysLeft", leadDays)
+            .putBoolean("autoRenewing", isAutoRenewing)
+            .build()
+        val req = OneTimeWorkRequestBuilder<PeelNotificationWorker>()
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setInputData(data)
+            .build()
+        wm.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, req)
     }
 }

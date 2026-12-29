@@ -64,3 +64,20 @@ shopv2.item.bentoUsed	Fullness 100 & +35 XP!	おなか満タン＆なかよし+3
 shopv2.item.musicboxUsed	Sweet melody · +45 XP!	やさしい音色・なかよし+45！	달콤한 멜로디 · 애정 +45!	Süße Melodie · +45 XP!	Douce mélodie · +45 XP !	¡Dulce melodía · +45 XP!	八音盒悠扬，亲密度 +45！
 shopv2.item.compassUsed	Adventure returned early!	探検から早く帰ってきたよ！	탐험에서 일찍 돌아왔어요!	Abenteuer früh beendet!	Retour d'aventure !	¡Regresó de la aventura!	小企鹅已顺风归来！
 shopv2.item.compassIdle	Use while on an adventure	探検に出かけた時に使えます	탐험 중일 때 사용할 수 있어요	Während Abenteuern nutzbar	Utilisable en aventure	Úsalo durante una aventura	企鹅外出探险时即可使用
+paywallv2.winback.headline	A first-year gift for %@	%@へ初年度だけの特別券	%@를 위한 첫해 특별 할인권	Ein Geschenk für %@ im 1. Jahr	Un cadeau 1re année pour %@	Un regalo de primer año para %@	给%@留一张首年特惠券
+paywallv2.winback.badge	FIRST-YEAR OFFER	初年度だけの特典	첫해 한정 혜택	1.-JAHR-ANGEBOT	OFFRE 1RE ANNÉE	OFERTA 1.ER AÑO	首年限时特惠
+paywallv2.winback.planTitle	Yearly Pro	年額 Pro 特典	연간 Pro 특가	Jahres-Pro	Pro Annuel	Pro Anual	年度 Pro 特惠
+paywallv2.winback.firstYearUnit	/ 1st yr	/ 初年度	/ 첫해	/ 1. Jahr	/ 1re an	/ 1.er año	/ 首年
+paywallv2.winback.perMonth	Just %@/mo	月あたり約 %@	월 약 %@	Nur %@/Monat	Soit %@/mois	Solo %@/mes	折合 %@/月
+paywallv2.winback.perk1	Private iCloud sync keeps every page safe	個人 iCloud 同期で思い出をしっかり保護	개인 iCloud 동기화로 모든 일기 안전 보관	Privater iCloud-Sync schützt jede Seite	Synchro iCloud privée pour protéger tes pages	Sincronización iCloud privada para tus páginas	私有 iCloud 自动同步，换机不丢手账
+paywallv2.winback.perk2	25% off Market & exclusive Pro stickers	マルシェ25%オフ＆Pro限定シール	장터 25% 할인 및 Pro 전용 스티커	25 % Rabatt im Markt & Pro-Sticker	-25 % au Marché et stickers exclusifs Pro	25 % menos en el Mercado y pegatinas Pro	南极市集 75 折与 Pro 专属贴纸装扮
+paywallv2.winback.perk3	All art papers, PDF export & zero ads	全アート用紙・PDF書き出し・広告なし	모든 일러스트 속지 · PDF 내보내기 · 광고 없음	Alle Papiere, PDF-Export & werbefrei	Tous les papiers, export PDF et sans pub	Todos los papeles, PDF y sin anuncios	全套插画信纸、整本 PDF 导出与免广告
+paywallv2.winback.cta	Claim %@ First Year	初年度 %@ で始める	첫해 %@ 혜택 받기	Erstes Jahr für %@	Profiter à %@ la 1re année	Aprovechar %@ el 1.er año	领取 %@ 首年特惠
+paywallv2.winback.decline	Not now	今は見送る	나중에 할게요	Jetzt nicht	Pas maintenant	Ahora no	暂时不用
+paywallv2.winback.autoRenew	%@ for the first year, then %@/year. Auto-renews; cancel anytime.	初年度 %@、2年目以降は %@/年で自動更新。いつでも解約可能。	첫해 %@, 이후 %@/년 자동 갱신. 언제든 해지 가능.	1. Jahr %@, danach %@/Jahr. Automatische Verlängerung, jederzeit kündbar.	%@ la 1re année, puis %@/an. Renouvellement auto, annulable.	%@ el primer año, luego %@/año. Renovación automática, cancelable.	首年 %@，次年起按 %@/年自动续订，随时可在设置取消。
+shopv2.starterBox.title	Cozy Starter Box	はじめての応援ボックス	포근 스타터 박스	Kuschel-Starterbox	Coffret de départ	Caja de bienvenida	新手暖心礼盒
+shopv2.starterBox.contents	Beret · 150 Fish · 1 Token	ベレー帽・150小魚・ガチャ1枚	베레모 · 생선 150 · 코인 1	Barett · 150 Fische · 1 Münze	Béret · 150 poissons · 1 jeton	Boina · 150 peces · 1 ficha	贝雷帽 · 150鱼干 · 扭蛋币
+shopv2.starterBox.claimed	Cozy Starter Box unlocked!	応援ボックスを受け取りました！	스타터 박스를 받았어요!	Starterbox freigeschaltet!	Coffret de départ débloqué !	¡Caja de bienvenida abierta!	新手暖心礼盒已入库！
+home.cloudNudge.title	%lld pages saved — back them up with Pro	%lldページ記録済み — Proでクラウド保護	%lld편 기록 완료 — Pro로 클라우드 백업	%lld Seiten — mit Pro sicher synchronisieren	%lld pages — protège-les avec Pro	%lld páginas — respáldalas con Pro	已记录 %lld 篇手账，开启云同步防丢失
+home.cloudNudge.cta	Turn on	オンにする	켜기	Aktivieren	Activer	Activar	去开启
+ledgerv2.reason.starter_pack	Cozy Starter Box	はじめての応援ボックス	포근 스타터 박스	Kuschel-Starterbox	Coffret de départ	Caja de bienvenida	新手暖心礼盒

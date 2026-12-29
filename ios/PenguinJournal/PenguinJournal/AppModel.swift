@@ -1,3 +1,4 @@
+import CommonCrypto
 import PenguinCore
 import Security
 import SwiftData
@@ -45,6 +46,7 @@ final class AppModel {
     var shield = false
     var toast: AppToast?
     var showPaywall = false
+    var paywallStartsInWinback = false
     var showLedger = false
     var showShop = false
     var showSettings = false
@@ -78,7 +80,8 @@ final class AppModel {
         penguin = penguinStore
         languageCode = code
         PeelHaptics.isQuietMode = penguinStore.state.quietMode
-        if UserDefaults.standard.bool(forKey: "peel.lock.on"), PrivacyPIN.hasPIN {
+        Self.cleanupStaleExports()
+        if PrivacyPIN.isLockEnabled {
             isLocked = true
         }
         service.onSnapshotChange = { [weak self] in
@@ -461,15 +464,48 @@ final class AppModel {
         return preservedAny
     }
 
+    static func cleanupStaleExports(maxAgeSeconds: TimeInterval = 3600) {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory
+        guard let items = try? fm.contentsOfDirectory(
+            at: tempDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-maxAgeSeconds)
+        for url in items where url.lastPathComponent.hasPrefix("PeelPage-") {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if maxAgeSeconds <= 0 || modified < cutoff {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
+
     private static func build(sync: Bool, journal: Bool) throws -> ModelContainer {
         let url = try storeBaseURL(journal: journal)
+        if journal {
+            for suffix in ["", "-wal", "-shm"] {
+                let target = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + suffix)
+                if FileManager.default.fileExists(atPath: target.path) {
+                    try? FileManager.default.setAttributes(
+                        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                        ofItemAtPath: target.path
+                    )
+                }
+            }
+        }
         let cloud: ModelConfiguration.CloudKitDatabase = sync ? .private("iCloud.com.peelpage.penguinjournal") : .none
         let configuration = ModelConfiguration(url: url, cloudKitDatabase: cloud)
         if journal {
-            return try ModelContainer(
+            let container = try ModelContainer(
                 for: JournalFolder.self, JournalEntry.self, JournalMediaAttachment.self, StickerJarRecord.self,
                 configurations: configuration
             )
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path
+            )
+            return container
         }
         return try ModelContainer(
             for: CommerceProfile.self, OwnedPackRecord.self, OwnedItemRecord.self, FishLedgerRecord.self,
@@ -480,86 +516,171 @@ final class AppModel {
 
 enum PrivacyPIN {
     private static let service = "com.peelpage.penguinjournal.pin"
+    private static let account = "pin"
+    private static let hashPrefix = "pbkdf2:v1:"
+    private static let pbkdf2Iterations: UInt32 = 120_000
+    private static let saltLength = 16
+    private static let hashLength = 32
     private static let pinLengthKey = "peel.lock.pinLength"
-    #if targetEnvironment(simulator)
-    private static let simPinFallbackKey = "peel.sim.keychain.pin"
-    #endif
-    private static let lock = NSLock()
-    private nonisolated(unsafe) static var memoryPIN: String?
+    private static let failedAttemptsKey = "peel.lock.failedAttempts"
+    private static let lockoutUntilKey = "peel.lock.lockoutUntil"
 
-    static var hasPIN: Bool { read() != nil }
+    static var hasPIN: Bool { readStoredRecord() != nil }
+
+    // Keychain PIN presence is the source of truth so flipping UserDefaults cannot bypass lock.
+    static var isLockEnabled: Bool {
+        hasPIN
+    }
 
     static var pinLength: Int {
+        if let stored = readStoredRecord(),
+           stored.hasPrefix(hashPrefix) {
+            let parts = stored.split(separator: ":")
+            if parts.count >= 5, let len = Int(parts[2]), (4...6).contains(len) {
+                return len
+            }
+        }
         let stored = UserDefaults.standard.integer(forKey: pinLengthKey)
         if (4...6).contains(stored) {
             return stored
         }
-        if let existing = read(), (4...6).contains(existing.count) {
-            return existing.count
-        }
         return 4
     }
 
-    static func set(_ pin: String) {
-        lock.lock()
-        memoryPIN = pin
-        lock.unlock()
+    static func remainingLockoutSeconds(now: Date = Date()) -> Int {
+        let until = UserDefaults.standard.double(forKey: lockoutUntilKey)
+        guard until > 0 else { return 0 }
+        let remaining = Int(ceil(until - now.timeIntervalSince1970))
+        return max(0, remaining)
+    }
 
+    @discardableResult
+    static func recordFailedAttempt(now: Date = Date()) -> Int {
+        let attempts = UserDefaults.standard.integer(forKey: failedAttemptsKey) + 1
+        UserDefaults.standard.set(attempts, forKey: failedAttemptsKey)
+        let cooldown: TimeInterval
+        if attempts >= 10 {
+            cooldown = 900
+        } else if attempts >= 8 {
+            cooldown = 300
+        } else if attempts >= 5 {
+            cooldown = 30
+        } else {
+            cooldown = 0
+        }
+        if cooldown > 0 {
+            UserDefaults.standard.set(now.timeIntervalSince1970 + cooldown, forKey: lockoutUntilKey)
+        }
+        return Int(cooldown)
+    }
+
+    static func resetFailedAttempts() {
+        UserDefaults.standard.removeObject(forKey: failedAttemptsKey)
+        UserDefaults.standard.removeObject(forKey: lockoutUntilKey)
+    }
+
+    static func set(_ pin: String) {
         let clampedLength = min(6, max(4, pin.count))
         UserDefaults.standard.set(clampedLength, forKey: pinLengthKey)
+        resetFailedAttempts()
 
-        let data = Data(pin.utf8)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "pin"
-        ]
-        SecItemDelete(query as CFDictionary)
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(add as CFDictionary, nil)
-        #if targetEnvironment(simulator)
-        if status == errSecSuccess {
-            UserDefaults.standard.removeObject(forKey: simPinFallbackKey)
-        } else {
-            UserDefaults.standard.set(pin, forKey: simPinFallbackKey)
-        }
-        #else
-        if status != errSecSuccess && status != errSecMissingEntitlement {
-            // memoryPIN preserves session lock capability when keychain is unavailable.
-        }
-        #endif
+        guard let encoded = encodeHashedPIN(pin, length: clampedLength) else { return }
+        writeStoredRecord(encoded)
     }
 
     static func matches(_ pin: String) -> Bool {
-        guard !pin.isEmpty else { return false }
-        return read() == pin
+        guard !pin.isEmpty, remainingLockoutSeconds() == 0 else { return false }
+        guard let stored = readStoredRecord() else { return false }
+
+        if stored.hasPrefix(hashPrefix) {
+            let parts = stored.split(separator: ":")
+            guard parts.count == 5,
+                  let salt = Data(base64Encoded: String(parts[3])),
+                  let expectedHash = Data(base64Encoded: String(parts[4])),
+                  let derived = deriveKey(pin: pin, salt: salt) else {
+                return false
+            }
+            return constantTimeEqual(derived, expectedHash)
+        }
+
+        // Seamless one-time migration from legacy plaintext Keychain PIN to PBKDF2 hash.
+        if constantTimeEqual(Data(pin.utf8), Data(stored.utf8)) {
+            set(pin)
+            return true
+        }
+        return false
     }
 
     static func clear() {
-        lock.lock()
-        memoryPIN = nil
-        lock.unlock()
-
         UserDefaults.standard.removeObject(forKey: pinLengthKey)
-        #if targetEnvironment(simulator)
-        UserDefaults.standard.removeObject(forKey: simPinFallbackKey)
-        #endif
-
+        resetFailedAttempts()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "pin"
+            kSecAttrAccount as String: account
         ]
         SecItemDelete(query as CFDictionary)
     }
 
-    private static func read() -> String? {
+    private static func encodeHashedPIN(_ pin: String, length: Int) -> String? {
+        var saltBytes = [UInt8](repeating: 0, count: saltLength)
+        guard SecRandomCopyBytes(kSecRandomDefault, saltLength, &saltBytes) == errSecSuccess else {
+            return nil
+        }
+        let salt = Data(saltBytes)
+        guard let derived = deriveKey(pin: pin, salt: salt) else { return nil }
+        return "\(hashPrefix)\(length):\(salt.base64EncodedString()):\(derived.base64EncodedString())"
+    }
+
+    private static func deriveKey(pin: String, salt: Data) -> Data? {
+        guard let pinData = pin.data(using: .utf8) else { return nil }
+        var derived = [UInt8](repeating: 0, count: hashLength)
+        let status = pinData.withUnsafeBytes { pinRaw in
+            salt.withUnsafeBytes { saltRaw in
+                CCKeyDerivationPBKDF(
+                    CCPBKDFAlgorithm(kCCPBKDF2),
+                    pinRaw.bindMemory(to: Int8.self).baseAddress,
+                    pinData.count,
+                    saltRaw.bindMemory(to: UInt8.self).baseAddress,
+                    salt.count,
+                    CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                    pbkdf2Iterations,
+                    &derived,
+                    hashLength
+                )
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        return Data(derived)
+    }
+
+    private static func constantTimeEqual(_ lhs: Data, _ rhs: Data) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        var diff: UInt8 = 0
+        for (a, b) in zip(lhs, rhs) {
+            diff |= a ^ b
+        }
+        return diff == 0
+    }
+
+    private static func writeStoredRecord(_ value: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "pin",
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        _ = SecItemAdd(add as CFDictionary, nil)
+    }
+
+    private static func readStoredRecord() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -568,23 +689,9 @@ enum PrivacyPIN {
            let data = item as? Data,
            let value = String(data: data, encoding: .utf8),
            !value.isEmpty {
-            lock.lock()
-            memoryPIN = value
-            lock.unlock()
             return value
         }
-        #if targetEnvironment(simulator)
-        if let simValue = UserDefaults.standard.string(forKey: simPinFallbackKey), !simValue.isEmpty {
-            lock.lock()
-            memoryPIN = simValue
-            lock.unlock()
-            return simValue
-        }
-        #endif
-        lock.lock()
-        let fallback = memoryPIN
-        lock.unlock()
-        return fallback
+        return nil
     }
 }
 

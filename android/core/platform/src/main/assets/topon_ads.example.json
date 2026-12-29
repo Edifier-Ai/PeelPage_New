@@ -10,6 +10,13 @@
     "level_up_double_gift": "YOUR_LEVEL_UP_DOUBLE_PLACEMENT_ID"
   },
   "adjustAppToken": "YOUR_ADJUST_APP_TOKEN",
+  "adjustEventTokens": {
+    "subscription_purchase": "YOUR_ADJUST_SUBSCRIPTION_EVENT_TOKEN",
+    "lifetime_purchase": "YOUR_ADJUST_LIFETIME_EVENT_TOKEN",
+    "starter_pack_purchase": "YOUR_ADJUST_STARTER_PACK_EVENT_TOKEN",
+    "onboarding_adopt": "YOUR_ADJUST_ONBOARDING_EVENT_TOKEN",
+    "first_journal_save": "YOUR_ADJUST_FIRST_JOURNAL_EVENT_TOKEN"
+  },
   "splashTimeoutMillis": 8000,
   "hotStartSplashCooldownSeconds": 60,
   "interstitialCooldownSeconds": 60,

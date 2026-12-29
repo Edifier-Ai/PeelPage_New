@@ -52,7 +52,7 @@ enum AdventureService {
             return nil
         }
 
-        let ref = "adv:\(adventure.destinationID):\(adventure.seed)"
+        let ref = "adv:\(adventure.destinationID):seed:\(adventure.seed)"
         let rewardAmount = AdventureEngine.rewardFishRange(seed: adventure.seed, isPro: app.commerce.isPro)
         let grant = await app.commerce.claimReward(reason: "adventure_return", ref: ref, customAmount: rewardAmount)
 

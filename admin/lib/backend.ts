@@ -24,6 +24,7 @@ import {
   SHOP_ITEM_KINDS,
   type AchievementDef,
   type AchievementMetric,
+  type AdReportRow,
   type AnalyticsEvent,
   type AnalyticsOverview,
   type Announcement,
@@ -33,6 +34,7 @@ import {
   type EconomyRules,
   type ItemSalesStat,
   type LedgerRow,
+  type LinkedAliasRow,
   type Pack,
   type PackCategory,
   type PackSalesStat,
@@ -41,11 +43,14 @@ import {
   type Profile,
   type QuestDef,
   type QuestTriggerType,
+  type ReportStatus,
   type RewardRules,
   type SeasonalEvent,
   type ShopItem,
   type StickerItem,
+  type StoreReceiptRow,
   type UserOwnedItem,
+  type UserReportRow,
 } from "./types";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -1199,6 +1204,8 @@ export async function searchUser(query: string): Promise<{
   items: UserOwnedItem[];
   ledger: LedgerRow[];
   audit: AuditRow[];
+  receipts: StoreReceiptRow[];
+  aliases: LinkedAliasRow[];
 } | null> {
   const q = query.trim();
   if (!q || !/[a-zA-Z0-9]/.test(q)) return null;
@@ -1223,6 +1230,8 @@ export async function searchUser(query: string): Promise<{
         .filter((row) => row.target_user_id === user.id)
         .map((row) => normalizeAuditRow(row))
         .reverse(),
+      receipts: store.storeReceipts?.[user.id] ?? [],
+      aliases: store.linkedAliases?.[user.id] ?? [],
     };
   }
 
@@ -1252,7 +1261,7 @@ export async function searchUser(query: string): Promise<{
   const id = String(row.id);
   const encodedId = encodeURIComponent(id);
 
-  const [inventory, userItems, ledger, audit] = await Promise.all([
+  const [inventory, userItems, ledger, audit, receipts, aliases] = await Promise.all([
     supabase(`/rest/v1/user_inventory?user_id=eq.${encodedId}&select=pack_id`) as Promise<
       Array<{ pack_id: string }>
     >,
@@ -1265,6 +1274,12 @@ export async function searchUser(query: string): Promise<{
     supabase(
       `/rest/v1/admin_audit_logs?target_user_id=eq.${encodedId}&select=id,admin_email,target_user_id,action_type,payload,created_at&order=created_at.desc&limit=30`
     ) as Promise<Array<AuditRow & { payload?: { note?: string; delta?: number; days?: number; pack_id?: string } }>>,
+    (supabase(
+      `/rest/v1/verified_store_purchases?user_id=eq.${encodedId}&select=receipt_key,platform,product_id,status,expires_at,created_at,updated_at&order=updated_at.desc&limit=20`
+    ) as Promise<StoreReceiptRow[]>).catch(() => []),
+    (supabase(
+      `/rest/v1/user_linked_account_aliases?canonical_user_id=eq.${encodedId}&select=alias_user_id,linked_via,created_at&order=created_at.desc&limit=20`
+    ) as Promise<LinkedAliasRow[]>).catch(() => []),
   ]);
 
   return {
@@ -1285,6 +1300,8 @@ export async function searchUser(query: string): Promise<{
     })),
     ledger,
     audit: audit.map((item) => normalizeAuditRow(item)),
+    receipts: Array.isArray(receipts) ? receipts : [],
+    aliases: Array.isArray(aliases) ? aliases : [],
   };
 }
 
@@ -1543,6 +1560,342 @@ export async function grantPro(userId: string, days: number, reason: string, act
   });
 }
 
+export async function revokePro(userId: string, reason: string, actorEmail: string) {
+  requireReason(reason);
+  const trimmedId = userId.trim();
+  if (!trimmedId) throw new AdminError("未找到该用户", { retryableIdempotency: true });
+  if (!usingRemote()) {
+    const store = loadStore();
+    const user = store.users.find((item) => item.id === trimmedId);
+    if (!user) throw new AdminError("未找到该用户", { retryableIdempotency: true });
+    const previousSource = user.pro_source;
+    const previousExpiresAt = user.pro_expires_at;
+    user.is_pro = false;
+    user.pro_source = "none";
+    user.pro_expires_at = null;
+    store.audit.push({
+      id: crypto.randomUUID(),
+      admin_email: actorEmail,
+      target_user_id: trimmedId,
+      action_type: "revoke_pro",
+      note: reason.trim(),
+      payload: {
+        previous_source: previousSource,
+        previous_expires_at: previousExpiresAt,
+        note: reason.trim(),
+      },
+      created_at: new Date().toISOString(),
+    });
+    saveStore(store);
+    return;
+  }
+
+  if (!UUID_PATTERN.test(trimmedId)) {
+    throw new AdminError("用户 ID 格式不合法", { retryableIdempotency: true });
+  }
+  const targetRows = (await supabase(
+    `/rest/v1/user_profiles?id=eq.${encodeURIComponent(trimmedId)}&select=id,is_pro,pro_source,pro_expires_at&limit=1`
+  )) as Array<{
+    id: string;
+    is_pro: boolean;
+    pro_source: string | null;
+    pro_expires_at: string | null;
+  }>;
+  const target = targetRows[0];
+  if (!target) throw new AdminError("未找到该用户", { retryableIdempotency: true });
+
+  await supabase(`/rest/v1/user_profiles?id=eq.${encodeURIComponent(trimmedId)}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      is_pro: false,
+      pro_source: "none",
+      pro_expires_at: null,
+    }),
+  });
+  await recordAuditLog({
+    adminEmail: actorEmail,
+    targetUserId: trimmedId,
+    actionType: "revoke_pro",
+    note: reason.trim(),
+    payload: {
+      previous_source: target.pro_source ?? "none",
+      previous_expires_at: target.pro_expires_at ?? null,
+    },
+  });
+}
+
+// ============================================================
+// Moderation Reports (User Reports & Ad Reports)
+// ============================================================
+export function normalizeReportStatusFilter(raw: unknown): ReportStatus | "all" {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "open" || s === "resolved" || s === "dismissed" || s === "all") return s;
+  return "open";
+}
+
+async function fetchUserSummaryMap(
+  userIds: string[]
+): Promise<Map<string, { display_code: string; penguin_name: string | null }>> {
+  const unique = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
+  const map = new Map<string, { display_code: string; penguin_name: string | null }>();
+  if (unique.length === 0) return map;
+  const inClause = unique.map((id) => encodeURIComponent(id)).join(",");
+  const rows = (await supabase(
+    `/rest/v1/user_profiles?id=in.(${inClause})&select=id,display_code,penguin_state`
+  )) as Array<{
+    id: string;
+    display_code: string;
+    penguin_state?: { name?: unknown } | null;
+  }>;
+  for (const r of rows) {
+    const rawName = r.penguin_state && typeof r.penguin_state === "object" ? r.penguin_state.name : null;
+    map.set(r.id, {
+      display_code: r.display_code,
+      penguin_name: typeof rawName === "string" && rawName.trim() ? rawName.trim() : null,
+    });
+  }
+  return map;
+}
+
+export async function listUserReports(
+  statusFilter: ReportStatus | "all" = "open"
+): Promise<UserReportRow[]> {
+  if (!usingRemote()) {
+    const store = loadStore();
+    const userMap = new Map(store.users.map((u) => [u.id, u]));
+    return (store.userReports ?? [])
+      .filter((r) => (statusFilter === "all" ? true : r.status === statusFilter))
+      .map((r) => ({
+        ...r,
+        reporter_code: r.reporter_code ?? (r.reporter_id ? userMap.get(r.reporter_id)?.display_code ?? null : null),
+        reported_code:
+          r.reported_code ?? (r.reported_user_id ? userMap.get(r.reported_user_id)?.display_code ?? null : null),
+      }))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  const filterQuery = statusFilter === "all" ? "" : `&status=eq.${encodeURIComponent(statusFilter)}`;
+  const rows = (await supabase(
+    `/rest/v1/user_reports?select=id,reporter_id,reported_user_id,reason,status,handled_by,handled_at,resolution_note,created_at${filterQuery}&order=created_at.desc&limit=100`
+  )) as UserReportRow[];
+  const ids: string[] = [];
+  for (const r of rows) {
+    if (r.reporter_id) ids.push(r.reporter_id);
+    if (r.reported_user_id) ids.push(r.reported_user_id);
+  }
+  const summaryMap = await fetchUserSummaryMap(ids).catch(() => new Map());
+  return rows.map((r) => ({
+    ...r,
+    status: (r.status === "resolved" || r.status === "dismissed" ? r.status : "open") as ReportStatus,
+    reporter_code: r.reporter_id ? summaryMap.get(r.reporter_id)?.display_code ?? null : null,
+    reported_code: r.reported_user_id ? summaryMap.get(r.reported_user_id)?.display_code ?? null : null,
+    reported_penguin_name: r.reported_user_id ? summaryMap.get(r.reported_user_id)?.penguin_name ?? null : null,
+  }));
+}
+
+export async function listAdReports(
+  statusFilter: ReportStatus | "all" = "open"
+): Promise<AdReportRow[]> {
+  if (!usingRemote()) {
+    const store = loadStore();
+    const userMap = new Map(store.users.map((u) => [u.id, u]));
+    return (store.adReports ?? [])
+      .filter((r) => (statusFilter === "all" ? true : r.status === statusFilter))
+      .map((r) => ({
+        ...r,
+        reporter_code: r.reporter_code ?? (r.reporter_id ? userMap.get(r.reporter_id)?.display_code ?? null : null),
+      }))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  const filterQuery = statusFilter === "all" ? "" : `&status=eq.${encodeURIComponent(statusFilter)}`;
+  const rows = (await supabase(
+    `/rest/v1/ad_reports?select=id,reporter_id,platform,network_name,placement_id,ad_format,reason,details,app_version,status,handled_by,handled_at,resolution_note,created_at${filterQuery}&order=created_at.desc&limit=100`
+  )) as AdReportRow[];
+  const ids = rows.map((r) => r.reporter_id).filter((id): id is string => Boolean(id));
+  const summaryMap = await fetchUserSummaryMap(ids).catch(() => new Map());
+  return rows.map((r) => ({
+    ...r,
+    status: (r.status === "resolved" || r.status === "dismissed" ? r.status : "open") as ReportStatus,
+    reporter_code: r.reporter_id ? summaryMap.get(r.reporter_id)?.display_code ?? null : null,
+  }));
+}
+
+export async function handleUserReport(input: {
+  reportId: string;
+  status: "resolved" | "dismissed";
+  note: string;
+  resetPenguinName: boolean;
+  actorEmail: string;
+}) {
+  const reportId = input.reportId.trim();
+  if (!reportId) throw new AdminError("缺少举报 ID");
+  requireReason(input.note);
+  const nowIso = new Date().toISOString();
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    const target = (store.userReports ?? []).find((r) => r.id === reportId);
+    if (!target) throw new AdminError("未找到该用户举报记录");
+    target.status = input.status;
+    target.handled_by = input.actorEmail;
+    target.handled_at = nowIso;
+    target.resolution_note = input.note.trim();
+    if (input.resetPenguinName) {
+      target.reported_penguin_name = "Pip";
+    }
+    store.audit.push({
+      id: crypto.randomUUID(),
+      admin_email: input.actorEmail,
+      target_user_id: target.reported_user_id,
+      action_type: input.resetPenguinName ? "reset_penguin_name" : "handle_user_report",
+      note: `${input.status === "resolved" ? "已处理" : "已忽略"}举报 ${reportId}：${input.note.trim()}`,
+      payload: {
+        report_id: reportId,
+        status: input.status,
+        reset_penguin_name: input.resetPenguinName,
+      },
+      created_at: nowIso,
+    });
+    saveStore(store);
+    return;
+  }
+
+  if (!UUID_PATTERN.test(reportId)) {
+    throw new AdminError("举报 ID 格式不合法");
+  }
+  const existingRows = (await supabase(
+    `/rest/v1/user_reports?id=eq.${encodeURIComponent(reportId)}&select=id,reported_user_id&limit=1`
+  )) as Array<{ id: string; reported_user_id: string | null }>;
+  const report = existingRows[0];
+  if (!report) throw new AdminError("未找到该用户举报记录");
+
+  if (input.resetPenguinName && report.reported_user_id) {
+    const profileRows = (await supabase(
+      `/rest/v1/user_profiles?id=eq.${encodeURIComponent(report.reported_user_id)}&select=penguin_state&limit=1`
+    )) as Array<{ penguin_state?: Record<string, unknown> | null }>;
+    const currentState = isPlainObject(profileRows[0]?.penguin_state)
+      ? { ...profileRows[0]!.penguin_state! }
+      : {};
+    currentState.name = "Pip";
+    await supabase(`/rest/v1/user_profiles?id=eq.${encodeURIComponent(report.reported_user_id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ penguin_state: currentState }),
+    });
+    await recordAuditLog({
+      adminEmail: input.actorEmail,
+      targetUserId: report.reported_user_id,
+      actionType: "reset_penguin_name",
+      note: `因举报 ${reportId} 重置企鹅昵称为 Pip：${input.note.trim()}`,
+      payload: { report_id: reportId },
+    });
+  }
+
+  await supabase(`/rest/v1/user_reports?id=eq.${encodeURIComponent(reportId)}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      status: input.status,
+      handled_by: input.actorEmail,
+      handled_at: nowIso,
+      resolution_note: input.note.trim(),
+    }),
+  });
+
+  await recordAuditLog({
+    adminEmail: input.actorEmail,
+    targetUserId: report.reported_user_id,
+    actionType: "handle_user_report",
+    note: `${input.status === "resolved" ? "已处理" : "已忽略"}用户举报 ${reportId}：${input.note.trim()}`,
+    payload: {
+      report_id: reportId,
+      status: input.status,
+      reset_penguin_name: input.resetPenguinName,
+    },
+  });
+}
+
+export async function handleAdReport(input: {
+  reportId: string;
+  status: "resolved" | "dismissed";
+  note: string;
+  actorEmail: string;
+}) {
+  const reportId = input.reportId.trim();
+  if (!reportId) throw new AdminError("缺少广告举报 ID");
+  requireReason(input.note);
+  const nowIso = new Date().toISOString();
+
+  if (!usingRemote()) {
+    const store = loadStore();
+    const target = (store.adReports ?? []).find((r) => r.id === reportId);
+    if (!target) throw new AdminError("未找到该广告举报记录");
+    target.status = input.status;
+    target.handled_by = input.actorEmail;
+    target.handled_at = nowIso;
+    target.resolution_note = input.note.trim();
+    store.audit.push({
+      id: crypto.randomUUID(),
+      admin_email: input.actorEmail,
+      target_user_id: target.reporter_id,
+      action_type: "handle_ad_report",
+      note: `${input.status === "resolved" ? "已处理" : "已忽略"}广告举报 ${reportId}：${input.note.trim()}`,
+      payload: {
+        report_id: reportId,
+        status: input.status,
+        platform: target.platform,
+        network_name: target.network_name,
+        placement_id: target.placement_id,
+      },
+      created_at: nowIso,
+    });
+    saveStore(store);
+    return;
+  }
+
+  if (!UUID_PATTERN.test(reportId)) {
+    throw new AdminError("广告举报 ID 格式不合法");
+  }
+  const existingRows = (await supabase(
+    `/rest/v1/ad_reports?id=eq.${encodeURIComponent(reportId)}&select=id,reporter_id,platform,network_name,placement_id&limit=1`
+  )) as Array<{
+    id: string;
+    reporter_id: string | null;
+    platform: string;
+    network_name: string | null;
+    placement_id: string | null;
+  }>;
+  const report = existingRows[0];
+  if (!report) throw new AdminError("未找到该广告举报记录");
+
+  await supabase(`/rest/v1/ad_reports?id=eq.${encodeURIComponent(reportId)}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      status: input.status,
+      handled_by: input.actorEmail,
+      handled_at: nowIso,
+      resolution_note: input.note.trim(),
+    }),
+  });
+
+  await recordAuditLog({
+    adminEmail: input.actorEmail,
+    targetUserId: report.reporter_id,
+    actionType: "handle_ad_report",
+    note: `${input.status === "resolved" ? "已处理" : "已忽略"}广告举报 ${reportId}：${input.note.trim()}`,
+    payload: {
+      report_id: reportId,
+      status: input.status,
+      platform: report.platform,
+      network_name: report.network_name,
+      placement_id: report.placement_id,
+    },
+  });
+}
+
 export async function deleteUserAccount(userId: string, reason: string, actorEmail: string) {
   requireReason(reason);
   const trimmedId = userId.trim();
@@ -1692,23 +2045,77 @@ export async function saveRewardRules(rewardRules: RewardRules) {
 // ============================================================
 // Remote Client Ops & Paywall Config
 // ============================================================
-export async function loadClientOpsConfig(): Promise<ClientOpsConfig> {
-  if (!usingRemote()) {
-    const store = loadStore();
-    return {
-      ...defaultClientOpsConfig,
-      ...(store.clientOpsConfig ?? {}),
-      maintenance_message_i18n: {
-        ...defaultClientOpsConfig.maintenance_message_i18n,
-        ...(store.clientOpsConfig?.maintenance_message_i18n ?? {}),
-      },
-    };
+function resolvePlatformAdOps(
+  base: Partial<ClientOpsConfig>,
+  override: unknown
+) {
+  const fallback = {
+    ads_enabled: typeof base.ads_enabled === "boolean" ? base.ads_enabled : defaultClientOpsConfig.ads_enabled,
+    splash_ads_enabled:
+      typeof base.splash_ads_enabled === "boolean" ? base.splash_ads_enabled : defaultClientOpsConfig.splash_ads_enabled,
+    interstitial_ads_enabled:
+      typeof base.interstitial_ads_enabled === "boolean"
+        ? base.interstitial_ads_enabled
+        : defaultClientOpsConfig.interstitial_ads_enabled,
+    rewarded_ads_enabled:
+      typeof base.rewarded_ads_enabled === "boolean"
+        ? base.rewarded_ads_enabled
+        : defaultClientOpsConfig.rewarded_ads_enabled,
+    intro_ad_free_sessions:
+      typeof base.intro_ad_free_sessions === "number"
+        ? base.intro_ad_free_sessions
+        : defaultClientOpsConfig.intro_ad_free_sessions,
+    hot_start_splash_cooldown_seconds:
+      typeof base.hot_start_splash_cooldown_seconds === "number"
+        ? base.hot_start_splash_cooldown_seconds
+        : defaultClientOpsConfig.hot_start_splash_cooldown_seconds,
+    interstitial_cooldown_seconds:
+      typeof base.interstitial_cooldown_seconds === "number"
+        ? base.interstitial_cooldown_seconds
+        : defaultClientOpsConfig.interstitial_cooldown_seconds,
+    interstitial_daily_cap:
+      typeof base.interstitial_daily_cap === "number"
+        ? base.interstitial_daily_cap
+        : defaultClientOpsConfig.interstitial_daily_cap,
+  };
+  if (!isPlainObject(override)) return fallback;
+  return {
+    ...fallback,
+    ...override,
+  };
+}
+
+function validatePlatformAdOps(
+  label: string,
+  cfg: NonNullable<ClientOpsConfig["android"]>
+) {
+  integer(cfg.intro_ad_free_sessions, `${label} 新用户免全屏广告会话数`);
+  if (cfg.intro_ad_free_sessions < 0 || cfg.intro_ad_free_sessions > 20) {
+    throw new AdminError(`${label} 新用户免全屏广告会话数须在 0 到 20 之间`);
   }
-  const entry = await getRemoteConfigEntry<Partial<ClientOpsConfig>>("client_ops_config");
-  const raw = entry.exists && isPlainObject(entry.value) ? entry.value : {};
+  integer(cfg.hot_start_splash_cooldown_seconds, `${label} 热启动开屏冷却秒数`);
+  if (cfg.hot_start_splash_cooldown_seconds < 1 || cfg.hot_start_splash_cooldown_seconds > 86400) {
+    throw new AdminError(`${label} 热启动开屏冷却秒数须在 1 到 86400 之间`);
+  }
+  integer(cfg.interstitial_cooldown_seconds, `${label} 插屏全局冷却秒数`);
+  if (cfg.interstitial_cooldown_seconds < 1 || cfg.interstitial_cooldown_seconds > 86400) {
+    throw new AdminError(`${label} 插屏全局冷却秒数须在 1 到 86400 之间`);
+  }
+  integer(cfg.interstitial_daily_cap, `${label} 插屏每日次数上限`);
+  if (cfg.interstitial_daily_cap < 0 || cfg.interstitial_daily_cap > 200) {
+    throw new AdminError(`${label} 插屏每日次数上限须在 0 到 200 之间（0 表示禁用）`);
+  }
+}
+
+function normalizeClientOpsConfig(raw: Partial<ClientOpsConfig>): ClientOpsConfig {
+  const android = resolvePlatformAdOps(raw, raw.android);
+  const ios = resolvePlatformAdOps(raw, raw.ios);
   return {
     ...defaultClientOpsConfig,
     ...raw,
+    ...android,
+    android,
+    ios,
     maintenance_message_i18n: {
       ...defaultClientOpsConfig.maintenance_message_i18n,
       ...(isPlainObject(raw.maintenance_message_i18n) ? raw.maintenance_message_i18n : {}),
@@ -1716,23 +2123,21 @@ export async function loadClientOpsConfig(): Promise<ClientOpsConfig> {
   };
 }
 
+export async function loadClientOpsConfig(): Promise<ClientOpsConfig> {
+  if (!usingRemote()) {
+    const store = loadStore();
+    return normalizeClientOpsConfig(store.clientOpsConfig ?? {});
+  }
+  const entry = await getRemoteConfigEntry<Partial<ClientOpsConfig>>("client_ops_config");
+  const raw = entry.exists && isPlainObject(entry.value) ? entry.value : {};
+  return normalizeClientOpsConfig(raw);
+}
+
 export async function saveClientOpsConfig(cfg: ClientOpsConfig) {
-  integer(cfg.intro_ad_free_sessions, "新用户免全屏广告会话数");
-  if (cfg.intro_ad_free_sessions < 0 || cfg.intro_ad_free_sessions > 20) {
-    throw new AdminError("新用户免全屏广告会话数须在 0 到 20 之间");
-  }
-  integer(cfg.hot_start_splash_cooldown_seconds, "热启动开屏冷却秒数");
-  if (cfg.hot_start_splash_cooldown_seconds < 1 || cfg.hot_start_splash_cooldown_seconds > 86400) {
-    throw new AdminError("热启动开屏冷却秒数须在 1 到 86400 之间");
-  }
-  integer(cfg.interstitial_cooldown_seconds, "插屏全局冷却秒数");
-  if (cfg.interstitial_cooldown_seconds < 1 || cfg.interstitial_cooldown_seconds > 86400) {
-    throw new AdminError("插屏全局冷却秒数须在 1 到 86400 之间");
-  }
-  integer(cfg.interstitial_daily_cap, "插屏每日次数上限");
-  if (cfg.interstitial_daily_cap < 0 || cfg.interstitial_daily_cap > 200) {
-    throw new AdminError("插屏每日次数上限须在 0 到 200 之间（0 表示不限）");
-  }
+  const android = resolvePlatformAdOps(cfg, cfg.android);
+  const ios = resolvePlatformAdOps(cfg, cfg.ios);
+  validatePlatformAdOps("Android", android);
+  validatePlatformAdOps("iOS", ios);
   integer(cfg.min_supported_android_version_code, "Android 最低版本构建号");
   if (cfg.min_supported_android_version_code < 1) {
     throw new AdminError("Android 最低版本构建号不能小于 1");
@@ -1742,16 +2147,24 @@ export async function saveClientOpsConfig(cfg: ClientOpsConfig) {
     throw new AdminError("iOS 最低版本构建号不能小于 1");
   }
 
+  // Keep top-level ad fields mirrored to Android for backward compatibility with older Android releases.
+  const normalized: ClientOpsConfig = {
+    ...cfg,
+    ...android,
+    android,
+    ios,
+  };
+
   if (!usingRemote()) {
     const store = loadStore();
-    store.clientOpsConfig = cfg;
+    store.clientOpsConfig = normalized;
     saveStore(store);
     return;
   }
   await upsertRemoteConfig(
     "client_ops_config",
-    cfg,
-    "Remote ad switches, frequency controls, minimum version gate, and maintenance notice"
+    normalized,
+    "Remote ad switches, per-platform frequency controls, minimum version gate, and maintenance notice"
   );
 }
 

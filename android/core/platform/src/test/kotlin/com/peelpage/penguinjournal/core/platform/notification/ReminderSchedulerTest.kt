@@ -56,4 +56,29 @@ class ReminderSchedulerTest {
         assertEquals(1_000L, ReminderScheduler.computeAdventureDelayMillis(now, now))
         assertEquals(1_000L, ReminderScheduler.computeAdventureDelayMillis(now, now - 30_000L))
     }
+
+    @Test
+    fun proExpiryReminderResolvesPaywallDeepLinkAndLeadDelayBounds() {
+        assertEquals("peelpage://paywall", ReminderScheduler.deepLinkUriForKind(ReminderScheduler.KIND_PRO_EXPIRY_3D))
+        assertEquals("peelpage://paywall", ReminderScheduler.deepLinkUriForKind(ReminderScheduler.KIND_PRO_EXPIRY_1D))
+        assertEquals(
+            ReminderScheduler.NOTIF_ID_PRO_EXPIRY,
+            ReminderScheduler.notificationIdForKind(ReminderScheduler.KIND_PRO_EXPIRY_3D)
+        )
+
+        val now = 1_700_000_000_000L
+        val dayMs = 86_400_000L
+        assertEquals(
+            2L * dayMs,
+            ReminderScheduler.computeProExpiryReminderDelayMillis(now, now + 5L * dayMs, leadDays = 3)
+        )
+        assertEquals(
+            null,
+            ReminderScheduler.computeProExpiryReminderDelayMillis(now, now + 2L * dayMs, leadDays = 3)
+        )
+        assertEquals(
+            null,
+            ReminderScheduler.computeProExpiryReminderDelayMillis(now, now - dayMs, leadDays = 1)
+        )
+    }
 }

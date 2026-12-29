@@ -62,6 +62,7 @@ final class RewardedAdService {
     private(set) var isAdSDKIntegrated: Bool = false
 
     @ObservationIgnored private var provider: RewardedAdProvider?
+    @ObservationIgnored var isRewardedAdsEnabledProvider: () -> Bool = { true }
     #if DEBUG
     @ObservationIgnored var allowDebugPlaceholder: Bool = true
     #else
@@ -83,13 +84,36 @@ final class RewardedAdService {
         snapshot += 1
     }
 
+    func preloadAll() {
+        guard let provider else { return }
+        for placement in RewardedAdPlacement.allCases {
+            provider.preload(placement: placement)
+        }
+    }
+
+    func preload(placement: RewardedAdPlacement) {
+        provider?.preload(placement: placement)
+    }
+
+    func notifyReadinessChanged() {
+        snapshot += 1
+    }
+
     var isPresenting: Bool {
         activePlacement != nil
+    }
+
+    func shouldDisplayPlacement(isPro: Bool) -> Bool {
+        let _ = snapshot
+        if isPro { return true }
+        guard isRewardedAdsEnabledProvider() else { return false }
+        return isAdSDKIntegrated || allowDebugPlaceholder
     }
 
     func isPlacementReady(for placement: RewardedAdPlacement, isPro: Bool) -> Bool {
         let _ = snapshot
         if isPro { return true }
+        guard isRewardedAdsEnabledProvider() else { return false }
         if let provider { return provider.isReady(for: placement) }
         return allowDebugPlaceholder
     }

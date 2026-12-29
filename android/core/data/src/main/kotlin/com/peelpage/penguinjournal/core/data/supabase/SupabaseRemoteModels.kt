@@ -120,11 +120,82 @@ data class RemoteAchievementDefinitionDto(
 }
 
 @Serializable
+data class RemotePaywallConfig(
+    @SerialName("default_trial_days") val defaultTrialDays: Int = 7,
+    @SerialName("highlight_plan") val highlightPlan: String = "annual",
+    @SerialName("show_weekly_option") val showWeeklyOption: Boolean = false,
+    @SerialName("show_lifetime_option") val showLifetimeOption: Boolean = true,
+    @SerialName("winback_cooldown_days") val winbackCooldownDays: Int = 30
+)
+
+@Serializable
+data class RemotePlatformAdOpsConfig(
+    @SerialName("ads_enabled") val adsEnabled: Boolean? = null,
+    @SerialName("splash_ads_enabled") val splashAdsEnabled: Boolean? = null,
+    @SerialName("interstitial_ads_enabled") val interstitialAdsEnabled: Boolean? = null,
+    @SerialName("rewarded_ads_enabled") val rewardedAdsEnabled: Boolean? = null,
+    @SerialName("intro_ad_free_sessions") val introAdFreeSessions: Int? = null,
+    @SerialName("hot_start_splash_cooldown_seconds") val hotStartSplashCooldownSeconds: Long? = null,
+    @SerialName("interstitial_cooldown_seconds") val interstitialCooldownSeconds: Long? = null,
+    @SerialName("interstitial_daily_cap") val interstitialDailyCap: Int? = null
+)
+
+@Serializable
+data class RemoteClientOpsConfig(
+    @SerialName("ads_enabled") val adsEnabled: Boolean = true,
+    @SerialName("splash_ads_enabled") val splashAdsEnabled: Boolean = true,
+    @SerialName("interstitial_ads_enabled") val interstitialAdsEnabled: Boolean = true,
+    @SerialName("rewarded_ads_enabled") val rewardedAdsEnabled: Boolean = true,
+    @SerialName("intro_ad_free_sessions") val introAdFreeSessions: Int = 3,
+    @SerialName("hot_start_splash_cooldown_seconds") val hotStartSplashCooldownSeconds: Long = 60L,
+    @SerialName("interstitial_cooldown_seconds") val interstitialCooldownSeconds: Long = 60L,
+    @SerialName("interstitial_daily_cap") val interstitialDailyCap: Int = 12,
+    @SerialName("android") val android: RemotePlatformAdOpsConfig? = null,
+    @SerialName("ios") val ios: RemotePlatformAdOpsConfig? = null,
+    @SerialName("min_supported_android_version_code") val minSupportedAndroidVersionCode: Int = 1,
+    @SerialName("min_supported_ios_build") val minSupportedIosBuild: Int = 1,
+    @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
+    @SerialName("maintenance_message_i18n") val maintenanceMessageI18n: Map<String, String> = emptyMap()
+) {
+    val effectiveAndroidAdsEnabled: Boolean
+        get() = android?.adsEnabled ?: adsEnabled
+
+    val effectiveAndroidSplashAdsEnabled: Boolean
+        get() = android?.splashAdsEnabled ?: splashAdsEnabled
+
+    val effectiveAndroidInterstitialAdsEnabled: Boolean
+        get() = android?.interstitialAdsEnabled ?: interstitialAdsEnabled
+
+    val effectiveAndroidRewardedAdsEnabled: Boolean
+        get() = android?.rewardedAdsEnabled ?: rewardedAdsEnabled
+
+    val effectiveAndroidIntroAdFreeSessions: Int
+        get() = android?.introAdFreeSessions ?: introAdFreeSessions
+
+    val effectiveAndroidHotStartSplashCooldownSeconds: Long
+        get() = android?.hotStartSplashCooldownSeconds ?: hotStartSplashCooldownSeconds
+
+    val effectiveAndroidInterstitialCooldownSeconds: Long
+        get() = android?.interstitialCooldownSeconds ?: interstitialCooldownSeconds
+
+    val effectiveAndroidInterstitialDailyCap: Int
+        get() = android?.interstitialDailyCap ?: interstitialDailyCap
+
+    fun maintenanceMessage(languageCode: String): String =
+        com.peelpage.penguinjournal.core.domain.items.ShopItem.resolveLocalized(
+            maintenanceMessageI18n,
+            languageCode
+        ).orEmpty()
+}
+
+@Serializable
 data class RemoteConfigBundle(
     val economyRules: EconomyRules? = null,
     val rewardRulesMap: Map<String, RewardRule>? = null,
     val questPool: List<DailyQuestDefinition>? = null,
-    val achievements: List<AchievementDefinition>? = null
+    val achievements: List<AchievementDefinition>? = null,
+    val paywallConfig: RemotePaywallConfig? = null,
+    val clientOpsConfig: RemoteClientOpsConfig? = null
 ) {
     fun resolvedRewardRules(): RewardRules? {
         val incoming = rewardRulesMap ?: return null
@@ -139,6 +210,8 @@ data class RemoteConfigBundle(
             var rewards: Map<String, RewardRule>? = null
             var quests: List<DailyQuestDefinition>? = null
             var achievements: List<AchievementDefinition>? = null
+            var paywall: RemotePaywallConfig? = null
+            var clientOps: RemoteClientOpsConfig? = null
 
             for (row in rows) {
                 when (row.configKey) {
@@ -164,13 +237,25 @@ data class RemoteConfigBundle(
                                 .map { it.toDomain() }
                         }.getOrNull()
                     }
+                    "paywall_config" -> {
+                        paywall = runCatching {
+                            json.decodeFromJsonElement<RemotePaywallConfig>(row.configValue)
+                        }.getOrNull()
+                    }
+                    "client_ops_config" -> {
+                        clientOps = runCatching {
+                            json.decodeFromJsonElement<RemoteClientOpsConfig>(row.configValue)
+                        }.getOrNull()
+                    }
                 }
             }
             return RemoteConfigBundle(
                 economyRules = economy,
                 rewardRulesMap = rewards,
                 questPool = quests,
-                achievements = achievements
+                achievements = achievements,
+                paywallConfig = paywall,
+                clientOpsConfig = clientOps
             )
         }
     }
@@ -477,4 +562,9 @@ data class AnalyticsEventPayloadDto(
     @SerialName("app_version") val appVersion: String,
     val platform: String = "android",
     @SerialName("created_at") val createdAtIso: String
+)
+
+@Serializable
+data class RemoteLinkedAliasDto(
+    @SerialName("alias_user_id") val aliasUserId: String
 )

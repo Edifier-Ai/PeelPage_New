@@ -77,6 +77,11 @@ enum EditorSFX: String, CaseIterable, Sendable {
 @Observable
 final class SoundPlayer {
     static let shared = SoundPlayer()
+    static let sfxMasterGain: Float = 0.42
+
+    static func effectiveSFXVolume(_ baseVolume: Float) -> Float {
+        min(max(baseVolume * sfxMasterGain, 0.05), 1.0)
+    }
 
     private(set) var activeAmbient: AmbientTrack?
     var sfxEnabled: Bool {
@@ -194,7 +199,7 @@ final class SoundPlayer {
 
         do {
             let player = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
-            player.volume = min(max(volume, 0.05), 1.0)
+            player.volume = Self.effectiveSFXVolume(volume)
             player.prepareToPlay()
             if player.play() {
                 activeSFXPlayers.append(player)
@@ -456,6 +461,7 @@ final class SoundPlayer {
         if !isEngineConfigured {
             engine.attach(ambientNode)
             engine.attach(sfxNode)
+            sfxNode.volume = Self.sfxMasterGain
             engine.connect(ambientNode, to: engine.mainMixerNode, format: ambientFormat)
             engine.connect(sfxNode, to: engine.mainMixerNode, format: audioFormat)
             isEngineConfigured = true

@@ -314,4 +314,117 @@ final class PenguinCoreTests: XCTestCase {
         XCTAssertEqual(combined.dy, -0.1, accuracy: 1e-6)
         XCTAssertEqual(combined.rotationDeg, 15.0, accuracy: 1e-6)
     }
+
+    func testPaywallPricingMathAndWinbackCooldown() {
+        XCTAssertEqual(
+            PaywallPricingMath.annualSavingsPercent(
+                monthlyPrice: Decimal(string: "6.99")!,
+                annualPrice: Decimal(string: "29.99")!
+            ),
+            64
+        )
+        XCTAssertEqual(
+            PaywallPricingMath.discountPercent(
+                regularPrice: Decimal(string: "29.99")!,
+                offerPrice: Decimal(string: "19.99")!
+            ),
+            33
+        )
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertTrue(PaywallPricingMath.shouldShowWinback(isPro: false, lastShownAt: nil, now: now))
+        XCTAssertFalse(PaywallPricingMath.shouldShowWinback(isPro: true, lastShownAt: nil, now: now))
+        XCTAssertFalse(
+            PaywallPricingMath.shouldShowWinback(
+                isPro: false,
+                lastShownAt: now.addingTimeInterval(-10 * 86_400),
+                now: now
+            )
+        )
+        XCTAssertTrue(
+            PaywallPricingMath.shouldShowWinback(
+                isPro: false,
+                lastShownAt: now.addingTimeInterval(-31 * 86_400),
+                now: now
+            )
+        )
+
+        XCTAssertFalse(PaywallPricingMath.shouldShowCloudSyncNudge(isPro: false, recordedEntryCount: 4, dismissed: false))
+        XCTAssertTrue(PaywallPricingMath.shouldShowCloudSyncNudge(isPro: false, recordedEntryCount: 5, dismissed: false))
+        XCTAssertFalse(PaywallPricingMath.shouldShowCloudSyncNudge(isPro: true, recordedEntryCount: 10, dismissed: false))
+        XCTAssertFalse(PaywallPricingMath.shouldShowCloudSyncNudge(isPro: false, recordedEntryCount: 10, dismissed: true))
+    }
+
+    func testProMembershipPolicyAndPlatformScopedOpsConfig() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let expiring = ProMembershipPolicy.evaluate(
+            isProFlag: true,
+            proSource: "subscription",
+            proProductID: "peelpage.pro.annual",
+            expiresAt: now.addingTimeInterval(2 * 86_400),
+            lastExpiredAt: nil,
+            isAutoRenewing: true,
+            now: now
+        )
+        XCTAssertTrue(expiring.isPro)
+        XCTAssertEqual(expiring.tier, .annual)
+        XCTAssertEqual(expiring.daysRemaining, 2)
+        XCTAssertEqual(expiring.alertKind, .expiringSoon)
+        XCTAssertTrue(expiring.canUpgradeOrChangePlan)
+
+        let lifetime = ProMembershipPolicy.evaluate(
+            isProFlag: true,
+            proSource: "lifetime",
+            proProductID: "peelpage.pro.lifetime",
+            expiresAt: nil,
+            lastExpiredAt: nil,
+            isAutoRenewing: false,
+            now: now
+        )
+        XCTAssertTrue(lifetime.isLifetime)
+        XCTAssertFalse(lifetime.canUpgradeOrChangePlan)
+
+        let json = """
+        {
+          "ads_enabled": true,
+          "splash_ads_enabled": true,
+          "interstitial_ads_enabled": true,
+          "rewarded_ads_enabled": true,
+          "intro_ad_free_sessions": 3,
+          "hot_start_splash_cooldown_seconds": 60,
+          "interstitial_cooldown_seconds": 60,
+          "interstitial_daily_cap": 12,
+          "android": {
+            "ads_enabled": true,
+            "splash_ads_enabled": true,
+            "interstitial_ads_enabled": true,
+            "rewarded_ads_enabled": true
+          },
+          "ios": {
+            "ads_enabled": true,
+            "splash_ads_enabled": false,
+            "interstitial_ads_enabled": false,
+            "rewarded_ads_enabled": true,
+            "intro_ad_free_sessions": 5,
+            "interstitial_daily_cap": 6
+          },
+          "min_supported_android_version_code": 10,
+          "min_supported_ios_build": 7,
+          "maintenance_mode": false,
+          "maintenance_message_i18n": { "zh": "维护中", "en": "Maintenance" }
+        }
+        """.data(using: .utf8)!
+
+        let ops = try JSONDecoder().decode(RemoteClientOpsConfig.self, from: json)
+        XCTAssertTrue(ops.effectiveIosAdsEnabled)
+        XCTAssertFalse(ops.effectiveIosSplashAdsEnabled)
+        XCTAssertFalse(ops.effectiveIosInterstitialAdsEnabled)
+        XCTAssertTrue(ops.effectiveIosRewardedAdsEnabled)
+        XCTAssertEqual(ops.effectiveIosIntroAdFreeSessions, 5)
+        XCTAssertEqual(ops.effectiveIosHotStartSplashCooldownSeconds, 60)
+        XCTAssertEqual(ops.effectiveIosInterstitialDailyCap, 6)
+        XCTAssertEqual(ops.minSupportedIosBuild, 7)
+        XCTAssertEqual(ops.maintenanceMessage(languageCode: "zh-Hans"), "维护中")
+    }
 }

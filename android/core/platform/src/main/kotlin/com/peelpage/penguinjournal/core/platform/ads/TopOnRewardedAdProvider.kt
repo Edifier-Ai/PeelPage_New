@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.secmtp.sdk.core.api.ATAdConst
 import com.secmtp.sdk.core.api.ATAdInfo
 import com.secmtp.sdk.core.api.ATAdRevenueListener
@@ -33,14 +34,14 @@ class TopOnRewardedAdProvider(
 
     override fun isReady(placement: RewardedAdPlacement): Boolean {
         val placementId = adManager.config.rewardedPlacementIdFor(placement)
-        if (!adManager.isInitialized || placementId.isEmpty()) return false
+        if (!adManager.isInitialized || !adManager.isRewardedAdsEnabled || placementId.isEmpty()) return false
         val slot = slotsByPlacementId[placementId] ?: return false
         return runCatching { slot.ad.isAdReady }.getOrDefault(false)
     }
 
     override fun preload(placement: RewardedAdPlacement) {
         val placementId = adManager.config.rewardedPlacementIdFor(placement)
-        if (!adManager.isInitialized || placementId.isEmpty()) return
+        if (!adManager.isInitialized || !adManager.isRewardedAdsEnabled || placementId.isEmpty()) return
         mainHandler.post {
             val slot = getOrCreateSlot(placementId)
             slot.resetRetryAndLoad()
@@ -49,7 +50,7 @@ class TopOnRewardedAdProvider(
 
     override suspend fun present(placement: RewardedAdPlacement): Boolean {
         val placementId = adManager.config.rewardedPlacementIdFor(placement)
-        if (!adManager.isInitialized || placementId.isEmpty()) return false
+        if (!adManager.isInitialized || !adManager.isRewardedAdsEnabled || placementId.isEmpty()) return false
         val activity = adManager.currentActivity ?: return false
 
         return suspendCancellableCoroutine { continuation ->
@@ -71,10 +72,12 @@ class TopOnRewardedAdProvider(
                 )
                 slot.activePresentation = presentation
                 adManager.setAdPresentationActive(true)
+                slot.schedulePresentationTimeout(presentation)
 
                 continuation.invokeOnCancellation {
                     mainHandler.post {
                         if (slot.activePresentation === presentation) {
+                            slot.cancelPresentationTimeout()
                             slot.activePresentation = null
                             adManager.setAdPresentationActive(false)
                         }
@@ -122,6 +125,25 @@ class TopOnRewardedAdProvider(
             loadInternal()
         }
 
+        private var timeoutRunnable: Runnable? = null
+
+        fun schedulePresentationTimeout(target: ActivePresentation) {
+            cancelPresentationTimeout()
+            val runnable = Runnable {
+                if (activePresentation === target) {
+                    Log.w(TAG, "Rewarded ad presentation timed out for placement=$placementId")
+                    finishPresentation(rewarded = target.rewardEarned)
+                }
+            }
+            timeoutRunnable = runnable
+            mainHandler.postDelayed(runnable, PRESENTATION_TIMEOUT_MILLIS)
+        }
+
+        fun cancelPresentationTimeout() {
+            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            timeoutRunnable = null
+        }
+
         init {
             ad.setAdRevenueListener(
                 ATAdRevenueListener { adInfo ->
@@ -134,18 +156,42 @@ class TopOnRewardedAdProvider(
                 override fun onRewardedVideoAdLoaded() {
                     isLoading = false
                     retryAttempt = 0
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_LOADED,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId
+                        )
+                    )
                     Log.i(TAG, "Rewarded ad loaded for placement=$placementId")
                     notifyReadinessChanged()
                 }
 
                 override fun onRewardedVideoAdFailed(adError: AdError) {
                     isLoading = false
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_LOAD_FAIL,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            errorCode = adError.code.orEmpty()
+                        )
+                    )
                     Log.w(TAG, "Rewarded ad load failed placement=$placementId: ${adError.fullErrorInfo}")
                     notifyReadinessChanged()
                     scheduleBackoffRetry()
                 }
 
                 override fun onRewardedVideoAdPlayStart(adInfo: ATAdInfo) {
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_SHOW,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            scenario = activePresentation?.placement?.rawKey.orEmpty(),
+                            networkName = adInfo.networkName.orEmpty()
+                        )
+                    )
                     Log.i(TAG, "Rewarded ad play start placement=$placementId network=${adInfo.networkName}")
                 }
 
@@ -155,24 +201,62 @@ class TopOnRewardedAdProvider(
 
                 override fun onRewardedVideoAdPlayFailed(adError: AdError, adInfo: ATAdInfo) {
                     Log.e(TAG, "Rewarded ad play failed placement=$placementId: ${adError.fullErrorInfo}")
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_LOAD_FAIL,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            scenario = activePresentation?.placement?.rawKey.orEmpty(),
+                            networkName = adInfo.networkName.orEmpty(),
+                            errorCode = adError.code.orEmpty()
+                        )
+                    )
                     finishPresentation(rewarded = false)
                     resetRetryAndLoad()
                 }
 
                 override fun onRewardedVideoAdClosed(adInfo: ATAdInfo) {
                     val earned = activePresentation?.rewardEarned == true
+                    val scenario = activePresentation?.placement?.rawKey.orEmpty()
                     Log.i(TAG, "Rewarded ad closed placement=$placementId earned=$earned")
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_DISMISS,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            scenario = scenario,
+                            networkName = adInfo.networkName.orEmpty()
+                        )
+                    )
                     finishPresentation(rewarded = earned)
                     resetRetryAndLoad()
                 }
 
                 override fun onRewardedVideoAdPlayClicked(adInfo: ATAdInfo) {
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_CLICK,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            scenario = activePresentation?.placement?.rawKey.orEmpty(),
+                            networkName = adInfo.networkName.orEmpty()
+                        )
+                    )
                     Log.i(TAG, "Rewarded ad clicked placement=$placementId")
                 }
 
                 override fun onReward(adInfo: ATAdInfo) {
                     Log.i(TAG, "Rewarded ad onReward placement=$placementId network=${adInfo.networkName}")
                     activePresentation?.rewardEarned = true
+                    adManager.emitLifecycle(
+                        AdLifecycleEvent(
+                            eventName = AnalyticsEventName.AD_REWARD_EARNED,
+                            adFormat = FORMAT_REWARDED,
+                            placementId = placementId,
+                            scenario = activePresentation?.placement?.rawKey.orEmpty(),
+                            networkName = adInfo.networkName.orEmpty()
+                        )
+                    )
                 }
             })
         }
@@ -189,6 +273,7 @@ class TopOnRewardedAdProvider(
         }
 
         fun finishPresentation(rewarded: Boolean) {
+            cancelPresentationTimeout()
             val presentation = activePresentation ?: return
             activePresentation = null
             adManager.setAdPresentationActive(false)
@@ -201,6 +286,13 @@ class TopOnRewardedAdProvider(
         private fun loadInternal() {
             if (isLoading || ad.isAdReady) return
             isLoading = true
+            adManager.emitLifecycle(
+                AdLifecycleEvent(
+                    eventName = AnalyticsEventName.AD_REQUEST,
+                    adFormat = FORMAT_REWARDED,
+                    placementId = placementId
+                )
+            )
             val localExtra = hashMapOf<String, Any>(
                 ATAdConst.KEY.USER_CUSTOM_DATA to "peelpage_android"
             )
@@ -220,6 +312,8 @@ class TopOnRewardedAdProvider(
 
     companion object {
         private const val TAG = "TopOnRewardedAd"
+        private const val FORMAT_REWARDED = "rewarded"
         private const val MAX_RETRY_ATTEMPTS = 3
+        private const val PRESENTATION_TIMEOUT_MILLIS = 60_000L
     }
 }

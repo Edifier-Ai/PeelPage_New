@@ -284,8 +284,7 @@ internal object ExportRenderer {
     ): Map<String, Bitmap> {
         val urls = items.mapNotNull { item ->
             item.stickerImageURL?.trim()?.takeIf {
-                it.startsWith("http://", ignoreCase = true) ||
-                    it.startsWith("https://", ignoreCase = true)
+                it.startsWith("https://", ignoreCase = true)
             }
         }.distinct()
         if (urls.isEmpty()) return emptyMap()
@@ -612,8 +611,7 @@ internal object ExportRenderer {
                     val customUri = item.stickerImageURL?.takeIf { it.startsWith("local-custom://") }
                     val key = customUri ?: item.stickerId.orEmpty()
                     val remoteUrl = item.stickerImageURL?.trim()?.takeIf {
-                        it.startsWith("http://", ignoreCase = true) ||
-                            it.startsWith("https://", ignoreCase = true)
+                        it.startsWith("https://", ignoreCase = true)
                     }
                     val stickerBmp = AssetBitmapCache.loadAndroidBitmap(context, key)
                         ?: remoteUrl?.let { spec.remoteStickerBitmaps[it] }

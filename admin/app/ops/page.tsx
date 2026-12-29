@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function OpsControlPage() {
   await requireAdminSession();
   const [ops, paywall] = await Promise.all([loadClientOpsConfig(), loadPaywallConfig()]);
+  const androidOps = ops.android ?? ops;
+  const iosOps = ops.ios ?? ops;
 
   return (
     <Shell>
@@ -23,51 +25,12 @@ export default async function OpsControlPage() {
           successMessage="客户端运维配置已保存"
           className="space-y-4"
         >
-          <section className="rounded-2xl border border-line bg-surface">
-            <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">广告热控开关</h2>
-            <div className="divide-y divide-line">
-              <ToggleRow name="ads_enabled" label="全局广告总开关" defaultChecked={ops.ads_enabled} />
-              <ToggleRow name="splash_ads_enabled" label="开屏广告（冷/热启动）" defaultChecked={ops.splash_ads_enabled} />
-              <ToggleRow name="interstitial_ads_enabled" label="插屏广告" defaultChecked={ops.interstitial_ads_enabled} />
-              <ToggleRow name="rewarded_ads_enabled" label="激励视频广告" defaultChecked={ops.rewarded_ads_enabled} />
-            </div>
-          </section>
+          <PlatformAdOpsSection prefix="android" title="Android 广告热控与频控" values={androidOps} />
+          <PlatformAdOpsSection prefix="ios" title="iOS 广告热控与频控" values={iosOps} />
 
           <section className="rounded-2xl border border-line bg-surface">
-            <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">频控与最低版本门禁</h2>
+            <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">最低版本门禁</h2>
             <div className="divide-y divide-line">
-              <NumberRow
-                name="intro_ad_free_sessions"
-                label="新用户免全屏广告会话数"
-                unit="次（0–20）"
-                min={0}
-                max={20}
-                defaultValue={ops.intro_ad_free_sessions}
-              />
-              <NumberRow
-                name="hot_start_splash_cooldown_seconds"
-                label="热启动开屏冷却"
-                unit="秒"
-                min={1}
-                max={86400}
-                defaultValue={ops.hot_start_splash_cooldown_seconds}
-              />
-              <NumberRow
-                name="interstitial_cooldown_seconds"
-                label="插屏全局冷却"
-                unit="秒"
-                min={1}
-                max={86400}
-                defaultValue={ops.interstitial_cooldown_seconds}
-              />
-              <NumberRow
-                name="interstitial_daily_cap"
-                label="插屏每日次数上限"
-                unit="次（0=不限）"
-                min={0}
-                max={200}
-                defaultValue={ops.interstitial_daily_cap}
-              />
               <NumberRow
                 name="min_supported_android_version_code"
                 label="Android 最低强制版本"
@@ -165,6 +128,69 @@ export default async function OpsControlPage() {
         </EntityForm>
       </div>
     </Shell>
+  );
+}
+
+function PlatformAdOpsSection({
+  prefix,
+  title,
+  values,
+}: {
+  prefix: "android" | "ios";
+  title: string;
+  values: {
+    ads_enabled: boolean;
+    splash_ads_enabled: boolean;
+    interstitial_ads_enabled: boolean;
+    rewarded_ads_enabled: boolean;
+    intro_ad_free_sessions: number;
+    hot_start_splash_cooldown_seconds: number;
+    interstitial_cooldown_seconds: number;
+    interstitial_daily_cap: number;
+  };
+}) {
+  return (
+    <section className="rounded-2xl border border-line bg-surface">
+      <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">{title}</h2>
+      <div className="divide-y divide-line">
+        <ToggleRow name={`${prefix}_ads_enabled`} label="平台广告总开关" defaultChecked={values.ads_enabled} />
+        <ToggleRow name={`${prefix}_splash_ads_enabled`} label="开屏广告（冷/热启动）" defaultChecked={values.splash_ads_enabled} />
+        <ToggleRow name={`${prefix}_interstitial_ads_enabled`} label="插屏广告" defaultChecked={values.interstitial_ads_enabled} />
+        <ToggleRow name={`${prefix}_rewarded_ads_enabled`} label="激励视频广告" defaultChecked={values.rewarded_ads_enabled} />
+        <NumberRow
+          name={`${prefix}_intro_ad_free_sessions`}
+          label="新用户免全屏广告会话数"
+          unit="次（0–20）"
+          min={0}
+          max={20}
+          defaultValue={values.intro_ad_free_sessions}
+        />
+        <NumberRow
+          name={`${prefix}_hot_start_splash_cooldown_seconds`}
+          label="热启动开屏冷却"
+          unit="秒"
+          min={1}
+          max={86400}
+          defaultValue={values.hot_start_splash_cooldown_seconds}
+        />
+        <NumberRow
+          name={`${prefix}_interstitial_cooldown_seconds`}
+          label="插屏全局冷却"
+          unit="秒"
+          min={1}
+          max={86400}
+          defaultValue={values.interstitial_cooldown_seconds}
+        />
+        <NumberRow
+          name={`${prefix}_interstitial_daily_cap`}
+          label="插屏每日次数上限"
+          unit="次（0=禁用）"
+          min={0}
+          max={200}
+          defaultValue={values.interstitial_daily_cap}
+        />
+      </div>
+    </section>
   );
 }
 

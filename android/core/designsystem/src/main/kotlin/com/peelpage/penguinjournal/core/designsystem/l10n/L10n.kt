@@ -31,22 +31,22 @@ object L10n {
      */
     val androidOverrides: Map<String, Map<String, String>> = mapOf(
         "shelf.icloud" to mapOf(
-            "en" to "Private cloud sync",
-            "ja" to "プライベートクラウド同期",
-            "ko" to "비공개 클라우드 동기화",
-            "de" to "Private Cloud-Sync",
-            "fr" to "Synchro cloud privée",
-            "es" to "Sincronización en la nube",
-            "zh" to "私人云同步"
+            "en" to "On-device journal storage",
+            "ja" to "端末内ローカル保存",
+            "ko" to "기기 내 로컬 저장",
+            "de" to "Lokaler Gerätespeicher",
+            "fr" to "Stockage sur l'appareil",
+            "es" to "Almacenamiento local",
+            "zh" to "本机手账存储"
         ),
         "shelf.syncFailed" to mapOf(
-            "en" to "Cloud sync unavailable right now",
-            "ja" to "クラウド同期を切り替えられませんでした",
-            "ko" to "클라우드 동기화 전환에 실패했어요",
-            "de" to "Cloud-Sync derzeit nicht verfügbar",
-            "fr" to "Synchro cloud indisponible pour le moment",
-            "es" to "Sincronización en la nube no disponible",
-            "zh" to "云同步暂未切换成功"
+            "en" to "Journals stay on this device",
+            "ja" to "日記はこの端末内に保存されます",
+            "ko" to "일기는 이 기기에만 저장됩니다",
+            "de" to "Einträge bleiben auf diesem Gerät",
+            "fr" to "Le journal reste sur cet appareil",
+            "es" to "El diario permanece en este dispositivo",
+            "zh" to "手账仅保存在本机"
         ),
         "shelf.apple" to mapOf(
             "en" to "Cloud account",
@@ -67,22 +67,31 @@ object L10n {
             "zh" to "已绑定账号"
         ),
         "platform.shelf.appleIntelligence" to mapOf(
-            "en" to "On-device penguin note",
-            "ja" to "オンデバイスAIひとこと",
-            "ko" to "온디바이스 AI 펭귄 메모",
-            "de" to "Geräteinterne Pinguin-Notiz",
-            "fr" to "Note du pingouin sur l'appareil",
-            "es" to "Nota del pingüino en el dispositivo",
-            "zh" to "端侧 AI 企鹅小记"
+            "en" to "Penguin warm note",
+            "ja" to "ペンギンのひとこと",
+            "ko" to "펭귄의 따뜻한 한마디",
+            "de" to "Pinguin-Grußnotiz",
+            "fr" to "Mot doux du pingouin",
+            "es" to "Nota cálida del pingüino",
+            "zh" to "企鹅暖心回应"
         ),
         "paywallv2.perk.sync" to mapOf(
-            "en" to "Private Cloud Sync",
-            "ja" to "プライベート同期",
-            "ko" to "비공개 클라우드 동기화",
-            "de" to "Private Cloud-Sync",
-            "fr" to "Synchro cloud privée",
-            "es" to "Nube privada",
-            "zh" to "私人云同步"
+            "en" to "Ad-free & instant rewards",
+            "ja" to "広告なし＆報酬すぐ獲得",
+            "ko" to "광고 제거 및 즉시 보상",
+            "de" to "Werbefrei & Sofort-Bonus",
+            "fr" to "Sans pub et bonus directs",
+            "es" to "Sin anuncios y premios ya",
+            "zh" to "免广告直领奖励"
+        ),
+        "paywallv2.winback.perk1" to mapOf(
+            "en" to "Ad-free experience & instant bonus rewards every day",
+            "ja" to "広告なしで毎日すぐにボーナス報酬を獲得",
+            "ko" to "광고 없이 매일 즉시 보너스 보상 획득",
+            "de" to "Werbefrei & tägliche Bonus-Belohnungen sofort",
+            "fr" to "Sans pub avec bonus quotidiens immédiats",
+            "es" to "Sin anuncios y premios diarios al instante",
+            "zh" to "免广告打扰，每日激励奖励直接领取"
         ),
         "paywall.unavailable" to mapOf(
             "en" to "Google Play billing is currently unavailable for this build.",
@@ -94,13 +103,13 @@ object L10n {
             "zh" to "当前版本暂无法连接 Google Play 获取价格。"
         ),
         "paywall.body" to mapOf(
-            "en" to "Cloud sync, discounts & papers",
-            "ja" to "クラウド同期・会員割・全用紙",
-            "ko" to "클라우드 동기화, 할인 및 모든 편지지",
-            "de" to "Cloud-Sync, Rabatte & Papiere",
-            "fr" to "Synchro cloud, remises et papiers",
-            "es" to "Sincronización, descuentos y papeles",
-            "zh" to "云同步、折扣与全套信纸"
+            "en" to "Ad-free, discounts & papers",
+            "ja" to "広告なし・会員割・全用紙",
+            "ko" to "광고 제거, 할인 및 모든 편지지",
+            "de" to "Werbefrei, Rabatte & Papiere",
+            "fr" to "Sans pub, remises et papiers",
+            "es" to "Sin anuncios, descuentos y papeles",
+            "zh" to "免广告、折扣与全套信纸"
         ),
         "paywallv2.loadingToast" to mapOf(
             "en" to "Connecting to Google Play… please try again in a moment.",
@@ -112,22 +121,22 @@ object L10n {
             "zh" to "正在连接 Google Play，请稍后再试。"
         ),
         "platform.paywall.perkSync" to mapOf(
-            "en" to "Private encrypted journal sync",
-            "ja" to "個人向け暗号化クラウド同期",
-            "ko" to "개인 암호화 클라우드 동기화",
-            "de" to "Private verschlüsselte Tagebuch-Synchronisierung",
-            "fr" to "Synchro chiffrée et privée du journal",
-            "es" to "Sincronización privada y cifrada del diario",
-            "zh" to "私人加密云端日记同步"
+            "en" to "Ad-free & instant rewards",
+            "ja" to "広告なし＆報酬すぐ獲得",
+            "ko" to "광고 제거 및 즉시 보상",
+            "de" to "Werbefrei & Sofort-Bonus",
+            "fr" to "Sans pub et bonus directs",
+            "es" to "Sin anuncios y premios ya",
+            "zh" to "免广告直领奖励"
         ),
         "cloud.body" to mapOf(
-            "en" to "Private encrypted cloud backup with Pro",
-            "ja" to "Proでプライベート暗号化バックアップをオン",
-            "ko" to "Pro로 비공개 암호화 클라우드 백업",
-            "de" to "Privates verschlüsseltes Cloud-Backup mit Pro",
-            "fr" to "Sauvegarde cloud privée et chiffrée avec Pro",
-            "es" to "Respaldo privado cifrado en la nube con Pro",
-            "zh" to "升级 Pro 开启私人加密云备份"
+            "en" to "Journals stay strictly on this device",
+            "ja" to "日記はこの端末内のみに保存されます",
+            "ko" to "일기는 이 기기에만 안전하게 저장됩니다",
+            "de" to "Einträge bleiben nur auf diesem Gerät",
+            "fr" to "Tes pages restent uniquement sur cet appareil",
+            "es" to "Tus páginas se guardan solo en este dispositivo",
+            "zh" to "手账内容仅保存在当前设备本地"
         ),
         "cloud.local" to mapOf(
             "en" to "On this device",
@@ -189,12 +198,11 @@ object L10n {
         ),
         "social.friends.privacySheetBody" to mapOf(
             "en" to "Friends can only view your penguin's outfit and cottage decor. " +
-                "Your journal pages, moods, and photos stay strictly on your device " +
-                "(and your private encrypted vault if enabled).",
+                "Your journal pages, moods, and photos stay strictly on your device.",
             "ja" to "フレンドに表示されるのはペンギンのコーデと小屋の模様替えだけです。" +
-                "日記の本文・気分・写真は端末内（および個人の暗号化保管庫）のみに安全に保たれます。",
+                "日記の本文・気分・写真は端末内のみに安全に保たれます。",
             "ko" to "친구에게는 펭귄의 의상과 오두막 인테리어만 공개됩니다. " +
-                "일기 본문, 기분, 사진은 오직 내 기기(및 개인 암호화 금고)에만 안전하게 보관됩니다.",
+                "일기 본문, 기분, 사진은 오직 내 기기에만 안전하게 보관됩니다.",
             "de" to "Freunde sehen ausschließlich das Outfit deines Pinguins und deine Hüttendeko. " +
                 "Tagebuchseiten, Stimmungen und Fotos bleiben privat auf deinem Gerät.",
             "fr" to "Les amis voient uniquement la tenue de ton pingouin et ta cabane. " +
@@ -202,7 +210,7 @@ object L10n {
             "es" to "Tus amigos solo pueden ver el atuendo de tu pingüino y tu cabaña. " +
                 "Tus páginas, estados de ánimo y fotos permanecen privados en tu dispositivo.",
             "zh" to "好友仅能看到你的小企鹅穿搭与小屋布置；所有日记正文、标题、心情记录与照片" +
-                "均严格保存在你的设备（及个人加密保险库）中，绝不对外公开。"
+                "均严格保存在你的设备本地，绝不对外公开。"
         ),
         "shelf.icloudOff" to mapOf(
             "en" to "Stored on this device",

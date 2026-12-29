@@ -1482,8 +1482,7 @@ struct EditorScreen: View {
                         showStickers = true
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 12, weight: .bold))
+                            StationerySparkleIcon(style: .lavender, size: 13)
                             Text(app.text("editor.tray.tryMarket"))
                                 .font(PeelTypography.body(size: 12, weight: .semibold))
                                 .lineLimit(1)
@@ -2492,6 +2491,11 @@ struct EditorScreen: View {
                     AnalyticsParamKey.paperID: entry.paperThemeId
                 ]
             )
+            let firstJournalKey = "peel.ios.adjust.firstJournalTracked"
+            if !UserDefaults.standard.bool(forKey: firstJournalKey) {
+                UserDefaults.standard.set(true, forKey: firstJournalKey)
+                AdjustAttributionManager.shared.trackEvent(key: AdjustAttributionManager.eventFirstJournalSave)
+            }
             if fishEarned > 0 {
                 Task { @MainActor in
                     await app.commerce.flushRewards()

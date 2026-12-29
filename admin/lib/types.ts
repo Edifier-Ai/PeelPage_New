@@ -132,6 +132,57 @@ export type UserOwnedItem = {
   updated_at?: string;
 };
 
+export type StoreReceiptRow = {
+  receipt_key: string;
+  platform: string;
+  product_id: string;
+  status: string;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LinkedAliasRow = {
+  alias_user_id: string;
+  linked_via: string;
+  created_at: string;
+};
+
+export type ReportStatus = "open" | "resolved" | "dismissed";
+
+export type UserReportRow = {
+  id: string;
+  reporter_id: string | null;
+  reported_user_id: string | null;
+  reporter_code?: string | null;
+  reported_code?: string | null;
+  reported_penguin_name?: string | null;
+  reason: string;
+  status: ReportStatus;
+  handled_by: string | null;
+  handled_at: string | null;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+export type AdReportRow = {
+  id: string;
+  reporter_id: string | null;
+  reporter_code?: string | null;
+  platform: "ios" | "android";
+  network_name: string | null;
+  placement_id: string | null;
+  ad_format: string | null;
+  reason: string;
+  details: string | null;
+  app_version: string | null;
+  status: ReportStatus;
+  handled_by: string | null;
+  handled_at: string | null;
+  resolution_note: string | null;
+  created_at: string;
+};
+
 export type Profile = {
   id: string;
   display_code: string;
@@ -189,6 +240,17 @@ export type PaywallConfig = {
   starter_pack_display?: string;
 };
 
+export type PlatformAdOpsConfig = {
+  ads_enabled: boolean;
+  splash_ads_enabled: boolean;
+  interstitial_ads_enabled: boolean;
+  rewarded_ads_enabled: boolean;
+  intro_ad_free_sessions: number;
+  hot_start_splash_cooldown_seconds: number;
+  interstitial_cooldown_seconds: number;
+  interstitial_daily_cap: number;
+};
+
 export type ClientOpsConfig = {
   ads_enabled: boolean;
   splash_ads_enabled: boolean;
@@ -198,6 +260,8 @@ export type ClientOpsConfig = {
   hot_start_splash_cooldown_seconds: number;
   interstitial_cooldown_seconds: number;
   interstitial_daily_cap: number;
+  android?: PlatformAdOpsConfig;
+  ios?: PlatformAdOpsConfig;
   min_supported_android_version_code: number;
   min_supported_ios_build: number;
   maintenance_mode: boolean;
@@ -413,6 +477,10 @@ export type Store = {
   monitorBudgetSnapshots?: BillingSnapshot[];
   monitorAlertStates?: AlertStateRow[];
   monitorAlertEvents?: AlertEventRow[];
+  storeReceipts?: Record<string, StoreReceiptRow[]>;
+  linkedAliases?: Record<string, LinkedAliasRow[]>;
+  userReports?: UserReportRow[];
+  adReports?: AdReportRow[];
 };
 
 export const LOCALES = ["en", "ja", "ko", "de", "fr", "es", "zh"] as const;
@@ -480,6 +548,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   deduct_fish: "扣减小鱼干",
   grant_pack: "赠予贴纸包",
   grant_pro_temp: "发放限时 Pro",
+  revoke_pro: "撤销 Pro 会员",
+  handle_user_report: "处理用户举报",
+  handle_ad_report: "处理广告举报",
+  reset_penguin_name: "重置企鹅昵称",
   update_pack: "更新贴纸包",
   upload_pack_cover: "上传贴纸包封面",
   upsert_shop_item: "保存商品",

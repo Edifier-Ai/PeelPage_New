@@ -3,6 +3,9 @@ import StoreKit
 import SwiftUI
 
 struct PaywallView: View {
+    var initialWinback: Bool = false
+    var showWeeklyOption: Bool = false
+
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,6 +24,13 @@ struct PaywallView: View {
     @State private var isRestoring = false
     @State private var penguinBounceToken = 0
     @State private var activeLegalTopic: LegalTopic?
+    @State private var showingWinback = false
+    @State private var hasTriggeredWinbackInSession = false
+    @State private var didPurchaseInSession = false
+    @State private var isAnnualIntroEligible = false
+    @State private var isWinbackIntroEligible = false
+    @State private var hasLoadedProducts = false
+    @State private var showManageSubscriptions = false
 
     private var quietMode: Bool { app.penguin.state.quietMode }
     private var allowMotion: Bool { PeelMotion.allowsAmbientMotion(reduceMotion: reduceMotion, quietMode: quietMode) }
@@ -50,17 +60,122 @@ struct PaywallView: View {
 
     private var monthlyOffer: Billing.Offer {
         Billing.offers.first { $0.id == Billing.monthlyID }
-            ?? Billing.Offer(id: Billing.monthlyID, fallbackPrice: "$4.99", titleKey: "paywall.monthly", highlighted: false)
+            ?? Billing.Offer(id: Billing.monthlyID, fallbackPrice: "$6.99", titleKey: "paywall.monthly", highlighted: false)
     }
 
     private var weeklyOffer: Billing.Offer {
         Billing.offers.first { $0.id == Billing.weeklyID }
-            ?? Billing.Offer(id: Billing.weeklyID, fallbackPrice: "$1.99", titleKey: "paywall.weekly", highlighted: false)
+            ?? Billing.Offer(id: Billing.weeklyID, fallbackPrice: "$3.99", titleKey: "paywall.weekly", highlighted: false)
     }
 
     private var lifetimeOffer: Billing.Offer {
         Billing.offers.first { $0.id == Billing.lifetimeID }
-            ?? Billing.Offer(id: Billing.lifetimeID, fallbackPrice: "$79.99", titleKey: "paywall.lifetime", highlighted: false)
+            ?? Billing.Offer(id: Billing.lifetimeID, fallbackPrice: "$99.99", titleKey: "paywall.lifetime", highlighted: false)
+    }
+
+    private var shouldDisplayWeekly: Bool {
+        showWeeklyOption || app.commerce.paywallConfig.showWeeklyOption || app.commerce.activeStoreProductID == Billing.weeklyID
+    }
+
+    private var shouldDisplayLifetime: Bool {
+        app.commerce.paywallConfig.showLifetimeOption || app.commerce.activeStoreProductID == Billing.lifetimeID
+    }
+
+    private var membership: ProMembershipStatus {
+        app.commerce.membershipStatus()
+    }
+
+    private var annualSavingsBadgeText: String {
+        if let monthlyDecimal = products.first(where: { $0.id == Billing.monthlyID })?.price,
+           let annualDecimal = products.first(where: { $0.id == Billing.annualID })?.price,
+           let pct = PaywallPricingMath.annualSavingsPercent(monthlyPrice: monthlyDecimal, annualPrice: annualDecimal) {
+            let fmt = textWithFallback("android.paywall.savePercent", fallback: [
+                "en": "Save %@",
+                "ja": "%@お得",
+                "ko": "%@ 할인",
+                "de": "%@ sparen",
+                "fr": "-%@",
+                "es": "Ahorra %@",
+                "zh": "省 %@"
+            ])
+            return String(format: fmt, locale: Locale(identifier: app.languageCode), "\(pct)%")
+        }
+        return app.text("paywallv2.bestValue")
+    }
+
+    private var hasLoadedWinbackProduct: Bool {
+        products.contains { $0.id == Billing.annualWinbackID }
+    }
+
+    private var winbackDiscountPercent: Int {
+        guard let winbackProduct = products.first(where: { $0.id == Billing.annualWinbackID }) else {
+            return 0
+        }
+        let regularDecimal = products.first { $0.id == Billing.annualID }?.price ?? winbackProduct.price
+        let offerDecimal = winbackOfferPriceDecimal
+        return PaywallPricingMath.discountPercent(regularPrice: regularDecimal, offerPrice: offerDecimal) ?? 0
+    }
+
+    private var winbackOfferPriceDecimal: Decimal {
+        if let product = products.first(where: { $0.id == Billing.annualWinbackID }) {
+            if let intro = product.subscription?.introductoryOffer, intro.price > 0 {
+                return intro.price
+            }
+            return product.price
+        }
+        return Billing.fallbackWinbackPrice
+    }
+
+    private var winbackDisplayPrice: String {
+        if let product = products.first(where: { $0.id == Billing.annualWinbackID }) {
+            if let intro = product.subscription?.introductoryOffer, intro.price > 0 {
+                return intro.displayPrice
+            }
+            return product.displayPrice
+        }
+        return Billing.winbackOffer.fallbackPrice
+    }
+
+    private var winbackRenewalPrice: String {
+        if let product = products.first(where: { $0.id == Billing.annualWinbackID }) {
+            return product.displayPrice
+        }
+        return displayPrice(for: annualOffer)
+    }
+
+    private var winbackMonthlyEquivalentText: String {
+        let yearlyDouble = NSDecimalNumber(decimal: winbackOfferPriceDecimal).doubleValue
+        let monthlyDouble = max(0.01, (yearlyDouble / 12.0 * 100.0).rounded() / 100.0)
+        let formattedMonthly: String
+        if let product = products.first(where: { $0.id == Billing.annualWinbackID }) {
+            formattedMonthly = Decimal(monthlyDouble).formatted(product.priceFormatStyle)
+        } else {
+            formattedMonthly = String(format: "$%.2f", monthlyDouble)
+        }
+        let fmt = textWithFallback("paywallv2.winback.perMonth", fallback: [
+            "en": "Just %@/mo",
+            "ja": "月あたり約 %@",
+            "ko": "월 약 %@",
+            "de": "Nur %@/Monat",
+            "fr": "Soit %@/mois",
+            "es": "Solo %@/mes",
+            "zh": "折合 %@/月"
+        ])
+        return String(format: fmt, locale: Locale(identifier: app.languageCode), formattedMonthly)
+    }
+
+    private var normalizedWinbackHeadline: String {
+        let name = app.penguin.displayName
+        let fmt = textWithFallback("paywallv2.winback.headline", fallback: [
+            "en": "A first-year gift for %@",
+            "ja": "%@へ初年度だけの特別券",
+            "ko": "%@를 위한 첫해 특별 할인권",
+            "de": "Ein Geschenk für %@ im 1. Jahr",
+            "fr": "Un cadeau 1re année pour %@",
+            "es": "Un regalo de primer año para %@",
+            "zh": "给%@留一张首年特惠券"
+        ])
+        return String(format: fmt, locale: Locale(identifier: app.languageCode), name)
     }
 
     private var selectedOffer: Billing.Offer {
@@ -87,17 +202,26 @@ struct PaywallView: View {
                 .ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 12) {
-                    topBar
-                    heroAuroraArch
-                    headlineBlock
-                    perkStickerGrid
-                    pricingTicketsSection
-                    primaryCTASection
+                if showingWinback {
+                    winbackContent
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
+                        .padding(.bottom, 28)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else {
+                    VStack(spacing: 12) {
+                        topBar(isWinback: false)
+                        heroAuroraArch
+                        headlineBlock
+                        perkStickerGrid
+                        pricingTicketsSection
+                        primaryCTASection
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 34)
+                    .transition(.opacity)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 34)
             }
             .safeAreaPadding(.bottom, 20)
         }
@@ -105,13 +229,30 @@ struct PaywallView: View {
             PaywallLegalSheet(
                 title: legalTitle(for: topic),
                 bodyText: legalBody(for: topic),
+                webURL: legalWebURL(for: topic),
+                webLinkTitle: legalWebLinkTitle(for: topic),
                 includeStandardEULALink: topic == .terms,
                 eulaLinkTitle: eulaExternalLinkTitle
             )
         }
+        .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .task {
-            AnalyticsService.shared.track("paywall_view", properties: ["is_pro": app.commerce.isPro ? "true" : "false"])
+            applyDefaultSelectedPlanFromRemoteConfig()
             await loadProducts()
+            if initialWinback && !app.commerce.isPro && isWinbackIntroEligible && hasLoadedWinbackProduct {
+                showingWinback = true
+                hasTriggeredWinbackInSession = true
+                AnalyticsService.shared.track("paywall_winback_view", properties: ["trigger": "direct"])
+            } else {
+                AnalyticsService.shared.track("paywall_view", properties: ["is_pro": app.commerce.isPro ? "true" : "false"])
+            }
+        }
+        .onChange(of: initialWinback) { _, wantsWinback in
+            guard !app.commerce.isPro, isWinbackIntroEligible, hasLoadedWinbackProduct else { return }
+            showingWinback = wantsWinback
+            if wantsWinback {
+                hasTriggeredWinbackInSession = true
+            }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
@@ -120,7 +261,7 @@ struct PaywallView: View {
 
     // MARK: - Top Bar (Restore + Soft Cream Close Pill)
 
-    private var topBar: some View {
+    private func topBar(isWinback: Bool) -> some View {
         HStack {
             Button {
                 guard !isRestoring else { return }
@@ -143,7 +284,7 @@ struct PaywallView: View {
 
             Button {
                 PeelHaptics.soft(quietMode: quietMode)
-                dismiss()
+                handleCloseTap(fromWinback: isWinback)
             } label: {
                 HStack(spacing: 5) {
                     Text(app.text("common.close"))
@@ -162,6 +303,28 @@ struct PaywallView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(app.text("common.close"))
         }
+    }
+
+    private func handleCloseTap(fromWinback: Bool) {
+        if !fromWinback
+            && !app.commerce.isPro
+            && !didPurchaseInSession
+            && !hasTriggeredWinbackInSession
+            && isWinbackIntroEligible
+            && hasLoadedWinbackProduct
+            && Billing.WinbackPolicy.shouldPresent(
+                isPro: app.commerce.isPro,
+                cooldownDays: app.commerce.paywallConfig.winbackCooldownDays
+            ) {
+            hasTriggeredWinbackInSession = true
+            Billing.WinbackPolicy.markPresented()
+            AnalyticsService.shared.track("paywall_winback_view", properties: ["trigger": "dismiss_intercept"])
+            PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: quietMode) {
+                showingWinback = true
+            }
+            return
+        }
+        dismiss()
     }
 
     // MARK: - Storybook Crowned Penguin in Arched Aurora Window + Wax Seal
@@ -324,23 +487,32 @@ struct PaywallView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Scalloped Cotton-Paper Ticket Pricing Cards (4 Tiers: Yearly + Weekly / Monthly / Lifetime)
+    // MARK: - Scalloped Cotton-Paper Ticket Pricing Cards (Focused 3 Tiers: Yearly + Monthly / Lifetime)
 
     private var pricingTicketsSection: some View {
-        VStack(spacing: 10) {
+        let lockCards = app.commerce.isPro && !membership.canUpgradeOrChangePlan
+        return VStack(spacing: 10) {
             yearlyTicketCard
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                spacing: 8
-            ) {
-                compactTicketCard(offer: weeklyOffer)
-                compactTicketCard(offer: monthlyOffer)
-                compactTicketCard(offer: lifetimeOffer)
+            if shouldDisplayWeekly {
+                HStack(spacing: 8) {
+                    compactTicketCard(offer: weeklyOffer)
+                    compactTicketCard(offer: monthlyOffer)
+                    if shouldDisplayLifetime {
+                        compactTicketCard(offer: lifetimeOffer)
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    compactTicketCard(offer: monthlyOffer)
+                    if shouldDisplayLifetime {
+                        compactTicketCard(offer: lifetimeOffer)
+                    }
+                }
             }
         }
-        .disabled(app.commerce.isPro)
-        .opacity(app.commerce.isPro ? 0.88 : 1.0)
+        .disabled(lockCards)
+        .opacity(lockCards ? 0.88 : 1.0)
     }
 
     private var yearlyTicketCard: some View {
@@ -357,7 +529,7 @@ struct PaywallView: View {
                         Text(app.text(annualOffer.titleKey))
                             .font(PeelTypography.handwritten(size: 23, relativeTo: .title2, uiStyle: .title2))
                             .foregroundStyle(Palette.ink)
-                        Text(app.text("paywallv2.trialSubtitle"))
+                        Text(annualCardSubtitleText)
                             .font(PeelTypography.body(size: 13.5, weight: .medium))
                             .foregroundStyle(Palette.inkSecondary)
                             .lineLimit(2)
@@ -399,8 +571,8 @@ struct PaywallView: View {
                     )
                 }
 
-                // Lavender "Best value" notched ribbon badge
-                Text(app.text("paywallv2.bestValue"))
+                // Lavender "Save 64%" notched ribbon badge
+                Text(annualSavingsBadgeText)
                     .font(PeelTypography.body(size: 11.5, weight: .bold))
                     .foregroundStyle(Palette.stickerWhite)
                     .padding(.leading, 14)
@@ -414,7 +586,7 @@ struct PaywallView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityLabel("\(app.text(annualOffer.titleKey)) \(price) \(app.text("paywallv2.trialSubtitle"))")
+        .accessibilityLabel("\(app.text(annualOffer.titleKey)) \(price) \(annualCardSubtitleText)")
     }
 
     private func compactTicketCard(offer: Billing.Offer) -> some View {
@@ -476,25 +648,57 @@ struct PaywallView: View {
 
     private var primaryCTASection: some View {
         let isAlreadyPro = app.commerce.isPro
+        let isCurrentSelected = isAlreadyPro && (
+            membership.isLifetime
+                || (app.commerce.activeStoreProductID == selectedOfferID)
+        )
+        let productsUnavailable = hasLoadedProducts && products.isEmpty && !isAlreadyPro
+        let ctaLabel: String = {
+            if isCurrentSelected { return app.text("paywall.current") }
+            if productsUnavailable { return retryProductsTitle }
+            if isAlreadyPro && membership.canUpgradeOrChangePlan {
+                return app.text("android.paywall.changePlan")
+            }
+            return primaryCTATitle
+        }()
         return VStack(spacing: 8) {
-            StitchedPillButton(role: isAlreadyPro ? .sage : .primary, fullWidth: true) {
-                guard !isAlreadyPro else { return }
+            StitchedPillButton(role: isCurrentSelected ? .sage : .primary, fullWidth: true) {
+                guard !isCurrentSelected else { return }
+                if productsUnavailable {
+                    Task { await loadProducts() }
+                    return
+                }
                 purchaseSelectedOffer()
             } label: {
                 HStack(spacing: 8) {
                     if busyID != nil {
                         ProgressView()
                             .tint(Palette.stickerWhite)
-                    } else if isAlreadyPro {
+                    } else if isCurrentSelected {
                         StickerImageView(asset: .badgeProCrown, size: CGSize(width: 20, height: 20))
                     }
-                    Text(isAlreadyPro ? app.text("paywall.current") : primaryCTATitle)
+                    Text(ctaLabel)
                         .font(PeelTypography.body(size: 17, weight: .bold))
                 }
                 .frame(minHeight: 48)
             }
-            .disabled(isAlreadyPro || busyID != nil)
-            .opacity(isAlreadyPro ? 0.85 : 1.0)
+            .disabled(isCurrentSelected || busyID != nil)
+            .opacity(isCurrentSelected ? 0.85 : 1.0)
+
+            if isAlreadyPro && !membership.isLifetime && membership.tier != .adminGrant {
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    showManageSubscriptions = true
+                } label: {
+                    Text(app.text("android.paywall.manageSubscription"))
+                        .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                        .underline()
+                        .foregroundStyle(Palette.lavender)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
 
             Text(footerNoteText)
                 .font(PeelTypography.caption)
@@ -587,6 +791,40 @@ struct PaywallView: View {
         }
     }
 
+    private func legalWebURL(for topic: LegalTopic) -> URL {
+        switch topic {
+        case .privacy:
+            return URL(string: "https://poyocraft.com/peelpage/privacy")!
+        case .terms:
+            return URL(string: "https://poyocraft.com/peelpage/terms")!
+        }
+    }
+
+    private func legalWebLinkTitle(for topic: LegalTopic) -> String {
+        switch topic {
+        case .privacy:
+            switch langPrefix {
+            case "zh": return "查看完整隐私政策"
+            case "ja": return "プライバシーポリシー全文を開く"
+            case "ko": return "개인정보 처리방침 전문 보기"
+            case "de": return "Vollständige Datenschutzerklärung öffnen"
+            case "fr": return "Ouvrir la politique de confidentialité"
+            case "es": return "Abrir la política de privacidad"
+            default: return "Open Full Privacy Policy"
+            }
+        case .terms:
+            switch langPrefix {
+            case "zh": return "查看完整用户协议"
+            case "ja": return "利用規約全文を開く"
+            case "ko": return "이용약관 전문 보기"
+            case "de": return "Vollständige Nutzungsbedingungen öffnen"
+            case "fr": return "Ouvrir les conditions d’utilisation"
+            case "es": return "Abrir los términos de servicio"
+            default: return "Open Full Terms of Service"
+            }
+        }
+    }
+
     private func legalTitle(for topic: LegalTopic) -> String {
         switch topic {
         case .privacy: return privacyLinkTitle
@@ -634,10 +872,13 @@ struct PaywallView: View {
     }
 
     private var footerNoteText: String {
-        let price = displayPrice(for: selectedOffer)
-        switch selectedOfferID {
-        case Billing.lifetimeID:
+        if selectedOfferID == Billing.lifetimeID {
             return app.text("platform.paywall.zeroAds")
+        }
+        guard let price = products.first(where: { $0.id == selectedOfferID })?.displayPrice else {
+            return app.text("paywallv2.loadingToast")
+        }
+        switch selectedOfferID {
         case Billing.weeklyID:
             let fmt = textWithFallback("paywallv2.autoRenewWeekly", fallback: [
                 "en": "Auto-renews at %@/week. Cancel anytime in Settings.",
@@ -661,16 +902,56 @@ struct PaywallView: View {
             ])
             return String(format: fmt, locale: Locale(identifier: app.languageCode), price)
         default:
-            let fmt = textWithFallback("paywallv2.autoRenewTrial", fallback: [
-                "en": "7-day free trial, then %@/year. Auto-renews; cancel anytime.",
-                "ja": "7日間無料体験後、%@/年で自動更新。いつでも解約可能。",
-                "ko": "7일 무료 체험 후 %@/년 자동 갱신. 언제든 해지 가능.",
-                "de": "7 Tage gratis, danach %@/Jahr. Jederzeit kündbar.",
-                "fr": "7 j d’essai gratuit puis %@/an. Renouvellement auto, annulable.",
-                "es": "7 días gratis y luego %@/año. Renovación automática, cancelable.",
-                "zh": "7 天免费试用后按 %@/年自动续订，随时可在设置取消。"
-            ])
-            return String(format: fmt, locale: Locale(identifier: app.languageCode), price)
+            if isAnnualIntroEligible {
+                let fmt = textWithFallback("paywallv2.autoRenewTrial", fallback: [
+                    "en": "7-day free trial, then %@/year. Auto-renews; cancel anytime.",
+                    "ja": "7日間無料体験後、%@/年で自動更新。いつでも解約可能。",
+                    "ko": "7일 무료 체험 후 %@/년 자동 갱신. 언제든 해지 가능.",
+                    "de": "7 Tage gratis, danach %@/Jahr. Jederzeit kündbar.",
+                    "fr": "7 j d’essai gratuit puis %@/an. Renouvellement auto, annulable.",
+                    "es": "7 días gratis y luego %@/año. Renovación automática, cancelable.",
+                    "zh": "7 天免费试用后按 %@/年自动续订，随时可在设置取消。"
+                ])
+                return String(format: fmt, locale: Locale(identifier: app.languageCode), price)
+            } else {
+                let fmt = textWithFallback("paywallv2.autoRenewAnnualNoTrial", fallback: [
+                    "en": "Auto-renews at %@/year. Cancel anytime in Settings.",
+                    "ja": "%@/年で自動更新。設定からいつでも解約可能。",
+                    "ko": "%@/년 자동 갱신. 설정에서 언제든 해지 가능.",
+                    "de": "Automatische Verlängerung für %@/Jahr. Jederzeit kündbar.",
+                    "fr": "Renouvellement auto à %@/an. Annulable dans Réglages.",
+                    "es": "Renovación automática por %@/año. Cancela cuando quieras.",
+                    "zh": "按 %@/年自动续订，随时可在系统设置中取消。"
+                ])
+                return String(format: fmt, locale: Locale(identifier: app.languageCode), price)
+            }
+        }
+    }
+
+    private var annualCardSubtitleText: String {
+        if isAnnualIntroEligible {
+            return app.text("paywallv2.trialSubtitle")
+        }
+        return textWithFallback("paywallv2.annualNoTrialSubtitle", fallback: [
+            "en": "Billed yearly · Cancel anytime",
+            "ja": "年額請求・いつでも解約可能",
+            "ko": "연간 결제 · 언제든 해지 가능",
+            "de": "Jährliche Abrechnung · Jederzeit kündbar",
+            "fr": "Facturation annuelle · Annulable à tout moment",
+            "es": "Facturación anual · Cancela cuando quieras",
+            "zh": "按年计费 · 随时可取消"
+        ])
+    }
+
+    private var retryProductsTitle: String {
+        switch langPrefix {
+        case "zh": return "重新加载价格"
+        case "ja": return "価格を再読み込み"
+        case "ko": return "가격 다시 불러오기"
+        case "de": return "Preise neu laden"
+        case "fr": return "Recharger les tarifs"
+        case "es": return "Recargar precios"
+        default: return "Retry Loading Prices"
         }
     }
 
@@ -691,7 +972,18 @@ struct PaywallView: View {
         case Billing.lifetimeID:
             return app.text("paywallv2.ctaLifetime")
         default:
-            return app.text("paywallv2.ctaTrial")
+            if isAnnualIntroEligible {
+                return app.text("paywallv2.ctaTrial")
+            }
+            return textWithFallback("paywallv2.ctaAnnualNoTrial", fallback: [
+                "en": "Continue Yearly",
+                "ja": "年額プランをはじめる",
+                "ko": "연간 멤버십 시작",
+                "de": "Jahresabo starten",
+                "fr": "Continuer à l’année",
+                "es": "Continuar anual",
+                "zh": "开启年度会员"
+            ])
         }
     }
 
@@ -709,8 +1001,22 @@ struct PaywallView: View {
 
     // MARK: - Helpers & StoreKit Actions (Never Blocks or Dims UI!)
 
+    private func applyDefaultSelectedPlanFromRemoteConfig() {
+        guard !app.commerce.isPro else { return }
+        switch app.commerce.paywallConfig.highlightPlan.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "weekly":
+            selectedOfferID = shouldDisplayWeekly ? Billing.weeklyID : Billing.annualID
+        case "monthly":
+            selectedOfferID = Billing.monthlyID
+        case "lifetime":
+            selectedOfferID = shouldDisplayLifetime ? Billing.lifetimeID : Billing.annualID
+        default:
+            selectedOfferID = Billing.annualID
+        }
+    }
+
     private func displayPrice(for offer: Billing.Offer) -> String {
-        products.first { $0.id == offer.id }?.displayPrice ?? offer.fallbackPrice
+        products.first(where: { $0.id == offer.id })?.displayPrice ?? "—"
     }
 
     private func selectOffer(_ offerID: String) {
@@ -724,8 +1030,26 @@ struct PaywallView: View {
     @MainActor
     private func loadProducts() async {
         let fetched = (try? await Product.products(for: Billing.productIDs)) ?? []
+        hasLoadedProducts = true
         if !fetched.isEmpty {
             products = fetched
+            if let annualProduct = fetched.first(where: { $0.id == Billing.annualID }),
+               let sub = annualProduct.subscription,
+               sub.introductoryOffer != nil {
+                isAnnualIntroEligible = await sub.isEligibleForIntroOffer
+            } else {
+                isAnnualIntroEligible = false
+            }
+            if let winbackProduct = fetched.first(where: { $0.id == Billing.annualWinbackID }),
+               let sub = winbackProduct.subscription,
+               sub.introductoryOffer != nil {
+                isWinbackIntroEligible = await sub.isEligibleForIntroOffer
+            } else {
+                isWinbackIntroEligible = false
+            }
+        } else {
+            isAnnualIntroEligible = false
+            isWinbackIntroEligible = false
         }
     }
 
@@ -743,12 +1067,420 @@ struct PaywallView: View {
             }
 
             if let product {
-                await Billing.purchase(product, app: app)
+                let purchased = await Billing.purchase(product, app: app)
+                if purchased {
+                    didPurchaseInSession = true
+                }
             } else {
                 app.showToast(app.text("paywallv2.loadingToast"))
             }
             busyID = nil
         }
+    }
+
+    private func purchaseWinbackOffer() {
+        guard busyID == nil else { return }
+        busyID = Billing.annualWinbackID
+        AnalyticsService.shared.track("paywall_winback_purchase_tap", properties: ["offer_id": Billing.annualWinbackID])
+
+        Task { @MainActor in
+            var product = products.first { $0.id == Billing.annualWinbackID }
+            if product == nil {
+                await loadProducts()
+                product = products.first { $0.id == Billing.annualWinbackID }
+            }
+            if let product {
+                let purchased = await Billing.purchase(product, app: app)
+                if purchased {
+                    didPurchaseInSession = true
+                    dismiss()
+                }
+            } else {
+                app.showToast(app.text("paywallv2.loadingToast"))
+            }
+            busyID = nil
+        }
+    }
+
+    // MARK: - First-Year Winback Offer View
+
+    private var winbackContent: some View {
+        VStack(spacing: 14) {
+            topBar(isWinback: true)
+            winbackHeroCard
+            Text(normalizedWinbackHeadline)
+                .font(PeelTypography.pageTitle)
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            winbackOfferTicket
+            winbackHighlightsCard
+            winbackCTASection
+        }
+    }
+
+    private var winbackHeroCard: some View {
+        let cardWidth: CGFloat = 248
+        let cardHeight: CGFloat = 158
+        let cardShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let sealLabel = "-\(winbackDiscountPercent)%"
+
+        return ZStack(alignment: .bottom) {
+            ZStack {
+                AuroraNightSkyView(animated: allowMotion)
+
+                VStack(spacing: 0) {
+                    Spacer()
+                    if let floorImg = UIImage(named: "scene_floor_oak") {
+                        Image(uiImage: floorImg)
+                            .resizable()
+                            .scaledToFill()
+                            .colorMultiply(colorScheme == .dark ? Color(red: 0.76, green: 0.70, blue: 0.68) : .white)
+                            .frame(width: cardWidth, height: 30)
+                            .clipped()
+                    } else {
+                        Rectangle()
+                            .fill(Palette.woodWarm)
+                            .frame(height: 28)
+                    }
+                }
+            }
+            .frame(width: cardWidth, height: cardHeight)
+            .clipShape(cardShape)
+            .overlay(
+                cardShape
+                    .strokeBorder(Palette.paperCream, lineWidth: 5)
+            )
+            .overlay(
+                cardShape
+                    .strokeBorder(Palette.coral.opacity(0.68), lineWidth: 1.4)
+            )
+            .overlay(
+                cardShape
+                    .inset(by: 7)
+                    .strokeBorder(
+                        Palette.stickerWhite.opacity(0.32),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                    )
+            )
+            .shadow(color: Palette.shadow.opacity(0.18), radius: 12, x: 0, y: 6)
+            .overlay(alignment: .topTrailing) {
+                if winbackDiscountPercent > 0 {
+                    WaxSealBadge(
+                        title: sealLabel,
+                        tint: Palette.coral,
+                        useCustomTintOnly: true,
+                        size: 76,
+                        rotationDegrees: 9
+                    )
+                    .offset(x: 24, y: -14)
+                }
+            }
+
+            Button {
+                penguinBounceToken += 1
+                PeelHaptics.soft(quietMode: quietMode)
+            } label: {
+                PenguinRigView(
+                    state: .waving,
+                    outfitSlots: app.penguin.state.outfit,
+                    stage: app.penguin.levelProgress.stage,
+                    size: 132,
+                    isInteractive: false,
+                    showGroundShadow: false,
+                    impulseToken: penguinBounceToken,
+                    propOverride: .royal
+                )
+            }
+            .buttonStyle(.plain)
+            .offset(y: 12)
+            .accessibilityLabel(app.penguin.displayName)
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var winbackOfferTicket: some View {
+        let shape = CottonTicketShape(cornerRadius: 15, notchRadius: 8.5)
+        let ribbonTitle = textWithFallback("paywallv2.winback.badge", fallback: [
+            "en": "FIRST-YEAR OFFER",
+            "ja": "初年度だけの特典",
+            "ko": "첫해 한정 혜택",
+            "de": "1.-JAHR-ANGEBOT",
+            "fr": "OFFRE 1RE ANNÉE",
+            "es": "OFERTA 1.ER AÑO",
+            "zh": "首年限时特惠"
+        ])
+        let planTitle = textWithFallback("paywallv2.winback.planTitle", fallback: [
+            "en": "Yearly Pro",
+            "ja": "年額 Pro 特典",
+            "ko": "연간 Pro 특가",
+            "de": "Jahres-Pro",
+            "fr": "Pro Annuel",
+            "es": "Pro Anual",
+            "zh": "年度 Pro 特惠"
+        ])
+        let firstYearUnit = textWithFallback("paywallv2.winback.firstYearUnit", fallback: [
+            "en": "/ 1st yr",
+            "ja": "/ 初年度",
+            "ko": "/ 첫해",
+            "de": "/ 1. Jahr",
+            "fr": "/ 1re an",
+            "es": "/ 1.er año",
+            "zh": "/ 首年"
+        ])
+
+        return ZStack(alignment: .topTrailing) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(planTitle)
+                        .font(PeelTypography.handwritten(size: 22, relativeTo: .title2, uiStyle: .title2))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                    Text(winbackMonthlyEquivalentText)
+                        .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Palette.coral)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(winbackRenewalPrice)
+                        .font(PeelTypography.fishDigits(size: 13.5, weight: .semibold))
+                        .strikethrough(true, color: Palette.inkTertiary)
+                        .foregroundStyle(Palette.inkTertiary)
+                        .lineLimit(1)
+
+                    HStack(alignment: .lastTextBaseline, spacing: 3) {
+                        Text(winbackDisplayPrice)
+                            .font(PeelTypography.fishDigits(size: 27, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+
+                        Text(firstYearUnit)
+                            .font(PeelTypography.body(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.top, 10)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
+            .background {
+                ZStack {
+                    shape.fill(Palette.butterSoft)
+                    PaperGrainOverlay(opacity: 0.045, seed: 0x5749_4E42)
+                        .clipShape(shape)
+                    shape
+                        .stroke(Palette.coral.opacity(0.9), lineWidth: 2.3)
+                    shape
+                        .inset(by: 4.5)
+                        .stroke(
+                            Palette.coral.opacity(0.42),
+                            style: StrokeStyle(lineWidth: 0.9, dash: [4, 3])
+                        )
+                }
+                .shadow(color: Palette.shadow.opacity(0.16), radius: 10, x: 0, y: 4)
+            }
+
+            Text(ribbonTitle)
+                .font(PeelTypography.body(size: 11.5, weight: .bold))
+                .foregroundStyle(Palette.stickerWhite)
+                .padding(.leading, 14)
+                .padding(.trailing, 12)
+                .padding(.vertical, 4)
+                .background(BestValueRibbonShape().fill(Palette.coral))
+                .shadow(color: Palette.shadow.opacity(0.16), radius: 3, x: 0, y: 1.5)
+                .offset(x: 3, y: -9)
+        }
+        .padding(.top, 8)
+    }
+
+    private var winbackHighlightsCard: some View {
+        let rows: [(String, String, Color, [String: String])] = [
+            (
+                "stk_ui_cloud_sync",
+                "paywallv2.winback.perk1",
+                Palette.glacierSoft,
+                [
+                    "en": "Private iCloud sync keeps every page safe",
+                    "ja": "個人 iCloud 同期で思い出をしっかり保護",
+                    "ko": "개인 iCloud 동기화로 모든 일기 안전 보관",
+                    "de": "Privater iCloud-Sync schützt jede Seite",
+                    "fr": "Synchro iCloud privée pour protéger tes pages",
+                    "es": "Sincronización iCloud privada para tus páginas",
+                    "zh": "私有 iCloud 自动同步，换机不丢手账"
+                ]
+            ),
+            (
+                UIStickerAsset.badgeFishCoin.rawValue,
+                "paywallv2.winback.perk2",
+                Palette.butterSoft,
+                [
+                    "en": "25% off Market & exclusive Pro stickers",
+                    "ja": "マルシェ25%オフ＆Pro限定シール",
+                    "ko": "장터 25% 할인 및 Pro 전용 스티커",
+                    "de": "25 % Rabatt im Markt & Pro-Sticker",
+                    "fr": "-25 % au Marché et stickers exclusifs Pro",
+                    "es": "25 % menos en el Mercado y pegatinas Pro",
+                    "zh": "南极市集 75 折与 Pro 专属贴纸装扮"
+                ]
+            ),
+            (
+                "stk_mood_star",
+                "paywallv2.winback.perk3",
+                Palette.lavenderSoft,
+                [
+                    "en": "All art papers, PDF export & zero ads",
+                    "ja": "全アート用紙・PDF書き出し・広告なし",
+                    "ko": "모든 일러스트 속지 · PDF 내보내기 · 광고 없음",
+                    "de": "Alle Papiere, PDF-Export & werbefrei",
+                    "fr": "Tous les papiers, export PDF et sans pub",
+                    "es": "Todos los papeles, PDF y sin anuncios",
+                    "zh": "全套插画信纸、整本 PDF 导出与免广告"
+                ]
+            )
+        ]
+
+        return DeckledPaperCard(
+            fill: Palette.paperCream,
+            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
+            seed: 91
+        ) {
+            VStack(spacing: 10) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { idx, item in
+                    HStack(spacing: 10) {
+                        StickerArtwork(name: item.0, label: "", tint: item.2)
+                            .frame(width: 32, height: 32)
+
+                        Text(textWithFallback(item.1, fallback: item.3))
+                            .font(PeelTypography.body(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 0)
+                    }
+
+                    if idx < rows.count - 1 {
+                        Divider()
+                            .overlay(Palette.stitchLine.opacity(0.45))
+                    }
+                }
+            }
+        }
+    }
+
+    private var winbackCTASection: some View {
+        let ctaFmt = textWithFallback("paywallv2.winback.cta", fallback: [
+            "en": "Claim %@ First Year",
+            "ja": "初年度 %@ で始める",
+            "ko": "첫해 %@ 혜택 받기",
+            "de": "Erstes Jahr für %@",
+            "fr": "Profiter à %@ la 1re année",
+            "es": "Aprovechar %@ el 1.er año",
+            "zh": "领取 %@ 首年特惠"
+        ])
+        let ctaTitle = String(format: ctaFmt, locale: Locale(identifier: app.languageCode), winbackDisplayPrice)
+
+        let declineTitle = textWithFallback("paywallv2.winback.decline", fallback: [
+            "en": "Not now",
+            "ja": "今は見送る",
+            "ko": "나중에 할게요",
+            "de": "Jetzt nicht",
+            "fr": "Pas maintenant",
+            "es": "Ahora no",
+            "zh": "暂时不用"
+        ])
+
+        let renewFmt = textWithFallback("paywallv2.winback.autoRenew", fallback: [
+            "en": "%@ for the first year, then %@/year. Auto-renews; cancel anytime.",
+            "ja": "初年度 %@、2年目以降は %@/年で自動更新。いつでも解約可能。",
+            "ko": "첫해 %@, 이후 %@/년 자동 갱신. 언제든 해지 가능.",
+            "de": "1. Jahr %@, danach %@/Jahr. Automatische Verlängerung, jederzeit kündbar.",
+            "fr": "%@ la 1re année, puis %@/an. Renouvellement auto, annulable.",
+            "es": "%@ el primer año, luego %@/año. Renovación automática, cancelable.",
+            "zh": "首年 %@，次年起按 %@/年自动续订，随时可在设置取消。"
+        ])
+        let renewText = String(format: renewFmt, locale: Locale(identifier: app.languageCode), winbackDisplayPrice, winbackRenewalPrice)
+
+        return VStack(spacing: 8) {
+            StitchedPillButton(role: .primary, fullWidth: true) {
+                purchaseWinbackOffer()
+            } label: {
+                HStack(spacing: 8) {
+                    if busyID != nil {
+                        ProgressView()
+                            .tint(Palette.stickerWhite)
+                    }
+                    Text(ctaTitle)
+                        .font(PeelTypography.body(size: 17, weight: .bold))
+                }
+                .frame(minHeight: 48)
+            }
+            .disabled(busyID != nil)
+
+            Button {
+                PeelHaptics.soft(quietMode: quietMode)
+                AnalyticsService.shared.track("paywall_winback_dismiss")
+                dismiss()
+            } label: {
+                Text(declineTitle)
+                    .font(PeelTypography.body(size: 14.5, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .frame(minWidth: 120, minHeight: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Text(renewText)
+                .font(PeelTypography.caption)
+                .foregroundStyle(Palette.inkSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    activeLegalTopic = .privacy
+                } label: {
+                    Text(privacyLinkTitle)
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Text("·")
+                    .font(PeelTypography.caption)
+                    .foregroundStyle(Palette.inkTertiary)
+                    .accessibilityHidden(true)
+
+                Button {
+                    PeelHaptics.soft(quietMode: quietMode)
+                    activeLegalTopic = .terms
+                } label: {
+                    Text(termsLinkTitle)
+                        .font(PeelTypography.caption)
+                        .underline()
+                        .foregroundStyle(Palette.inkSecondary)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 2)
     }
 }
 
@@ -989,6 +1721,8 @@ private struct PaywallLegalSheet: View {
 
     let title: String
     let bodyText: String
+    let webURL: URL
+    let webLinkTitle: String
     let includeStandardEULALink: Bool
     let eulaLinkTitle: String
 
@@ -1013,6 +1747,20 @@ private struct PaywallLegalSheet: View {
                                     .font(PeelTypography.body(size: 14.5, weight: .regular))
                                     .foregroundStyle(Palette.ink)
                                     .fixedSize(horizontal: false, vertical: true)
+
+                                Divider()
+                                    .overlay(Palette.stitchLine.opacity(0.5))
+
+                                Link(destination: webURL) {
+                                    HStack(spacing: 6) {
+                                        Text(webLinkTitle)
+                                            .font(PeelTypography.body(size: 14, weight: .bold))
+                                        Image(systemName: "arrow.up.right.square")
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                    .foregroundStyle(Palette.lavender)
+                                    .frame(minHeight: 40)
+                                }
 
                                 if includeStandardEULALink {
                                     Divider()

@@ -225,7 +225,7 @@ internal fun EditorMoodSheet(
                             ) {
                                 StickerArtwork(
                                     assetKey = item.itemKey,
-                                    remoteUrl = item.assetUrl,
+                                    remoteUrl = item.resolvedRemoteUrl,
                                     size = 64.dp,
                                     modifier = Modifier.alpha(if (isOwned) 1f else 0.78f)
                                 )
@@ -851,7 +851,7 @@ internal fun EditorStickersSheet(
                                 ) {
                                     StickerArtwork(
                                         assetKey = item.itemKey,
-                                        remoteUrl = item.assetUrl,
+                                        remoteUrl = item.resolvedRemoteUrl,
                                         size = 64.dp
                                     )
                                     if (!isOwned) {

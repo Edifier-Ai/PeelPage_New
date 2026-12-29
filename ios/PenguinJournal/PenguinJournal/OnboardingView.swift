@@ -247,6 +247,8 @@ struct OnboardingView: View {
                 .multilineTextAlignment(.center)
             Button {
                 app.penguin.adopt(name: chosenName)
+                AnalyticsService.shared.track(AnalyticsEventName.onboardingAdopt)
+                AdjustAttributionManager.shared.trackEvent(key: AdjustAttributionManager.eventOnboardingAdopt)
                 onWriteFirstPage()
             } label: {
                 Text(app.text("penguin.onboarding.writeButton"))
@@ -255,6 +257,8 @@ struct OnboardingView: View {
             .buttonStyle(StitchedPillButtonStyle(role: .primary))
             Button {
                 app.penguin.adopt(name: chosenName)
+                AnalyticsService.shared.track(AnalyticsEventName.onboardingAdopt)
+                AdjustAttributionManager.shared.trackEvent(key: AdjustAttributionManager.eventOnboardingAdopt)
             } label: {
                 Text(app.text("penguin.onboarding.skipToJournal"))
                     .frame(minWidth: 200)

@@ -1,4 +1,4 @@
--- PeelPage Complete Production Bootstrap (Migrations 0001..20261219115333 + Catalog Seed)
+-- PeelPage Complete Production Bootstrap (Migrations 0001..20261229010000 + Catalog Seed)
 -- Safe to run in Supabase SQL Editor on a fresh or existing project (100% idempotent).
 
 -- ============================================================
@@ -1839,7 +1839,6 @@ grant execute on function public.claim_event_tier(text, integer, text, text) to 
 -- ============================================================
 -- MIGRATION: 0005_social.sql
 -- ============================================================
-
 -- PeelPage Social (D1: Friends, Daily Greetings, Cottage Visits; D5: Gift Sticker Pack).
 -- Strictly NO journal text, photos, or moods are stored or exposed here.
 -- D3 (couple/partner) and D4 (public UGC gallery) are intentionally omitted.
@@ -2431,10 +2430,10 @@ grant execute on function public.friend_block(uuid) to authenticated;
 grant execute on function public.list_friends() to authenticated;
 grant execute on function public.friend_greet(uuid, text) to authenticated;
 grant execute on function public.gift_sticker_pack(text, uuid, text) to authenticated;
+
 -- ============================================================
 -- MIGRATION: 0006_platform.sql
 -- ============================================================
-
 -- PeelPage Platform: Privacy-safe analytics events (NO diary content).
 
 create table if not exists public.analytics_events (
@@ -2518,10 +2517,10 @@ $$;
 
 revoke all on function public.record_analytics_events(jsonb) from public, anon, authenticated;
 grant execute on function public.record_analytics_events(jsonb) to authenticated;
+
 -- ============================================================
 -- MIGRATION: 0007_admin.sql
 -- ============================================================
-
 -- PeelPage Admin, Creator Attribution, Announcements, Curated Templates, and Quest/Achievement Remote Config.
 -- Diary text, photos, and moods NEVER land in this database.
 -- Note: seasonal_events is created by 0004_world.sql and analytics_events by 0006_platform.sql.
@@ -2685,10 +2684,10 @@ grant select on public.announcements, public.templates to authenticated;
 
 revoke all on function public.claim_announcement_gift(uuid, text) from public, anon, authenticated;
 grant execute on function public.claim_announcement_gift(uuid, text) to authenticated;
+
 -- ============================================================
 -- MIGRATION: 0008_cleanup_and_fixes.sql
 -- ============================================================
-
 -- PeelPage 0008: Cleanup legacy Minimalist Mode column & permissions
 -- User Decision 2: Remove historical app_mode column and update column-level grants.
 
@@ -2700,10 +2699,10 @@ alter table if exists public.profiles
 
 revoke update on public.user_profiles from authenticated;
 grant update (locale, last_active_at, apple_sub) on public.user_profiles to authenticated;
+
 -- ============================================================
 -- MIGRATION: 0009_production_catalog_and_cleanup.sql
 -- ============================================================
-
 -- PeelPage 0009: Production catalog sync, storage bucket, gacha_refund rule, and zero fake active events.
 
 -- 1. Upsert complete 7-language shop_items catalog (penguin food, outfits, progress items, cottage decor & bundles)
@@ -3037,10 +3036,10 @@ using (
 );
 
 grant insert on public.analytics_events to authenticated;
+
 -- ============================================================
 -- MIGRATION: 0010_audit_fixes_and_sync.sql
 -- ============================================================
-
 -- PeelPage 0010: Audit fixes, Gacha keepsake slots & authoritative unlocks,
 -- 1:1 Frontend-Backend Quest/Achievement definitions, and Admin Analytics RPC.
 
@@ -3634,10 +3633,10 @@ $$;
 
 revoke all on function public.service_analytics_overview() from public, anon, authenticated;
 grant execute on function public.service_analytics_overview() to service_role;
+
 -- ============================================================
 -- MIGRATION: 0011_v21_full_audit_fixes.sql
 -- ============================================================
-
 -- PeelPage 0011: v2.1.0 Full Audit Fixes
 -- Covers:
 -- 1. v2.1.0 reward_rules (penguin_energized_bonus, ad_fish_topup, penguin_level_gift, penguin_level_gift_double)
@@ -5018,158 +5017,10 @@ create policy seasonal_events_read_active on public.seasonal_events
         and available_from <= now()
         and available_until >= now()
     );
--- ============================================================
--- SEED: sticker_packs & sticker_items (supabase/seed.sql)
--- ============================================================
 
--- Catalog seed. Source of truth: shared/seed/seed-catalog.json
-begin;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000001'::uuid, 'mood_basics', 'mood_set', '{"en": "Daily Moods", "ja": "きょうの気分", "ko": "오늘의 기분", "de": "Tageslaune", "fr": "Humeurs du jour", "es": "Ánimos del día", "zh": "今日心情"}'::jsonb, '{"en": "Everyday penguins and peelable paper stickers for your page.", "ja": "気分ジャーとページを彩る、毎日のペンギンとシール。", "ko": "기분 항아리와 일기장을 꾸미는 데일리 펭귄 스티커.", "de": "Alltags-Pinguine und Papiersticker fürs Stimmungsglas.", "fr": "Pingouins du quotidien et autocollants pour vos pages.", "es": "Pingüinos de diario y pegatinas de papel para tu página.", "zh": "投进心情罐、装饰手账页的日常小企鹅与卷边贴纸。"}'::jsonb, 'free', 0, 0, false, 'published', 10) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000001'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_calm', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000002'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_happy', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000003'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_sleepy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000004'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_writing', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000005'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_fish', true, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000006'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_rainy', true, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000017'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_gold_star', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000018'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_coral_heart', false, 7) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000002'::uuid, 'cozy_winter', 'sticker_pack', '{"en": "Cozy Winter", "ja": "こたつ冬", "ko": "포근한 겨울", "de": "Warmer Winter", "fr": "Hiver douillet", "es": "Invierno cálido", "zh": "暖冬物语"}'::jsonb, '{"en": "Knitted mittens, marshmallow cocoa, snowflakes, and warm scarves.", "ja": "ミトンとマシュマロココア、雪の結晶とマフラー。", "ko": "손뜨개 벙어리장갑, 마시멜로 코코아, 눈꽃과 목도리.", "de": "Fäustlinge, Kakao, Schneeflocken und warme Schals.", "fr": "Moufles tricotées, cacao, flocons et écharpes douces.", "es": "Manoplas, cacao, copos de nieve y bufandas cálidas.", "zh": "毛线连指手套、棉花糖热可可、冰晶雪花与暖围巾企鹅。"}'::jsonb, 'hot', 300, 150, false, 'published', 20) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000007'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cozy', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000008'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cocoa', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000009'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_shy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000010'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_star', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000019'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_cocoa_mug', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000020'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_mittens', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000021'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_snowflake', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000003'::uuid, 'daily_life', 'sticker_pack', '{"en": "Daily Life", "ja": "日常カフェ", "ko": "일상 카페", "de": "Alltag & Café", "fr": "Quotidien", "es": "Día a día", "zh": "日常咖啡馆"}'::jsonb, '{"en": "Latte art, flaky croissants, pocket notebooks, and reading glasses.", "ja": "ラテアートとクロワッサン、革の手帳と丸メガネ。", "ko": "라떼 아트, 크루아상, 가죽 수첩과 안경.", "de": "Latte Art, Croissant, Notizbuch und Lesebrille.", "fr": "Latte art, croissant doré, carnet cuir et lunettes.", "es": "Café latte, croissant, libreta de cuero y gafas.", "zh": "拉花拿铁、酥脆牛角包、皮质随身本与复古圆框眼镜。"}'::jsonb, 'new', 300, 150, false, 'published', 30) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000011'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_coffee', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000012'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_cheer', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000022'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_latte', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000023'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_croissant', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000024'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_notebook', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000025'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_glasses', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000026'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_deco_compass', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000004'::uuid, 'pro_scarf_club', 'sticker_pack', '{"en": "Scarf Club", "ja": "マフラー部", "ko": "목도리 클럽", "de": "Schalclub", "fr": "Club de l''écharpe", "es": "Club de la bufanda", "zh": "金围巾俱乐部"}'::jsonb, '{"en": "Members-only penguin in a butter-gold knitted scarf.", "ja": "会員だけの、金の編み込みマフラーペンギン。", "ko": "회원만 받는 버터골드 목도리 아기 펭귄.", "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.", "fr": "Un pingouin à l''écharpe dorée, réservé aux membres.", "es": "Un pingüino con bufanda dorada, solo para miembros.", "zh": "会员专属的奶油金星章针织围巾小企鹅。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 40) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000013'::uuid, 'a1000000-0000-4000-8000-000000000004'::uuid, 'stk_pro_scarf', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000005'::uuid, 'sage_washi', 'washi_tape', '{"en": "Sage Tape", "ja": "セージのテープ", "ko": "세이지 테이프", "de": "Salbeiband", "fr": "Ruban sauge", "es": "Cinta salvia", "zh": "鼠尾草和纸胶带"}'::jsonb, '{"en": "Hand-torn plaid sage and lavender washi strips for photos.", "ja": "写真を留める、手ちぎりの格子柄マスキングテープ。", "ko": "사진과 메모를 붙이는 체크무늬 마스킹 테이프.", "de": "Handgerissene Washistreifen für Fotos und Notizen.", "fr": "Rubans washi quadrillés pour vos photos.", "es": "Tiras de cinta washi para tus fotos.", "zh": "手撕格纹鼠尾草绿与薰衣草紫和纸胶带。"}'::jsonb, null, 120, 60, false, 'published', 50) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000014'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_sage_grid', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000015'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_lavender', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000006'::uuid, 'cream_frames', 'polaroid_frame', '{"en": "Cream Frames", "ja": "クリームのフレーム", "ko": "크림 프레임", "de": "Rahmrahmen", "fr": "Cadres crème", "es": "Marcos crema", "zh": "奶油拍立得相框"}'::jsonb, '{"en": "Taped cream polaroid frames for treasured snapshots.", "ja": "大切な写真をページに留める、テープ付きフレーム。", "ko": "소중한 사진을 페이지에 붙이는 테이프 폴라로이드 프레임.", "de": "Abgeklebte Polaroid-Rahmen für Fotos auf der Seite.", "fr": "Cadres polaroid scotchés pour vos souvenirs.", "es": "Marcos polaroid con cinta para tus recuerdos.", "zh": "把珍藏照片贴在手账页上的奶油胶带拍立得相框。"}'::jsonb, null, 50, 25, false, 'published', 60) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
-insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000016'::uuid, 'a1000000-0000-4000-8000-000000000006'::uuid, 'frame_cream_tape', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
-commit;
-
--- Keep seeded Pro prices aligned with the 25% member discount.
-update public.sticker_packs
-set pro_price_fish = greatest(1, round(regular_price_fish * 0.75)::int)
-where regular_price_fish > 0 and pro_price_fish > 0 and not is_pro_exclusive;
-update public.shop_items
-set pro_price_fish = greatest(1, round(regular_price_fish * 0.75)::int)
-where regular_price_fish > 0 and pro_price_fish > 0 and not is_pro_exclusive;
-
--- Explicit catalog assignments keep local contract parsers and SQL clients aligned.
-update public.sticker_packs set pro_price_fish = 0 where slug = 'mood_basics';
-update public.sticker_packs set pro_price_fish = 0 where slug = 'polar_bakery';
-update public.sticker_packs set pro_price_fish = 225 where slug = 'cozy_winter';
-update public.sticker_packs set pro_price_fish = 225 where slug = 'daily_life';
-update public.sticker_packs set pro_price_fish = 180 where slug = 'starry_camp';
-update public.sticker_packs set pro_price_fish = 195 where slug = 'pressed_botanicals';
-update public.sticker_packs set pro_price_fish = 165 where slug = 'rainy_window';
-update public.sticker_packs set pro_price_fish = 210 where slug = 'glacier_post';
-update public.sticker_packs set pro_price_fish = 0 where slug = 'pro_scarf_club';
-update public.sticker_packs set pro_price_fish = 195 where slug = 'ocean_friends';
-update public.sticker_packs set pro_price_fish = 0 where slug = 'cozy_craft_desk';
-update public.sticker_packs set pro_price_fish = 90 where slug = 'sage_washi';
-update public.sticker_packs set pro_price_fish = 120 where slug = 'floral_washi_tapes';
-update public.sticker_packs set pro_price_fish = 38 where slug = 'cream_frames';
-update public.sticker_packs set pro_price_fish = 135 where slug = 'vintage_photo_frames';
-update public.shop_items set pro_price_fish = 8 where id = 'food_dried_fish';
-update public.shop_items set pro_price_fish = 15 where id = 'food_cocoa';
-update public.shop_items set pro_price_fish = 23 where id = 'food_berry_tart';
-update public.shop_items set pro_price_fish = 30 where id = 'food_salmon';
-update public.shop_items set pro_price_fish = 19 where id = 'food_shrimp_tempura';
-update public.shop_items set pro_price_fish = 17 where id = 'food_matcha_latte';
-update public.shop_items set pro_price_fish = 24 where id = 'food_honey_pancake';
-update public.shop_items set pro_price_fish = 14 where id = 'food_onigiri_salmon';
-update public.shop_items set pro_price_fish = 26 where id = 'food_strawberry_cake';
-update public.shop_items set pro_price_fish = 29 where id = 'food_clam_chowder';
-update public.shop_items set pro_price_fish = 12 where id = 'food_taiyaki';
-update public.shop_items set pro_price_fish = 15 where id = 'food_caramel_pudding';
-update public.shop_items set pro_price_fish = 21 where id = 'food_sardine_toast';
-update public.shop_items set pro_price_fish = 38 where id = 'outfit_head_bow';
-update public.shop_items set pro_price_fish = 105 where id = 'outfit_head_beanie';
-update public.shop_items set pro_price_fish = 98 where id = 'outfit_head_beret';
-update public.shop_items set pro_price_fish = 90 where id = 'outfit_head_earmuffs';
-update public.shop_items set pro_price_fish = 113 where id = 'outfit_head_flower_crown';
-update public.shop_items set pro_price_fish = 0 where id = 'outfit_neck_sage';
-update public.shop_items set pro_price_fish = 68 where id = 'outfit_neck_scarf';
-update public.shop_items set pro_price_fish = 90 where id = 'outfit_neck_bell';
-update public.shop_items set pro_price_fish = 71 where id = 'outfit_neck_bowtie';
-update public.shop_items set pro_price_fish = 120 where id = 'outfit_neck_camera';
-update public.shop_items set pro_price_fish = 135 where id = 'outfit_body_sweater';
-update public.shop_items set pro_price_fish = 165 where id = 'outfit_body_raincoat';
-update public.shop_items set pro_price_fish = 150 where id = 'outfit_body_cardigan';
-update public.shop_items set pro_price_fish = 158 where id = 'outfit_body_overalls';
-update public.shop_items set pro_price_fish = 83 where id = 'outfit_hand_pencil';
-update public.shop_items set pro_price_fish = 120 where id = 'outfit_hand_lantern';
-update public.shop_items set pro_price_fish = 94 where id = 'outfit_hand_teacup';
-update public.shop_items set pro_price_fish = 150 where id = 'outfit_aura_star';
-update public.shop_items set pro_price_fish = 180 where id = 'outfit_aura_snow';
-update public.shop_items set pro_price_fish = 173 where id = 'outfit_aura_petals';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_seal';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_ice_tea';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_snow_globe';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_polaroid_aurora';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_knit_hat';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_star_lantern';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_crown_penguin';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_crystal_igloo';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_igloo_teapot';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_muffin';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_wooden_sled';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_message_bottle';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_sailor_collar';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_music_carousel';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_celestial_orrery';
-update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_wings';
-update public.shop_items set pro_price_fish = 38 where id = 'item_streak_freeze';
-update public.shop_items set pro_price_fish = 19 where id = 'item_adventure_compass';
-update public.shop_items set pro_price_fish = 41 where id = 'item_energy_bento';
-update public.shop_items set pro_price_fish = 36 where id = 'item_gacha_voucher';
-update public.shop_items set pro_price_fish = 49 where id = 'item_affection_musicbox';
-update public.shop_items set pro_price_fish = 45 where id = 'gacha_antarctic_box';
-update public.shop_items set pro_price_fish = 0 where id = 'pro_monthly_gift_item';
-update public.shop_items set pro_price_fish = 135 where id = 'item_aurora_snow_charm';
-update public.shop_items set pro_price_fish = 259 where id = 'bundle_artist_pip';
-update public.shop_items set pro_price_fish = 285 where id = 'bundle_explorer_pip';
-update public.shop_items set pro_price_fish = 64 where id = 'bundle_afternoon_tea';
-update public.shop_items set pro_price_fish = 180 where id = 'decor_wallpaper_aurora';
-update public.shop_items set pro_price_fish = 135 where id = 'decor_wallpaper_cozy_wood';
-update public.shop_items set pro_price_fish = 105 where id = 'decor_floor_ice';
-update public.shop_items set pro_price_fish = 120 where id = 'decor_floor_oak';
-update public.shop_items set pro_price_fish = 165 where id = 'decor_window_arch';
-update public.shop_items set pro_price_fish = 195 where id = 'decor_window_porthole';
-update public.shop_items set pro_price_fish = 68 where id = 'decor_rug_cream';
-update public.shop_items set pro_price_fish = 150 where id = 'decor_desk_birch';
-update public.shop_items set pro_price_fish = 90 where id = 'decor_lamp_warm';
-update public.shop_items set pro_price_fish = 60 where id = 'decor_plant_fern';
-update public.shop_items set pro_price_fish = 210 where id = 'decor_shelf_jar';
-update public.shop_items set pro_price_fish = 165 where id = 'decor_wallpaper_sage';
-update public.shop_items set pro_price_fish = 128 where id = 'decor_floor_terracotta';
-update public.shop_items set pro_price_fish = 188 where id = 'decor_window_stained';
-update public.shop_items set pro_price_fish = 98 where id = 'decor_rug_starry';
-update public.shop_items set pro_price_fish = 173 where id = 'decor_desk_walnut';
-update public.shop_items set pro_price_fish = 113 where id = 'decor_lamp_lantern';
-update public.shop_items set pro_price_fish = 75 where id = 'decor_plant_lavender';
-update public.shop_items set pro_price_fish = 158 where id = 'decor_keepsake_gramophone';
-update public.shop_items set pro_price_fish = 210 where id = 'decor_shelf_books';
-update public.shop_items set pro_price_fish = 585 where id = 'bundle_aurora_cottage';
-update public.shop_items set pro_price_fish = 566 where id = 'bundle_woodland_hygge';
-update public.shop_items set pro_price_fish = 645 where id = 'bundle_sage_conservatory';
-update public.shop_items set pro_price_fish = 285 where id = 'bundle_starlight_nook';
 -- ============================================================
 -- MIGRATION: 0012_expand_market_catalog.sql
 -- ============================================================
-
 -- PeelPage 0012: Expanded Market Catalog (+9 Sticker Packs, +9 Treats, +9 Outfits, +9 Decor, +9 Items/Bundles, +8 Gacha Collectibles)
 
 -- 1. Upsert new Sticker Packs
@@ -5264,10 +5115,10 @@ insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key
 insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_artist_pip', 'bundle', '{"en": "Little Artist Outfit Set", "ja": "ちいさな画家コーデ箱", "ko": "꼬마 화가 코디 세트", "de": "Kleiner-Künstler-Set", "fr": "Coffret Petit Artiste", "es": "Set Pequeño Artista", "zh": "小画家装扮礼盒"}'::jsonb, '{"en": "3-piece wardrobe bundle: Caramel Artist Beret, Toggle Knit Cardigan & Tiny Sketch Pencil.", "ja": "画家ベレー帽・木ボタンカーディガン・ミニ色鉛筆のきせかえ3点箱。", "ko": "화가 베레모·떡볶이 단추 가디건·미니 색연필 의상 3종 선물상자.", "de": "3-teiliges Outfit: Baskenmütze, Knebel-Strickjacke & Zeichenstift.", "fr": "3 tenues : béret caramel, cardigan torsadé et petit crayon.", "es": "Conjunto de 3 prendas: boina, cárdigan tejido y lápiz.", "zh": "一次集齐焦糖画家贝雷帽、牛角扣粗针开衫与迷你小铅笔 3 件套。"}'::jsonb, 'stk_bundle_artist_pip', 360, 259, false, true, false, 1, 330, '{"item_ids":["outfit_head_beret","outfit_body_cardigan","outfit_hand_pencil"],"theme_tag":"artist"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
 insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_explorer_pip', 'bundle', '{"en": "Polar Photographer Set", "ja": "極地カメラマン袋", "ko": "극지 사진가 세트", "de": "Polar-Fotografen-Set", "fr": "Pack Photographe Polaire", "es": "Set Fotógrafo Polar", "zh": "极地摄影师礼盒"}'::jsonb, '{"en": "3-piece wardrobe bundle: Fluffy Cream Earmuffs, Mini Vintage Camera & Corduroy Overalls.", "ja": "もこもこ耳あて・ミニフィルムカメラ・コーデュロイつなぎの3点セット。", "ko": "폭신 귀마개·미니 필름 카메라·코듀로이 멜빵바지 의상 3종 세트.", "de": "3-teiliges Outfit: Ohrenschützer, Retro-Kamera & Cord-Latzhose.", "fr": "3 tenues : cache-oreilles, mini appareil photo et salopette.", "es": "Conjunto de 3 prendas: orejeras, cámara retro y peto.", "zh": "一次集齐奶油羊羔绒耳罩、复古胶片小相机与橡果灯芯绒背带裤。"}'::jsonb, 'stk_bundle_explorer_pip', 390, 285, false, true, false, 1, 332, '{"item_ids":["outfit_head_earmuffs","outfit_neck_camera","outfit_body_overalls"],"theme_tag":"explorer"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
 insert into public.shop_items (id, kind, title_i18n, description_i18n, asset_key, regular_price_fish, pro_price_fish, is_pro_exclusive, is_available, stackable, max_owned, sort_order, metadata_json) values ('bundle_afternoon_tea', 'bundle', '{"en": "Cozy Tea Picnic Basket", "ja": "午後のお茶ピクニック籠", "ko": "오후의 티타임 바구니", "de": "Teepicknick-Korb", "fr": "Panier Goûter Cosy", "es": "Cesta de Merienda", "zh": "冬日下午茶礼篮"}'::jsonb, '{"en": "Treats basket: Matcha Latte, Snowy Strawberry Cake, Honey Pancakes & Caramel Pudding!", "ja": "抹茶ラテ・粉雪いちごケーキ・パンケーキ・プリンの贅沢おやつ4点籠。", "ko": "말차 라떼·딸기 케이크·허니 팬케이크·카라멜 푸딩 간식 4종 바구니!", "de": "Leckerli-Korb mit Matcha, Erdbeerkuchen, Pfannkuchen & Pudding!", "fr": "Panier gourmand : matcha, fraisier, pancakes au miel et flan !", "es": "Cesta con matcha latte, pastel de fresa, tortitas y flan.", "zh": "装满宇治抹茶拿铁、雪顶草莓蛋糕、蜂蜜松饼与昭和布丁 4 款点心！"}'::jsonb, 'stk_bundle_afternoon_tea', 85, 64, false, true, true, 10, 335, '{"item_ids":["food_matcha_latte","food_strawberry_cake","food_honey_pancake","food_caramel_pudding"],"theme_tag":"tea"}') on conflict (id) do update set kind = excluded.kind, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, asset_key = excluded.asset_key, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, is_available = excluded.is_available, stackable = excluded.stackable, max_owned = excluded.max_owned, sort_order = excluded.sort_order, metadata_json = excluded.metadata_json;
+
 -- ============================================================
 -- MIGRATION: 0013_security_and_economy_hardening.sql
 -- ============================================================
-
 -- PeelPage 0013: Security & Economy Hardening
 -- Covers:
 -- 1. Restore canonical 5-quest pool, harden pro_monthly_gift_item, restore anon RLS on announcements/seasonal_events.
@@ -8258,10 +8109,10 @@ $$;
 
 revoke all on function public.service_apply_revenuecat(text, text, timestamptz, text, text, bigint, text[], text[], text[]) from public, anon, authenticated;
 grant execute on function public.service_apply_revenuecat(text, text, timestamptz, text, text, bigint, text[], text[], text[]) to service_role;
+
 -- ============================================================
 -- MIGRATION: 0014_economy_ftue_integration.sql
 -- ============================================================
-
 -- 0014: shared daily rewards, verified entitlements, collection pity and calibrated prices.
 -- ============================================================
 -- 1. P0-4 Security: Revoke direct client Pro status escalation
@@ -9693,10 +9544,10 @@ update public.shop_items set pro_price_fish = 585 where id = 'bundle_aurora_cott
 update public.shop_items set pro_price_fish = 566 where id = 'bundle_woodland_hygge';
 update public.shop_items set pro_price_fish = 645 where id = 'bundle_sage_conservatory';
 update public.shop_items set pro_price_fish = 285 where id = 'bundle_starlight_nook';
+
 -- ============================================================
 -- MIGRATION: 20261219115333_verified_store_entitlements.sql
 -- ============================================================
-
 -- Only the verifier may record a store response. Do not persist raw receipts.
 alter function public.generate_display_code() set search_path = pg_catalog, public;
 alter function public.touch_updated_at() set search_path = pg_catalog, public;
@@ -9778,3 +9629,6948 @@ revoke all on function public.service_record_store_purchase(uuid,text,text,boole
 grant execute on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) to service_role;
 -- Retire the unbound status writer. Keep older migrations replayable.
 revoke execute on function public.service_sync_pro_status(uuid,boolean,boolean,timestamptz,text) from service_role;
+
+-- ============================================================
+-- MIGRATION: 20261221161000_google_play_rtdn_and_linked_receipts.sql
+-- ============================================================
+-- Google Play RTDN deduplication and linked/voided receipt deactivation.
+create table if not exists public.google_play_rtdn_events (
+    message_id text primary key,
+    notification_type text not null,
+    receipt_key text,
+    product_id text,
+    event_time_ms bigint,
+    status text not null,
+    processed_at timestamptz not null default now()
+);
+create index if not exists google_play_rtdn_receipt_idx
+    on public.google_play_rtdn_events(receipt_key);
+alter table public.google_play_rtdn_events enable row level security;
+revoke all on public.google_play_rtdn_events from public, anon, authenticated;
+
+create or replace function public.service_record_rtdn_event(
+    p_message_id text,
+    p_notification_type text,
+    p_receipt_key text,
+    p_product_id text,
+    p_event_time_ms bigint,
+    p_status text
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+begin
+    perform public.assert_service_role();
+    if p_message_id is null or length(trim(p_message_id)) = 0
+       or p_notification_type is null or length(trim(p_notification_type)) = 0
+       or p_status is null or length(trim(p_status)) = 0 then
+        raise exception 'INVALID_RTDN_EVENT';
+    end if;
+
+    insert into public.google_play_rtdn_events
+        (message_id, notification_type, receipt_key, product_id, event_time_ms, status)
+    values (
+        trim(p_message_id),
+        trim(p_notification_type),
+        nullif(trim(coalesce(p_receipt_key, '')), ''),
+        nullif(trim(coalesce(p_product_id, '')), ''),
+        p_event_time_ms,
+        trim(p_status)
+    )
+    on conflict (message_id) do nothing;
+
+    if not found then
+        return jsonb_build_object('status', 'duplicate');
+    end if;
+    return jsonb_build_object('status', 'recorded');
+end;
+$$;
+revoke all on function public.service_record_rtdn_event(text,text,text,text,bigint,text) from public, anon, authenticated;
+grant execute on function public.service_record_rtdn_event(text,text,text,text,bigint,text) to service_role;
+
+create or replace function public.service_deactivate_store_receipt(
+    p_receipt_key text,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    target public.verified_store_purchases%rowtype;
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    select * into target from public.verified_store_purchases
+    where receipt_key = p_receipt_key
+    for update;
+
+    if not found then
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    if target.checked_at >= p_checked_at then
+        return jsonb_build_object('status', 'stale');
+    end if;
+
+    select * into strict profile from public.user_profiles
+    where id = target.user_id
+    for update;
+
+    update public.verified_store_purchases
+    set active = false,
+        checked_at = p_checked_at
+    where receipt_key = p_receipt_key;
+
+    select * into best from public.verified_store_purchases
+    where user_id = target.user_id and active and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc
+    limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status', 'protected');
+    end if;
+
+    if best.receipt_key is not null then
+        update public.user_profiles
+        set is_pro = true,
+            pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = target.user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles
+        set is_pro = false,
+            pro_expires_at = null,
+            pro_source = 'none',
+            store_receipt_key = null
+        where id = target.user_id;
+    end if;
+
+    return jsonb_build_object('status', 'deactivated');
+end;
+$$;
+revoke all on function public.service_deactivate_store_receipt(text,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_deactivate_store_receipt(text,timestamptz) to service_role;
+
+-- ============================================================
+-- MIGRATION: 20261221170000_pricing_tiers_and_winback.sql
+-- ============================================================
+-- Update paywall pricing tiers, winback offer SKU whitelist, and remote config defaults.
+insert into public.app_remote_config (config_key, config_value, description)
+values (
+    'paywall_config',
+    '{
+      "default_trial_days": 7,
+      "highlight_plan": "annual",
+      "show_weekly_option": false,
+      "show_lifetime_option": true,
+      "winback_cooldown_days": 30,
+      "annual_display": "$29.99",
+      "annual_winback_display": "$19.99",
+      "monthly_display": "$6.99",
+      "weekly_display": "$3.99",
+      "lifetime_display": "$99.99",
+      "starter_pack_display": "$1.99"
+    }'::jsonb,
+    'Paywall display and winback defaults when store prices are unavailable'
+)
+on conflict (config_key) do update set
+    config_value = excluded.config_value,
+    description = excluded.description,
+    updated_at = now();
+
+create or replace function public.service_record_store_purchase(
+    p_user_id uuid, p_receipt_key text, p_product_id text, p_active boolean,
+    p_expires_at timestamptz, p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    lifetime boolean := p_product_id = 'peelpage.pro.lifetime';
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_product_id is null or p_product_id not in
+        ('peelpage.pro.weekly','peelpage.pro.monthly','peelpage.pro.annual','peelpage.pro.annual.winback','peelpage.pro.yearly','peelpage.pro.lifetime')
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute'
+       or p_active is null or (p_active and not lifetime and (p_expires_at is null or p_expires_at <= now()))
+       or (lifetime and p_expires_at is not null) then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+    select * into strict profile from public.user_profiles where id = p_user_id for update;
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, p_user_id, p_product_id, p_expires_at, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        expires_at = excluded.expires_at, active = excluded.active, checked_at = excluded.checked_at
+    where previous.user_id = excluded.user_id and previous.product_id = excluded.product_id
+        and previous.checked_at < excluded.checked_at;
+    if not found then
+        if exists (select 1 from public.verified_store_purchases
+                   where receipt_key = p_receipt_key and (user_id <> p_user_id or product_id <> p_product_id)) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object('status','stale');
+    end if;
+
+    select * into best from public.verified_store_purchases
+    where user_id = p_user_id and active and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status','protected');
+    end if;
+    if best.receipt_key is not null then
+        update public.user_profiles set is_pro = true, pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = p_user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles set is_pro = false, pro_expires_at = null, pro_source = 'none',
+            store_receipt_key = null where id = p_user_id;
+    end if;
+    return jsonb_build_object('status','synced');
+end;
+$$;
+revoke all on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) to service_role;
+
+-- ============================================================
+-- MIGRATION: 20261222010000_launch_readiness_hardening.sql
+-- ============================================================
+-- Google Play launch readiness: account deletion FK safety, starter pack server grant,
+-- remote client ops controls, and friend content reporting.
+
+-- 1. Preserve compliance audit logs and pseudonymized store receipt hashes upon account deletion.
+alter table public.admin_audit_logs
+    drop constraint if exists admin_audit_logs_target_user_id_fkey;
+alter table public.admin_audit_logs
+    add constraint admin_audit_logs_target_user_id_fkey
+    foreign key (target_user_id) references public.user_profiles(id) on delete set null;
+
+alter table public.verified_store_purchases
+    alter column user_id drop not null;
+alter table public.verified_store_purchases
+    drop constraint if exists verified_store_purchases_user_id_fkey;
+alter table public.verified_store_purchases
+    add constraint verified_store_purchases_user_id_fkey
+    foreign key (user_id) references public.user_profiles(id) on delete set null;
+
+create or replace function public.service_prepare_account_deletion(
+    p_user_id uuid
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_deleted boolean := false;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null then
+        raise exception 'INVALID_USER_ID';
+    end if;
+
+    update public.verified_store_purchases
+    set active = false,
+        user_id = null,
+        checked_at = greatest(checked_at, now())
+    where user_id = p_user_id;
+
+    update public.admin_audit_logs
+    set target_user_id = null
+    where target_user_id = p_user_id;
+
+    delete from public.user_profiles
+    where id = p_user_id;
+    v_deleted := found;
+
+    return jsonb_build_object(
+        'status', 'prepared',
+        'deleted_profile', v_deleted
+    );
+end;
+$$;
+revoke all on function public.service_prepare_account_deletion(uuid) from public, anon, authenticated;
+grant execute on function public.service_prepare_account_deletion(uuid) to service_role;
+
+-- 2. Exclude non-Pro starter pack receipts from Pro entitlement projections and add atomic starter pack grant.
+create or replace function public.service_record_store_purchase(
+    p_user_id uuid, p_receipt_key text, p_product_id text, p_active boolean,
+    p_expires_at timestamptz, p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    lifetime boolean := p_product_id = 'peelpage.pro.lifetime';
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_product_id is null or p_product_id not in
+        ('peelpage.pro.weekly','peelpage.pro.monthly','peelpage.pro.annual','peelpage.pro.annual.winback','peelpage.pro.yearly','peelpage.pro.lifetime')
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute'
+       or p_active is null or (p_active and not lifetime and (p_expires_at is null or p_expires_at <= now()))
+       or (lifetime and p_expires_at is not null) then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+    select * into strict profile from public.user_profiles where id = p_user_id for update;
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, p_user_id, p_product_id, p_expires_at, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        expires_at = excluded.expires_at, active = excluded.active, checked_at = excluded.checked_at
+    where previous.user_id = excluded.user_id and previous.product_id = excluded.product_id
+        and previous.checked_at < excluded.checked_at;
+    if not found then
+        if exists (select 1 from public.verified_store_purchases
+                   where receipt_key = p_receipt_key and (user_id is distinct from p_user_id or product_id <> p_product_id)) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object('status','stale');
+    end if;
+
+    select * into best from public.verified_store_purchases
+    where user_id = p_user_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status','protected');
+    end if;
+    if best.receipt_key is not null then
+        update public.user_profiles set is_pro = true, pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = p_user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles set is_pro = false, pro_expires_at = null, pro_source = 'none',
+            store_receipt_key = null where id = p_user_id;
+    end if;
+    return jsonb_build_object('status','synced');
+end;
+$$;
+revoke all on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) to service_role;
+
+create or replace function public.service_record_starter_pack_purchase(
+    p_user_id uuid,
+    p_receipt_key text,
+    p_active boolean,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    profile public.user_profiles%rowtype;
+    v_idem_key text := 'starter_pack:' || p_user_id::text;
+    v_already_granted boolean := false;
+    v_new_balance integer;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null
+       or p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_active is null
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    select * into strict profile from public.user_profiles where id = p_user_id for update;
+
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, p_user_id, 'peelpage.pack.starter', null, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        active = excluded.active,
+        checked_at = excluded.checked_at
+    where previous.user_id = excluded.user_id
+      and previous.product_id = 'peelpage.pack.starter'
+      and previous.checked_at < excluded.checked_at;
+
+    if not found then
+        if exists (
+            select 1 from public.verified_store_purchases
+            where receipt_key = p_receipt_key
+              and (user_id is distinct from p_user_id or product_id <> 'peelpage.pack.starter')
+        ) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object(
+            'status', 'stale',
+            'granted', false,
+            'fish_balance', profile.fish_balance,
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    if not p_active then
+        return jsonb_build_object(
+            'status', 'deactivated',
+            'granted', false,
+            'fish_balance', profile.fish_balance,
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    select exists(
+        select 1 from public.fish_ledger where idempotency_key = v_idem_key
+    ) into v_already_granted;
+
+    if v_already_granted then
+        return jsonb_build_object(
+            'status', 'already_granted',
+            'granted', false,
+            'fish_balance', profile.fish_balance,
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    v_new_balance := public.apply_fish_delta(
+        p_user_id,
+        150,
+        'starter_pack',
+        v_idem_key,
+        'peelpage.pack.starter',
+        'starter_pack'
+    );
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (p_user_id, 'outfit_head_beret', 1)
+    on conflict (user_id, item_id) do nothing;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (p_user_id, 'item_gacha_voucher', 1)
+    on conflict (user_id, item_id) do update
+    set quantity = public.user_items.quantity + 1,
+        updated_at = now();
+
+    return jsonb_build_object(
+        'status', 'synced',
+        'granted', true,
+        'fish_balance', v_new_balance,
+        'product_id', 'peelpage.pack.starter'
+    );
+end;
+$$;
+revoke all on function public.service_record_starter_pack_purchase(uuid,text,boolean,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_starter_pack_purchase(uuid,text,boolean,timestamptz) to service_role;
+
+create or replace function public.service_deactivate_store_receipt(
+    p_receipt_key text,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    target public.verified_store_purchases%rowtype;
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    select * into target from public.verified_store_purchases
+    where receipt_key = p_receipt_key
+    for update;
+
+    if not found then
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    if target.checked_at >= p_checked_at then
+        return jsonb_build_object('status', 'stale');
+    end if;
+
+    update public.verified_store_purchases
+    set active = false,
+        checked_at = p_checked_at
+    where receipt_key = p_receipt_key;
+
+    if target.user_id is null or target.product_id = 'peelpage.pack.starter' then
+        return jsonb_build_object('status', 'deactivated');
+    end if;
+
+    select * into strict profile from public.user_profiles
+    where id = target.user_id
+    for update;
+
+    select * into best from public.verified_store_purchases
+    where user_id = target.user_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc
+    limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status', 'protected');
+    end if;
+
+    if best.receipt_key is not null then
+        update public.user_profiles
+        set is_pro = true,
+            pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = target.user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles
+        set is_pro = false,
+            pro_expires_at = null,
+            pro_source = 'none',
+            store_receipt_key = null
+        where id = target.user_id;
+    end if;
+
+    return jsonb_build_object('status', 'deactivated');
+end;
+$$;
+revoke all on function public.service_deactivate_store_receipt(text,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_deactivate_store_receipt(text,timestamptz) to service_role;
+
+-- 3. Remote client ops kill switches, ad frequency caps, version gate, and maintenance controls.
+insert into public.app_remote_config (config_key, config_value, description)
+values (
+    'client_ops_config',
+    '{
+      "ads_enabled": true,
+      "splash_ads_enabled": true,
+      "interstitial_ads_enabled": true,
+      "rewarded_ads_enabled": true,
+      "intro_ad_free_sessions": 3,
+      "hot_start_splash_cooldown_seconds": 60,
+      "interstitial_cooldown_seconds": 60,
+      "interstitial_daily_cap": 12,
+      "min_supported_android_version_code": 1,
+      "min_supported_ios_build": 1,
+      "maintenance_mode": false,
+      "maintenance_message_i18n": {
+        "en": "PeelPage is undergoing brief maintenance. Your local journal remains safely available on this device.",
+        "ja": "PeelPageは現在メンテナンス中です。端末内の日記はそのままご利用いただけます。",
+        "ko": "PeelPage가 잠시 점검 중입니다. 기기에 저장된 일기는 안전하게 보관되어 있습니다.",
+        "de": "PeelPage wird kurz gewartet. Dein lokales Tagebuch bleibt sicher auf diesem Gerät verfügbar.",
+        "fr": "PeelPage est en courte maintenance. Votre journal local reste disponible sur cet appareil.",
+        "es": "PeelPage está en breve mantenimiento. Tu diario local sigue disponible de forma segura en este dispositivo.",
+        "zh": "PeelPage 正在进行短暂维护，本机手账内容不受影响。"
+      }
+    }'::jsonb,
+    'Remote ad switches, frequency controls, minimum version gate, and maintenance notice'
+)
+on conflict (config_key) do nothing;
+
+drop policy if exists config_read on public.app_remote_config;
+create policy config_read on public.app_remote_config
+for select to anon, authenticated
+using (
+    config_key in (
+        'economy_rules',
+        'paywall_config',
+        'reward_rules',
+        'quest_definitions',
+        'achievement_definitions',
+        'client_ops_config'
+    )
+);
+
+-- 4. Lightweight social abuse reporting for friend penguin nicknames.
+create table if not exists public.user_reports (
+    id uuid primary key default gen_random_uuid(),
+    reporter_id uuid references public.user_profiles(id) on delete set null,
+    target_user_id uuid references public.user_profiles(id) on delete set null,
+    reason text not null default 'inappropriate_name',
+    reported_name text,
+    created_at timestamptz not null default now()
+);
+create index if not exists idx_user_reports_target on public.user_reports(target_user_id, created_at desc);
+create index if not exists idx_user_reports_reporter on public.user_reports(reporter_id, created_at desc);
+alter table public.user_reports enable row level security;
+revoke all on public.user_reports from public, anon, authenticated;
+
+create or replace function public.friend_report(
+    p_friend_id uuid,
+    p_reason text default 'inappropriate_name'
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_me uuid := auth.uid();
+    v_reason text := left(coalesce(nullif(trim(p_reason), ''), 'inappropriate_name'), 64);
+    v_target_name text;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_friend_id is null or p_friend_id = v_me then
+        raise exception 'INVALID_FRIEND';
+    end if;
+
+    select left(coalesce(penguin_state->>'name', ''), 48)
+    into v_target_name
+    from public.user_profiles
+    where id = p_friend_id;
+
+    if not found then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.user_reports
+        where reporter_id = v_me
+          and target_user_id = p_friend_id
+          and created_at > now() - interval '24 hours'
+    ) then
+        return jsonb_build_object('status', 'already_reported', 'friend_id', p_friend_id);
+    end if;
+
+    insert into public.user_reports (reporter_id, target_user_id, reason, reported_name)
+    values (v_me, p_friend_id, v_reason, nullif(v_target_name, ''));
+
+    return jsonb_build_object('status', 'reported', 'friend_id', p_friend_id);
+end;
+$$;
+revoke all on function public.friend_report(uuid,text) from public, anon, authenticated;
+grant execute on function public.friend_report(uuid,text) to authenticated;
+
+-- ============================================================
+-- MIGRATION: 20261222020000_security_anti_abuse_hardening.sql
+-- ============================================================
+-- PeelPage Security & Anti-Abuse Hardening Migration
+-- Covers:
+-- 1. Fix assert_service_role() inside SECURITY DEFINER functions (session_user + auth.role()).
+-- 2. Add server-side distributed admin rate-limit & idempotency tables/RPCs for Cloud Run multi-instance.
+-- 3. Close sliding-window streak replay & backdated seasonal event point exploits in claim_journal_reward / claim_event_tier.
+-- 4. Harden claim_reward (mood_jar month window, achievement verification, quest backdate guard, return_gift 7d cooldown, key length bounds).
+-- 5. Add daily quota & platform allowlist to record_analytics_events; guard client updates to user_profiles columns.
+-- 6. Reclaim starter pack fish/items on refund in service_deactivate_store_receipt.
+-- 7. Harden claim_announcement_gift (ordering, max_owned, user-scoped idempotency).
+-- 8. Harden social RPCs (friend_report relationship & rate limit, friend_request caps, outgoing_requests privacy, save_penguin_state & public_penguin_subset bounds).
+-- 9. Restrict consume_item to food/consumable items (prevent bundle repurchase arbitrage).
+-- 10. Harden stickers storage bucket limits and revoke public execute on generate_display_code().
+
+-- ============================================================
+-- 1. Fix assert_service_role()
+-- ============================================================
+create or replace function public.assert_service_role()
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_role text := coalesce(auth.role(), '');
+begin
+    if v_role = 'service_role' then
+        return;
+    end if;
+    -- Any non-empty JWT role other than service_role (anon / authenticated) is strictly forbidden.
+    if v_role <> '' then
+        raise exception 'FORBIDDEN';
+    end if;
+    -- Direct SQL maintenance sessions must connect as postgres / supabase_admin, never authenticator.
+    if session_user not in ('postgres', 'supabase_admin') then
+        raise exception 'FORBIDDEN';
+    end if;
+end;
+$$;
+
+revoke all on function public.assert_service_role() from public, anon, authenticated;
+grant execute on function public.assert_service_role() to service_role;
+
+-- ============================================================
+-- 2. Distributed Admin Rate Limiting & Idempotency Persistence
+-- ============================================================
+create table if not exists public.admin_rate_limits (
+    bucket_key text primary key,
+    attempts integer not null default 0 check (attempts >= 0),
+    window_reset_at timestamptz not null,
+    updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_admin_rate_limits_reset on public.admin_rate_limits(window_reset_at);
+alter table public.admin_rate_limits enable row level security;
+revoke all on public.admin_rate_limits from public, anon, authenticated;
+
+create or replace function public.service_check_admin_rate_limit(
+    p_bucket_key text,
+    p_max_attempts integer default 5,
+    p_window_seconds integer default 600,
+    p_mode text default 'check'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_key text := left(btrim(coalesce(p_bucket_key, '')), 160);
+    v_max integer := greatest(1, least(coalesce(p_max_attempts, 5), 100));
+    v_window integer := greatest(10, least(coalesce(p_window_seconds, 600), 86400));
+    v_mode text := lower(coalesce(p_mode, 'check'));
+    v_now timestamptz := now();
+    v_row public.admin_rate_limits%rowtype;
+    v_attempts integer := 0;
+    v_reset_at timestamptz := v_now + make_interval(secs => v_window);
+    v_retry_after integer := 0;
+begin
+    perform public.assert_service_role();
+    if v_key = '' or v_key ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_BUCKET_KEY';
+    end if;
+
+    delete from public.admin_rate_limits
+    where window_reset_at <= v_now - interval '1 hour';
+
+    if v_mode = 'clear' then
+        delete from public.admin_rate_limits where bucket_key = v_key;
+        return jsonb_build_object('allowed', true, 'attempts', 0, 'retry_after_seconds', 0);
+    end if;
+
+    select * into v_row
+    from public.admin_rate_limits
+    where bucket_key = v_key
+    for update;
+
+    if v_mode = 'record_failure' then
+        if not found or v_row.window_reset_at <= v_now then
+            v_attempts := 1;
+            v_reset_at := v_now + make_interval(secs => v_window);
+            insert into public.admin_rate_limits (bucket_key, attempts, window_reset_at, updated_at)
+            values (v_key, v_attempts, v_reset_at, v_now)
+            on conflict (bucket_key) do update
+                set attempts = excluded.attempts,
+                    window_reset_at = excluded.window_reset_at,
+                    updated_at = v_now;
+        else
+            v_attempts := v_row.attempts + 1;
+            v_reset_at := v_row.window_reset_at;
+            update public.admin_rate_limits
+            set attempts = v_attempts,
+                updated_at = v_now
+            where bucket_key = v_key;
+        end if;
+    else
+        if not found or v_row.window_reset_at <= v_now then
+            return jsonb_build_object('allowed', true, 'attempts', 0, 'retry_after_seconds', 0);
+        end if;
+        v_attempts := v_row.attempts;
+        v_reset_at := v_row.window_reset_at;
+    end if;
+
+    if v_attempts >= v_max then
+        v_retry_after := greatest(1, ceil(extract(epoch from (v_reset_at - v_now)))::integer);
+        return jsonb_build_object(
+            'allowed', false,
+            'attempts', v_attempts,
+            'retry_after_seconds', v_retry_after
+        );
+    end if;
+
+    return jsonb_build_object(
+        'allowed', true,
+        'attempts', v_attempts,
+        'retry_after_seconds', 0
+    );
+end;
+$$;
+
+revoke all on function public.service_check_admin_rate_limit(text, integer, integer, text) from public, anon, authenticated;
+grant execute on function public.service_check_admin_rate_limit(text, integer, integer, text) to service_role;
+
+create table if not exists public.admin_idempotency_keys (
+    idempotency_key text primary key,
+    scope text not null,
+    expires_at timestamptz not null,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_admin_idempotency_keys_expires on public.admin_idempotency_keys(expires_at);
+alter table public.admin_idempotency_keys enable row level security;
+revoke all on public.admin_idempotency_keys from public, anon, authenticated;
+
+create or replace function public.service_claim_admin_idempotency_key(
+    p_scope text,
+    p_nonce text,
+    p_ttl_seconds integer default 600
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_scope text := left(btrim(coalesce(p_scope, '')), 64);
+    v_nonce text := btrim(coalesce(p_nonce, ''));
+    v_ttl integer := greatest(30, least(coalesce(p_ttl_seconds, 600), 86400));
+    v_now timestamptz := now();
+    v_key text;
+    v_claimed boolean := false;
+begin
+    perform public.assert_service_role();
+    if v_scope = '' or length(v_nonce) < 8 or length(v_nonce) > 128
+       or v_scope ~ E'[\\x00-\\x1f\\x7f]' or v_nonce ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_IDEMPOTENCY_KEY';
+    end if;
+
+    v_key := v_scope || ':' || v_nonce;
+    delete from public.admin_idempotency_keys
+    where expires_at <= v_now;
+
+    insert into public.admin_idempotency_keys (idempotency_key, scope, expires_at, created_at)
+    values (v_key, v_scope, v_now + make_interval(secs => v_ttl), v_now)
+    on conflict (idempotency_key) do nothing;
+
+    v_claimed := found;
+    return jsonb_build_object('claimed', v_claimed);
+end;
+$$;
+
+revoke all on function public.service_claim_admin_idempotency_key(text, text, integer) from public, anon, authenticated;
+grant execute on function public.service_claim_admin_idempotency_key(text, text, integer) to service_role;
+
+-- ============================================================
+-- 3. Harden claim_journal_reward & claim_event_tier
+-- ============================================================
+create or replace function public.claim_journal_reward(
+    p_date_key text,
+    p_entry_id text,
+    p_streak_days integer default null,
+    p_entry_kind text default 'full_journal'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_date_key text := btrim(coalesce(p_date_key, ''), E' \t\n\r\f\v');
+    v_entry_id text := btrim(coalesce(p_entry_id, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_date date;
+    v_today_utc date;
+    v_earliest_allowed date;
+    v_rules jsonb;
+    v_is_pro boolean;
+    v_multiplier numeric;
+    v_total_count integer;
+    v_full_count integer;
+    v_daily_cap integer;
+    v_entry_kind text := case when p_entry_kind = 'quick_checkin' then 'quick_checkin' else 'full_journal' end;
+    v_earned integer;
+    v_base integer;
+    v_scaled integer;
+    v_room integer;
+    v_fish integer;
+    v_balance integer;
+    v_grants jsonb := '[]'::jsonb;
+    v_journal_key text;
+    v_existing_journal_user uuid;
+    v_awarded_new boolean := false;
+    v_streak_start text;
+    v_legacy_streak_key text;
+    v_legacy_user_streak_key text;
+    v_streak_key text;
+    v_computed_streak integer := 0;
+    v_cursor date;
+    v_steps integer := 0;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_date_key is null
+       or p_date_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_date_key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       or p_entry_id is null
+       or p_entry_id ~ E'[\\x00-\\x1f\\x7f]'
+       or length(v_entry_id) < 4
+       or length(v_entry_id) > 128 then
+        raise exception 'BAD_DATE';
+    end if;
+
+    begin
+        v_date := v_date_key::date;
+    exception when others then
+        raise exception 'BAD_DATE';
+    end;
+    if to_char(v_date, 'YYYY-MM-DD') <> v_date_key then
+        raise exception 'BAD_DATE';
+    end if;
+
+    v_today_utc := (now() at time zone 'UTC')::date;
+    if v_date > v_today_utc + 1 then
+        raise exception 'BAD_DATE';
+    end if;
+    if v_date < v_today_utc - 14 then
+        raise exception 'REWARD_EXPIRED';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    -- Prevent brand-new accounts from backfilling 14 days prior to account creation.
+    v_earliest_allowed := greatest(v_today_utc - 14, (v_profile.created_at at time zone 'UTC')::date - 1);
+    if v_date < v_earliest_allowed then
+        raise exception 'REWARD_EXPIRED';
+    end if;
+
+    v_rules := public.economy_rules();
+    v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
+
+    v_journal_key := (case when v_entry_kind = 'quick_checkin' then 'checkin:' else 'journal:' end) || v_date_key || ':' || v_entry_id;
+    select user_id into v_existing_journal_user
+    from public.fish_ledger
+    where idempotency_key = v_journal_key;
+
+    if found and v_existing_journal_user <> v_user_id then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
+
+    if not found then
+        select
+            count(*),
+            count(*) filter (where idempotency_key like 'journal:%'),
+            coalesce(sum(delta), 0)
+          into v_total_count, v_full_count, v_earned
+        from public.fish_ledger
+        where user_id = v_user_id
+          and reason_type = 'journal_reward'
+          and ref_id = 'day:' || v_date_key;
+
+        if v_entry_kind = 'quick_checkin' then
+            v_base := case when v_total_count = 0
+                then coalesce((v_rules->>'quick_checkin_fish')::int, 10)
+                else 0 end;
+        else
+            if v_total_count = 0 then
+                v_base := coalesce((v_rules->>'daily_first_journal_fish')::int, 30);
+            elsif v_full_count = 0 then
+                v_base := greatest(
+                    0,
+                    coalesce((v_rules->>'daily_first_journal_fish')::int, 30)
+                        - coalesce((v_rules->>'quick_checkin_fish')::int, 10)
+                );
+            else
+                v_base := coalesce((v_rules->>'extra_journal_fish')::int, 10);
+            end if;
+        end if;
+
+        v_scaled := round(v_base * v_multiplier);
+        v_daily_cap := case when v_is_pro
+            then greatest(
+                coalesce((v_rules->>'daily_journal_fish_cap')::int, 60),
+                coalesce((v_rules->>'pro_daily_journal_fish_cap')::int, 75)
+            )
+            else coalesce((v_rules->>'daily_journal_fish_cap')::int, 60)
+        end;
+        v_room := greatest(0, v_daily_cap - v_earned);
+        v_fish := least(greatest(v_scaled, 0), v_room);
+        if v_fish > 0 then
+            v_balance := public.apply_fish_delta(
+                v_user_id, v_fish, 'journal_reward', v_journal_key, 'day:' || v_date_key, v_entry_kind
+            );
+            v_awarded_new := true;
+            v_grants := v_grants || jsonb_build_array(jsonb_build_object(
+                'delta', v_fish, 'reason_type', 'journal_reward', 'idempotency_key', v_journal_key, 'balance', v_balance
+            ));
+
+            -- Only credit seasonal event points when the journal day itself lies within the event window.
+            with awarded as (
+                insert into public.user_event_daily_points (user_id, event_id, day_key, points_awarded)
+                select v_user_id, e.id, v_date_key, 20
+                from public.seasonal_events e
+                where e.is_active
+                  and now() between e.available_from and e.available_until
+                  and v_date between (e.available_from at time zone 'UTC')::date and (e.available_until at time zone 'UTC')::date
+                on conflict do nothing returning event_id
+            )
+            insert into public.user_event_progress (user_id, event_id, points)
+            select v_user_id, event_id, 20 from awarded
+            on conflict (user_id, event_id) do update set points = public.user_event_progress.points + 20;
+        end if;
+    else
+        v_grants := v_grants || jsonb_build_array(jsonb_build_object('status', 'replay', 'idempotency_key', v_journal_key));
+    end if;
+
+    -- Compute streak directly from server ledger (day: refs) + streak_freezes.
+    v_cursor := v_date;
+    while v_steps < 3650 loop
+        exit when not exists (
+            select 1
+            from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'journal_reward'
+              and ref_id = 'day:' || to_char(v_cursor, 'YYYY-MM-DD')
+            union all
+            select 1
+            from public.streak_freezes
+            where user_id = v_user_id
+              and day_key = to_char(v_cursor, 'YYYY-MM-DD')
+        );
+        v_computed_streak := v_computed_streak + 1;
+        v_cursor := v_cursor - 1;
+        v_steps := v_steps + 1;
+    end loop;
+
+    -- Only award streak milestones on fresh (non-replay) claims for current/yesterday dates,
+    -- keyed by the contiguous streak start date to prevent sliding-window backfill farming.
+    if v_awarded_new
+       and v_date >= v_today_utc - 1
+       and v_computed_streak > 0
+       and v_computed_streak % 7 = 0 then
+        v_streak_start := to_char(v_date - (v_computed_streak - 1), 'YYYY-MM-DD');
+        v_legacy_streak_key := 'streak7:' || v_date_key || ':' || v_computed_streak::text;
+        v_legacy_user_streak_key := 'streak7:' || v_user_id::text || ':' || v_date_key || ':' || v_computed_streak::text;
+        v_streak_key := 'streak7s:' || v_user_id::text || ':' || v_streak_start || ':' || v_computed_streak::text;
+        if not exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and (
+                  idempotency_key in (v_streak_key, v_legacy_user_streak_key, v_legacy_streak_key)
+                  or (
+                      reason_type = 'streak_bonus'
+                      and created_at >= now() - interval '6 days'
+                  )
+              )
+        ) then
+            v_fish := coalesce((v_rules->>'streak_7_bonus_fish')::int, 100);
+            if v_fish > 0 then
+                v_balance := public.apply_fish_delta(
+                    v_user_id, v_fish, 'streak_bonus', v_streak_key, 'streak:' || v_computed_streak::text, null
+                );
+                v_grants := v_grants || jsonb_build_array(jsonb_build_object(
+                    'delta', v_fish, 'reason_type', 'streak_bonus', 'idempotency_key', v_streak_key, 'balance', v_balance
+                ));
+            end if;
+        end if;
+    end if;
+
+    select fish_balance into v_balance from public.user_profiles where id = v_user_id;
+    return jsonb_build_object(
+        'grants', v_grants,
+        'fish_balance', v_balance,
+        'computed_streak', v_computed_streak
+    );
+end;
+$$;
+
+revoke all on function public.claim_journal_reward(text, text, integer, text) from public, anon, authenticated;
+grant execute on function public.claim_journal_reward(text, text, integer, text) to authenticated;
+
+create or replace function public.claim_event_tier(
+    p_event_id text,
+    p_tier integer,
+    p_track text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_event_id text := btrim(coalesce(p_event_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_existing_ledger_user uuid;
+    v_event public.seasonal_events%rowtype;
+    v_progress public.user_event_progress%rowtype;
+    v_ledger_points integer := 0;
+    v_tier_obj jsonb;
+    v_points_req integer;
+    v_fish integer := 0;
+    v_item_id text;
+    v_item_stackable boolean;
+    v_item_max_owned integer;
+    v_is_pro boolean;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_event_id is null
+       or p_event_id ~ E'[\\x00-\\x1f\\x7f]'
+       or v_event_id = ''
+       or length(v_event_id) > 128
+       or p_tier is null
+       or p_track is null
+       or p_track not in ('free', 'pro')
+       or length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_EVENT_CLAIM';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select user_id into v_existing_ledger_user
+    from public.fish_ledger
+    where idempotency_key = v_idem_key;
+
+    if found then
+        if v_existing_ledger_user <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select * into v_event
+    from public.seasonal_events
+    where id = v_event_id
+      and is_active = true
+      and now() between available_from and available_until;
+
+    if not found then
+        raise exception 'EVENT_NOT_ACTIVE';
+    end if;
+
+    v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if p_track = 'pro' and not v_is_pro then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    select elem into v_tier_obj
+    from jsonb_array_elements(v_event.tiers) as elem
+    where (elem->>'tier')::integer = p_tier
+    limit 1;
+
+    if v_tier_obj is null then
+        raise exception 'TIER_NOT_FOUND';
+    end if;
+
+    -- Reconcile points only for journal_reward days whose day_key itself falls inside the event window.
+    select (count(distinct ref_id) * 20)::integer into v_ledger_points
+    from public.fish_ledger
+    where user_id = v_user_id
+      and reason_type = 'journal_reward'
+      and ref_id ~ '^day:[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      and created_at >= v_event.available_from
+      and created_at <= v_event.available_until
+      and substring(ref_id from 5)::date between (v_event.available_from at time zone 'UTC')::date
+                                             and (v_event.available_until at time zone 'UTC')::date;
+
+    insert into public.user_event_progress (user_id, event_id, points)
+    values (v_user_id, v_event_id, coalesce(v_ledger_points, 0))
+    on conflict (user_id, event_id) do update
+        set points = greatest(public.user_event_progress.points, excluded.points);
+
+    select * into v_progress
+    from public.user_event_progress
+    where user_id = v_user_id and event_id = v_event_id
+    for update;
+
+    v_points_req := coalesce((v_tier_obj->>'points_required')::integer, 0);
+    if v_progress.points < v_points_req then
+        raise exception 'INSUFFICIENT_EVENT_POINTS';
+    end if;
+
+    if p_track = 'free' then
+        if p_tier = any(v_progress.claimed_free_tiers) then
+            return jsonb_build_object('status', 'already_claimed', 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_fish := coalesce((v_tier_obj->>'free_reward_fish')::integer, 0);
+        v_item_id := v_tier_obj->>'free_reward_item_id';
+        update public.user_event_progress
+        set claimed_free_tiers = array_append(claimed_free_tiers, p_tier)
+        where user_id = v_user_id and event_id = v_event_id;
+    elsif p_track = 'pro' then
+        if p_tier = any(v_progress.claimed_pro_tiers) then
+            return jsonb_build_object('status', 'already_claimed', 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_fish := coalesce((v_tier_obj->>'pro_reward_fish')::integer, 0);
+        v_item_id := v_tier_obj->>'pro_reward_item_id';
+        update public.user_event_progress
+        set claimed_pro_tiers = array_append(claimed_pro_tiers, p_tier)
+        where user_id = v_user_id and event_id = v_event_id;
+    else
+        raise exception 'INVALID_EVENT_CLAIM';
+    end if;
+
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_fish, 'seasonal_event', v_idem_key, v_event_id || ':' || p_track || ':' || p_tier, null
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    if v_item_id is not null and v_item_id <> '' then
+        select stackable, max_owned into v_item_stackable, v_item_max_owned
+        from public.shop_items
+        where id = v_item_id;
+
+        if found then
+            insert into public.user_items (user_id, item_id, quantity)
+            values (v_user_id, v_item_id, 1)
+            on conflict (user_id, item_id) do update
+                set quantity = case
+                    when v_item_stackable then
+                        case
+                            when v_item_max_owned is not null
+                            then greatest(public.user_items.quantity, least(v_item_max_owned, public.user_items.quantity + 1))
+                            else public.user_items.quantity + 1
+                        end
+                    else greatest(1, public.user_items.quantity)
+                end;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'delta', v_fish,
+        'item_id', v_item_id,
+        'points', v_progress.points,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.claim_event_tier(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.claim_event_tier(text, integer, text, text) to authenticated;
+
+-- ============================================================
+-- 4. Harden claim_reward (mood_jar window, achievement verification, quest backdate, return_gift cooldown)
+-- ============================================================
+create or replace function public.claim_reward(
+    p_reason text,
+    p_ref_id text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_reason text := lower(btrim(coalesce(p_reason, ''), E' \t\n\r\f\v'));
+    v_canonical_reason text;
+    v_ref_id text := nullif(btrim(coalesce(p_ref_id, ''), E' \t\n\r\f\v'), '');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_existing_user_id uuid;
+    v_rules jsonb;
+    v_rule jsonb;
+    v_defs jsonb;
+    v_ach_elem jsonb;
+    v_ach_metric text;
+    v_ach_threshold integer;
+    v_metric_value integer := 0;
+    v_today_utc date;
+    v_today_utc_text text;
+    v_current_month text;
+    v_prev_month text;
+    v_earliest_quest_date date;
+    v_quest_day text;
+    v_quest_date date;
+    v_quest_id text;
+    v_canonical_quest_ref text;
+    v_custom_fish integer;
+    v_amount integer;
+    v_cap integer;
+    v_earned integer;
+    v_room integer;
+    v_fish integer;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if length(v_reason) < 2
+       or length(v_reason) > 64
+       or length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or length(coalesce(v_ref_id, '')) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_REWARD_INPUT';
+    end if;
+
+    if v_reason in (
+        'gacha_refund',
+        'seasonal_event',
+        'friend_greeting',
+        'penguin_level_gift',
+        'penguin_level_gift_double',
+        'welcome_gift',
+        'journal_reward',
+        'streak_bonus',
+        'announcement_gift',
+        'admin_adjust',
+        'starter_pack'
+    ) then
+        raise exception 'INTERNAL_REWARD_REASON';
+    end if;
+
+    if coalesce(p_reason, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_REWARD_INPUT';
+    end if;
+
+    if v_reason not in (
+        'quest',
+        'achievement',
+        'adventure_return',
+        'adventure_reward',
+        'mood_jar',
+        'return_gift',
+        'penguin_energized_bonus',
+        'ad_fish_topup'
+    ) then
+        raise exception 'UNKNOWN_REWARD_REASON';
+    end if;
+
+    v_canonical_reason := case
+        when v_reason = 'adventure_reward' then 'adventure_return'
+        else v_reason
+    end;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select user_id into v_existing_user_id
+    from public.fish_ledger
+    where idempotency_key = v_idem_key;
+
+    if found then
+        if v_existing_user_id <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    v_today_utc := (now() at time zone 'UTC')::date;
+    v_today_utc_text := to_char(v_today_utc, 'YYYY-MM-DD');
+
+    if v_canonical_reason = 'adventure_return' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type in ('adventure_return', 'adventure_reward')
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+    elsif v_canonical_reason = 'mood_jar' then
+        v_current_month := to_char(now() at time zone 'UTC', 'YYYY-MM');
+        v_prev_month := to_char((date_trunc('month', now() at time zone 'UTC') - interval '1 day'), 'YYYY-MM');
+        if v_ref_id is null
+           or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]'
+           or v_ref_id !~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+           or v_ref_id not in (v_current_month, v_prev_month) then
+            raise exception 'BAD_MONTH';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'mood_jar'
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+    elsif v_canonical_reason = 'achievement' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'INVALID_ACHIEVEMENT';
+        end if;
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'achievement_definitions';
+
+        select elem into v_ach_elem
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = v_ref_id
+          and coalesce((elem->>'is_active')::boolean, true) = true
+        limit 1;
+
+        v_custom_fish := coalesce((v_ach_elem->>'reward_fish')::integer, 0);
+        if v_ach_elem is null or v_custom_fish <= 0 then
+            raise exception 'INVALID_ACHIEVEMENT';
+        end if;
+
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'achievement'
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        -- Server-side eligibility verification to block zero-activity achievement farming.
+        v_ach_metric := coalesce(v_ach_elem->>'metric', '');
+        v_ach_threshold := greatest(1, coalesce((v_ach_elem->>'threshold')::integer, 1));
+        if v_ach_metric = 'total_entries' then
+            select count(*)::integer into v_metric_value
+            from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'journal_reward';
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        elsif v_ach_metric = 'streak_days' then
+            select count(distinct day_ref)::integer into v_metric_value
+            from (
+                select substring(ref_id from 5) as day_ref
+                from public.fish_ledger
+                where user_id = v_user_id
+                  and reason_type = 'journal_reward'
+                  and ref_id like 'day:%'
+                union
+                select day_key as day_ref
+                from public.streak_freezes
+                where user_id = v_user_id
+            ) d;
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        elsif v_ach_metric = 'owned_collection' then
+            select (
+                (select count(*) from public.user_inventory where user_id = v_user_id)
+                + (select count(*) from public.user_items where user_id = v_user_id and quantity > 0)
+            )::integer into v_metric_value;
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        else
+            -- Pure-local metrics still require at least one server-recorded journal activity.
+            if not exists (
+                select 1 from public.fish_ledger
+                where user_id = v_user_id and reason_type = 'journal_reward'
+            ) then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        end if;
+    elsif v_canonical_reason = 'quest' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        v_earliest_quest_date := greatest(v_today_utc - 14, (v_profile.created_at at time zone 'UTC')::date - 1);
+        if v_ref_id ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}:[a-z0-9_]+$' then
+            v_quest_day := left(v_ref_id, 10);
+            begin
+                v_quest_date := v_quest_day::date;
+            exception when others then
+                raise exception 'INVALID_QUEST';
+            end;
+            if to_char(v_quest_date, 'YYYY-MM-DD') <> v_quest_day then
+                raise exception 'INVALID_QUEST';
+            end if;
+            if v_quest_date < v_earliest_quest_date or v_quest_date > v_today_utc + 1 then
+                raise exception 'INVALID_QUEST';
+            end if;
+            v_quest_id := substring(v_ref_id from 12);
+        elsif v_ref_id ~ '^[a-z0-9_]+$' then
+            v_quest_day := v_today_utc_text;
+            v_quest_id := v_ref_id;
+        else
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'quest_definitions';
+
+        select (elem->>'reward_fish')::integer into v_custom_fish
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = v_quest_id
+          and coalesce((elem->>'is_active')::boolean, true) = true
+        limit 1;
+
+        if v_custom_fish is null or v_custom_fish <= 0 then
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        v_canonical_quest_ref := v_quest_day || ':' || v_quest_id;
+
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'quest'
+              and (
+                  ref_id = v_canonical_quest_ref
+                  or (
+                      v_quest_day = v_today_utc_text
+                      and created_at >= date_trunc('day', now(), 'UTC')
+                      and ref_id = v_quest_id
+                  )
+              )
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        v_ref_id := v_canonical_quest_ref;
+    elsif v_canonical_reason = 'return_gift' then
+        if coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'return_gift'
+              and created_at >= now() - interval '7 days'
+        ) then
+            return jsonb_build_object('status', 'capped', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+    else
+        if coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+    end if;
+
+    select config_value into v_rules
+    from public.app_remote_config
+    where config_key = 'reward_rules';
+
+    v_rule := coalesce(v_rules, '{}'::jsonb)->v_canonical_reason;
+    if v_rule is null then
+        raise exception 'UNKNOWN_REWARD_REASON';
+    end if;
+
+    v_amount := coalesce((v_rule->>'amount')::integer, 0);
+    v_cap := coalesce((v_rule->>'daily_cap')::integer, 0);
+
+    if v_canonical_reason in ('quest', 'achievement') and v_custom_fish is not null and v_custom_fish > 0 then
+        v_amount := v_custom_fish;
+    end if;
+
+    if v_amount <= 0 or v_cap <= 0 then
+        return jsonb_build_object('status', 'capped', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select coalesce(sum(delta), 0) into v_earned
+    from public.fish_ledger
+    where user_id = v_user_id
+      and (
+          reason_type = v_canonical_reason
+          or (v_canonical_reason = 'adventure_return' and reason_type = 'adventure_reward')
+      )
+      and delta > 0
+      and created_at >= date_trunc('day', now(), 'UTC');
+
+    v_room := greatest(0, v_cap - v_earned);
+    v_fish := least(v_amount, v_room);
+
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_fish, v_canonical_reason, v_idem_key, v_ref_id, null
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    return jsonb_build_object('status', 'claimed', 'delta', v_fish, 'fish_balance', v_balance);
+end;
+$$;
+
+revoke all on function public.claim_reward(text, text, text) from public, anon, authenticated;
+grant execute on function public.claim_reward(text, text, text) to authenticated;
+
+-- ============================================================
+-- 5. Harden record_analytics_events (daily quota + client platform allowlist) & user_profiles client updates
+-- ============================================================
+create or replace function public.record_analytics_events(
+    p_events jsonb
+) returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_item jsonb;
+    v_name text;
+    v_props jsonb;
+    v_platform text;
+    v_now timestamptz := now();
+    v_created_at timestamptz;
+    v_daily_existing integer := 0;
+    v_daily_limit constant integer := 500;
+    v_inserted integer := 0;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if p_events is null or jsonb_typeof(p_events) <> 'array' then
+        raise exception 'INVALID_PAYLOAD';
+    end if;
+
+    if jsonb_array_length(p_events) > 50 then
+        raise exception 'BATCH_TOO_LARGE';
+    end if;
+
+    select count(*)::integer into v_daily_existing
+    from public.analytics_events
+    where user_id = v_user_id
+      and created_at >= date_trunc('day', v_now, 'UTC');
+
+    if v_daily_existing >= v_daily_limit then
+        return 0;
+    end if;
+
+    for v_item in select * from jsonb_array_elements(p_events)
+    loop
+        exit when v_daily_existing + v_inserted >= v_daily_limit;
+        if v_item is null or jsonb_typeof(v_item) <> 'object' then
+            continue;
+        end if;
+
+        v_name := btrim(coalesce(v_item->>'event_name', ''), E' \t\n\r\f\v');
+        if char_length(v_name) between 1 and 80 and v_name !~ E'[\\x00-\\x1f\\x7f]' then
+            v_props := coalesce(v_item->'properties', '{}'::jsonb);
+            if jsonb_typeof(v_props) <> 'object' then
+                v_props := '{}'::jsonb;
+            end if;
+            v_props := v_props - array['text', 'body', 'content', 'title', 'diary', 'journal', 'photo', 'note', 'entry', 'mood_text'];
+
+            if octet_length(v_props::text) > 4096 then
+                v_props := jsonb_build_object('_truncated', true);
+            end if;
+
+            -- Clients may only submit client platforms, never forge 'admin'.
+            v_platform := case
+                when (v_item->>'platform') in ('ios', 'android', 'web') then (v_item->>'platform')
+                else 'ios'
+            end;
+
+            v_created_at := v_now;
+            if nullif(btrim(coalesce(v_item->>'created_at', ''), E' \t\n\r\f\v'), '') is not null then
+                begin
+                    v_created_at := (v_item->>'created_at')::timestamptz;
+                exception when others then
+                    v_created_at := v_now;
+                end;
+            end if;
+            if v_created_at < v_now - interval '30 days' then
+                v_created_at := v_now - interval '30 days';
+            elsif v_created_at > v_now + interval '5 minutes' then
+                v_created_at := v_now + interval '5 minutes';
+            end if;
+
+            insert into public.analytics_events (user_id, event_name, properties, app_version, platform, created_at)
+            values (
+                v_user_id,
+                v_name,
+                v_props,
+                left(coalesce(v_item->>'app_version', ''), 32),
+                v_platform,
+                v_created_at
+            );
+            v_inserted := v_inserted + 1;
+        end if;
+    end loop;
+
+    return v_inserted;
+end;
+$$;
+
+revoke all on function public.record_analytics_events(jsonb) from public, anon, authenticated;
+grant execute on function public.record_analytics_events(jsonb) to authenticated;
+
+create or replace function public.enforce_user_profiles_client_update()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+declare
+    v_locale text;
+    v_apple_sub text;
+begin
+    if coalesce(auth.role(), '') = 'authenticated' then
+        v_locale := btrim(coalesce(new.locale, 'en'));
+        if char_length(v_locale) > 16 or v_locale !~ '^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$' then
+            raise exception 'INVALID_LOCALE';
+        end if;
+        new.locale := v_locale;
+
+        -- Clamp client-supplied last_active_at so users cannot forge far-future or backdated timestamps.
+        if new.last_active_at is distinct from old.last_active_at then
+            new.last_active_at := now();
+        end if;
+
+        if new.apple_sub is distinct from old.apple_sub then
+            if old.apple_sub is not null and new.apple_sub is distinct from old.apple_sub then
+                raise exception 'APPLE_SUB_IMMUTABLE';
+            end if;
+            v_apple_sub := btrim(coalesce(new.apple_sub, ''));
+            if v_apple_sub = '' or char_length(v_apple_sub) > 128 or v_apple_sub ~ E'[\\x00-\\x1f\\x7f]' then
+                raise exception 'INVALID_APPLE_SUB';
+            end if;
+            new.apple_sub := v_apple_sub;
+        end if;
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_user_profiles_client_update on public.user_profiles;
+create trigger trg_user_profiles_client_update
+    before update on public.user_profiles
+    for each row execute function public.enforce_user_profiles_client_update();
+
+-- ============================================================
+-- 6. Reclaim Starter Pack Rewards on Refund in service_deactivate_store_receipt
+-- ============================================================
+create or replace function public.service_deactivate_store_receipt(
+    p_receipt_key text,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    target public.verified_store_purchases%rowtype;
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    v_refund_key text;
+    v_reclaim_fish integer := 0;
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    select * into target from public.verified_store_purchases
+    where receipt_key = p_receipt_key
+    for update;
+
+    if not found then
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    if target.checked_at >= p_checked_at then
+        return jsonb_build_object('status', 'stale');
+    end if;
+
+    update public.verified_store_purchases
+    set active = false,
+        checked_at = p_checked_at
+    where receipt_key = p_receipt_key;
+
+    if target.user_id is null then
+        return jsonb_build_object('status', 'deactivated');
+    end if;
+
+    select * into strict profile from public.user_profiles
+    where id = target.user_id
+    for update;
+
+    if target.product_id = 'peelpage.pack.starter' then
+        v_refund_key := 'starter_pack_refund:' || target.receipt_key;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = target.user_id and idempotency_key = 'starter_pack:' || target.user_id::text
+        ) and not exists (
+            select 1 from public.fish_ledger where idempotency_key = v_refund_key
+        ) then
+            v_reclaim_fish := least(150, greatest(0, profile.fish_balance));
+            if v_reclaim_fish > 0 then
+                perform public.apply_fish_delta(
+                    target.user_id,
+                    -v_reclaim_fish,
+                    'admin_adjust',
+                    v_refund_key,
+                    'peelpage.pack.starter',
+                    'starter_pack_refund'
+                );
+            end if;
+
+            delete from public.user_items
+            where user_id = target.user_id
+              and item_id = 'outfit_head_beret';
+
+            update public.user_items
+            set quantity = greatest(0, quantity - 1),
+                updated_at = now()
+            where user_id = target.user_id
+              and item_id = 'item_gacha_voucher'
+              and quantity > 0;
+
+            insert into public.admin_audit_logs (admin_email, target_user_id, action_type, payload)
+            values (
+                'system@store-rtdn',
+                target.user_id,
+                'starter_pack_refund',
+                jsonb_build_object(
+                    'receipt_key', target.receipt_key,
+                    'reclaimed_fish', v_reclaim_fish,
+                    'unrecovered_fish', 150 - v_reclaim_fish
+                )
+            );
+        end if;
+        return jsonb_build_object('status', 'deactivated', 'reclaimed_fish', v_reclaim_fish);
+    end if;
+
+    select * into best from public.verified_store_purchases
+    where user_id = target.user_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc
+    limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status', 'protected');
+    end if;
+
+    if best.receipt_key is not null then
+        update public.user_profiles
+        set is_pro = true,
+            pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = target.user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles
+        set is_pro = false,
+            pro_expires_at = null,
+            pro_source = 'none',
+            store_receipt_key = null
+        where id = target.user_id;
+    end if;
+
+    return jsonb_build_object('status', 'deactivated');
+end;
+$$;
+
+revoke all on function public.service_deactivate_store_receipt(text, timestamptz) from public, anon, authenticated;
+grant execute on function public.service_deactivate_store_receipt(text, timestamptz) to service_role;
+
+-- ============================================================
+-- 7. Harden claim_announcement_gift
+-- ============================================================
+create or replace function public.claim_announcement_gift(
+    p_announcement_id uuid,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_ann public.announcements%rowtype;
+    v_item_stackable boolean;
+    v_item_max_owned integer;
+    v_balance integer;
+    v_key text;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_announcement_id is null
+       or length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    select * into v_profile from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    -- Validate announcement availability first to avoid cross-user idempotency oracle.
+    select * into v_ann from public.announcements
+    where id = p_announcement_id
+      and is_active = true
+      and starts_at <= now()
+      and (ends_at is null or ends_at > now());
+    if not found then
+        raise exception 'ANNOUNCEMENT_UNAVAILABLE';
+    end if;
+
+    v_key := 'ann:' || p_announcement_id::text || ':' || v_user_id::text;
+    if exists (
+        select 1 from public.announcement_gift_claims
+        where user_id = v_user_id
+          and (announcement_id = p_announcement_id or idempotency_key = v_idem_key)
+    ) or exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id
+          and (idempotency_key = v_key or idempotency_key = v_idem_key)
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    insert into public.announcement_gift_claims (user_id, announcement_id, idempotency_key)
+    values (v_user_id, p_announcement_id, v_user_id::text || ':' || v_idem_key);
+
+    v_balance := v_profile.fish_balance;
+    if v_ann.gift_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_ann.gift_fish, 'announcement_gift', v_key, p_announcement_id::text, v_ann.kind
+        );
+    end if;
+
+    if v_ann.gift_item_id is not null then
+        select stackable, max_owned into v_item_stackable, v_item_max_owned
+        from public.shop_items
+        where id = v_ann.gift_item_id;
+
+        if found then
+            insert into public.user_items (user_id, item_id, quantity)
+            values (v_user_id, v_ann.gift_item_id, 1)
+            on conflict (user_id, item_id) do update
+                set quantity = case
+                    when v_item_stackable then
+                        case
+                            when v_item_max_owned is not null
+                            then greatest(public.user_items.quantity, least(v_item_max_owned, public.user_items.quantity + 1))
+                            else public.user_items.quantity + 1
+                        end
+                    else greatest(1, public.user_items.quantity)
+                end;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'gift_fish', v_ann.gift_fish,
+        'gift_item_id', v_ann.gift_item_id,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.claim_announcement_gift(uuid, text) from public, anon, authenticated;
+grant execute on function public.claim_announcement_gift(uuid, text) to authenticated;
+
+-- ============================================================
+-- 8. Harden Social RPCs & Penguin State Payload Bounds
+-- ============================================================
+create or replace function public.public_penguin_subset(p_state jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = pg_catalog, public
+as $$
+    select jsonb_build_object(
+        'name', coalesce(nullif(left(regexp_replace(coalesce(p_state->>'name', ''), E'[\\x00-\\x1f\\x7f]', '', 'g'), 48), ''), 'Pip'),
+        'outfit', coalesce(
+            case
+                when jsonb_typeof(p_state->'outfit') = 'object' and octet_length((p_state->'outfit')::text) <= 2048
+                then p_state->'outfit'
+                else '{}'::jsonb
+            end,
+            '{}'::jsonb
+        ),
+        'mood', coalesce(nullif(left(regexp_replace(coalesce(p_state->>'mood', ''), E'[\\x00-\\x1f\\x7f]', '', 'g'), 32), ''), 'calm'),
+        'affectionXP', case
+            when p_state is not null
+             and jsonb_typeof(p_state) = 'object'
+             and (p_state->>'affectionXP') ~ '^[0-9]{1,7}$'
+            then least((p_state->>'affectionXP')::int, 1000000)
+            else 0
+        end,
+        'room', coalesce(
+            case
+                when jsonb_typeof(p_state->'room') = 'object' and octet_length((p_state->'room')::text) <= 2048
+                then p_state->'room'
+                else '{}'::jsonb
+            end,
+            '{}'::jsonb
+        )
+    );
+$$;
+
+revoke all on function public.public_penguin_subset(jsonb) from public, anon, authenticated;
+
+create or replace function public.save_penguin_state(
+    p_state jsonb
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_clean_state jsonb;
+    v_name text;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_state is null or jsonb_typeof(p_state) <> 'object' then
+        raise exception 'INVALID_PENGUIN_STATE';
+    end if;
+    if octet_length(p_state::text) > 8192 then
+        raise exception 'PENGUIN_STATE_TOO_LARGE';
+    end if;
+
+    v_clean_state := p_state;
+    if p_state ? 'name' and jsonb_typeof(p_state->'name') = 'string' then
+        v_name := left(regexp_replace(coalesce(p_state->>'name', ''), E'[\\x00-\\x1f\\x7f]', '', 'g'), 48);
+        v_clean_state := jsonb_set(v_clean_state, '{name}', to_jsonb(coalesce(nullif(v_name, ''), 'Pip')), true);
+    end if;
+
+    update public.user_profiles
+    set penguin_state = v_clean_state
+    where id = v_user_id;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    return jsonb_build_object('status', 'saved');
+end;
+$$;
+
+revoke all on function public.save_penguin_state(jsonb) from public, anon, authenticated;
+grant execute on function public.save_penguin_state(jsonb) to authenticated;
+
+create or replace function public.friend_request(
+    p_display_code text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_me uuid := auth.uid();
+    v_code text := upper(btrim(coalesce(p_display_code, ''), E' \t\n\r\f\v'));
+    v_target uuid;
+    v_low uuid;
+    v_high uuid;
+    v_existing public.friendships%rowtype;
+    v_friend_count integer := 0;
+    v_pending_sent integer := 0;
+    v_recent_sent integer := 0;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if v_code = '' or length(v_code) > 32 or coalesce(p_display_code, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_DISPLAY_CODE';
+    end if;
+
+    select id into v_target
+    from public.user_profiles
+    where upper(display_code) = v_code;
+
+    if not found then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+
+    if v_target = v_me then
+        raise exception 'CANNOT_ADD_SELF';
+    end if;
+
+    v_low := least(v_me, v_target);
+    v_high := greatest(v_me, v_target);
+
+    select * into v_existing
+    from public.friendships
+    where user_low = v_low and user_high = v_high
+    for update;
+
+    if found then
+        if v_existing.status = 'blocked' then
+            raise exception 'FRIEND_BLOCKED';
+        elsif v_existing.status = 'accepted' then
+            return jsonb_build_object('status', 'already_friends', 'friend_id', v_target);
+        elsif v_existing.status = 'pending' then
+            if v_existing.requester_id = v_target then
+                update public.friendships
+                set status = 'accepted'
+                where id = v_existing.id;
+                return jsonb_build_object('status', 'accepted', 'friend_id', v_target);
+            end if;
+            return jsonb_build_object('status', 'pending', 'friend_id', v_target);
+        end if;
+    end if;
+
+    select count(*)::integer into v_friend_count
+    from public.friendships
+    where (user_low = v_me or user_high = v_me) and status = 'accepted';
+    if v_friend_count >= 100 then
+        raise exception 'FRIEND_LIMIT_REACHED';
+    end if;
+
+    select count(*)::integer into v_pending_sent
+    from public.friendships
+    where requester_id = v_me and status = 'pending';
+    if v_pending_sent >= 50 then
+        raise exception 'PENDING_LIMIT_REACHED';
+    end if;
+
+    select count(*)::integer into v_recent_sent
+    from public.friendships
+    where requester_id = v_me and created_at >= now() - interval '24 hours';
+    if v_recent_sent >= 30 then
+        raise exception 'RATE_LIMITED';
+    end if;
+
+    insert into public.friendships (user_low, user_high, requester_id, status)
+    values (v_low, v_high, v_me, 'pending');
+
+    return jsonb_build_object('status', 'pending', 'friend_id', v_target);
+end;
+$$;
+
+revoke all on function public.friend_request(text) from public, anon, authenticated;
+grant execute on function public.friend_request(text) to authenticated;
+
+create or replace function public.list_friends()
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_me uuid := auth.uid();
+    v_day text := to_char(now() at time zone 'UTC', 'YYYY-MM-DD');
+    v_friends jsonb;
+    v_incoming jsonb;
+    v_outgoing jsonb;
+    v_sent_today integer := 0;
+    v_rules jsonb;
+    v_cap integer := 15;
+    v_amount integer := 5;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    select config_value into v_rules
+    from public.app_remote_config
+    where config_key = 'reward_rules';
+
+    if v_rules ? 'friend_greeting' then
+        v_amount := greatest(1, coalesce((v_rules->'friend_greeting'->>'amount')::int, 5));
+        v_cap := greatest(0, coalesce((v_rules->'friend_greeting'->>'daily_cap')::int, 15));
+    end if;
+
+    select count(*) into v_sent_today
+    from public.daily_greetings
+    where sender_id = v_me and day_key = v_day;
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'id', p.id,
+        'display_code', p.display_code,
+        'penguin', public.public_penguin_subset(p.penguin_state),
+        'greeted_today', exists(
+            select 1 from public.daily_greetings g
+            where g.sender_id = v_me and g.recipient_id = p.id and g.day_key = v_day
+        ),
+        'received_greeting_today', exists(
+            select 1 from public.daily_greetings g
+            where g.sender_id = p.id and g.recipient_id = v_me and g.day_key = v_day
+        )
+    ) order by f.updated_at desc), '[]'::jsonb)
+    into v_friends
+    from public.friendships f
+    join public.user_profiles p
+      on p.id = case when f.user_low = v_me then f.user_high else f.user_low end
+    where (f.user_low = v_me or f.user_high = v_me)
+      and f.status = 'accepted';
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'id', p.id,
+        'display_code', p.display_code,
+        'penguin', public.public_penguin_subset(p.penguin_state),
+        'created_at', f.created_at
+    ) order by f.created_at desc), '[]'::jsonb)
+    into v_incoming
+    from public.friendships f
+    join public.user_profiles p on p.id = f.requester_id
+    where (f.user_low = v_me or f.user_high = v_me)
+      and f.status = 'pending'
+      and f.requester_id <> v_me;
+
+    -- Outgoing unaccepted requests expose minimal summary only (no outfit/room/affectionXP before consent).
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'id', p.id,
+        'display_code', p.display_code,
+        'penguin', jsonb_build_object(
+            'name', coalesce(nullif(left(regexp_replace(coalesce(p.penguin_state->>'name', ''), E'[\\x00-\\x1f\\x7f]', '', 'g'), 48), ''), 'Pip'),
+            'outfit', '{}'::jsonb,
+            'mood', 'calm',
+            'affectionXP', 0,
+            'room', '{}'::jsonb
+        ),
+        'created_at', f.created_at
+    ) order by f.created_at desc), '[]'::jsonb)
+    into v_outgoing
+    from public.friendships f
+    join public.user_profiles p
+      on p.id = case when f.user_low = v_me then f.user_high else f.user_low end
+    where (f.user_low = v_me or f.user_high = v_me)
+      and f.status = 'pending'
+      and f.requester_id = v_me;
+
+    return jsonb_build_object(
+        'friends', v_friends,
+        'incoming_requests', v_incoming,
+        'outgoing_requests', v_outgoing,
+        'greetings_sent_today', v_sent_today,
+        'max_greetings_per_day', case when v_amount > 0 then (v_cap / v_amount) else 0 end
+    );
+end;
+$$;
+
+revoke all on function public.list_friends() from public, anon, authenticated;
+grant execute on function public.list_friends() to authenticated;
+
+create or replace function public.friend_report(
+    p_friend_id uuid,
+    p_reason text default 'inappropriate_name'
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_me uuid := auth.uid();
+    v_low uuid;
+    v_high uuid;
+    v_reason text := left(coalesce(nullif(btrim(regexp_replace(coalesce(p_reason, ''), E'[\\x00-\\x1f\\x7f]', '', 'g')), ''), 'inappropriate_name'), 64);
+    v_target_name text;
+    v_recent_reports integer := 0;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_friend_id is null or p_friend_id = v_me then
+        raise exception 'INVALID_FRIEND';
+    end if;
+
+    v_low := least(v_me, p_friend_id);
+    v_high := greatest(v_me, p_friend_id);
+
+    -- Only users with an active friendship or pending request may report each other.
+    if not exists (
+        select 1 from public.friendships
+        where user_low = v_low
+          and user_high = v_high
+          and status in ('accepted', 'pending')
+    ) then
+        raise exception 'NOT_FRIENDS';
+    end if;
+
+    select count(*)::integer into v_recent_reports
+    from public.user_reports
+    where reporter_id = v_me
+      and created_at > now() - interval '24 hours';
+
+    if v_recent_reports >= 10 then
+        raise exception 'RATE_LIMITED';
+    end if;
+
+    select left(coalesce(penguin_state->>'name', ''), 48)
+    into v_target_name
+    from public.user_profiles
+    where id = p_friend_id;
+
+    if not found then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.user_reports
+        where reporter_id = v_me
+          and target_user_id = p_friend_id
+          and created_at > now() - interval '24 hours'
+    ) then
+        return jsonb_build_object('status', 'already_reported', 'friend_id', p_friend_id);
+    end if;
+
+    insert into public.user_reports (reporter_id, target_user_id, reason, reported_name)
+    values (v_me, p_friend_id, v_reason, nullif(v_target_name, ''));
+
+    return jsonb_build_object('status', 'reported', 'friend_id', p_friend_id);
+end;
+$$;
+
+revoke all on function public.friend_report(uuid, text) from public, anon, authenticated;
+grant execute on function public.friend_report(uuid, text) to authenticated;
+
+-- ============================================================
+-- 9. Restrict consume_item to Consumable/Food Items
+-- ============================================================
+create or replace function public.consume_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text,
+    p_ref_id text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_item_id text := btrim(coalesce(p_item_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_item_kind text;
+    v_existing public.item_consumption_log%rowtype;
+    v_remaining integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_quantity is null or p_quantity < 1 or p_quantity > 999 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+    if length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+    if v_item_id = '' or v_item_id in ('item_streak_freeze', 'item_gacha_voucher') then
+        raise exception 'ITEM_NOT_CONSUMABLE';
+    end if;
+
+    select kind into v_item_kind
+    from public.shop_items
+    where id = v_item_id;
+
+    if not found or v_item_kind not in ('food', 'consumable') then
+        raise exception 'ITEM_NOT_CONSUMABLE';
+    end if;
+
+    perform 1 from public.user_profiles where id = v_user_id for update;
+
+    select * into v_existing
+    from public.item_consumption_log
+    where idempotency_key = v_idem_key;
+
+    if found then
+        if v_existing.user_id <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        select coalesce(quantity, v_existing.remaining_quantity) into v_remaining
+        from public.user_items
+        where user_id = v_user_id and item_id = v_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'item_id', v_item_id,
+            'quantity', coalesce(v_remaining, v_existing.remaining_quantity)
+        );
+    end if;
+
+    update public.user_items
+    set quantity = quantity - p_quantity
+    where user_id = v_user_id
+      and item_id = v_item_id
+      and quantity >= p_quantity
+    returning quantity into v_remaining;
+
+    if not found then
+        raise exception 'INSUFFICIENT_ITEMS';
+    end if;
+
+    insert into public.item_consumption_log (idempotency_key, user_id, item_id, quantity, remaining_quantity, ref_id)
+    values (v_idem_key, v_user_id, v_item_id, p_quantity, v_remaining, left(coalesce(p_ref_id, ''), 128));
+
+    return jsonb_build_object(
+        'status', 'consumed',
+        'item_id', v_item_id,
+        'quantity', v_remaining
+    );
+end;
+$$;
+
+revoke all on function public.consume_item(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.consume_item(text, integer, text, text) to authenticated;
+
+-- ============================================================
+-- 10. Storage Bucket Limits & Helper Function Privilege Tightening
+-- ============================================================
+do $$
+begin
+    if to_regclass('storage.buckets') is not null then
+        update storage.buckets
+        set file_size_limit = 5242880,
+            allowed_mime_types = array['image/png', 'image/webp', 'image/jpeg']
+        where id = 'stickers';
+    end if;
+end $$;
+
+revoke all on function public.generate_display_code() from public, anon, authenticated;
+
+-- ============================================================
+-- MIGRATION: 20261222030000_ops_monitoring_and_budget_guard.sql
+-- ============================================================
+-- PeelPage Operations Monitoring, Budget Guard & Auto Circuit Breaker Migration
+-- All tables and RPCs in this migration are strictly restricted to service_role.
+
+-- ============================================================
+-- 1. Single-row Monitoring & Budget Circuit Breaker Config
+-- ============================================================
+create table if not exists public.ops_monitor_config (
+    id integer primary key default 1 check (id = 1),
+    monthly_budget_usd numeric(10,2) not null default 35.00 check (monthly_budget_usd >= 1),
+    warn_percent integer not null default 60 check (warn_percent between 10 and 100),
+    crit_percent integer not null default 80 check (crit_percent between 20 and 150),
+    hard_stop_percent integer not null default 150 check (hard_stop_percent between 100 and 500),
+    hard_stop_grace_hours integer not null default 24 check (hard_stop_grace_hours between 0 and 168),
+    auto_stop_enabled boolean not null default true,
+    alert_email text not null default '421779639@qq.com',
+    alert_cooldown_minutes integer not null default 360 check (alert_cooldown_minutes between 5 and 10080),
+    disk_warn_percent integer not null default 75 check (disk_warn_percent between 30 and 95),
+    disk_crit_percent integer not null default 85 check (disk_crit_percent between 40 and 99),
+    egress_warn_gb integer not null default 140 check (egress_warn_gb >= 1),
+    egress_crit_gb integer not null default 180 check (egress_crit_gb >= 1),
+    db_conn_warn_percent integer not null default 70 check (db_conn_warn_percent between 20 and 95),
+    db_conn_crit_percent integer not null default 85 check (db_conn_crit_percent between 30 and 99),
+    backup_max_age_hours integer not null default 26 check (backup_max_age_hours between 1 and 168),
+    signup_1h_warn integer not null default 200 check (signup_1h_warn >= 1),
+    signup_1h_crit integer not null default 1000 check (signup_1h_crit >= 1),
+    circuit_state text not null default 'normal' check (circuit_state in ('normal', 'countdown', 'stopped', 'overridden')),
+    circuit_month text not null default '',
+    circuit_triggered_at timestamptz,
+    circuit_stop_scheduled_at timestamptz,
+    circuit_stopped_at timestamptz,
+    circuit_overridden_at timestamptz,
+    circuit_overridden_by text,
+    circuit_override_note text,
+    updated_at timestamptz not null default now()
+);
+
+insert into public.ops_monitor_config (id)
+values (1)
+on conflict (id) do nothing;
+
+alter table public.ops_monitor_config enable row level security;
+revoke all on public.ops_monitor_config from public, anon, authenticated;
+grant select, insert, update on public.ops_monitor_config to service_role;
+
+-- ============================================================
+-- 2. Host Heartbeats (VM Disk / Memory / Swap / Docker Status)
+-- ============================================================
+create table if not exists public.ops_host_heartbeats (
+    id bigserial primary key,
+    host_name text not null,
+    disk_total_bytes bigint not null default 0,
+    disk_used_bytes bigint not null default 0,
+    disk_used_percent numeric(5,2) not null default 0,
+    mem_total_mb integer not null default 0,
+    mem_available_mb integer not null default 0,
+    mem_used_percent numeric(5,2) not null default 0,
+    swap_total_mb integer not null default 0,
+    swap_used_mb integer not null default 0,
+    load_1m numeric(6,2) not null default 0,
+    load_5m numeric(6,2) not null default 0,
+    uptime_seconds bigint not null default 0,
+    containers jsonb not null default '[]'::jsonb,
+    apple_jwt_days_left integer,
+    storage_backend text not null default 'unknown',
+    recorded_at timestamptz not null default now()
+);
+
+create index if not exists idx_ops_host_heartbeats_recorded on public.ops_host_heartbeats(recorded_at desc);
+alter table public.ops_host_heartbeats enable row level security;
+revoke all on public.ops_host_heartbeats from public, anon, authenticated;
+grant select, insert, delete on public.ops_host_heartbeats to service_role;
+grant usage, select on sequence public.ops_host_heartbeats_id_seq to service_role;
+
+-- ============================================================
+-- 3. Budget Snapshots (GCP Billing Pub/Sub, BigQuery, Estimates)
+-- ============================================================
+create table if not exists public.ops_budget_snapshots (
+    id bigserial primary key,
+    source text not null check (source in ('gcp_budget_pubsub', 'gcp_bigquery', 'estimated')),
+    billing_month text not null,
+    cost_amount numeric(10,4) not null,
+    budget_amount numeric(10,2) not null,
+    currency_code text not null default 'USD',
+    threshold_exceeded numeric(6,4),
+    cost_interval_start timestamptz,
+    raw_payload jsonb not null default '{}'::jsonb,
+    recorded_at timestamptz not null default now()
+);
+
+create index if not exists idx_ops_budget_snapshots_month_recorded
+    on public.ops_budget_snapshots(billing_month, recorded_at desc);
+alter table public.ops_budget_snapshots enable row level security;
+revoke all on public.ops_budget_snapshots from public, anon, authenticated;
+grant select, insert, delete on public.ops_budget_snapshots to service_role;
+grant usage, select on sequence public.ops_budget_snapshots_id_seq to service_role;
+
+-- ============================================================
+-- 4. Alert State Machine & Alert Event Audit History
+-- ============================================================
+create table if not exists public.ops_alert_states (
+    alert_key text primary key,
+    severity text not null default 'ok' check (severity in ('ok', 'warn', 'crit')),
+    title text not null default '',
+    message text not null default '',
+    metric_value text not null default '',
+    last_notified_at timestamptz,
+    last_changed_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+alter table public.ops_alert_states enable row level security;
+revoke all on public.ops_alert_states from public, anon, authenticated;
+grant select, insert, update, delete on public.ops_alert_states to service_role;
+
+create table if not exists public.ops_alert_events (
+    id bigserial primary key,
+    alert_key text not null,
+    severity text not null check (severity in ('ok', 'warn', 'crit', 'action')),
+    title text not null,
+    message text not null,
+    channel text not null default 'gcp_log_email',
+    delivered boolean not null default false,
+    metadata jsonb not null default '{}'::jsonb,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_ops_alert_events_created on public.ops_alert_events(created_at desc);
+alter table public.ops_alert_events enable row level security;
+revoke all on public.ops_alert_events from public, anon, authenticated;
+grant select, insert, delete on public.ops_alert_events to service_role;
+grant usage, select on sequence public.ops_alert_events_id_seq to service_role;
+
+-- ============================================================
+-- 5. Host Heartbeat Recorder RPC (Prunes >14d history)
+-- ============================================================
+create or replace function public.service_record_host_heartbeat(
+    p_host_name text,
+    p_disk_total_bytes bigint,
+    p_disk_used_bytes bigint,
+    p_disk_used_percent numeric,
+    p_mem_total_mb integer,
+    p_mem_available_mb integer,
+    p_mem_used_percent numeric,
+    p_swap_total_mb integer,
+    p_swap_used_mb integer,
+    p_load_1m numeric,
+    p_load_5m numeric,
+    p_uptime_seconds bigint,
+    p_containers jsonb default '[]'::jsonb,
+    p_apple_jwt_days_left integer default null,
+    p_storage_backend text default 'unknown'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_id bigint;
+begin
+    perform public.assert_service_role();
+
+    insert into public.ops_host_heartbeats (
+        host_name,
+        disk_total_bytes,
+        disk_used_bytes,
+        disk_used_percent,
+        mem_total_mb,
+        mem_available_mb,
+        mem_used_percent,
+        swap_total_mb,
+        swap_used_mb,
+        load_1m,
+        load_5m,
+        uptime_seconds,
+        containers,
+        apple_jwt_days_left,
+        storage_backend,
+        recorded_at
+    ) values (
+        coalesce(nullif(btrim(p_host_name), ''), 'peelpage-api'),
+        greatest(0, coalesce(p_disk_total_bytes, 0)),
+        greatest(0, coalesce(p_disk_used_bytes, 0)),
+        greatest(0, least(100, coalesce(p_disk_used_percent, 0))),
+        greatest(0, coalesce(p_mem_total_mb, 0)),
+        greatest(0, coalesce(p_mem_available_mb, 0)),
+        greatest(0, least(100, coalesce(p_mem_used_percent, 0))),
+        greatest(0, coalesce(p_swap_total_mb, 0)),
+        greatest(0, coalesce(p_swap_used_mb, 0)),
+        greatest(0, coalesce(p_load_1m, 0)),
+        greatest(0, coalesce(p_load_5m, 0)),
+        greatest(0, coalesce(p_uptime_seconds, 0)),
+        coalesce(p_containers, '[]'::jsonb),
+        p_apple_jwt_days_left,
+        coalesce(nullif(btrim(p_storage_backend), ''), 'unknown'),
+        now()
+    )
+    returning id into v_id;
+
+    delete from public.ops_host_heartbeats
+    where recorded_at < now() - interval '14 days';
+
+    return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+revoke all on function public.service_record_host_heartbeat(
+    text, bigint, bigint, numeric, integer, integer, numeric, integer, integer, numeric, numeric, bigint, jsonb, integer, text
+) from public, anon, authenticated;
+grant execute on function public.service_record_host_heartbeat(
+    text, bigint, bigint, numeric, integer, integer, numeric, integer, integer, numeric, numeric, bigint, jsonb, integer, text
+) to service_role;
+
+-- ============================================================
+-- 6. Read-only Operations Health Snapshot RPC
+-- ============================================================
+create or replace function public.service_ops_health_snapshot()
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_db_size bigint := 0;
+    v_total_conn integer := 0;
+    v_active_conn integer := 0;
+    v_max_conn integer := 100;
+    v_cache_hit numeric := 100;
+    v_top_tables jsonb := '[]'::jsonb;
+    v_storage_count bigint := 0;
+    v_storage_bytes bigint := 0;
+    v_signups_1h bigint := 0;
+    v_signups_24h bigint := 0;
+    v_anon_24h bigint := 0;
+    v_total_users bigint := 0;
+    v_active_pro bigint := 0;
+    v_purchases_active_24h bigint := 0;
+    v_purchases_inactive_24h bigint := 0;
+    v_fish_issued_24h bigint := 0;
+    v_ad_topup_count_24h bigint := 0;
+    v_ad_topup_max_user_24h bigint := 0;
+    v_audit_24h bigint := 0;
+    v_latest_hb jsonb := null;
+    v_recent_hbs jsonb := '[]'::jsonb;
+    v_month text := to_char(now() at time zone 'UTC', 'YYYY-MM');
+    v_latest_billing jsonb := null;
+    v_recent_billing jsonb := '[]'::jsonb;
+begin
+    perform public.assert_service_role();
+
+    select pg_database_size(current_database()) into v_db_size;
+
+    select
+        count(*)::integer,
+        count(*) filter (where state = 'active')::integer
+    into v_total_conn, v_active_conn
+    from pg_stat_activity
+    where datname = current_database();
+
+    select coalesce(nullif(current_setting('max_connections', true), '')::integer, 100)
+    into v_max_conn;
+
+    select coalesce(
+        round(
+            (sum(blks_hit)::numeric / nullif(sum(blks_hit + blks_read), 0)::numeric) * 100,
+            2
+        ),
+        100
+    )
+    into v_cache_hit
+    from pg_stat_database
+    where datname = current_database();
+
+    select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb)
+    into v_top_tables
+    from (
+        select
+            n.nspname || '.' || c.relname as table_name,
+            pg_total_relation_size(c.oid) as total_bytes,
+            coalesce(s.n_live_tup, 0) as approx_rows
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        left join pg_stat_user_tables s on s.relid = c.oid
+        where c.relkind = 'r'
+          and n.nspname in ('public', 'auth', 'storage')
+        order by pg_total_relation_size(c.oid) desc
+        limit 6
+    ) t;
+
+    if to_regclass('storage.objects') is not null then
+        execute $q$
+            select
+                count(*)::bigint,
+                coalesce(sum(
+                    case
+                        when (metadata->>'size') ~ '^[0-9]+$' then (metadata->>'size')::bigint
+                        else 0
+                    end
+                ), 0)::bigint
+            from storage.objects
+        $q$ into v_storage_count, v_storage_bytes;
+    end if;
+
+    if to_regclass('auth.users') is not null then
+        execute $q$
+            select
+                count(*) filter (where created_at >= now() - interval '1 hour')::bigint,
+                count(*) filter (where created_at >= now() - interval '24 hours')::bigint,
+                count(*) filter (where created_at >= now() - interval '24 hours' and coalesce(is_anonymous, false) = true)::bigint
+            from auth.users
+        $q$ into v_signups_1h, v_signups_24h, v_anon_24h;
+    end if;
+
+    select
+        count(*)::bigint,
+        count(*) filter (where is_pro and (pro_expires_at is null or pro_expires_at > now()))::bigint
+    into v_total_users, v_active_pro
+    from public.user_profiles;
+
+    select
+        count(*) filter (where checked_at >= now() - interval '24 hours' and active = true)::bigint,
+        count(*) filter (where checked_at >= now() - interval '24 hours' and active = false)::bigint
+    into v_purchases_active_24h, v_purchases_inactive_24h
+    from public.verified_store_purchases;
+
+    select
+        coalesce(sum(delta) filter (where delta > 0), 0)::bigint,
+        count(*) filter (where reason_type = 'ad_fish_topup')::bigint
+    into v_fish_issued_24h, v_ad_topup_count_24h
+    from public.fish_ledger
+    where created_at >= now() - interval '24 hours';
+
+    select coalesce(max(cnt), 0)::bigint
+    into v_ad_topup_max_user_24h
+    from (
+        select count(*) as cnt
+        from public.fish_ledger
+        where created_at >= now() - interval '24 hours'
+          and reason_type = 'ad_fish_topup'
+        group by user_id
+    ) sub;
+
+    select count(*)::bigint
+    into v_audit_24h
+    from public.admin_audit_logs
+    where created_at >= now() - interval '24 hours';
+
+    select row_to_json(h)::jsonb
+    into v_latest_hb
+    from (
+        select
+            host_name,
+            disk_total_bytes,
+            disk_used_bytes,
+            disk_used_percent,
+            mem_total_mb,
+            mem_available_mb,
+            mem_used_percent,
+            swap_total_mb,
+            swap_used_mb,
+            load_1m,
+            load_5m,
+            uptime_seconds,
+            containers,
+            apple_jwt_days_left,
+            storage_backend,
+            recorded_at
+        from public.ops_host_heartbeats
+        order by recorded_at desc
+        limit 1
+    ) h;
+
+    select coalesce(jsonb_agg(row_to_json(h) order by h.recorded_at asc), '[]'::jsonb)
+    into v_recent_hbs
+    from (
+        select
+            disk_used_percent,
+            mem_used_percent,
+            swap_used_mb,
+            load_1m,
+            recorded_at
+        from public.ops_host_heartbeats
+        order by recorded_at desc
+        limit 24
+    ) h;
+
+    select row_to_json(b)::jsonb
+    into v_latest_billing
+    from (
+        select
+            source,
+            billing_month,
+            cost_amount,
+            budget_amount,
+            currency_code,
+            threshold_exceeded,
+            cost_interval_start,
+            recorded_at
+        from public.ops_budget_snapshots
+        where billing_month = v_month
+          and source in ('gcp_budget_pubsub', 'gcp_bigquery')
+        order by recorded_at desc
+        limit 1
+    ) b;
+
+    select coalesce(jsonb_agg(row_to_json(b) order by b.recorded_at asc), '[]'::jsonb)
+    into v_recent_billing
+    from (
+        select
+            source,
+            billing_month,
+            cost_amount,
+            budget_amount,
+            recorded_at
+        from public.ops_budget_snapshots
+        where billing_month = v_month
+        order by recorded_at desc
+        limit 30
+    ) b;
+
+    return jsonb_build_object(
+        'collected_at', now(),
+        'db', jsonb_build_object(
+            'size_bytes', v_db_size,
+            'total_connections', v_total_conn,
+            'active_connections', v_active_conn,
+            'max_connections', v_max_conn,
+            'cache_hit_ratio', v_cache_hit,
+            'top_tables', v_top_tables
+        ),
+        'storage', jsonb_build_object(
+            'object_count', v_storage_count,
+            'total_bytes', v_storage_bytes
+        ),
+        'activity', jsonb_build_object(
+            'signups_1h', v_signups_1h,
+            'signups_24h', v_signups_24h,
+            'anonymous_signups_24h', v_anon_24h,
+            'total_users', v_total_users,
+            'active_pro_users', v_active_pro,
+            'purchases_active_24h', v_purchases_active_24h,
+            'purchases_inactive_24h', v_purchases_inactive_24h,
+            'fish_issued_24h', v_fish_issued_24h,
+            'ad_topup_count_24h', v_ad_topup_count_24h,
+            'ad_topup_max_user_24h', v_ad_topup_max_user_24h,
+            'audit_events_24h', v_audit_24h
+        ),
+        'latest_heartbeat', v_latest_hb,
+        'recent_heartbeats', v_recent_hbs,
+        'latest_billing_snapshot', v_latest_billing,
+        'recent_billing_snapshots', v_recent_billing
+    );
+end;
+$$;
+
+revoke all on function public.service_ops_health_snapshot() from public, anon, authenticated;
+grant execute on function public.service_ops_health_snapshot() to service_role;
+
+-- ============================================================
+-- MIGRATION: 20261222040000_schedule_windows_and_sticker_compat.sql
+-- ============================================================
+-- PeelPage Scheduled Availability Windows (templates & shop_items) + Sticker Asset URL Compatibility
+-- 1. Exposes generated `sticker_items.asset_url` so existing Android v2.2.3 clients render remote R2 stickers without an app release.
+-- 2. Adds optional `available_from` / `available_until` schedule windows + RLS/RPC guards to `templates` and `shop_items` for zero-touch seasonal launches.
+
+-- ============================================================
+-- 1. Backwards-compatible generated asset_url on sticker_items
+-- ============================================================
+alter table public.sticker_items
+    add column if not exists asset_url text generated always as (
+        coalesce(nullif(btrim(image_url), ''), nullif(btrim(thumbnail_url), ''))
+    ) stored;
+
+-- ============================================================
+-- 2. Scheduled availability windows on templates
+-- ============================================================
+alter table public.templates
+    add column if not exists available_from timestamptz,
+    add column if not exists available_until timestamptz;
+
+alter table public.templates
+    drop constraint if exists templates_availability_window_check;
+alter table public.templates
+    add constraint templates_availability_window_check
+    check (available_until is null or available_from is null or available_until > available_from);
+
+drop policy if exists templates_read on public.templates;
+create policy templates_read on public.templates
+    for select to anon, authenticated
+    using (
+        is_active = true
+        and (available_from is null or available_from <= now())
+        and (available_until is null or available_until >= now())
+    );
+
+-- ============================================================
+-- 3. Scheduled availability windows on shop_items + purchase_item guard
+-- ============================================================
+alter table public.shop_items
+    add column if not exists available_from timestamptz,
+    add column if not exists available_until timestamptz;
+
+alter table public.shop_items
+    drop constraint if exists shop_items_availability_window_check;
+alter table public.shop_items
+    add constraint shop_items_availability_window_check
+    check (available_until is null or available_from is null or available_until > available_from);
+
+drop policy if exists shop_items_read_available on public.shop_items;
+create policy shop_items_read_available on public.shop_items
+    for select to anon, authenticated
+    using (
+        (
+            is_available = true
+            and (available_from is null or available_from <= now())
+            and (available_until is null or available_until >= now())
+        )
+        or left(id, 6) = 'gacha_'
+        or id = 'pro_monthly_gift_item'
+    );
+
+create or replace function public.purchase_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_item_id text := btrim(coalesce(p_item_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_existing_log public.item_purchase_log%rowtype;
+    v_existing_ledger_user uuid;
+    v_item public.shop_items%rowtype;
+    v_child_item public.shop_items%rowtype;
+    v_owned integer := 0;
+    v_is_pro_active boolean;
+    v_base_unit integer;
+    v_unit_price integer;
+    v_total_price integer;
+    v_acquired_via text;
+    v_new_balance integer;
+    v_new_quantity integer;
+    v_meta jsonb;
+    v_child_id text;
+    v_total_child_sum integer := 0;
+    v_unowned_child_sum integer := 0;
+    v_child_count integer := 0;
+    v_owned_child_count integer := 0;
+    v_child_price integer := 0;
+    v_child_owned integer := 0;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if p_quantity is null or p_quantity < 1 or p_quantity > 999 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    if v_item_id = '' or coalesce(p_item_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'ITEM_UNAVAILABLE';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    -- User-scoped replay check in item_purchase_log (covers both 0-fish and paid purchases).
+    select * into v_existing_log
+    from public.item_purchase_log
+    where idempotency_key = v_idem_key;
+
+    if found then
+        if v_existing_log.user_id <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        select coalesce(quantity, 0) into v_owned
+        from public.user_items where user_id = v_user_id and item_id = v_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', coalesce(v_owned, 0)
+        );
+    end if;
+
+    -- Legacy fish_ledger replay check.
+    select user_id into v_existing_ledger_user
+    from public.fish_ledger
+    where idempotency_key = v_idem_key;
+
+    if found then
+        if v_existing_ledger_user <> v_user_id then
+            raise exception 'IDEMPOTENCY_CONFLICT';
+        end if;
+        select coalesce(quantity, 0) into v_owned
+        from public.user_items where user_id = v_user_id and item_id = v_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', coalesce(v_owned, 0)
+        );
+    end if;
+
+    select * into v_item
+    from public.shop_items
+    where id = v_item_id
+      and is_available = true
+      and (available_from is null or available_from <= now())
+      and (available_until is null or available_until >= now());
+
+    if not found then
+        raise exception 'ITEM_UNAVAILABLE';
+    end if;
+
+    if not v_item.stackable and p_quantity > 1 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    select quantity into v_owned
+    from public.user_items
+    where user_id = v_user_id and item_id = v_item_id
+    for update;
+    v_owned := coalesce(v_owned, 0);
+
+    if not v_item.stackable and v_owned >= 1 then
+        if v_item.kind = 'bundle' then
+            begin
+                v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+            exception when others then
+                v_meta := '{}'::jsonb;
+            end;
+            if jsonb_typeof(v_meta->'item_ids') = 'array' then
+                for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                    select * into v_child_item from public.shop_items where id = v_child_id;
+                    if found and not v_child_item.stackable then
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (v_user_id, v_child_id, 1)
+                        on conflict (user_id, item_id) do update
+                            set quantity = greatest(1, public.user_items.quantity);
+                    end if;
+                end loop;
+            end if;
+        end if;
+        return jsonb_build_object(
+            'status', 'already_owned',
+            'paid_fish', 0,
+            'acquired_via', 'already_owned',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', v_owned
+        );
+    end if;
+
+    if v_item.max_owned is not null and v_owned + p_quantity > v_item.max_owned then
+        raise exception 'MAX_OWNED_REACHED';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if v_item.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_base_unit := greatest(0, case when v_is_pro_active then v_item.pro_price_fish else v_item.regular_price_fish end);
+
+    -- Dynamic owned-item deduction for non-stackable theme/outfit bundles.
+    if v_item.kind = 'bundle' and not v_item.stackable then
+        begin
+            v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+        exception when others then
+            v_meta := '{}'::jsonb;
+        end;
+        if jsonb_typeof(v_meta->'item_ids') = 'array' then
+            for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                select greatest(0, case when v_is_pro_active then pro_price_fish else regular_price_fish end)
+                  into v_child_price
+                from public.shop_items where id = v_child_id;
+
+                if found then
+                    v_child_count := v_child_count + 1;
+                    v_total_child_sum := v_total_child_sum + v_child_price;
+                    select coalesce(quantity, 0) into v_child_owned
+                    from public.user_items where user_id = v_user_id and item_id = v_child_id;
+                    if coalesce(v_child_owned, 0) >= 1 then
+                        v_owned_child_count := v_owned_child_count + 1;
+                    else
+                        v_unowned_child_sum := v_unowned_child_sum + v_child_price;
+                    end if;
+                end if;
+            end loop;
+
+            if v_child_count > 0 and v_owned_child_count >= v_child_count then
+                return jsonb_build_object(
+                    'status', 'already_owned',
+                    'paid_fish', 0,
+                    'acquired_via', 'already_owned',
+                    'fish_balance', v_profile.fish_balance,
+                    'quantity', greatest(1, v_owned)
+                );
+            end if;
+
+            if v_owned_child_count > 0 and v_total_child_sum > 0 and v_base_unit > 0 then
+                v_base_unit := least(
+                    v_unowned_child_sum,
+                    greatest(1, round((v_base_unit::numeric * v_unowned_child_sum::numeric) / v_total_child_sum::numeric)::integer)
+                );
+            end if;
+        end if;
+    end if;
+
+    if v_item.sale_price_fish is not null
+       and (v_item.sale_until is null or v_item.sale_until > now())
+       and v_item.sale_price_fish < v_base_unit then
+        v_unit_price := v_item.sale_price_fish;
+        v_acquired_via := case
+            when v_unit_price = 0 then (case when v_is_pro_active then 'pro_free' else 'free_claim' end)
+            else 'sale'
+        end;
+    else
+        v_unit_price := v_base_unit;
+        if v_is_pro_active then
+            v_acquired_via := case when v_unit_price = 0 then 'pro_free' else 'fish_pro_discount' end;
+        else
+            v_acquired_via := case when v_unit_price = 0 then 'free_claim' else 'fish_regular' end;
+        end if;
+    end if;
+
+    v_total_price := v_unit_price * p_quantity;
+    if v_total_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_user_id, -v_total_price, 'item_purchase', v_idem_key, v_item_id, v_acquired_via
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.item_purchase_log (
+        idempotency_key, user_id, item_id, quantity, paid_fish, acquired_via
+    ) values (
+        v_idem_key, v_user_id, v_item_id, p_quantity, v_total_price, v_acquired_via
+    )
+    on conflict (idempotency_key) do nothing;
+    if not found then
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_user_id, v_item_id, p_quantity)
+    on conflict (user_id, item_id) do update
+        set quantity = public.user_items.quantity + excluded.quantity
+    returning quantity into v_new_quantity;
+
+    if v_item.kind = 'bundle' then
+        begin
+            v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+        exception when others then
+            v_meta := '{}'::jsonb;
+        end;
+        if jsonb_typeof(v_meta->'item_ids') = 'array' then
+            for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                select * into v_child_item from public.shop_items where id = v_child_id;
+                if found then
+                    if v_child_item.stackable then
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (
+                            v_user_id,
+                            v_child_id,
+                            case
+                                when v_child_item.max_owned is not null
+                                then least(v_child_item.max_owned, p_quantity)
+                                else p_quantity
+                            end
+                        )
+                        on conflict (user_id, item_id) do update
+                            set quantity = case
+                                when v_child_item.max_owned is not null
+                                then greatest(public.user_items.quantity, least(v_child_item.max_owned, public.user_items.quantity + p_quantity))
+                                else public.user_items.quantity + p_quantity
+                            end;
+                    else
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (v_user_id, v_child_id, 1)
+                        on conflict (user_id, item_id) do update
+                            set quantity = greatest(1, public.user_items.quantity);
+                    end if;
+                end if;
+            end loop;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'purchased',
+        'paid_fish', v_total_price,
+        'acquired_via', v_acquired_via,
+        'fish_balance', v_new_balance,
+        'quantity', v_new_quantity
+    );
+end;
+$$;
+
+revoke all on function public.purchase_item(text, integer, text) from public, anon, authenticated;
+grant execute on function public.purchase_item(text, integer, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================
+-- MIGRATION: 20261224010000_ops_monitor_hardening.sql
+-- ============================================================
+-- PeelPage Operations Monitoring Hardening Migration (2026-12-24)
+-- 1. Align ops_monitor_config defaults & active row with real $33.11/mo baseline ($45 budget, 80%/100%/130%, 4h grace).
+-- 2. Align service_ops_health_snapshot billing month with GCP Cloud Billing timezone (America/Los_Angeles).
+-- 3. Auto-prune ops_budget_snapshots and ops_alert_events (>180 days) inside service_record_host_heartbeat().
+
+alter table public.ops_monitor_config
+    alter column monthly_budget_usd set default 45.00,
+    alter column warn_percent set default 80,
+    alter column crit_percent set default 100,
+    alter column hard_stop_percent set default 130,
+    alter column hard_stop_grace_hours set default 4;
+
+update public.ops_monitor_config
+set
+    monthly_budget_usd = 45.00,
+    warn_percent = 80,
+    crit_percent = 100,
+    hard_stop_percent = 130,
+    hard_stop_grace_hours = 4,
+    updated_at = now()
+where id = 1
+  and monthly_budget_usd = 35.00
+  and warn_percent = 60
+  and crit_percent = 80
+  and hard_stop_percent = 150;
+
+create or replace function public.service_record_host_heartbeat(
+    p_host_name text,
+    p_disk_total_bytes bigint,
+    p_disk_used_bytes bigint,
+    p_disk_used_percent numeric,
+    p_mem_total_mb integer,
+    p_mem_available_mb integer,
+    p_mem_used_percent numeric,
+    p_swap_total_mb integer,
+    p_swap_used_mb integer,
+    p_load_1m numeric,
+    p_load_5m numeric,
+    p_uptime_seconds bigint,
+    p_containers jsonb default '[]'::jsonb,
+    p_apple_jwt_days_left integer default null,
+    p_storage_backend text default 'unknown'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_id bigint;
+begin
+    perform public.assert_service_role();
+
+    insert into public.ops_host_heartbeats (
+        host_name,
+        disk_total_bytes,
+        disk_used_bytes,
+        disk_used_percent,
+        mem_total_mb,
+        mem_available_mb,
+        mem_used_percent,
+        swap_total_mb,
+        swap_used_mb,
+        load_1m,
+        load_5m,
+        uptime_seconds,
+        containers,
+        apple_jwt_days_left,
+        storage_backend,
+        recorded_at
+    ) values (
+        coalesce(nullif(btrim(p_host_name), ''), 'peelpage-api'),
+        greatest(0, coalesce(p_disk_total_bytes, 0)),
+        greatest(0, coalesce(p_disk_used_bytes, 0)),
+        greatest(0, least(100, coalesce(p_disk_used_percent, 0))),
+        greatest(0, coalesce(p_mem_total_mb, 0)),
+        greatest(0, coalesce(p_mem_available_mb, 0)),
+        greatest(0, least(100, coalesce(p_mem_used_percent, 0))),
+        greatest(0, coalesce(p_swap_total_mb, 0)),
+        greatest(0, coalesce(p_swap_used_mb, 0)),
+        greatest(0, coalesce(p_load_1m, 0)),
+        greatest(0, coalesce(p_load_5m, 0)),
+        greatest(0, coalesce(p_uptime_seconds, 0)),
+        coalesce(p_containers, '[]'::jsonb),
+        p_apple_jwt_days_left,
+        coalesce(nullif(btrim(p_storage_backend), ''), 'unknown'),
+        now()
+    )
+    returning id into v_id;
+
+    delete from public.ops_host_heartbeats
+    where recorded_at < now() - interval '14 days';
+
+    delete from public.ops_budget_snapshots
+    where recorded_at < now() - interval '180 days';
+
+    delete from public.ops_alert_events
+    where created_at < now() - interval '180 days';
+
+    return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+create or replace function public.service_ops_health_snapshot()
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_db_size bigint := 0;
+    v_total_conn integer := 0;
+    v_active_conn integer := 0;
+    v_max_conn integer := 100;
+    v_cache_hit numeric := 100;
+    v_top_tables jsonb := '[]'::jsonb;
+    v_storage_count bigint := 0;
+    v_storage_bytes bigint := 0;
+    v_signups_1h bigint := 0;
+    v_signups_24h bigint := 0;
+    v_anon_24h bigint := 0;
+    v_total_users bigint := 0;
+    v_active_pro bigint := 0;
+    v_purchases_active_24h bigint := 0;
+    v_purchases_inactive_24h bigint := 0;
+    v_fish_issued_24h bigint := 0;
+    v_ad_topup_count_24h bigint := 0;
+    v_ad_topup_max_user_24h bigint := 0;
+    v_audit_24h bigint := 0;
+    v_latest_hb jsonb := null;
+    v_recent_hbs jsonb := '[]'::jsonb;
+    -- Match GCP Cloud Billing monthly cycle (America/Los_Angeles).
+    v_month text := to_char(now() at time zone 'America/Los_Angeles', 'YYYY-MM');
+    v_latest_billing jsonb := null;
+    v_recent_billing jsonb := '[]'::jsonb;
+begin
+    perform public.assert_service_role();
+
+    select pg_database_size(current_database()) into v_db_size;
+
+    select
+        count(*)::integer,
+        count(*) filter (where state = 'active')::integer
+    into v_total_conn, v_active_conn
+    from pg_stat_activity
+    where datname = current_database();
+
+    select coalesce(nullif(current_setting('max_connections', true), '')::integer, 100)
+    into v_max_conn;
+
+    select coalesce(
+        round(
+            (sum(blks_hit)::numeric / nullif(sum(blks_hit + blks_read), 0)::numeric) * 100,
+            2
+        ),
+        100
+    )
+    into v_cache_hit
+    from pg_stat_database
+    where datname = current_database();
+
+    select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb)
+    into v_top_tables
+    from (
+        select
+            n.nspname || '.' || c.relname as table_name,
+            pg_total_relation_size(c.oid) as total_bytes,
+            coalesce(s.n_live_tup, 0) as approx_rows
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        left join pg_stat_user_tables s on s.relid = c.oid
+        where c.relkind = 'r'
+          and n.nspname in ('public', 'auth', 'storage')
+        order by pg_total_relation_size(c.oid) desc
+        limit 6
+    ) t;
+
+    if to_regclass('storage.objects') is not null then
+        execute $q$
+            select
+                count(*)::bigint,
+                coalesce(sum(
+                    case
+                        when (metadata->>'size') ~ '^[0-9]+$' then (metadata->>'size')::bigint
+                        else 0
+                    end
+                ), 0)::bigint
+            from storage.objects
+        $q$ into v_storage_count, v_storage_bytes;
+    end if;
+
+    if to_regclass('auth.users') is not null then
+        execute $q$
+            select
+                count(*) filter (where created_at >= now() - interval '1 hour')::bigint,
+                count(*) filter (where created_at >= now() - interval '24 hours')::bigint,
+                count(*) filter (where created_at >= now() - interval '24 hours' and coalesce(is_anonymous, false) = true)::bigint
+            from auth.users
+        $q$ into v_signups_1h, v_signups_24h, v_anon_24h;
+    end if;
+
+    select
+        count(*)::bigint,
+        count(*) filter (where is_pro and (pro_expires_at is null or pro_expires_at > now()))::bigint
+    into v_total_users, v_active_pro
+    from public.user_profiles;
+
+    select
+        count(*) filter (where checked_at >= now() - interval '24 hours' and active = true)::bigint,
+        count(*) filter (where checked_at >= now() - interval '24 hours' and active = false)::bigint
+    into v_purchases_active_24h, v_purchases_inactive_24h
+    from public.verified_store_purchases;
+
+    select
+        coalesce(sum(delta) filter (where delta > 0), 0)::bigint,
+        count(*) filter (where reason_type = 'ad_fish_topup')::bigint
+    into v_fish_issued_24h, v_ad_topup_count_24h
+    from public.fish_ledger
+    where created_at >= now() - interval '24 hours';
+
+    select coalesce(max(cnt), 0)::bigint
+    into v_ad_topup_max_user_24h
+    from (
+        select count(*) as cnt
+        from public.fish_ledger
+        where created_at >= now() - interval '24 hours'
+          and reason_type = 'ad_fish_topup'
+        group by user_id
+    ) sub;
+
+    select count(*)::bigint
+    into v_audit_24h
+    from public.admin_audit_logs
+    where created_at >= now() - interval '24 hours';
+
+    select row_to_json(h)::jsonb
+    into v_latest_hb
+    from (
+        select
+            host_name,
+            disk_total_bytes,
+            disk_used_bytes,
+            disk_used_percent,
+            mem_total_mb,
+            mem_available_mb,
+            mem_used_percent,
+            swap_total_mb,
+            swap_used_mb,
+            load_1m,
+            load_5m,
+            uptime_seconds,
+            containers,
+            apple_jwt_days_left,
+            storage_backend,
+            recorded_at
+        from public.ops_host_heartbeats
+        order by recorded_at desc
+        limit 1
+    ) h;
+
+    select coalesce(jsonb_agg(row_to_json(h) order by h.recorded_at asc), '[]'::jsonb)
+    into v_recent_hbs
+    from (
+        select
+            disk_used_percent,
+            mem_used_percent,
+            swap_used_mb,
+            load_1m,
+            recorded_at
+        from public.ops_host_heartbeats
+        order by recorded_at desc
+        limit 24
+    ) h;
+
+    select row_to_json(b)::jsonb
+    into v_latest_billing
+    from (
+        select
+            source,
+            billing_month,
+            cost_amount,
+            budget_amount,
+            currency_code,
+            threshold_exceeded,
+            cost_interval_start,
+            raw_payload,
+            recorded_at
+        from public.ops_budget_snapshots
+        where billing_month = v_month
+          and source in ('gcp_budget_pubsub', 'gcp_bigquery')
+        order by recorded_at desc
+        limit 1
+    ) b;
+
+    select coalesce(jsonb_agg(row_to_json(b) order by b.recorded_at asc), '[]'::jsonb)
+    into v_recent_billing
+    from (
+        select
+            source,
+            billing_month,
+            cost_amount,
+            budget_amount,
+            recorded_at
+        from public.ops_budget_snapshots
+        where billing_month = v_month
+        order by recorded_at desc
+        limit 30
+    ) b;
+
+    return jsonb_build_object(
+        'collected_at', now(),
+        'db', jsonb_build_object(
+            'size_bytes', v_db_size,
+            'total_connections', v_total_conn,
+            'active_connections', v_active_conn,
+            'max_connections', v_max_conn,
+            'cache_hit_ratio', v_cache_hit,
+            'top_tables', v_top_tables
+        ),
+        'storage', jsonb_build_object(
+            'object_count', v_storage_count,
+            'total_bytes', v_storage_bytes
+        ),
+        'activity', jsonb_build_object(
+            'signups_1h', v_signups_1h,
+            'signups_24h', v_signups_24h,
+            'anonymous_signups_24h', v_anon_24h,
+            'total_users', v_total_users,
+            'active_pro_users', v_active_pro,
+            'purchases_active_24h', v_purchases_active_24h,
+            'purchases_inactive_24h', v_purchases_inactive_24h,
+            'fish_issued_24h', v_fish_issued_24h,
+            'ad_topup_count_24h', v_ad_topup_count_24h,
+            'ad_topup_max_user_24h', v_ad_topup_max_user_24h,
+            'audit_events_24h', v_audit_24h
+        ),
+        'latest_heartbeat', v_latest_hb,
+        'recent_heartbeats', v_recent_hbs,
+        'latest_billing_snapshot', v_latest_billing,
+        'recent_billing_snapshots', v_recent_billing
+    );
+end;
+$$;
+
+-- ============================================================
+-- MIGRATION: 20261229010000_pre_release_p0_fixes.sql
+-- ============================================================
+-- Unified pre-release P0/P1 fixes for iOS & Android:
+-- 1. User-scoped idempotency across fish_ledger and economy/reward logs (P0-04)
+-- 2. Server-validated penguin level-up gifts via claim_reward & claim_penguin_level_gift (P0-05)
+-- 3. Unified starter pack refund clawback preserving separately purchased beret (NEW-03)
+-- 4. Non-swallowing RTDN check + Apple ASSN V2 dedup & owner lookup (NEW-02, P0-02)
+-- 5. Account aliases (user_linked_account_aliases) & atomic anonymous merge + post-deletion re-bind (P0-06)
+-- 6. Cross-timezone monthly perks, adventure reward parity, moderation & ad reporting, Apple revoke storage
+
+-- ============================================================
+-- 1. User-Scoped Idempotency Constraints (P0-04)
+-- ============================================================
+alter table public.fish_ledger
+    drop constraint if exists fish_ledger_idempotency_key_key;
+create unique index if not exists idx_fish_ledger_user_idem
+    on public.fish_ledger(user_id, idempotency_key);
+
+alter table public.sticker_pack_gifts
+    drop constraint if exists sticker_pack_gifts_idempotency_key_key;
+create unique index if not exists idx_sticker_pack_gifts_sender_idem
+    on public.sticker_pack_gifts(sender_id, idempotency_key);
+
+drop index if exists public.idx_pro_monthly_claims_idempotency_key;
+create unique index if not exists idx_pro_monthly_claims_user_idem
+    on public.pro_monthly_claims(user_id, idempotency_key)
+    where idempotency_key is not null;
+
+drop index if exists public.idx_streak_freezes_idempotency_key;
+create unique index if not exists idx_streak_freezes_user_idem
+    on public.streak_freezes(user_id, idempotency_key)
+    where idempotency_key is not null;
+
+do $$
+declare
+    v_tbl text;
+    v_pk_name text;
+    v_pk_cols integer;
+begin
+    foreach v_tbl in array array[
+        'item_consumption_log',
+        'gacha_pull_log',
+        'item_purchase_log',
+        'sticker_pack_purchase_log'
+    ] loop
+        select conname, array_length(conkey, 1)
+          into v_pk_name, v_pk_cols
+        from pg_constraint
+        where conrelid = ('public.' || v_tbl)::regclass
+          and contype = 'p'
+        limit 1;
+
+        if v_pk_name is not null and coalesce(v_pk_cols, 0) = 1 then
+            execute format('alter table public.%I drop constraint %I', v_tbl, v_pk_name);
+            execute format('alter table public.%I add primary key (user_id, idempotency_key)', v_tbl);
+        end if;
+    end loop;
+end $$;
+
+create or replace function public.apply_fish_delta(
+    p_user_id uuid,
+    p_delta integer,
+    p_reason text,
+    p_idempotency_key text,
+    p_ref_id text,
+    p_note text default null
+) returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_balance integer;
+    v_existing_balance integer;
+begin
+    select balance_after
+      into v_existing_balance
+    from public.fish_ledger
+    where user_id = p_user_id
+      and idempotency_key = p_idempotency_key;
+    if found then
+        return v_existing_balance;
+    end if;
+
+    if p_delta = 0 then
+        select fish_balance into v_balance from public.user_profiles where id = p_user_id;
+        return coalesce(v_balance, 0);
+    end if;
+
+    begin
+        update public.user_profiles
+        set fish_balance = fish_balance + p_delta
+        where id = p_user_id
+          and fish_balance + p_delta >= 0
+        returning fish_balance into v_balance;
+
+        if not found then
+            raise exception 'INSUFFICIENT_FISH';
+        end if;
+
+        insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, note)
+        values (p_user_id, p_delta, v_balance, p_reason, p_ref_id, p_idempotency_key, p_note);
+    exception when unique_violation then
+        select balance_after
+          into v_existing_balance
+        from public.fish_ledger
+        where user_id = p_user_id
+          and idempotency_key = p_idempotency_key;
+        if found then
+            return v_existing_balance;
+        end if;
+        raise exception 'IDEMPOTENCY_CONFLICT';
+    end;
+
+    return v_balance;
+end;
+$$;
+
+revoke all on function public.apply_fish_delta(uuid, integer, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.apply_fish_delta(uuid, integer, text, text, text, text) to service_role;
+
+-- ============================================================
+-- 2. Dedicated Penguin Level Gift Table & RPC (P0-05)
+-- ============================================================
+create or replace function public.penguin_level_for_xp(p_xp integer)
+returns integer
+language plpgsql
+immutable
+set search_path = pg_catalog, public
+as $$
+declare
+    v_remaining integer := greatest(0, coalesce(p_xp, 0));
+    v_level integer := 1;
+    v_needed integer;
+begin
+    while v_level < 20 loop
+        v_needed := 25 + (v_level - 1) * 15;
+        if v_remaining < v_needed then
+            return v_level;
+        end if;
+        v_remaining := v_remaining - v_needed;
+        v_level := v_level + 1;
+    end loop;
+    return 20;
+end;
+$$;
+
+create table if not exists public.user_penguin_level_claims (
+    user_id uuid not null references public.user_profiles(id) on delete cascade,
+    level integer not null check (level between 2 and 20),
+    doubled boolean not null default false,
+    fish_granted integer not null default 0,
+    idempotency_key text not null,
+    claimed_at timestamptz not null default now(),
+    primary key (user_id, level)
+);
+
+alter table public.user_penguin_level_claims enable row level security;
+drop policy if exists user_penguin_level_claims_own on public.user_penguin_level_claims;
+create policy user_penguin_level_claims_own
+    on public.user_penguin_level_claims
+    for select to authenticated
+    using (auth.uid() = user_id);
+grant select on public.user_penguin_level_claims to authenticated;
+
+create or replace function public.claim_penguin_level_gift(
+    p_level integer,
+    p_doubled boolean default false,
+    p_idempotency_key text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_doubled boolean := coalesce(p_doubled, false);
+    v_idem_key text;
+    v_profile public.user_profiles%rowtype;
+    v_existing public.user_penguin_level_claims%rowtype;
+    v_raw_xp text;
+    v_xp integer := 0;
+    v_server_level integer := 1;
+    v_reason text;
+    v_rules jsonb;
+    v_rule jsonb;
+    v_amount integer;
+    v_cap integer;
+    v_earned integer;
+    v_fish integer;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_level is null or p_level < 2 or p_level > 20 then
+        raise exception 'INVALID_LEVEL';
+    end if;
+
+    if p_idempotency_key is not null then
+        v_idem_key := btrim(p_idempotency_key, E' \t\n\r\f\v');
+        if length(v_idem_key) < 4
+           or length(v_idem_key) > 128
+           or p_idempotency_key ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_IDEMPOTENCY_KEY';
+        end if;
+    else
+        v_idem_key := 'reward:penguin_level_gift:lv_' || p_level::text;
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select * into v_existing
+    from public.user_penguin_level_claims
+    where user_id = v_user_id
+      and level = p_level;
+
+    if found then
+        return jsonb_build_object(
+            'status', 'replay',
+            'level', p_level,
+            'doubled', v_existing.doubled,
+            'delta', 0,
+            'fish_balance', v_profile.fish_balance
+        );
+    end if;
+
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id
+          and reason_type in ('penguin_level_gift', 'penguin_level_gift_double')
+          and ref_id in ('lv_' || p_level::text, 'lvl_' || p_level::text)
+    ) then
+        return jsonb_build_object(
+            'status', 'replay',
+            'level', p_level,
+            'doubled', v_doubled,
+            'delta', 0,
+            'fish_balance', v_profile.fish_balance
+        );
+    end if;
+
+    v_raw_xp := coalesce(v_profile.penguin_state->>'affectionXP', '0');
+    if v_raw_xp ~ '^[0-9]{1,7}$' then
+        v_xp := least(v_raw_xp::integer, 1000000);
+    end if;
+    v_server_level := public.penguin_level_for_xp(v_xp);
+
+    if p_level > v_server_level then
+        raise exception 'LEVEL_NOT_REACHED';
+    end if;
+
+    v_reason := case when v_doubled then 'penguin_level_gift_double' else 'penguin_level_gift' end;
+
+    select config_value into v_rules
+    from public.app_remote_config
+    where config_key = 'reward_rules';
+
+    v_rule := coalesce(v_rules, '{}'::jsonb)->v_reason;
+    v_amount := coalesce((v_rule->>'amount')::integer, case when v_doubled then 30 else 15 end);
+    v_cap := coalesce((v_rule->>'daily_cap')::integer, 300);
+
+    select coalesce(sum(delta), 0) into v_earned
+    from public.fish_ledger
+    where user_id = v_user_id
+      and reason_type in ('penguin_level_gift', 'penguin_level_gift_double')
+      and delta > 0
+      and created_at >= date_trunc('day', now(), 'UTC');
+
+    v_fish := least(greatest(0, v_amount), greatest(0, v_cap - v_earned));
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id,
+            v_fish,
+            v_reason,
+            v_idem_key,
+            'lv_' || p_level::text,
+            case when v_doubled then 'doubled' else 'standard' end
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.user_penguin_level_claims (
+        user_id, level, doubled, fish_granted, idempotency_key
+    ) values (
+        v_user_id, p_level, v_doubled, v_fish, v_idem_key
+    )
+    on conflict (user_id, level) do nothing;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'level', p_level,
+        'doubled', v_doubled,
+        'delta', v_fish,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.claim_penguin_level_gift(integer, boolean, text) from public, anon, authenticated;
+grant execute on function public.claim_penguin_level_gift(integer, boolean, text) to authenticated;
+
+-- ============================================================
+-- 3. Update User-Scoped Idempotency Across All Reward/Economy RPCs
+-- ============================================================
+create or replace function public.claim_journal_reward(
+    p_date_key text,
+    p_entry_id text,
+    p_streak_days integer default null,
+    p_entry_kind text default 'full_journal'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_date_key text := btrim(coalesce(p_date_key, ''), E' \t\n\r\f\v');
+    v_entry_id text := btrim(coalesce(p_entry_id, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_date date;
+    v_today_utc date;
+    v_earliest_allowed date;
+    v_rules jsonb;
+    v_is_pro boolean;
+    v_multiplier numeric;
+    v_total_count integer;
+    v_full_count integer;
+    v_daily_cap integer;
+    v_entry_kind text := case when p_entry_kind = 'quick_checkin' then 'quick_checkin' else 'full_journal' end;
+    v_earned integer;
+    v_base integer;
+    v_scaled integer;
+    v_room integer;
+    v_fish integer;
+    v_balance integer;
+    v_grants jsonb := '[]'::jsonb;
+    v_journal_key text;
+    v_awarded_new boolean := false;
+    v_streak_start text;
+    v_legacy_streak_key text;
+    v_legacy_user_streak_key text;
+    v_streak_key text;
+    v_computed_streak integer := 0;
+    v_cursor date;
+    v_steps integer := 0;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_date_key is null
+       or p_date_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_date_key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       or p_entry_id is null
+       or p_entry_id ~ E'[\\x00-\\x1f\\x7f]'
+       or length(v_entry_id) < 4
+       or length(v_entry_id) > 128 then
+        raise exception 'BAD_DATE';
+    end if;
+
+    begin
+        v_date := v_date_key::date;
+    exception when others then
+        raise exception 'BAD_DATE';
+    end;
+    if to_char(v_date, 'YYYY-MM-DD') <> v_date_key then
+        raise exception 'BAD_DATE';
+    end if;
+
+    v_today_utc := (now() at time zone 'UTC')::date;
+    if v_date > v_today_utc + 1 then
+        raise exception 'BAD_DATE';
+    end if;
+    if v_date < v_today_utc - 14 then
+        raise exception 'REWARD_EXPIRED';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    v_earliest_allowed := greatest(v_today_utc - 14, (v_profile.created_at at time zone 'UTC')::date - 1);
+    if v_date < v_earliest_allowed then
+        raise exception 'REWARD_EXPIRED';
+    end if;
+
+    v_rules := public.economy_rules();
+    v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    v_multiplier := case when v_is_pro then coalesce((v_rules->>'pro_fish_multiplier')::numeric, 1.25) else 1 end;
+
+    v_journal_key := (case when v_entry_kind = 'quick_checkin' then 'checkin:' else 'journal:' end) || v_date_key || ':' || v_entry_id;
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_journal_key
+    ) then
+        v_grants := v_grants || jsonb_build_array(jsonb_build_object('status', 'replay', 'idempotency_key', v_journal_key));
+    else
+        select
+            count(*),
+            count(*) filter (where idempotency_key like 'journal:%'),
+            coalesce(sum(delta), 0)
+          into v_total_count, v_full_count, v_earned
+        from public.fish_ledger
+        where user_id = v_user_id
+          and reason_type = 'journal_reward'
+          and ref_id = 'day:' || v_date_key;
+
+        if v_entry_kind = 'quick_checkin' then
+            v_base := case when v_total_count = 0
+                then coalesce((v_rules->>'quick_checkin_fish')::int, 10)
+                else 0 end;
+        else
+            if v_total_count = 0 then
+                v_base := coalesce((v_rules->>'daily_first_journal_fish')::int, 30);
+            elsif v_full_count = 0 then
+                v_base := greatest(
+                    0,
+                    coalesce((v_rules->>'daily_first_journal_fish')::int, 30)
+                        - coalesce((v_rules->>'quick_checkin_fish')::int, 10)
+                );
+            else
+                v_base := coalesce((v_rules->>'extra_journal_fish')::int, 10);
+            end if;
+        end if;
+
+        v_scaled := round(v_base * v_multiplier);
+        v_daily_cap := case when v_is_pro
+            then greatest(
+                coalesce((v_rules->>'daily_journal_fish_cap')::int, 60),
+                coalesce((v_rules->>'pro_daily_journal_fish_cap')::int, 75)
+            )
+            else coalesce((v_rules->>'daily_journal_fish_cap')::int, 60)
+        end;
+        v_room := greatest(0, v_daily_cap - v_earned);
+        v_fish := least(greatest(v_scaled, 0), v_room);
+        if v_fish > 0 then
+            v_balance := public.apply_fish_delta(
+                v_user_id, v_fish, 'journal_reward', v_journal_key, 'day:' || v_date_key, v_entry_kind
+            );
+            v_awarded_new := true;
+            v_grants := v_grants || jsonb_build_array(jsonb_build_object(
+                'delta', v_fish, 'reason_type', 'journal_reward', 'idempotency_key', v_journal_key, 'balance', v_balance
+            ));
+
+            with awarded as (
+                insert into public.user_event_daily_points (user_id, event_id, day_key, points_awarded)
+                select v_user_id, e.id, v_date_key, 20
+                from public.seasonal_events e
+                where e.is_active
+                  and now() between e.available_from and e.available_until
+                  and v_date between (e.available_from at time zone 'UTC')::date and (e.available_until at time zone 'UTC')::date
+                on conflict do nothing returning event_id
+            )
+            insert into public.user_event_progress (user_id, event_id, points)
+            select v_user_id, event_id, 20 from awarded
+            on conflict (user_id, event_id) do update set points = public.user_event_progress.points + 20;
+        elsif v_base > 0 and v_entry_kind = 'full_journal' then
+            insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, note)
+            values (v_user_id, 0, v_profile.fish_balance, 'journal_reward', 'day:' || v_date_key, v_journal_key, 'capped')
+            on conflict (user_id, idempotency_key) do nothing;
+        end if;
+    end if;
+
+    v_cursor := v_date;
+    while v_steps < 3650 loop
+        exit when not exists (
+            select 1
+            from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'journal_reward'
+              and ref_id = 'day:' || to_char(v_cursor, 'YYYY-MM-DD')
+            union all
+            select 1
+            from public.streak_freezes
+            where user_id = v_user_id
+              and day_key = to_char(v_cursor, 'YYYY-MM-DD')
+        );
+        v_computed_streak := v_computed_streak + 1;
+        v_cursor := v_cursor - 1;
+        v_steps := v_steps + 1;
+    end loop;
+
+    if v_awarded_new
+       and v_date >= v_today_utc - 1
+       and v_computed_streak > 0
+       and v_computed_streak % 7 = 0 then
+        v_streak_start := to_char(v_date - (v_computed_streak - 1), 'YYYY-MM-DD');
+        v_legacy_streak_key := 'streak7:' || v_date_key || ':' || v_computed_streak::text;
+        v_legacy_user_streak_key := 'streak7:' || v_user_id::text || ':' || v_date_key || ':' || v_computed_streak::text;
+        v_streak_key := 'streak7s:' || v_user_id::text || ':' || v_streak_start || ':' || v_computed_streak::text;
+        if not exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and (
+                  idempotency_key in (v_streak_key, v_legacy_user_streak_key, v_legacy_streak_key)
+                  or (
+                      reason_type = 'streak_bonus'
+                      and created_at >= now() - interval '6 days'
+                  )
+              )
+        ) then
+            v_fish := coalesce((v_rules->>'streak_7_bonus_fish')::int, 100);
+            if v_fish > 0 then
+                v_balance := public.apply_fish_delta(
+                    v_user_id, v_fish, 'streak_bonus', v_streak_key, 'streak:' || v_computed_streak::text, null
+                );
+                v_grants := v_grants || jsonb_build_array(jsonb_build_object(
+                    'delta', v_fish, 'reason_type', 'streak_bonus', 'idempotency_key', v_streak_key, 'balance', v_balance
+                ));
+            end if;
+        end if;
+    end if;
+
+    select fish_balance into v_balance from public.user_profiles where id = v_user_id;
+    return jsonb_build_object(
+        'grants', v_grants,
+        'fish_balance', v_balance,
+        'computed_streak', v_computed_streak
+    );
+end;
+$$;
+
+revoke all on function public.claim_journal_reward(text, text, integer, text) from public, anon, authenticated;
+grant execute on function public.claim_journal_reward(text, text, integer, text) to authenticated;
+
+create or replace function public.claim_event_tier(
+    p_event_id text,
+    p_tier integer,
+    p_track text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_event_id text := btrim(coalesce(p_event_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_event public.seasonal_events%rowtype;
+    v_progress public.user_event_progress%rowtype;
+    v_tier_obj jsonb;
+    v_ledger_points integer := 0;
+    v_points_req integer := 0;
+    v_fish integer := 0;
+    v_item_id text;
+    v_item_stackable boolean;
+    v_item_max_owned integer;
+    v_is_pro boolean;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_event_id is null
+       or p_event_id ~ E'[\\x00-\\x1f\\x7f]'
+       or v_event_id = ''
+       or length(v_event_id) > 128
+       or p_tier is null
+       or p_track is null
+       or p_track not in ('free', 'pro')
+       or length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_EVENT_CLAIM';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select * into v_event
+    from public.seasonal_events
+    where id = v_event_id
+      and is_active = true
+      and now() between available_from and available_until;
+
+    if not found then
+        raise exception 'EVENT_NOT_ACTIVE';
+    end if;
+
+    v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if p_track = 'pro' and not v_is_pro then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    select elem into v_tier_obj
+    from jsonb_array_elements(v_event.tiers) as elem
+    where (elem->>'tier')::integer = p_tier
+    limit 1;
+
+    if v_tier_obj is null then
+        raise exception 'TIER_NOT_FOUND';
+    end if;
+
+    select (count(distinct ref_id) * 20)::integer into v_ledger_points
+    from public.fish_ledger
+    where user_id = v_user_id
+      and reason_type = 'journal_reward'
+      and ref_id ~ '^day:[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      and created_at >= v_event.available_from
+      and created_at <= v_event.available_until
+      and substring(ref_id from 5)::date between (v_event.available_from at time zone 'UTC')::date
+                                             and (v_event.available_until at time zone 'UTC')::date;
+
+    insert into public.user_event_progress (user_id, event_id, points)
+    values (v_user_id, v_event_id, coalesce(v_ledger_points, 0))
+    on conflict (user_id, event_id) do update
+        set points = greatest(public.user_event_progress.points, excluded.points);
+
+    select * into v_progress
+    from public.user_event_progress
+    where user_id = v_user_id and event_id = v_event_id
+    for update;
+
+    v_points_req := coalesce((v_tier_obj->>'points_required')::integer, 0);
+    if v_progress.points < v_points_req then
+        raise exception 'INSUFFICIENT_EVENT_POINTS';
+    end if;
+
+    if p_track = 'free' then
+        if p_tier = any(v_progress.claimed_free_tiers) then
+            return jsonb_build_object('status', 'already_claimed', 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_fish := coalesce((v_tier_obj->>'free_reward_fish')::integer, 0);
+        v_item_id := v_tier_obj->>'free_reward_item_id';
+        update public.user_event_progress
+        set claimed_free_tiers = array_append(claimed_free_tiers, p_tier)
+        where user_id = v_user_id and event_id = v_event_id;
+    elsif p_track = 'pro' then
+        if p_tier = any(v_progress.claimed_pro_tiers) then
+            return jsonb_build_object('status', 'already_claimed', 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_fish := coalesce((v_tier_obj->>'pro_reward_fish')::integer, 0);
+        v_item_id := v_tier_obj->>'pro_reward_item_id';
+        update public.user_event_progress
+        set claimed_pro_tiers = array_append(claimed_pro_tiers, p_tier)
+        where user_id = v_user_id and event_id = v_event_id;
+    else
+        raise exception 'INVALID_EVENT_CLAIM';
+    end if;
+
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_fish, 'seasonal_event', v_idem_key, v_event_id || ':' || p_track || ':' || p_tier, null
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    if v_item_id is not null and v_item_id <> '' then
+        select stackable, max_owned into v_item_stackable, v_item_max_owned
+        from public.shop_items
+        where id = v_item_id;
+
+        if found then
+            insert into public.user_items (user_id, item_id, quantity)
+            values (v_user_id, v_item_id, 1)
+            on conflict (user_id, item_id) do update
+                set quantity = case
+                    when v_item_stackable then
+                        case
+                            when v_item_max_owned is not null
+                            then greatest(public.user_items.quantity, least(v_item_max_owned, public.user_items.quantity + 1))
+                            else public.user_items.quantity + 1
+                        end
+                    else greatest(1, public.user_items.quantity)
+                end;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'delta', v_fish,
+        'item_id', v_item_id,
+        'points', v_progress.points,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.claim_event_tier(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.claim_event_tier(text, integer, text, text) to authenticated;
+
+create or replace function public.claim_reward(
+    p_reason text,
+    p_ref_id text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_reason text := lower(btrim(coalesce(p_reason, ''), E' \t\n\r\f\v'));
+    v_canonical_reason text;
+    v_ref_id text := nullif(btrim(coalesce(p_ref_id, ''), E' \t\n\r\f\v'), '');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_is_pro boolean;
+    v_rules jsonb;
+    v_rule jsonb;
+    v_defs jsonb;
+    v_ach_elem jsonb;
+    v_ach_metric text;
+    v_ach_threshold integer;
+    v_metric_value integer := 0;
+    v_today_utc date;
+    v_today_utc_text text;
+    v_current_month text;
+    v_prev_month text;
+    v_next_month text;
+    v_earliest_quest_date date;
+    v_quest_day text;
+    v_quest_date date;
+    v_quest_id text;
+    v_canonical_quest_ref text;
+    v_level_num integer;
+    v_raw_xp text;
+    v_xp integer := 0;
+    v_server_level integer := 1;
+    v_adv_seed_str text;
+    v_adv_seed_mod integer;
+    v_custom_fish integer;
+    v_amount integer;
+    v_cap integer;
+    v_earned integer;
+    v_room integer;
+    v_fish integer;
+    v_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if length(v_reason) < 2
+       or length(v_reason) > 64
+       or length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or length(coalesce(v_ref_id, '')) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_REWARD_INPUT';
+    end if;
+
+    if v_reason in (
+        'gacha_refund',
+        'seasonal_event',
+        'friend_greeting',
+        'welcome_gift',
+        'journal_reward',
+        'streak_bonus',
+        'announcement_gift',
+        'admin_adjust',
+        'starter_pack'
+    ) then
+        raise exception 'INTERNAL_REWARD_REASON';
+    end if;
+
+    if coalesce(p_reason, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_REWARD_INPUT';
+    end if;
+
+    if v_reason not in (
+        'quest',
+        'achievement',
+        'adventure_return',
+        'adventure_reward',
+        'mood_jar',
+        'return_gift',
+        'penguin_energized_bonus',
+        'ad_fish_topup',
+        'penguin_level_gift',
+        'penguin_level_gift_double'
+    ) then
+        raise exception 'UNKNOWN_REWARD_REASON';
+    end if;
+
+    v_canonical_reason := case
+        when v_reason = 'adventure_reward' then 'adventure_return'
+        else v_reason
+    end;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    v_is_pro := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    v_today_utc := (now() at time zone 'UTC')::date;
+    v_today_utc_text := to_char(v_today_utc, 'YYYY-MM-DD');
+
+    if v_canonical_reason in ('penguin_level_gift', 'penguin_level_gift_double') then
+        if v_ref_id is null
+           or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]'
+           or v_ref_id !~ '^lv_([2-9]|1[0-9]|20)$' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+        v_level_num := substring(v_ref_id from '^lv_([0-9]+)$')::integer;
+        if exists (
+            select 1 from public.user_penguin_level_claims
+            where user_id = v_user_id and level = v_level_num
+        ) or exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type in ('penguin_level_gift', 'penguin_level_gift_double')
+              and ref_id in (v_ref_id, 'lvl_' || v_level_num::text)
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_raw_xp := coalesce(v_profile.penguin_state->>'affectionXP', '0');
+        if v_raw_xp ~ '^[0-9]{1,7}$' then
+            v_xp := least(v_raw_xp::integer, 1000000);
+        end if;
+        v_server_level := public.penguin_level_for_xp(v_xp);
+        if v_level_num > v_server_level then
+            raise exception 'LEVEL_NOT_REACHED';
+        end if;
+    elsif v_canonical_reason = 'adventure_return' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type in ('adventure_return', 'adventure_reward')
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+        v_adv_seed_str := substring(v_ref_id from ':seed:([0-9]{1,18})$');
+        if v_adv_seed_str is not null then
+            v_adv_seed_mod := ((v_adv_seed_str::bigint % 11)::integer + 11) % 11;
+            v_custom_fish := least(30, 10 + v_adv_seed_mod + case when v_is_pro then 10 else 0 end);
+        end if;
+    elsif v_canonical_reason = 'mood_jar' then
+        v_current_month := to_char(now() at time zone 'UTC', 'YYYY-MM');
+        v_prev_month := to_char((date_trunc('month', now() at time zone 'UTC') - interval '1 day'), 'YYYY-MM');
+        v_next_month := to_char(((now() at time zone 'UTC') + interval '1 day'), 'YYYY-MM');
+        if v_ref_id is null
+           or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]'
+           or v_ref_id !~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+           or v_ref_id not in (v_current_month, v_prev_month, v_next_month) then
+            raise exception 'BAD_MONTH';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'mood_jar'
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+    elsif v_canonical_reason = 'achievement' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'INVALID_ACHIEVEMENT';
+        end if;
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'achievement_definitions';
+
+        select elem into v_ach_elem
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = v_ref_id
+          and coalesce((elem->>'is_active')::boolean, true) = true
+        limit 1;
+
+        v_custom_fish := coalesce((v_ach_elem->>'reward_fish')::integer, 0);
+        if v_ach_elem is null or v_custom_fish <= 0 then
+            raise exception 'INVALID_ACHIEVEMENT';
+        end if;
+
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'achievement'
+              and ref_id = v_ref_id
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        v_ach_metric := coalesce(v_ach_elem->>'metric', '');
+        v_ach_threshold := greatest(1, coalesce((v_ach_elem->>'threshold')::integer, 1));
+        if v_ach_metric = 'total_entries' then
+            select count(*)::integer into v_metric_value
+            from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'journal_reward';
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        elsif v_ach_metric = 'streak_days' then
+            select count(distinct day_ref)::integer into v_metric_value
+            from (
+                select substring(ref_id from 5) as day_ref
+                from public.fish_ledger
+                where user_id = v_user_id
+                  and reason_type = 'journal_reward'
+                  and ref_id like 'day:%'
+                union
+                select day_key as day_ref
+                from public.streak_freezes
+                where user_id = v_user_id
+            ) d;
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        elsif v_ach_metric = 'owned_collection' then
+            select (
+                (select count(*) from public.user_inventory where user_id = v_user_id)
+                + (select count(*) from public.user_items where user_id = v_user_id and quantity > 0)
+            )::integer into v_metric_value;
+            if v_metric_value < v_ach_threshold then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        else
+            if not exists (
+                select 1 from public.fish_ledger
+                where user_id = v_user_id and reason_type = 'journal_reward'
+            ) then
+                raise exception 'ACHIEVEMENT_NOT_MET';
+            end if;
+        end if;
+    elsif v_canonical_reason = 'quest' then
+        if v_ref_id is null or coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        v_earliest_quest_date := greatest(v_today_utc - 14, (v_profile.created_at at time zone 'UTC')::date - 1);
+        if v_ref_id ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}:[a-z0-9_]+$' then
+            v_quest_day := left(v_ref_id, 10);
+            begin
+                v_quest_date := v_quest_day::date;
+            exception when others then
+                raise exception 'INVALID_QUEST';
+            end;
+            if to_char(v_quest_date, 'YYYY-MM-DD') <> v_quest_day then
+                raise exception 'INVALID_QUEST';
+            end if;
+            if v_quest_date < v_earliest_quest_date or v_quest_date > v_today_utc + 1 then
+                raise exception 'INVALID_QUEST';
+            end if;
+            v_quest_id := substring(v_ref_id from 12);
+        elsif v_ref_id ~ '^[a-z0-9_]+$' then
+            v_quest_day := v_today_utc_text;
+            v_quest_id := v_ref_id;
+        else
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        select config_value into v_defs
+        from public.app_remote_config
+        where config_key = 'quest_definitions';
+
+        select (elem->>'reward_fish')::integer into v_custom_fish
+        from jsonb_array_elements(coalesce(v_defs, '[]'::jsonb)) as elem
+        where elem->>'id' = v_quest_id
+          and coalesce((elem->>'is_active')::boolean, true) = true
+        limit 1;
+
+        if v_custom_fish is null or v_custom_fish <= 0 then
+            raise exception 'INVALID_QUEST';
+        end if;
+
+        v_canonical_quest_ref := v_quest_day || ':' || v_quest_id;
+
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'quest'
+              and (
+                  ref_id = v_canonical_quest_ref
+                  or (
+                      v_quest_day = v_today_utc_text
+                      and created_at >= date_trunc('day', now(), 'UTC')
+                      and ref_id = v_quest_id
+                  )
+              )
+        ) then
+            return jsonb_build_object('status', 'replay', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        v_ref_id := v_canonical_quest_ref;
+    elsif v_canonical_reason = 'return_gift' then
+        if coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = v_user_id
+              and reason_type = 'return_gift'
+              and created_at >= now() - interval '7 days'
+        ) then
+            return jsonb_build_object('status', 'capped', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+        end if;
+    else
+        if coalesce(p_ref_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_REWARD_INPUT';
+        end if;
+    end if;
+
+    select config_value into v_rules
+    from public.app_remote_config
+    where config_key = 'reward_rules';
+
+    v_rule := coalesce(v_rules, '{}'::jsonb)->v_canonical_reason;
+    if v_rule is null then
+        if v_canonical_reason = 'penguin_level_gift' then
+            v_amount := 15;
+            v_cap := 300;
+        elsif v_canonical_reason = 'penguin_level_gift_double' then
+            v_amount := 30;
+            v_cap := 300;
+        else
+            raise exception 'UNKNOWN_REWARD_REASON';
+        end if;
+    else
+        v_amount := coalesce((v_rule->>'amount')::integer, 0);
+        v_cap := coalesce((v_rule->>'daily_cap')::integer, 0);
+    end if;
+
+    if v_canonical_reason in ('quest', 'achievement', 'adventure_return') and v_custom_fish is not null and v_custom_fish > 0 then
+        v_amount := v_custom_fish;
+    end if;
+
+    if v_amount <= 0 or v_cap <= 0 then
+        return jsonb_build_object('status', 'capped', 'delta', 0, 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select coalesce(sum(delta), 0) into v_earned
+    from public.fish_ledger
+    where user_id = v_user_id
+      and (
+          reason_type = v_canonical_reason
+          or (v_canonical_reason = 'adventure_return' and reason_type = 'adventure_reward')
+          or (
+              v_canonical_reason in ('penguin_level_gift', 'penguin_level_gift_double')
+              and reason_type in ('penguin_level_gift', 'penguin_level_gift_double')
+          )
+      )
+      and delta > 0
+      and created_at >= date_trunc('day', now(), 'UTC');
+
+    v_room := greatest(0, v_cap - v_earned);
+    v_fish := least(v_amount, v_room);
+
+    if v_fish > 0 then
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_fish, v_canonical_reason, v_idem_key, v_ref_id, null
+        );
+    else
+        v_balance := v_profile.fish_balance;
+    end if;
+
+    if v_canonical_reason in ('penguin_level_gift', 'penguin_level_gift_double') and v_level_num is not null then
+        insert into public.user_penguin_level_claims (
+            user_id, level, doubled, fish_granted, idempotency_key
+        ) values (
+            v_user_id, v_level_num, v_canonical_reason = 'penguin_level_gift_double', v_fish, v_idem_key
+        )
+        on conflict (user_id, level) do nothing;
+    end if;
+
+    return jsonb_build_object('status', 'claimed', 'delta', v_fish, 'fish_balance', v_balance);
+end;
+$$;
+
+revoke all on function public.claim_reward(text, text, text) from public, anon, authenticated;
+grant execute on function public.claim_reward(text, text, text) to authenticated;
+
+create or replace function public.claim_pro_monthly_perks(
+    p_month_key text,
+    p_idempotency_key text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_month_key text := btrim(coalesce(p_month_key, ''), E' \t\n\r\f\v');
+    v_idem_key text;
+    v_current_month text := to_char(now() at time zone 'UTC', 'YYYY-MM');
+    v_prev_day_month text := to_char((now() at time zone 'UTC') - interval '1 day', 'YYYY-MM');
+    v_next_day_month text := to_char((now() at time zone 'UTC') + interval '1 day', 'YYYY-MM');
+    v_profile public.user_profiles%rowtype;
+    v_existing_claim public.pro_monthly_claims%rowtype;
+    v_is_pro_active boolean;
+    v_freeze_qty integer := 0;
+    v_granted_freeze boolean := false;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if p_month_key is null
+       or p_month_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_month_key !~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+       or v_month_key not in (v_current_month, v_prev_day_month, v_next_day_month) then
+        raise exception 'BAD_MONTH';
+    end if;
+
+    if p_idempotency_key is not null then
+        v_idem_key := btrim(p_idempotency_key, E' \t\n\r\f\v');
+        if length(v_idem_key) < 4 or p_idempotency_key ~ E'[\\x00-\\x1f\\x7f]' then
+            raise exception 'BAD_IDEMPOTENCY_KEY';
+        end if;
+    else
+        v_idem_key := null;
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    if v_idem_key is not null then
+        select * into v_existing_claim
+        from public.pro_monthly_claims
+        where user_id = v_user_id
+          and idempotency_key = v_idem_key;
+
+        if found then
+            return jsonb_build_object(
+                'status', 'replay',
+                'month_key', v_existing_claim.month_key,
+                'gift_item_id', 'pro_monthly_gift_item',
+                'granted_freeze', false
+            );
+        end if;
+    end if;
+
+    if exists (
+        select 1 from public.pro_monthly_claims
+        where user_id = v_user_id and month_key = v_month_key
+    ) then
+        return jsonb_build_object('status', 'already_claimed', 'month_key', v_month_key);
+    end if;
+
+    insert into public.pro_monthly_claims (user_id, month_key, idempotency_key)
+    values (v_user_id, v_month_key, v_idem_key)
+    on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing;
+    if not found then
+        return jsonb_build_object(
+            'status', 'replay',
+            'month_key', v_month_key,
+            'gift_item_id', 'pro_monthly_gift_item',
+            'granted_freeze', false
+        );
+    end if;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_user_id, 'pro_monthly_gift_item', 1)
+    on conflict (user_id, item_id) do update
+        set quantity = public.user_items.quantity + 1;
+
+    select coalesce(quantity, 0) into v_freeze_qty
+    from public.user_items
+    where user_id = v_user_id and item_id = 'item_streak_freeze';
+
+    if coalesce(v_freeze_qty, 0) < 2 then
+        insert into public.user_items (user_id, item_id, quantity)
+        values (v_user_id, 'item_streak_freeze', 1)
+        on conflict (user_id, item_id) do update
+            set quantity = greatest(public.user_items.quantity, least(2, public.user_items.quantity + 1));
+        v_granted_freeze := true;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'claimed',
+        'month_key', v_month_key,
+        'gift_item_id', 'pro_monthly_gift_item',
+        'granted_freeze', v_granted_freeze
+    );
+end;
+$$;
+
+revoke all on function public.claim_pro_monthly_perks(text, text) from public, anon, authenticated;
+grant execute on function public.claim_pro_monthly_perks(text, text) to authenticated;
+
+create or replace function public.apply_streak_freeze(
+    p_day_key text,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_day_key text := btrim(coalesce(p_day_key, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_day date;
+    v_today_utc date;
+    v_existing_freeze public.streak_freezes%rowtype;
+    v_remaining integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+    if p_day_key is null
+       or p_day_key ~ E'[\\x00-\\x1f\\x7f]'
+       or v_day_key !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        raise exception 'BAD_DATE';
+    end if;
+
+    begin
+        v_day := v_day_key::date;
+    exception when others then
+        raise exception 'BAD_DATE';
+    end;
+    if to_char(v_day, 'YYYY-MM-DD') <> v_day_key then
+        raise exception 'BAD_DATE';
+    end if;
+
+    v_today_utc := (now() at time zone 'UTC')::date;
+    if v_day > v_today_utc + 1 or v_day < v_today_utc - 14 then
+        raise exception 'BAD_DATE';
+    end if;
+
+    perform 1 from public.user_profiles where id = v_user_id for update;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select * into v_existing_freeze
+    from public.streak_freezes
+    where user_id = v_user_id
+      and idempotency_key = v_idem_key;
+
+    if found then
+        select coalesce(quantity, 0) into v_remaining
+        from public.user_items
+        where user_id = v_user_id and item_id = 'item_streak_freeze';
+        return jsonb_build_object(
+            'status', 'replay',
+            'day_key', v_existing_freeze.day_key,
+            'remaining', coalesce(v_remaining, 0)
+        );
+    end if;
+
+    if exists (
+        select 1 from public.streak_freezes
+        where user_id = v_user_id and day_key = v_day_key
+    ) then
+        select coalesce(quantity, 0) into v_remaining
+        from public.user_items
+        where user_id = v_user_id and item_id = 'item_streak_freeze';
+        return jsonb_build_object(
+            'status', 'already_frozen',
+            'day_key', v_day_key,
+            'remaining', coalesce(v_remaining, 0)
+        );
+    end if;
+
+    update public.user_items
+    set quantity = quantity - 1
+    where user_id = v_user_id
+      and item_id = 'item_streak_freeze'
+      and quantity >= 1
+    returning quantity into v_remaining;
+
+    if not found then
+        raise exception 'INSUFFICIENT_ITEMS';
+    end if;
+
+    insert into public.streak_freezes (user_id, day_key, idempotency_key)
+    values (v_user_id, v_day_key, v_idem_key)
+    on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing;
+
+    return jsonb_build_object(
+        'status', 'frozen',
+        'day_key', v_day_key,
+        'remaining', coalesce(v_remaining, 0)
+    );
+end;
+$$;
+
+revoke all on function public.apply_streak_freeze(text, text) from public, anon, authenticated;
+grant execute on function public.apply_streak_freeze(text, text) to authenticated;
+
+create or replace function public.consume_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text,
+    p_ref_id text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_item_id text := btrim(coalesce(p_item_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_item_kind text;
+    v_existing public.item_consumption_log%rowtype;
+    v_remaining integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if p_quantity is null or p_quantity < 1 or p_quantity > 999 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+    if length(v_idem_key) < 4
+       or length(v_idem_key) > 128
+       or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+    if v_item_id = '' or v_item_id in ('item_streak_freeze', 'item_gacha_voucher') then
+        raise exception 'ITEM_NOT_CONSUMABLE';
+    end if;
+
+    select kind into v_item_kind
+    from public.shop_items
+    where id = v_item_id;
+
+    if not found or v_item_kind not in ('food', 'consumable') then
+        raise exception 'ITEM_NOT_CONSUMABLE';
+    end if;
+
+    perform 1 from public.user_profiles where id = v_user_id for update;
+
+    select * into v_existing
+    from public.item_consumption_log
+    where user_id = v_user_id
+      and idempotency_key = v_idem_key;
+
+    if found then
+        select coalesce(quantity, v_existing.remaining_quantity) into v_remaining
+        from public.user_items
+        where user_id = v_user_id and item_id = v_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'item_id', v_item_id,
+            'quantity', coalesce(v_remaining, v_existing.remaining_quantity)
+        );
+    end if;
+
+    update public.user_items
+    set quantity = quantity - p_quantity
+    where user_id = v_user_id
+      and item_id = v_item_id
+      and quantity >= p_quantity
+    returning quantity into v_remaining;
+
+    if not found then
+        raise exception 'INSUFFICIENT_ITEMS';
+    end if;
+
+    insert into public.item_consumption_log (idempotency_key, user_id, item_id, quantity, remaining_quantity, ref_id)
+    values (v_idem_key, v_user_id, v_item_id, p_quantity, v_remaining, left(coalesce(p_ref_id, ''), 128))
+    on conflict (user_id, idempotency_key) do nothing;
+
+    return jsonb_build_object(
+        'status', 'consumed',
+        'item_id', v_item_id,
+        'quantity', v_remaining
+    );
+end;
+$$;
+
+revoke all on function public.consume_item(text, integer, text, text) from public, anon, authenticated;
+grant execute on function public.consume_item(text, integer, text, text) to authenticated;
+
+create or replace function public.purchase_sticker_pack(
+    p_pack_id uuid,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_pack public.sticker_packs%rowtype;
+    v_is_pro_active boolean;
+    v_base_price integer;
+    v_final_price integer;
+    v_acquired_via text;
+    v_new_balance integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.sticker_pack_purchase_log
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) or exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    select * into v_pack
+    from public.sticker_packs
+    where id = p_pack_id
+      and status = 'published'
+      and (available_from is null or available_from <= now())
+      and (available_until is null or available_until >= now());
+
+    if not found then
+        raise exception 'PACK_UNAVAILABLE';
+    end if;
+
+    if exists (select 1 from public.user_inventory where user_id = v_user_id and pack_id = p_pack_id) then
+        return jsonb_build_object('status', 'already_owned', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+
+    if v_pack.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_base_price := greatest(0, case when v_is_pro_active then v_pack.pro_price_fish else v_pack.regular_price_fish end);
+
+    if v_pack.sale_price_fish is not null
+       and (v_pack.sale_until is null or v_pack.sale_until > now())
+       and v_pack.sale_price_fish < v_base_price then
+        v_final_price := v_pack.sale_price_fish;
+        v_acquired_via := case
+            when v_final_price = 0 then (case when v_is_pro_active then 'pro_free' else 'free_claim' end)
+            else 'sale'
+        end;
+    else
+        v_final_price := v_base_price;
+        if v_is_pro_active then
+            v_acquired_via := case when v_final_price = 0 then 'pro_free' else 'fish_pro_discount' end;
+        else
+            v_acquired_via := case when v_final_price = 0 then 'free_claim' else 'fish_regular' end;
+        end if;
+    end if;
+
+    if v_final_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_user_id, -v_final_price, 'shop_purchase', v_idem_key, p_pack_id::text, v_acquired_via
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.sticker_pack_purchase_log (
+        idempotency_key, user_id, pack_id, paid_fish, acquired_via
+    ) values (
+        v_idem_key, v_user_id, p_pack_id, v_final_price, v_acquired_via
+    )
+    on conflict (user_id, idempotency_key) do nothing;
+
+    insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish)
+    values (v_user_id, p_pack_id, v_acquired_via, v_final_price)
+    on conflict (user_id, pack_id) do nothing;
+
+    return jsonb_build_object(
+        'status', 'purchased',
+        'paid_fish', v_final_price,
+        'acquired_via', v_acquired_via,
+        'fish_balance', v_new_balance
+    );
+end;
+$$;
+
+revoke all on function public.purchase_sticker_pack(uuid, text) from public, anon, authenticated;
+grant execute on function public.purchase_sticker_pack(uuid, text) to authenticated;
+
+create or replace function public.gift_sticker_pack(
+    p_friend_display_code text,
+    p_pack_id uuid,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_me uuid := auth.uid();
+    v_code text := upper(btrim(coalesce(p_friend_display_code, ''), E' \t\n\r\f\v'));
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_recipient_id uuid;
+    v_profile public.user_profiles%rowtype;
+    v_recipient public.user_profiles%rowtype;
+    v_pack public.sticker_packs%rowtype;
+    v_low uuid;
+    v_high uuid;
+    v_is_pro_active boolean;
+    v_base_price integer;
+    v_final_price integer;
+    v_new_balance integer;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if v_code = '' or coalesce(p_friend_display_code, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'INVALID_DISPLAY_CODE';
+    end if;
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    select id into v_recipient_id
+    from public.user_profiles
+    where upper(display_code) = v_code;
+
+    if v_recipient_id is null then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+    if v_recipient_id = v_me then
+        raise exception 'CANNOT_GIFT_SELF';
+    end if;
+
+    v_low := least(v_me, v_recipient_id);
+    v_high := greatest(v_me, v_recipient_id);
+    perform 1 from public.user_profiles where id in (v_low, v_high) order by id for update;
+
+    select * into v_profile from public.user_profiles where id = v_me;
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+    select * into v_recipient from public.user_profiles where id = v_recipient_id;
+    if not found then
+        raise exception 'FRIEND_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.sticker_pack_gifts
+        where sender_id = v_me and idempotency_key = v_idem_key
+    ) or exists (
+        select 1 from public.fish_ledger
+        where user_id = v_me and idempotency_key = v_idem_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    if not exists (
+        select 1 from public.friendships
+        where user_low = v_low and user_high = v_high and status = 'accepted'
+    ) then
+        raise exception 'NOT_FRIENDS';
+    end if;
+
+    select * into v_pack
+    from public.sticker_packs
+    where id = p_pack_id
+      and status = 'published'
+      and (available_from is null or available_from <= now())
+      and (available_until is null or available_until >= now());
+
+    if not found then
+        raise exception 'PACK_UNAVAILABLE';
+    end if;
+
+    if exists (
+        select 1 from public.user_inventory
+        where user_id = v_recipient.id and pack_id = p_pack_id
+    ) then
+        raise exception 'RECIPIENT_ALREADY_OWNS';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if v_pack.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_base_price := greatest(0, case when v_is_pro_active then v_pack.pro_price_fish else v_pack.regular_price_fish end);
+
+    if v_pack.sale_price_fish is not null
+       and (v_pack.sale_until is null or v_pack.sale_until > now())
+       and v_pack.sale_price_fish < v_base_price then
+        v_final_price := v_pack.sale_price_fish;
+    else
+        v_final_price := v_base_price;
+    end if;
+
+    insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish)
+    values (v_recipient.id, p_pack_id, 'friend_gift', v_final_price);
+
+    if v_final_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_me, -v_final_price, 'gift_sticker_pack', v_idem_key, p_pack_id::text, 'gift:' || v_recipient.display_code
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.sticker_pack_gifts (sender_id, recipient_id, pack_id, paid_fish, idempotency_key)
+    values (v_me, v_recipient.id, p_pack_id, v_final_price, v_idem_key)
+    on conflict (sender_id, idempotency_key) do nothing;
+
+    return jsonb_build_object(
+        'status', 'gifted',
+        'paid_fish', v_final_price,
+        'fish_balance', v_new_balance,
+        'recipient_display_code', v_recipient.display_code
+    );
+end;
+$$;
+
+revoke all on function public.gift_sticker_pack(text, uuid, text) from public, anon, authenticated;
+grant execute on function public.gift_sticker_pack(text, uuid, text) to authenticated;
+
+create or replace function public.purchase_item(
+    p_item_id text,
+    p_quantity integer,
+    p_idempotency_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_item_id text := btrim(coalesce(p_item_id, ''), E' \t\n\r\f\v');
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_profile public.user_profiles%rowtype;
+    v_item public.shop_items%rowtype;
+    v_child_item public.shop_items%rowtype;
+    v_owned integer := 0;
+    v_is_pro_active boolean;
+    v_base_unit integer;
+    v_unit_price integer;
+    v_total_price integer;
+    v_acquired_via text;
+    v_new_balance integer;
+    v_new_quantity integer;
+    v_meta jsonb;
+    v_child_id text;
+    v_total_child_sum integer := 0;
+    v_unowned_child_sum integer := 0;
+    v_child_count integer := 0;
+    v_owned_child_count integer := 0;
+    v_child_price integer := 0;
+    v_child_owned integer := 0;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+
+    if p_quantity is null or p_quantity < 1 or p_quantity > 999 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    if v_item_id = '' or coalesce(p_item_id, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'ITEM_UNAVAILABLE';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    if exists (
+        select 1 from public.item_purchase_log
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) or exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) then
+        select coalesce(quantity, 0) into v_owned
+        from public.user_items where user_id = v_user_id and item_id = v_item_id;
+        return jsonb_build_object(
+            'status', 'replay',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', coalesce(v_owned, 0)
+        );
+    end if;
+
+    select * into v_item
+    from public.shop_items
+    where id = v_item_id
+      and is_available = true
+      and (available_from is null or available_from <= now())
+      and (available_until is null or available_until >= now());
+
+    if not found then
+        raise exception 'ITEM_UNAVAILABLE';
+    end if;
+
+    if not v_item.stackable and p_quantity > 1 then
+        raise exception 'INVALID_QUANTITY';
+    end if;
+
+    select quantity into v_owned
+    from public.user_items
+    where user_id = v_user_id and item_id = v_item_id
+    for update;
+    v_owned := coalesce(v_owned, 0);
+
+    if not v_item.stackable and v_owned >= 1 then
+        if v_item.kind = 'bundle' then
+            begin
+                v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+            exception when others then
+                v_meta := '{}'::jsonb;
+            end;
+            if jsonb_typeof(v_meta->'item_ids') = 'array' then
+                for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                    select * into v_child_item from public.shop_items where id = v_child_id;
+                    if found and not v_child_item.stackable then
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (v_user_id, v_child_id, 1)
+                        on conflict (user_id, item_id) do update
+                            set quantity = greatest(1, public.user_items.quantity);
+                    end if;
+                end loop;
+            end if;
+        end if;
+        return jsonb_build_object(
+            'status', 'already_owned',
+            'paid_fish', 0,
+            'acquired_via', 'already_owned',
+            'fish_balance', v_profile.fish_balance,
+            'quantity', v_owned
+        );
+    end if;
+
+    if v_item.max_owned is not null and v_owned + p_quantity > v_item.max_owned then
+        raise exception 'MAX_OWNED_REACHED';
+    end if;
+
+    v_is_pro_active := v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now());
+    if v_item.is_pro_exclusive and not v_is_pro_active then
+        raise exception 'PRO_REQUIRED';
+    end if;
+
+    v_base_unit := greatest(0, case when v_is_pro_active then v_item.pro_price_fish else v_item.regular_price_fish end);
+
+    if v_item.kind = 'bundle' and not v_item.stackable then
+        begin
+            v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+        exception when others then
+            v_meta := '{}'::jsonb;
+        end;
+        if jsonb_typeof(v_meta->'item_ids') = 'array' then
+            for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                select greatest(0, case when v_is_pro_active then pro_price_fish else regular_price_fish end)
+                  into v_child_price
+                from public.shop_items where id = v_child_id;
+
+                if found then
+                    v_child_count := v_child_count + 1;
+                    v_total_child_sum := v_total_child_sum + v_child_price;
+                    select coalesce(quantity, 0) into v_child_owned
+                    from public.user_items where user_id = v_user_id and item_id = v_child_id;
+                    if coalesce(v_child_owned, 0) >= 1 then
+                        v_owned_child_count := v_owned_child_count + 1;
+                    else
+                        v_unowned_child_sum := v_unowned_child_sum + v_child_price;
+                    end if;
+                end if;
+            end loop;
+
+            if v_child_count > 0 and v_owned_child_count >= v_child_count then
+                return jsonb_build_object(
+                    'status', 'already_owned',
+                    'paid_fish', 0,
+                    'acquired_via', 'already_owned',
+                    'fish_balance', v_profile.fish_balance,
+                    'quantity', greatest(1, v_owned)
+                );
+            end if;
+
+            if v_owned_child_count > 0 and v_total_child_sum > 0 and v_base_unit > 0 then
+                v_base_unit := least(
+                    v_unowned_child_sum,
+                    greatest(1, round((v_base_unit::numeric * v_unowned_child_sum::numeric) / v_total_child_sum::numeric)::integer)
+                );
+            end if;
+        end if;
+    end if;
+
+    if v_item.sale_price_fish is not null
+       and (v_item.sale_until is null or v_item.sale_until > now())
+       and v_item.sale_price_fish < v_base_unit then
+        v_unit_price := v_item.sale_price_fish;
+        v_acquired_via := case
+            when v_unit_price = 0 then (case when v_is_pro_active then 'pro_free' else 'free_claim' end)
+            else 'sale'
+        end;
+    else
+        v_unit_price := v_base_unit;
+        if v_is_pro_active then
+            v_acquired_via := case when v_unit_price = 0 then 'pro_free' else 'fish_pro_discount' end;
+        else
+            v_acquired_via := case when v_unit_price = 0 then 'free_claim' else 'fish_regular' end;
+        end if;
+    end if;
+
+    v_total_price := v_unit_price * p_quantity;
+    if v_total_price > 0 then
+        v_new_balance := public.apply_fish_delta(
+            v_user_id, -v_total_price, 'item_purchase', v_idem_key, v_item_id, v_acquired_via
+        );
+    else
+        v_new_balance := v_profile.fish_balance;
+    end if;
+
+    insert into public.item_purchase_log (
+        idempotency_key, user_id, item_id, quantity, paid_fish, acquired_via
+    ) values (
+        v_idem_key, v_user_id, v_item_id, p_quantity, v_total_price, v_acquired_via
+    )
+    on conflict (user_id, idempotency_key) do nothing;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_user_id, v_item_id, p_quantity)
+    on conflict (user_id, item_id) do update
+        set quantity = public.user_items.quantity + excluded.quantity
+    returning quantity into v_new_quantity;
+
+    if v_item.kind = 'bundle' then
+        begin
+            v_meta := coalesce(v_item.metadata_json, '{}')::jsonb;
+        exception when others then
+            v_meta := '{}'::jsonb;
+        end;
+        if jsonb_typeof(v_meta->'item_ids') = 'array' then
+            for v_child_id in select jsonb_array_elements_text(v_meta->'item_ids') loop
+                select * into v_child_item from public.shop_items where id = v_child_id;
+                if found then
+                    if v_child_item.stackable then
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (
+                            v_user_id,
+                            v_child_id,
+                            case
+                                when v_child_item.max_owned is not null
+                                then least(v_child_item.max_owned, p_quantity)
+                                else p_quantity
+                            end
+                        )
+                        on conflict (user_id, item_id) do update
+                            set quantity = case
+                                when v_child_item.max_owned is not null
+                                then greatest(public.user_items.quantity, least(v_child_item.max_owned, public.user_items.quantity + p_quantity))
+                                else public.user_items.quantity + p_quantity
+                            end;
+                    else
+                        insert into public.user_items (user_id, item_id, quantity)
+                        values (v_user_id, v_child_id, 1)
+                        on conflict (user_id, item_id) do update
+                            set quantity = greatest(1, public.user_items.quantity);
+                    end if;
+                end if;
+            end loop;
+        end if;
+    end if;
+
+    return jsonb_build_object(
+        'status', 'purchased',
+        'paid_fish', v_total_price,
+        'acquired_via', v_acquired_via,
+        'fish_balance', v_new_balance,
+        'quantity', v_new_quantity
+    );
+end;
+$$;
+
+revoke all on function public.purchase_item(text, integer, text) from public, anon, authenticated;
+grant execute on function public.purchase_item(text, integer, text) to authenticated;
+
+create or replace function public.pull_gacha(
+    p_idempotency_key text,
+    p_use_voucher boolean default false
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_idem_key text := btrim(coalesce(p_idempotency_key, ''), E' \t\n\r\f\v');
+    v_use_voucher boolean := coalesce(p_use_voucher, false);
+    v_profile public.user_profiles%rowtype;
+    v_existing_log public.gacha_pull_log%rowtype;
+    v_cost integer := 60;
+    v_balance integer;
+    v_voucher_remaining integer;
+    v_roll integer;
+    v_consecutive_dups integer;
+    v_pity_triggered boolean := false;
+    v_random double precision := random();
+    v_item_id text;
+    v_rarity text;
+    v_refund integer := 0;
+    v_refund_key text;
+    v_is_dup boolean := false;
+    v_bonus_items text[] := array[]::text[];
+    v_bonus_id text;
+    v_bonus_stackable boolean;
+    v_bonus_max_owned integer;
+begin
+    if v_user_id is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if length(v_idem_key) < 4 or coalesce(p_idempotency_key, '') ~ E'[\\x00-\\x1f\\x7f]' then
+        raise exception 'BAD_IDEMPOTENCY_KEY';
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = v_user_id
+    for update;
+
+    if not found then
+        raise exception 'USER_NOT_FOUND';
+    end if;
+
+    select * into v_existing_log
+    from public.gacha_pull_log
+    where user_id = v_user_id
+      and idempotency_key = v_idem_key;
+
+    if found then
+        return jsonb_build_object(
+            'status', 'replay',
+            'item_id', v_existing_log.item_id,
+            'rarity', v_existing_log.rarity,
+            'is_duplicate', v_existing_log.is_duplicate,
+            'refund_fish', v_existing_log.refund_fish,
+            'used_voucher', v_existing_log.used_voucher,
+            'fish_balance', v_profile.fish_balance
+        );
+    end if;
+
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = v_user_id and idempotency_key = v_idem_key
+    ) then
+        return jsonb_build_object('status', 'replay', 'fish_balance', v_profile.fish_balance);
+    end if;
+
+    if v_profile.is_pro and (v_profile.pro_expires_at is null or v_profile.pro_expires_at > now()) then
+        v_cost := 45;
+    end if;
+
+    if v_use_voucher then
+        if exists (
+            select 1 from public.item_consumption_log
+            where user_id = v_user_id
+              and idempotency_key = 'gacha_voucher:' || v_idem_key
+        ) then
+            return jsonb_build_object('status', 'replay', 'used_voucher', true, 'fish_balance', v_profile.fish_balance);
+        end if;
+
+        update public.user_items
+        set quantity = quantity - 1
+        where user_id = v_user_id
+          and item_id = 'item_gacha_voucher'
+          and quantity >= 1
+        returning quantity into v_voucher_remaining;
+
+        if not found then
+            raise exception 'INSUFFICIENT_ITEMS';
+        end if;
+
+        insert into public.item_consumption_log (
+            idempotency_key, user_id, item_id, quantity, remaining_quantity, ref_id
+        ) values (
+            'gacha_voucher:' || v_idem_key, v_user_id, 'item_gacha_voucher', 1, v_voucher_remaining, 'gacha_antarctic_box'
+        )
+        on conflict (user_id, idempotency_key) do nothing;
+
+        v_balance := v_profile.fish_balance;
+    else
+        v_balance := public.apply_fish_delta(
+            v_user_id, -v_cost, 'gacha_pull', v_idem_key, 'gacha_antarctic_box', 'gacha'
+        );
+    end if;
+
+    insert into public.user_gacha_pity (user_id, consecutive_duplicates)
+    values (v_user_id, 0)
+    on conflict (user_id) do nothing;
+
+    select consecutive_duplicates into v_consecutive_dups
+    from public.user_gacha_pity
+    where user_id = v_user_id
+    for update;
+
+    if v_consecutive_dups >= 9 then
+        with pool(item_id, rarity, weight, ord) as (
+            values
+                ('gacha_aurora_seal', 'common', 30, 1),
+                ('gacha_ice_tea', 'common', 30, 2),
+                ('gacha_snow_globe', 'common', 30, 3),
+                ('gacha_polaroid_aurora', 'rare', 15, 4),
+                ('gacha_knit_hat', 'rare', 15, 5),
+                ('gacha_star_lantern', 'rare', 15, 6),
+                ('gacha_crown_penguin', 'epic', 5, 7),
+                ('gacha_crystal_igloo', 'epic', 5, 8),
+                ('gacha_igloo_teapot', 'common', 25, 9),
+                ('gacha_aurora_muffin', 'common', 25, 10),
+                ('gacha_wooden_sled', 'common', 25, 11),
+                ('gacha_message_bottle', 'rare', 14, 12),
+                ('gacha_sailor_collar', 'rare', 14, 13),
+                ('gacha_music_carousel', 'rare', 14, 14),
+                ('gacha_celestial_orrery', 'epic', 5, 15),
+                ('gacha_aurora_wings', 'epic', 5, 16)
+        ),
+        eligible as (
+            select p.item_id, p.rarity, p.weight, p.ord
+            from pool p
+            where not exists (
+                select 1 from public.user_gacha_collection c
+                where c.user_id = v_user_id and c.item_id = p.item_id
+            )
+        ),
+        weighted as (
+            select
+                item_id,
+                rarity,
+                sum(weight) over (order by ord) as cum_weight,
+                sum(weight) over () as total_weight
+            from eligible
+        )
+        select w.item_id, w.rarity
+          into v_item_id, v_rarity
+        from weighted w
+        where w.cum_weight > floor(v_random * w.total_weight)::integer
+        order by w.cum_weight
+        limit 1;
+
+        v_pity_triggered := found;
+    end if;
+
+    if not v_pity_triggered then
+        v_roll := floor(random() * 272)::integer;
+        if v_roll < 30 then
+            v_item_id := 'gacha_aurora_seal'; v_rarity := 'common'; v_bonus_items := array['decor_shelf_jar'];
+        elsif v_roll < 60 then
+            v_item_id := 'gacha_ice_tea'; v_rarity := 'common'; v_bonus_items := array['food_cocoa'];
+        elsif v_roll < 90 then
+            v_item_id := 'gacha_snow_globe'; v_rarity := 'common'; v_bonus_items := array['item_aurora_snow_charm'];
+        elsif v_roll < 105 then
+            v_item_id := 'gacha_polaroid_aurora'; v_rarity := 'rare'; v_bonus_items := array['decor_wallpaper_aurora'];
+        elsif v_roll < 120 then
+            v_item_id := 'gacha_knit_hat'; v_rarity := 'rare'; v_bonus_items := array['outfit_head_beanie'];
+        elsif v_roll < 135 then
+            v_item_id := 'gacha_star_lantern'; v_rarity := 'rare'; v_bonus_items := array['decor_lamp_warm', 'outfit_hand_lantern'];
+        elsif v_roll < 140 then
+            v_item_id := 'gacha_crown_penguin'; v_rarity := 'epic'; v_bonus_items := array['outfit_aura_star'];
+        elsif v_roll < 145 then
+            v_item_id := 'gacha_crystal_igloo'; v_rarity := 'epic'; v_bonus_items := array['decor_window_arch'];
+        elsif v_roll < 170 then
+            v_item_id := 'gacha_igloo_teapot'; v_rarity := 'common'; v_bonus_items := array['decor_shelf_books'];
+        elsif v_roll < 195 then
+            v_item_id := 'gacha_aurora_muffin'; v_rarity := 'common'; v_bonus_items := array['food_berry_tart'];
+        elsif v_roll < 220 then
+            v_item_id := 'gacha_wooden_sled'; v_rarity := 'common'; v_bonus_items := array['decor_rug_cream'];
+        elsif v_roll < 234 then
+            v_item_id := 'gacha_message_bottle'; v_rarity := 'rare'; v_bonus_items := array['decor_keepsake_gramophone'];
+        elsif v_roll < 248 then
+            v_item_id := 'gacha_sailor_collar'; v_rarity := 'rare'; v_bonus_items := array['outfit_neck_bowtie'];
+        elsif v_roll < 262 then
+            v_item_id := 'gacha_music_carousel'; v_rarity := 'rare'; v_bonus_items := array['decor_lamp_lantern'];
+        elsif v_roll < 267 then
+            v_item_id := 'gacha_celestial_orrery'; v_rarity := 'epic'; v_bonus_items := array['decor_desk_walnut'];
+        else
+            v_item_id := 'gacha_aurora_wings'; v_rarity := 'epic'; v_bonus_items := array['outfit_aura_petals'];
+        end if;
+    else
+        case v_item_id
+            when 'gacha_aurora_seal' then v_bonus_items := array['decor_shelf_jar'];
+            when 'gacha_ice_tea' then v_bonus_items := array['food_cocoa'];
+            when 'gacha_snow_globe' then v_bonus_items := array['item_aurora_snow_charm'];
+            when 'gacha_polaroid_aurora' then v_bonus_items := array['decor_wallpaper_aurora'];
+            when 'gacha_knit_hat' then v_bonus_items := array['outfit_head_beanie'];
+            when 'gacha_star_lantern' then v_bonus_items := array['decor_lamp_warm', 'outfit_hand_lantern'];
+            when 'gacha_crown_penguin' then v_bonus_items := array['outfit_aura_star'];
+            when 'gacha_crystal_igloo' then v_bonus_items := array['decor_window_arch'];
+            when 'gacha_igloo_teapot' then v_bonus_items := array['decor_shelf_books'];
+            when 'gacha_aurora_muffin' then v_bonus_items := array['food_berry_tart'];
+            when 'gacha_wooden_sled' then v_bonus_items := array['decor_rug_cream'];
+            when 'gacha_message_bottle' then v_bonus_items := array['decor_keepsake_gramophone'];
+            when 'gacha_sailor_collar' then v_bonus_items := array['outfit_neck_bowtie'];
+            when 'gacha_music_carousel' then v_bonus_items := array['decor_lamp_lantern'];
+            when 'gacha_celestial_orrery' then v_bonus_items := array['decor_desk_walnut'];
+            when 'gacha_aurora_wings' then v_bonus_items := array['outfit_aura_petals'];
+        end case;
+    end if;
+
+    insert into public.user_gacha_collection(user_id, item_id) values (v_user_id, v_item_id)
+    on conflict do nothing;
+    v_is_dup := not found;
+
+    update public.user_gacha_pity
+    set consecutive_duplicates = case when v_is_dup then consecutive_duplicates + 1 else 0 end,
+        updated_at = now()
+    where user_id = v_user_id
+    returning consecutive_duplicates into v_consecutive_dups;
+
+    if v_is_dup then
+        v_refund := case v_rarity
+            when 'common' then 15
+            when 'rare' then 18
+            else 20
+        end;
+        v_refund_key := 'gacha_refund:' || v_user_id::text || ':' || v_idem_key;
+        v_balance := public.apply_fish_delta(
+            v_user_id, v_refund, 'gacha_refund', v_refund_key, v_item_id, 'duplicate'
+        );
+    else
+        insert into public.user_items (user_id, item_id, quantity)
+        values (v_user_id, v_item_id, 1)
+        on conflict (user_id, item_id) do update
+            set quantity = greatest(1, public.user_items.quantity);
+
+        foreach v_bonus_id in array v_bonus_items loop
+            select stackable, max_owned into v_bonus_stackable, v_bonus_max_owned
+            from public.shop_items
+            where id = v_bonus_id;
+
+            if found then
+                insert into public.user_items (user_id, item_id, quantity)
+                values (v_user_id, v_bonus_id, 1)
+                on conflict (user_id, item_id) do update
+                    set quantity = case
+                        when v_bonus_stackable then
+                            case
+                                when v_bonus_max_owned is not null
+                                then greatest(public.user_items.quantity, least(v_bonus_max_owned, public.user_items.quantity + 1))
+                                else public.user_items.quantity + 1
+                            end
+                        else greatest(1, public.user_items.quantity)
+                    end;
+            end if;
+        end loop;
+
+        if v_item_id = 'gacha_polaroid_aurora' and exists (
+            select 1 from public.sticker_packs where id = 'a1000000-0000-4000-8000-000000000006'::uuid
+        ) then
+            insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish)
+            values (v_user_id, 'a1000000-0000-4000-8000-000000000006'::uuid, 'gacha', 0)
+            on conflict (user_id, pack_id) do nothing;
+        end if;
+    end if;
+
+    insert into public.gacha_pull_log (
+        idempotency_key, user_id, used_voucher, item_id, rarity, is_duplicate, refund_fish
+    ) values (
+        v_idem_key, v_user_id, v_use_voucher, v_item_id, v_rarity, v_is_dup, v_refund
+    )
+    on conflict (user_id, idempotency_key) do nothing;
+
+    return jsonb_build_object(
+        'status', 'pulled',
+        'pity_triggered', v_pity_triggered,
+        'consecutive_duplicates', v_consecutive_dups,
+        'item_id', v_item_id,
+        'rarity', v_rarity,
+        'is_duplicate', v_is_dup,
+        'refund_fish', v_refund,
+        'used_voucher', v_use_voucher,
+        'fish_balance', v_balance
+    );
+end;
+$$;
+
+revoke all on function public.pull_gacha(text, boolean) from public, anon, authenticated;
+grant execute on function public.pull_gacha(text, boolean) to authenticated;
+
+-- ============================================================
+-- 4. Account Aliases & Atomic Anonymous Account Link/Merge (P0-06)
+-- ============================================================
+create table if not exists public.user_linked_account_aliases (
+    alias_user_id uuid primary key,
+    primary_user_id uuid not null references public.user_profiles(id) on delete cascade,
+    linked_at timestamptz not null default now(),
+    constraint user_linked_account_aliases_distinct check (alias_user_id <> primary_user_id)
+);
+
+create index if not exists idx_user_linked_account_aliases_primary
+    on public.user_linked_account_aliases (primary_user_id);
+
+alter table public.user_linked_account_aliases enable row level security;
+drop policy if exists "users read own linked aliases" on public.user_linked_account_aliases;
+create policy "users read own linked aliases"
+    on public.user_linked_account_aliases
+    for select
+    to authenticated
+    using (auth.uid() = primary_user_id);
+grant select on public.user_linked_account_aliases to authenticated;
+
+create or replace function public.service_resolve_canonical_user(
+    p_user_id uuid
+) returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_current uuid := p_user_id;
+    v_next uuid;
+    v_hops integer := 0;
+begin
+    perform public.assert_service_role();
+    if v_current is null then
+        return null;
+    end if;
+    while v_hops < 8 loop
+        select primary_user_id into v_next
+        from public.user_linked_account_aliases
+        where alias_user_id = v_current;
+        exit when not found or v_next is null or v_next = v_current;
+        v_current := v_next;
+        v_hops := v_hops + 1;
+    end loop;
+    return v_current;
+end;
+$$;
+revoke all on function public.service_resolve_canonical_user(uuid) from public, anon, authenticated;
+grant execute on function public.service_resolve_canonical_user(uuid) to service_role;
+
+create or replace function public.service_list_account_aliases(
+    p_user_id uuid
+) returns uuid[]
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_canonical uuid;
+    v_aliases uuid[];
+begin
+    perform public.assert_service_role();
+    if p_user_id is null then
+        return array[]::uuid[];
+    end if;
+    v_canonical := public.service_resolve_canonical_user(p_user_id);
+    select array_agg(distinct uid) into v_aliases
+    from (
+        select v_canonical as uid
+        union all
+        select p_user_id as uid
+        union all
+        select alias_user_id as uid
+        from public.user_linked_account_aliases
+        where primary_user_id = v_canonical
+    ) s
+    where uid is not null;
+    return coalesce(v_aliases, array[p_user_id]);
+end;
+$$;
+revoke all on function public.service_list_account_aliases(uuid) from public, anon, authenticated;
+grant execute on function public.service_list_account_aliases(uuid) to service_role;
+
+create or replace function public.service_link_anonymous_account(
+    p_alias_user_id uuid,
+    p_primary_user_id uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_primary public.user_profiles%rowtype;
+    v_alias public.user_profiles%rowtype;
+    v_has_alias_profile boolean := false;
+    v_best public.verified_store_purchases%rowtype;
+    v_moved_receipts integer := 0;
+    v_rules jsonb;
+    v_welcome integer;
+    v_dst_has_activity boolean := false;
+    v_transfer_fish integer := 0;
+    v_new_balance integer := 0;
+    v_item_rec record;
+    v_item_stackable boolean;
+    v_item_max_owned integer;
+    v_first uuid;
+    v_second uuid;
+begin
+    perform public.assert_service_role();
+    if p_alias_user_id is null or p_primary_user_id is null or p_alias_user_id = p_primary_user_id then
+        raise exception 'INVALID_LINK_INPUT';
+    end if;
+
+    v_first := least(p_alias_user_id, p_primary_user_id);
+    v_second := greatest(p_alias_user_id, p_primary_user_id);
+    perform id from public.user_profiles where id in (v_first, v_second) order by id for update;
+
+    select * into strict v_primary from public.user_profiles where id = p_primary_user_id;
+    select * into v_alias from public.user_profiles where id = p_alias_user_id;
+    v_has_alias_profile := found;
+
+    insert into public.user_linked_account_aliases (alias_user_id, primary_user_id)
+    values (p_alias_user_id, p_primary_user_id)
+    on conflict (alias_user_id) do update
+    set primary_user_id = excluded.primary_user_id,
+        linked_at = now();
+
+    update public.user_linked_account_aliases
+    set primary_user_id = p_primary_user_id,
+        linked_at = now()
+    where primary_user_id = p_alias_user_id
+      and alias_user_id <> p_primary_user_id;
+
+    update public.verified_store_purchases
+    set user_id = p_primary_user_id
+    where user_id = p_alias_user_id;
+    get diagnostics v_moved_receipts = row_count;
+
+    if v_has_alias_profile then
+        insert into public.user_inventory (user_id, pack_id, acquired_via, paid_fish, acquired_at)
+        select p_primary_user_id, pack_id, acquired_via, paid_fish, acquired_at
+        from public.user_inventory
+        where user_id = p_alias_user_id
+        on conflict (user_id, pack_id) do nothing;
+
+        for v_item_rec in
+            select ui.item_id, ui.quantity
+            from public.user_items ui
+            where ui.user_id = p_alias_user_id and ui.quantity > 0
+        loop
+            select stackable, max_owned into v_item_stackable, v_item_max_owned
+            from public.shop_items
+            where id = v_item_rec.item_id;
+            v_item_stackable := coalesce(v_item_stackable, false);
+
+            insert into public.user_items (user_id, item_id, quantity)
+            values (p_primary_user_id, v_item_rec.item_id, v_item_rec.quantity)
+            on conflict (user_id, item_id) do update
+            set quantity = case
+                    when v_item_stackable then
+                        case
+                            when v_item_max_owned is not null
+                            then greatest(public.user_items.quantity, least(v_item_max_owned, public.user_items.quantity + excluded.quantity))
+                            else public.user_items.quantity + excluded.quantity
+                        end
+                    else greatest(public.user_items.quantity, excluded.quantity)
+                end,
+                updated_at = now();
+        end loop;
+
+        insert into public.user_gacha_collection (user_id, item_id)
+        select p_primary_user_id, item_id from public.user_gacha_collection where user_id = p_alias_user_id
+        on conflict do nothing;
+
+        insert into public.user_penguin_level_claims (user_id, level, doubled, fish_granted, idempotency_key, claimed_at)
+        select p_primary_user_id, level, doubled, fish_granted, idempotency_key, claimed_at
+        from public.user_penguin_level_claims where user_id = p_alias_user_id
+        on conflict (user_id, level) do nothing;
+
+        insert into public.announcement_gift_claims (user_id, announcement_id, idempotency_key)
+        select p_primary_user_id, announcement_id, idempotency_key
+        from public.announcement_gift_claims where user_id = p_alias_user_id
+        on conflict (user_id, announcement_id) do nothing;
+
+        insert into public.pro_monthly_claims (user_id, month_key, idempotency_key)
+        select p_primary_user_id, month_key, null
+        from public.pro_monthly_claims where user_id = p_alias_user_id
+        on conflict (user_id, month_key) do nothing;
+
+        insert into public.streak_freezes (user_id, day_key, idempotency_key)
+        select p_primary_user_id, day_key, null
+        from public.streak_freezes where user_id = p_alias_user_id
+        on conflict (user_id, day_key) do nothing;
+
+        insert into public.item_purchase_log (idempotency_key, user_id, item_id, quantity, paid_fish, acquired_via)
+        select idempotency_key, p_primary_user_id, item_id, quantity, paid_fish, acquired_via
+        from public.item_purchase_log where user_id = p_alias_user_id
+        on conflict (user_id, idempotency_key) do nothing;
+
+        if exists (
+            select 1 from public.fish_ledger
+            where user_id = p_alias_user_id and reason_type = 'starter_pack'
+        ) and not exists (
+            select 1 from public.fish_ledger
+            where user_id = p_primary_user_id and reason_type = 'starter_pack'
+        ) then
+            insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, note)
+            values (p_primary_user_id, 0, v_primary.fish_balance, 'starter_pack', 'peelpage.pack.starter', 'starter_pack:' || p_primary_user_id::text, 'starter_pack_migrated')
+            on conflict (user_id, idempotency_key) do nothing;
+        end if;
+
+        v_rules := public.economy_rules();
+        v_welcome := coalesce((v_rules->>'welcome_bonus_fish')::integer, 50);
+        select exists (
+            select 1 from public.fish_ledger
+            where user_id = p_primary_user_id and reason_type not in ('welcome_gift', 'starter_pack')
+        ) into v_dst_has_activity;
+
+        if not v_dst_has_activity then
+            v_transfer_fish := greatest(0, v_alias.fish_balance - v_primary.fish_balance);
+        else
+            v_transfer_fish := greatest(0, v_alias.fish_balance - v_welcome);
+        end if;
+
+        if v_transfer_fish > 0 then
+            v_new_balance := public.apply_fish_delta(
+                p_primary_user_id,
+                v_transfer_fish,
+                'admin_adjust',
+                'merge_anon:' || p_alias_user_id::text || ':' || p_primary_user_id::text,
+                p_alias_user_id::text,
+                'anonymous_account_merge'
+            );
+        else
+            v_new_balance := v_primary.fish_balance;
+        end if;
+
+        if (v_primary.penguin_state->>'adoptedAt') is null and (v_alias.penguin_state->>'adoptedAt') is not null then
+            update public.user_profiles
+            set penguin_state = v_alias.penguin_state
+            where id = p_primary_user_id;
+        end if;
+
+        update public.user_profiles
+        set fish_balance = 0
+        where id = p_alias_user_id;
+    else
+        v_new_balance := v_primary.fish_balance;
+    end if;
+
+    select * into v_best from public.verified_store_purchases
+    where user_id = p_primary_user_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc
+    limit 1;
+
+    if v_best.receipt_key is not null then
+        if not (
+            v_primary.is_pro
+            and (v_primary.pro_expires_at is null or v_primary.pro_expires_at > now())
+            and v_primary.pro_source = 'admin_grant'
+        ) then
+            update public.user_profiles
+            set is_pro = true,
+                pro_expires_at = v_best.expires_at,
+                pro_source = case when v_best.expires_at is null then 'lifetime' else 'subscription' end,
+                store_receipt_key = v_best.receipt_key
+            where id = p_primary_user_id;
+        end if;
+    end if;
+
+    insert into public.admin_audit_logs (admin_email, target_user_id, action_type, payload)
+    values (
+        'system@account-link',
+        p_primary_user_id,
+        'link_anonymous_account',
+        jsonb_build_object(
+            'alias_user_id', p_alias_user_id,
+            'moved_receipts', v_moved_receipts,
+            'transferred_fish', v_transfer_fish
+        )
+    );
+
+    return jsonb_build_object(
+        'status', 'linked',
+        'alias_user_id', p_alias_user_id,
+        'primary_user_id', p_primary_user_id,
+        'moved_receipts', v_moved_receipts,
+        'transferred_fish', v_transfer_fish,
+        'fish_balance', v_new_balance
+    );
+end;
+$$;
+revoke all on function public.service_link_anonymous_account(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.service_link_anonymous_account(uuid, uuid) to service_role;
+
+create or replace function public.service_prepare_account_deletion(
+    p_user_id uuid
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_deleted boolean := false;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null then
+        raise exception 'INVALID_USER_ID';
+    end if;
+
+    delete from public.user_linked_account_aliases
+    where alias_user_id = p_user_id or primary_user_id = p_user_id;
+
+    update public.verified_store_purchases
+    set active = false,
+        user_id = null,
+        checked_at = greatest(checked_at, now())
+    where user_id = p_user_id;
+
+    update public.admin_audit_logs
+    set target_user_id = null
+    where target_user_id = p_user_id;
+
+    delete from public.user_profiles
+    where id = p_user_id;
+    v_deleted := found;
+
+    return jsonb_build_object(
+        'status', 'prepared',
+        'deleted_profile', v_deleted
+    );
+end;
+$$;
+revoke all on function public.service_prepare_account_deletion(uuid) from public, anon, authenticated;
+grant execute on function public.service_prepare_account_deletion(uuid) to service_role;
+
+-- ============================================================
+-- 5. Unified Starter Pack Refund Clawback & Alias-Aware Store Receipt RPCs (NEW-03, P0-06)
+-- ============================================================
+create or replace function public.service_reclaim_starter_pack_rewards(
+    p_user_id uuid,
+    p_receipt_key text
+) returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_profile public.user_profiles%rowtype;
+    v_refund_key text := 'starter_pack_refund:' || p_receipt_key;
+    v_reclaim_fish integer := 0;
+    v_bought_beret_independently boolean := false;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null or p_receipt_key is null then
+        return 0;
+    end if;
+
+    select * into v_profile
+    from public.user_profiles
+    where id = p_user_id
+    for update;
+    if not found then
+        return 0;
+    end if;
+
+    if not exists (
+        select 1 from public.fish_ledger
+        where user_id = p_user_id
+          and reason_type = 'starter_pack'
+    ) then
+        return 0;
+    end if;
+
+    if exists (
+        select 1 from public.fish_ledger
+        where user_id = p_user_id
+          and idempotency_key = v_refund_key
+    ) then
+        return 0;
+    end if;
+
+    v_reclaim_fish := least(150, greatest(0, v_profile.fish_balance));
+    if v_reclaim_fish > 0 then
+        perform public.apply_fish_delta(
+            p_user_id,
+            -v_reclaim_fish,
+            'admin_adjust',
+            v_refund_key,
+            'peelpage.pack.starter',
+            'starter_pack_refund'
+        );
+    else
+        insert into public.fish_ledger (user_id, delta, balance_after, reason_type, ref_id, idempotency_key, note)
+        values (p_user_id, 0, v_profile.fish_balance, 'admin_adjust', 'peelpage.pack.starter', v_refund_key, 'starter_pack_refund')
+        on conflict (user_id, idempotency_key) do nothing;
+    end if;
+
+    select exists (
+        select 1 from public.item_purchase_log
+        where user_id = p_user_id
+          and item_id = 'outfit_head_beret'
+    ) into v_bought_beret_independently;
+
+    if not v_bought_beret_independently then
+        delete from public.user_items
+        where user_id = p_user_id
+          and item_id = 'outfit_head_beret';
+    end if;
+
+    update public.user_items
+    set quantity = greatest(0, quantity - 1),
+        updated_at = now()
+    where user_id = p_user_id
+      and item_id = 'item_gacha_voucher'
+      and quantity > 0;
+
+    insert into public.admin_audit_logs (admin_email, target_user_id, action_type, payload)
+    values (
+        'system@store-rtdn',
+        p_user_id,
+        'starter_pack_refund',
+        jsonb_build_object(
+            'receipt_key', p_receipt_key,
+            'reclaimed_fish', v_reclaim_fish,
+            'unrecovered_fish', 150 - v_reclaim_fish,
+            'preserved_purchased_beret', v_bought_beret_independently
+        )
+    );
+
+    return v_reclaim_fish;
+end;
+$$;
+revoke all on function public.service_reclaim_starter_pack_rewards(uuid, text) from public, anon, authenticated;
+grant execute on function public.service_reclaim_starter_pack_rewards(uuid, text) to service_role;
+
+create or replace function public.service_record_store_purchase(
+    p_user_id uuid, p_receipt_key text, p_product_id text, p_active boolean,
+    p_expires_at timestamptz, p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_owner_id uuid;
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    lifetime boolean := p_product_id = 'peelpage.pro.lifetime';
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_product_id is null or p_product_id not in
+        ('peelpage.pro.weekly','peelpage.pro.monthly','peelpage.pro.annual','peelpage.pro.annual.winback','peelpage.pro.yearly','peelpage.pro.lifetime')
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute'
+       or p_active is null or (p_active and not lifetime and (p_expires_at is null or p_expires_at <= now()))
+       or (lifetime and p_expires_at is not null) then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    v_owner_id := public.service_resolve_canonical_user(p_user_id);
+    select * into strict profile from public.user_profiles where id = v_owner_id for update;
+
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, v_owner_id, p_product_id, p_expires_at, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        user_id = case
+            when previous.user_id is null and excluded.active then excluded.user_id
+            when public.service_resolve_canonical_user(previous.user_id) = excluded.user_id then excluded.user_id
+            else previous.user_id
+        end,
+        expires_at = excluded.expires_at,
+        active = excluded.active,
+        checked_at = excluded.checked_at
+    where (
+        previous.user_id = excluded.user_id
+        or public.service_resolve_canonical_user(previous.user_id) = excluded.user_id
+        or (previous.user_id is null and excluded.active)
+    )
+      and previous.product_id = excluded.product_id
+      and previous.checked_at < excluded.checked_at;
+
+    if not found then
+        if exists (select 1 from public.verified_store_purchases
+                   where receipt_key = p_receipt_key
+                     and ((user_id is not null
+                           and user_id <> v_owner_id
+                           and public.service_resolve_canonical_user(user_id) <> v_owner_id)
+                          or (user_id is null and not p_active)
+                          or product_id <> p_product_id)) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object('status','stale');
+    end if;
+
+    select * into best from public.verified_store_purchases
+    where user_id = v_owner_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status','protected');
+    end if;
+    if best.receipt_key is not null then
+        update public.user_profiles set is_pro = true, pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = v_owner_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles set is_pro = false, pro_expires_at = null, pro_source = 'none',
+            store_receipt_key = null where id = v_owner_id;
+    end if;
+    return jsonb_build_object('status','synced');
+end;
+$$;
+revoke all on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_store_purchase(uuid,text,text,boolean,timestamptz,timestamptz) to service_role;
+
+create or replace function public.service_record_starter_pack_purchase(
+    p_user_id uuid,
+    p_receipt_key text,
+    p_active boolean,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    v_owner_id uuid;
+    profile public.user_profiles%rowtype;
+    v_idem_key text;
+    v_already_granted boolean := false;
+    v_new_balance integer;
+    v_reclaimed integer := 0;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null
+       or p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_active is null
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    v_owner_id := public.service_resolve_canonical_user(p_user_id);
+    v_idem_key := 'starter_pack:' || v_owner_id::text;
+    select * into strict profile from public.user_profiles where id = v_owner_id for update;
+
+    insert into public.verified_store_purchases as previous
+        (receipt_key, user_id, product_id, expires_at, active, checked_at)
+    values (p_receipt_key, v_owner_id, 'peelpage.pack.starter', null, p_active, p_checked_at)
+    on conflict (receipt_key) do update set
+        user_id = case
+            when previous.user_id is null and excluded.active then excluded.user_id
+            when public.service_resolve_canonical_user(previous.user_id) = excluded.user_id then excluded.user_id
+            else previous.user_id
+        end,
+        active = excluded.active,
+        checked_at = excluded.checked_at
+    where (
+        previous.user_id = excluded.user_id
+        or public.service_resolve_canonical_user(previous.user_id) = excluded.user_id
+        or (previous.user_id is null and excluded.active)
+    )
+      and previous.product_id = 'peelpage.pack.starter'
+      and previous.checked_at < excluded.checked_at;
+
+    if not found then
+        if exists (
+            select 1 from public.verified_store_purchases
+            where receipt_key = p_receipt_key
+              and ((user_id is not null
+                    and user_id <> v_owner_id
+                    and public.service_resolve_canonical_user(user_id) <> v_owner_id)
+                   or (user_id is null and not p_active)
+                   or product_id <> 'peelpage.pack.starter')
+        ) then
+            raise exception 'RECEIPT_MISMATCH';
+        end if;
+        return jsonb_build_object(
+            'status', 'stale',
+            'granted', false,
+            'fish_balance', profile.fish_balance,
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    if not p_active then
+        v_reclaimed := public.service_reclaim_starter_pack_rewards(v_owner_id, p_receipt_key);
+        select fish_balance into v_new_balance from public.user_profiles where id = v_owner_id;
+        return jsonb_build_object(
+            'status', 'deactivated',
+            'granted', false,
+            'reclaimed_fish', v_reclaimed,
+            'fish_balance', coalesce(v_new_balance, profile.fish_balance),
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    select exists(
+        select 1 from public.fish_ledger
+        where user_id = v_owner_id and reason_type = 'starter_pack'
+    ) into v_already_granted;
+
+    if v_already_granted then
+        return jsonb_build_object(
+            'status', 'already_granted',
+            'granted', false,
+            'fish_balance', profile.fish_balance,
+            'product_id', 'peelpage.pack.starter'
+        );
+    end if;
+
+    v_new_balance := public.apply_fish_delta(
+        v_owner_id,
+        150,
+        'starter_pack',
+        v_idem_key,
+        'peelpage.pack.starter',
+        'starter_pack'
+    );
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_owner_id, 'outfit_head_beret', 1)
+    on conflict (user_id, item_id) do nothing;
+
+    insert into public.user_items (user_id, item_id, quantity)
+    values (v_owner_id, 'item_gacha_voucher', 1)
+    on conflict (user_id, item_id) do update
+    set quantity = public.user_items.quantity + 1,
+        updated_at = now();
+
+    return jsonb_build_object(
+        'status', 'synced',
+        'granted', true,
+        'fish_balance', v_new_balance,
+        'product_id', 'peelpage.pack.starter'
+    );
+end;
+$$;
+revoke all on function public.service_record_starter_pack_purchase(uuid,text,boolean,timestamptz) from public, anon, authenticated;
+grant execute on function public.service_record_starter_pack_purchase(uuid,text,boolean,timestamptz) to service_role;
+
+create or replace function public.service_deactivate_store_receipt(
+    p_receipt_key text,
+    p_checked_at timestamptz
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+    target public.verified_store_purchases%rowtype;
+    profile public.user_profiles%rowtype;
+    best public.verified_store_purchases%rowtype;
+    v_reclaim_fish integer := 0;
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or p_receipt_key !~ '^(ios|android|rc):[a-f0-9]{64}$'
+       or p_checked_at is null or p_checked_at > clock_timestamp() + interval '1 minute' then
+        raise exception 'INVALID_STORE_RESPONSE';
+    end if;
+
+    select * into target from public.verified_store_purchases
+    where receipt_key = p_receipt_key
+    for update;
+
+    if not found then
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    if target.checked_at >= p_checked_at then
+        return jsonb_build_object('status', 'stale');
+    end if;
+
+    update public.verified_store_purchases
+    set active = false,
+        checked_at = p_checked_at
+    where receipt_key = p_receipt_key;
+
+    if target.user_id is null then
+        return jsonb_build_object('status', 'deactivated');
+    end if;
+
+    if target.product_id = 'peelpage.pack.starter' then
+        v_reclaim_fish := public.service_reclaim_starter_pack_rewards(target.user_id, target.receipt_key);
+        return jsonb_build_object('status', 'deactivated', 'reclaimed_fish', v_reclaim_fish);
+    end if;
+
+    select * into strict profile from public.user_profiles
+    where id = target.user_id
+    for update;
+
+    select * into best from public.verified_store_purchases
+    where user_id = target.user_id
+      and product_id <> 'peelpage.pack.starter'
+      and active
+      and (expires_at is null or expires_at > now())
+    order by expires_at desc nulls first, checked_at desc
+    limit 1;
+
+    if profile.is_pro and (profile.pro_expires_at is null or profile.pro_expires_at > now())
+       and (profile.pro_source = 'admin_grant' or
+            (profile.store_receipt_key is null and (profile.pro_expires_at is null
+             or best.receipt_key is null or profile.pro_expires_at >= best.expires_at))) then
+        return jsonb_build_object('status', 'protected');
+    end if;
+
+    if best.receipt_key is not null then
+        update public.user_profiles
+        set is_pro = true,
+            pro_expires_at = best.expires_at,
+            pro_source = case when best.expires_at is null then 'lifetime' else 'subscription' end,
+            store_receipt_key = best.receipt_key
+        where id = target.user_id;
+    elsif profile.store_receipt_key is not null then
+        update public.user_profiles
+        set is_pro = false,
+            pro_expires_at = null,
+            pro_source = 'none',
+            store_receipt_key = null
+        where id = target.user_id;
+    end if;
+
+    return jsonb_build_object('status', 'deactivated');
+end;
+$$;
+revoke all on function public.service_deactivate_store_receipt(text, timestamptz) from public, anon, authenticated;
+grant execute on function public.service_deactivate_store_receipt(text, timestamptz) to service_role;
+
+-- ============================================================
+-- 6. RTDN Non-Swallowing Dedup & Apple ASSN V2 Dedup + Owner Lookup (NEW-02, P0-02)
+-- ============================================================
+create or replace function public.service_check_rtdn_event(
+    p_message_id text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+    perform public.assert_service_role();
+    if p_message_id is null or length(trim(p_message_id)) = 0 then
+        raise exception 'INVALID_RTDN_EVENT';
+    end if;
+    if exists (
+        select 1 from public.google_play_rtdn_events
+        where message_id = trim(p_message_id)
+    ) then
+        return jsonb_build_object('status', 'duplicate');
+    end if;
+    return jsonb_build_object('status', 'new');
+end;
+$$;
+revoke all on function public.service_check_rtdn_event(text) from public, anon, authenticated;
+grant execute on function public.service_check_rtdn_event(text) to service_role;
+
+create table if not exists public.apple_notification_events (
+    notification_uuid text primary key,
+    notification_type text not null,
+    subtype text,
+    receipt_key text,
+    product_id text,
+    environment text,
+    status text not null,
+    processed_at timestamptz not null default now()
+);
+create index if not exists idx_apple_notification_events_receipt
+    on public.apple_notification_events(receipt_key);
+alter table public.apple_notification_events enable row level security;
+revoke all on public.apple_notification_events from public, anon, authenticated;
+
+create or replace function public.service_check_apple_notification(
+    p_notification_uuid text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+    perform public.assert_service_role();
+    if p_notification_uuid is null or length(trim(p_notification_uuid)) = 0 then
+        return jsonb_build_object('status', 'new');
+    end if;
+    if exists (
+        select 1 from public.apple_notification_events
+        where notification_uuid = trim(p_notification_uuid)
+    ) then
+        return jsonb_build_object('status', 'duplicate');
+    end if;
+    return jsonb_build_object('status', 'new');
+end;
+$$;
+revoke all on function public.service_check_apple_notification(text) from public, anon, authenticated;
+grant execute on function public.service_check_apple_notification(text) to service_role;
+
+create or replace function public.service_record_apple_notification(
+    p_notification_uuid text,
+    p_notification_type text,
+    p_subtype text,
+    p_receipt_key text,
+    p_product_id text,
+    p_environment text,
+    p_status text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+    perform public.assert_service_role();
+    if p_notification_uuid is null or length(trim(p_notification_uuid)) = 0 then
+        return jsonb_build_object('status', 'skipped');
+    end if;
+    insert into public.apple_notification_events (
+        notification_uuid, notification_type, subtype, receipt_key, product_id, environment, status
+    ) values (
+        trim(p_notification_uuid),
+        coalesce(nullif(trim(p_notification_type), ''), 'UNKNOWN'),
+        nullif(trim(coalesce(p_subtype, '')), ''),
+        nullif(trim(coalesce(p_receipt_key, '')), ''),
+        nullif(trim(coalesce(p_product_id, '')), ''),
+        nullif(trim(coalesce(p_environment, '')), ''),
+        coalesce(nullif(trim(p_status), ''), 'processed')
+    )
+    on conflict (notification_uuid) do nothing;
+    if not found then
+        return jsonb_build_object('status', 'duplicate');
+    end if;
+    return jsonb_build_object('status', 'recorded');
+end;
+$$;
+revoke all on function public.service_record_apple_notification(text, text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.service_record_apple_notification(text, text, text, text, text, text, text) to service_role;
+
+create or replace function public.service_lookup_store_receipt_owner(
+    p_receipt_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_user_id uuid;
+begin
+    perform public.assert_service_role();
+    if p_receipt_key is null or trim(p_receipt_key) = '' then
+        return jsonb_build_object('user_id', null);
+    end if;
+    select user_id into v_user_id
+    from public.verified_store_purchases
+    where receipt_key = trim(p_receipt_key);
+    if v_user_id is not null then
+        v_user_id := public.service_resolve_canonical_user(v_user_id);
+    end if;
+    return jsonb_build_object('user_id', v_user_id);
+end;
+$$;
+revoke all on function public.service_lookup_store_receipt_owner(text) from public, anon, authenticated;
+grant execute on function public.service_lookup_store_receipt_owner(text) to service_role;
+
+-- ============================================================
+-- 7. Moderation Columns (user_reports), Ad Reporting (ad_reports), & Apple Token Revoke Storage
+-- ============================================================
+alter table public.user_reports
+    add column if not exists status text not null default 'open',
+    add column if not exists handled_by text,
+    add column if not exists handled_at timestamptz,
+    add column if not exists resolution_note text;
+
+do $$
+begin
+    if not exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.user_reports'::regclass
+          and conname = 'user_reports_status_check'
+    ) then
+        alter table public.user_reports
+            add constraint user_reports_status_check
+            check (status in ('open', 'resolved', 'dismissed'));
+    end if;
+end $$;
+
+create index if not exists idx_user_reports_status
+    on public.user_reports(status, created_at desc);
+
+create table if not exists public.ad_reports (
+    id uuid primary key default gen_random_uuid(),
+    reporter_id uuid references public.user_profiles(id) on delete set null,
+    platform text not null check (platform in ('ios', 'android')),
+    network_name text,
+    placement_id text,
+    ad_format text,
+    reason text not null default 'inappropriate_ad',
+    details text,
+    app_version text,
+    status text not null default 'open' check (status in ('open', 'resolved', 'dismissed')),
+    handled_by text,
+    handled_at timestamptz,
+    resolution_note text,
+    created_at timestamptz not null default now()
+);
+create index if not exists idx_ad_reports_status
+    on public.ad_reports(status, created_at desc);
+create index if not exists idx_ad_reports_reporter
+    on public.ad_reports(reporter_id, created_at desc);
+alter table public.ad_reports enable row level security;
+revoke all on public.ad_reports from public, anon, authenticated;
+
+create or replace function public.report_inappropriate_ad(
+    p_platform text,
+    p_network_name text default null,
+    p_placement_id text default null,
+    p_ad_format text default null,
+    p_reason text default 'inappropriate_ad',
+    p_details text default null,
+    p_app_version text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_me uuid := auth.uid();
+    v_platform text := lower(btrim(coalesce(p_platform, ''), E' \t\n\r\f\v'));
+    v_reason text := left(coalesce(nullif(btrim(coalesce(p_reason, ''), E' \t\n\r\f\v'), ''), 'inappropriate_ad'), 64);
+    v_recent_count integer := 0;
+    v_report_id uuid;
+begin
+    if v_me is null then
+        raise exception 'UNAUTHORIZED';
+    end if;
+    if v_platform not in ('ios', 'android') then
+        raise exception 'INVALID_PLATFORM';
+    end if;
+
+    select count(*)::integer into v_recent_count
+    from public.ad_reports
+    where reporter_id = v_me
+      and created_at >= now() - interval '24 hours';
+
+    if v_recent_count >= 10 then
+        raise exception 'RATE_LIMITED';
+    end if;
+
+    insert into public.ad_reports (
+        reporter_id, platform, network_name, placement_id, ad_format, reason, details, app_version
+    ) values (
+        v_me,
+        v_platform,
+        left(nullif(btrim(coalesce(p_network_name, '')), ''), 64),
+        left(nullif(btrim(coalesce(p_placement_id, '')), ''), 64),
+        left(nullif(btrim(coalesce(p_ad_format, '')), ''), 32),
+        v_reason,
+        left(nullif(btrim(coalesce(p_details, '')), ''), 500),
+        left(nullif(btrim(coalesce(p_app_version, '')), ''), 32)
+    )
+    returning id into v_report_id;
+
+    return jsonb_build_object('status', 'reported', 'report_id', v_report_id);
+end;
+$$;
+revoke all on function public.report_inappropriate_ad(text, text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.report_inappropriate_ad(text, text, text, text, text, text, text) to authenticated;
+
+create table if not exists public.apple_auth_tokens (
+    user_id uuid primary key references public.user_profiles(id) on delete cascade,
+    refresh_token text not null,
+    updated_at timestamptz not null default now()
+);
+alter table public.apple_auth_tokens enable row level security;
+revoke all on public.apple_auth_tokens from public, anon, authenticated;
+
+create or replace function public.service_store_apple_refresh_token(
+    p_user_id uuid,
+    p_refresh_token text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+    perform public.assert_service_role();
+    if p_user_id is null or p_refresh_token is null or length(trim(p_refresh_token)) < 8 then
+        raise exception 'INVALID_APPLE_TOKEN';
+    end if;
+    insert into public.apple_auth_tokens (user_id, refresh_token, updated_at)
+    values (p_user_id, trim(p_refresh_token), now())
+    on conflict (user_id) do update
+        set refresh_token = excluded.refresh_token,
+            updated_at = now();
+    return jsonb_build_object('status', 'stored');
+end;
+$$;
+revoke all on function public.service_store_apple_refresh_token(uuid, text) from public, anon, authenticated;
+grant execute on function public.service_store_apple_refresh_token(uuid, text) to service_role;
+
+create or replace function public.service_consume_apple_refresh_token(
+    p_user_id uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+    v_token text;
+begin
+    perform public.assert_service_role();
+    if p_user_id is null then
+        return jsonb_build_object('refresh_token', null);
+    end if;
+    delete from public.apple_auth_tokens
+    where user_id = p_user_id
+    returning refresh_token into v_token;
+    return jsonb_build_object('refresh_token', v_token);
+end;
+$$;
+revoke all on function public.service_consume_apple_refresh_token(uuid) from public, anon, authenticated;
+grant execute on function public.service_consume_apple_refresh_token(uuid) to service_role;
+
+-- ============================================================
+-- SEED: supabase/seed.sql
+-- ============================================================
+-- Catalog seed. Source of truth: shared/seed/seed-catalog.json
+begin;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000001'::uuid, 'mood_basics', 'mood_set', '{"en": "Daily Moods", "ja": "きょうの気分", "ko": "오늘의 기분", "de": "Tageslaune", "fr": "Humeurs du jour", "es": "Ánimos del día", "zh": "今日心情"}'::jsonb, '{"en": "Everyday penguins and peelable paper stickers for your page.", "ja": "気分ジャーとページを彩る、毎日のペンギンとシール。", "ko": "기분 항아리와 일기장을 꾸미는 데일리 펭귄 스티커.", "de": "Alltags-Pinguine und Papiersticker fürs Stimmungsglas.", "fr": "Pingouins du quotidien et autocollants pour vos pages.", "es": "Pingüinos de diario y pegatinas de papel para tu página.", "zh": "投进心情罐、装饰手账页的日常小企鹅与卷边贴纸。"}'::jsonb, 'free', 0, 0, false, 'published', 10) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000001'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_calm', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000002'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_happy', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000003'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_sleepy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000004'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_writing', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000005'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_fish', true, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000006'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_mood_rainy', true, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000017'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_gold_star', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000018'::uuid, 'a1000000-0000-4000-8000-000000000001'::uuid, 'stk_deco_coral_heart', false, 7) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000002'::uuid, 'cozy_winter', 'sticker_pack', '{"en": "Cozy Winter", "ja": "こたつ冬", "ko": "포근한 겨울", "de": "Warmer Winter", "fr": "Hiver douillet", "es": "Invierno cálido", "zh": "暖冬物语"}'::jsonb, '{"en": "Knitted mittens, marshmallow cocoa, snowflakes, and warm scarves.", "ja": "ミトンとマシュマロココア、雪の結晶とマフラー。", "ko": "손뜨개 벙어리장갑, 마시멜로 코코아, 눈꽃과 목도리.", "de": "Fäustlinge, Kakao, Schneeflocken und warme Schals.", "fr": "Moufles tricotées, cacao, flocons et écharpes douces.", "es": "Manoplas, cacao, copos de nieve y bufandas cálidas.", "zh": "毛线连指手套、棉花糖热可可、冰晶雪花与暖围巾企鹅。"}'::jsonb, 'hot', 300, 150, false, 'published', 20) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000007'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cozy', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000008'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_cocoa', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000009'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_shy', true, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000010'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_mood_star', true, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000019'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_cocoa_mug', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000020'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_mittens', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000021'::uuid, 'a1000000-0000-4000-8000-000000000002'::uuid, 'stk_winter_snowflake', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000003'::uuid, 'daily_life', 'sticker_pack', '{"en": "Daily Life", "ja": "日常カフェ", "ko": "일상 카페", "de": "Alltag & Café", "fr": "Quotidien", "es": "Día a día", "zh": "日常咖啡馆"}'::jsonb, '{"en": "Latte art, flaky croissants, pocket notebooks, and reading glasses.", "ja": "ラテアートとクロワッサン、革の手帳と丸メガネ。", "ko": "라떼 아트, 크루아상, 가죽 수첩과 안경.", "de": "Latte Art, Croissant, Notizbuch und Lesebrille.", "fr": "Latte art, croissant doré, carnet cuir et lunettes.", "es": "Café latte, croissant, libreta de cuero y gafas.", "zh": "拉花拿铁、酥脆牛角包、皮质随身本与复古圆框眼镜。"}'::jsonb, 'new', 300, 150, false, 'published', 30) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000011'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_coffee', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000012'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_mood_cheer', true, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000022'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_latte', false, 2) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000023'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_croissant', false, 3) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000024'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_notebook', false, 4) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000025'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_life_glasses', false, 5) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000026'::uuid, 'a1000000-0000-4000-8000-000000000003'::uuid, 'stk_deco_compass', false, 6) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000004'::uuid, 'pro_scarf_club', 'sticker_pack', '{"en": "Scarf Club", "ja": "マフラー部", "ko": "목도리 클럽", "de": "Schalclub", "fr": "Club de l''écharpe", "es": "Club de la bufanda", "zh": "金围巾俱乐部"}'::jsonb, '{"en": "Members-only penguin in a butter-gold knitted scarf.", "ja": "会員だけの、金の編み込みマフラーペンギン。", "ko": "회원만 받는 버터골드 목도리 아기 펭귄.", "de": "Ein Pinguin mit Goldschal, nur für Mitglieder.", "fr": "Un pingouin à l''écharpe dorée, réservé aux membres.", "es": "Un pingüino con bufanda dorada, solo para miembros.", "zh": "会员专属的奶油金星章针织围巾小企鹅。"}'::jsonb, 'pro_gift', 0, 0, true, 'published', 40) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000013'::uuid, 'a1000000-0000-4000-8000-000000000004'::uuid, 'stk_pro_scarf', true, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000005'::uuid, 'sage_washi', 'washi_tape', '{"en": "Sage Tape", "ja": "セージのテープ", "ko": "세이지 테이프", "de": "Salbeiband", "fr": "Ruban sauge", "es": "Cinta salvia", "zh": "鼠尾草和纸胶带"}'::jsonb, '{"en": "Hand-torn plaid sage and lavender washi strips for photos.", "ja": "写真を留める、手ちぎりの格子柄マスキングテープ。", "ko": "사진과 메모를 붙이는 체크무늬 마스킹 테이프.", "de": "Handgerissene Washistreifen für Fotos und Notizen.", "fr": "Rubans washi quadrillés pour vos photos.", "es": "Tiras de cinta washi para tus fotos.", "zh": "手撕格纹鼠尾草绿与薰衣草紫和纸胶带。"}'::jsonb, null, 120, 60, false, 'published', 50) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000014'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_sage_grid', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000015'::uuid, 'a1000000-0000-4000-8000-000000000005'::uuid, 'tape_lavender', false, 1) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+insert into public.sticker_packs (id, slug, category, title_i18n, description_i18n, badge_tag, regular_price_fish, pro_price_fish, is_pro_exclusive, status, sort_order) values ('a1000000-0000-4000-8000-000000000006'::uuid, 'cream_frames', 'polaroid_frame', '{"en": "Cream Frames", "ja": "クリームのフレーム", "ko": "크림 프레임", "de": "Rahmrahmen", "fr": "Cadres crème", "es": "Marcos crema", "zh": "奶油拍立得相框"}'::jsonb, '{"en": "Taped cream polaroid frames for treasured snapshots.", "ja": "大切な写真をページに留める、テープ付きフレーム。", "ko": "소중한 사진을 페이지에 붙이는 테이프 폴라로이드 프레임.", "de": "Abgeklebte Polaroid-Rahmen für Fotos auf der Seite.", "fr": "Cadres polaroid scotchés pour vos souvenirs.", "es": "Marcos polaroid con cinta para tus recuerdos.", "zh": "把珍藏照片贴在手账页上的奶油胶带拍立得相框。"}'::jsonb, null, 50, 25, false, 'published', 60) on conflict (id) do update set slug = excluded.slug, category = excluded.category, title_i18n = excluded.title_i18n, description_i18n = excluded.description_i18n, badge_tag = excluded.badge_tag, regular_price_fish = excluded.regular_price_fish, pro_price_fish = excluded.pro_price_fish, is_pro_exclusive = excluded.is_pro_exclusive, status = excluded.status, sort_order = excluded.sort_order;
+insert into public.sticker_items (id, pack_id, item_key, is_mood_eligible, sort_order) values ('a2000000-0000-4000-8000-000000000016'::uuid, 'a1000000-0000-4000-8000-000000000006'::uuid, 'frame_cream_tape', false, 0) on conflict (item_key) do update set pack_id = excluded.pack_id, is_mood_eligible = excluded.is_mood_eligible, sort_order = excluded.sort_order;
+commit;
+
+-- Keep seeded Pro prices aligned with the 25% member discount.
+update public.sticker_packs
+set pro_price_fish = greatest(1, round(regular_price_fish * 0.75)::int)
+where regular_price_fish > 0 and pro_price_fish > 0 and not is_pro_exclusive;
+update public.shop_items
+set pro_price_fish = greatest(1, round(regular_price_fish * 0.75)::int)
+where regular_price_fish > 0 and pro_price_fish > 0 and not is_pro_exclusive;
+
+-- Explicit catalog assignments keep local contract parsers and SQL clients aligned.
+update public.sticker_packs set pro_price_fish = 0 where slug = 'mood_basics';
+update public.sticker_packs set pro_price_fish = 0 where slug = 'polar_bakery';
+update public.sticker_packs set pro_price_fish = 225 where slug = 'cozy_winter';
+update public.sticker_packs set pro_price_fish = 225 where slug = 'daily_life';
+update public.sticker_packs set pro_price_fish = 180 where slug = 'starry_camp';
+update public.sticker_packs set pro_price_fish = 195 where slug = 'pressed_botanicals';
+update public.sticker_packs set pro_price_fish = 165 where slug = 'rainy_window';
+update public.sticker_packs set pro_price_fish = 210 where slug = 'glacier_post';
+update public.sticker_packs set pro_price_fish = 0 where slug = 'pro_scarf_club';
+update public.sticker_packs set pro_price_fish = 195 where slug = 'ocean_friends';
+update public.sticker_packs set pro_price_fish = 0 where slug = 'cozy_craft_desk';
+update public.sticker_packs set pro_price_fish = 90 where slug = 'sage_washi';
+update public.sticker_packs set pro_price_fish = 120 where slug = 'floral_washi_tapes';
+update public.sticker_packs set pro_price_fish = 38 where slug = 'cream_frames';
+update public.sticker_packs set pro_price_fish = 135 where slug = 'vintage_photo_frames';
+update public.shop_items set pro_price_fish = 8 where id = 'food_dried_fish';
+update public.shop_items set pro_price_fish = 15 where id = 'food_cocoa';
+update public.shop_items set pro_price_fish = 23 where id = 'food_berry_tart';
+update public.shop_items set pro_price_fish = 30 where id = 'food_salmon';
+update public.shop_items set pro_price_fish = 19 where id = 'food_shrimp_tempura';
+update public.shop_items set pro_price_fish = 17 where id = 'food_matcha_latte';
+update public.shop_items set pro_price_fish = 24 where id = 'food_honey_pancake';
+update public.shop_items set pro_price_fish = 14 where id = 'food_onigiri_salmon';
+update public.shop_items set pro_price_fish = 26 where id = 'food_strawberry_cake';
+update public.shop_items set pro_price_fish = 29 where id = 'food_clam_chowder';
+update public.shop_items set pro_price_fish = 12 where id = 'food_taiyaki';
+update public.shop_items set pro_price_fish = 15 where id = 'food_caramel_pudding';
+update public.shop_items set pro_price_fish = 21 where id = 'food_sardine_toast';
+update public.shop_items set pro_price_fish = 38 where id = 'outfit_head_bow';
+update public.shop_items set pro_price_fish = 105 where id = 'outfit_head_beanie';
+update public.shop_items set pro_price_fish = 98 where id = 'outfit_head_beret';
+update public.shop_items set pro_price_fish = 90 where id = 'outfit_head_earmuffs';
+update public.shop_items set pro_price_fish = 113 where id = 'outfit_head_flower_crown';
+update public.shop_items set pro_price_fish = 0 where id = 'outfit_neck_sage';
+update public.shop_items set pro_price_fish = 68 where id = 'outfit_neck_scarf';
+update public.shop_items set pro_price_fish = 90 where id = 'outfit_neck_bell';
+update public.shop_items set pro_price_fish = 71 where id = 'outfit_neck_bowtie';
+update public.shop_items set pro_price_fish = 120 where id = 'outfit_neck_camera';
+update public.shop_items set pro_price_fish = 135 where id = 'outfit_body_sweater';
+update public.shop_items set pro_price_fish = 165 where id = 'outfit_body_raincoat';
+update public.shop_items set pro_price_fish = 150 where id = 'outfit_body_cardigan';
+update public.shop_items set pro_price_fish = 158 where id = 'outfit_body_overalls';
+update public.shop_items set pro_price_fish = 83 where id = 'outfit_hand_pencil';
+update public.shop_items set pro_price_fish = 120 where id = 'outfit_hand_lantern';
+update public.shop_items set pro_price_fish = 94 where id = 'outfit_hand_teacup';
+update public.shop_items set pro_price_fish = 150 where id = 'outfit_aura_star';
+update public.shop_items set pro_price_fish = 180 where id = 'outfit_aura_snow';
+update public.shop_items set pro_price_fish = 173 where id = 'outfit_aura_petals';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_seal';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_ice_tea';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_snow_globe';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_polaroid_aurora';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_knit_hat';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_star_lantern';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_crown_penguin';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_crystal_igloo';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_igloo_teapot';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_muffin';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_wooden_sled';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_message_bottle';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_sailor_collar';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_music_carousel';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_celestial_orrery';
+update public.shop_items set pro_price_fish = 0 where id = 'gacha_aurora_wings';
+update public.shop_items set pro_price_fish = 38 where id = 'item_streak_freeze';
+update public.shop_items set pro_price_fish = 19 where id = 'item_adventure_compass';
+update public.shop_items set pro_price_fish = 41 where id = 'item_energy_bento';
+update public.shop_items set pro_price_fish = 36 where id = 'item_gacha_voucher';
+update public.shop_items set pro_price_fish = 49 where id = 'item_affection_musicbox';
+update public.shop_items set pro_price_fish = 45 where id = 'gacha_antarctic_box';
+update public.shop_items set pro_price_fish = 0 where id = 'pro_monthly_gift_item';
+update public.shop_items set pro_price_fish = 135 where id = 'item_aurora_snow_charm';
+update public.shop_items set pro_price_fish = 259 where id = 'bundle_artist_pip';
+update public.shop_items set pro_price_fish = 285 where id = 'bundle_explorer_pip';
+update public.shop_items set pro_price_fish = 64 where id = 'bundle_afternoon_tea';
+update public.shop_items set pro_price_fish = 180 where id = 'decor_wallpaper_aurora';
+update public.shop_items set pro_price_fish = 135 where id = 'decor_wallpaper_cozy_wood';
+update public.shop_items set pro_price_fish = 105 where id = 'decor_floor_ice';
+update public.shop_items set pro_price_fish = 120 where id = 'decor_floor_oak';
+update public.shop_items set pro_price_fish = 165 where id = 'decor_window_arch';
+update public.shop_items set pro_price_fish = 195 where id = 'decor_window_porthole';
+update public.shop_items set pro_price_fish = 68 where id = 'decor_rug_cream';
+update public.shop_items set pro_price_fish = 150 where id = 'decor_desk_birch';
+update public.shop_items set pro_price_fish = 90 where id = 'decor_lamp_warm';
+update public.shop_items set pro_price_fish = 60 where id = 'decor_plant_fern';
+update public.shop_items set pro_price_fish = 210 where id = 'decor_shelf_jar';
+update public.shop_items set pro_price_fish = 165 where id = 'decor_wallpaper_sage';
+update public.shop_items set pro_price_fish = 128 where id = 'decor_floor_terracotta';
+update public.shop_items set pro_price_fish = 188 where id = 'decor_window_stained';
+update public.shop_items set pro_price_fish = 98 where id = 'decor_rug_starry';
+update public.shop_items set pro_price_fish = 173 where id = 'decor_desk_walnut';
+update public.shop_items set pro_price_fish = 113 where id = 'decor_lamp_lantern';
+update public.shop_items set pro_price_fish = 75 where id = 'decor_plant_lavender';
+update public.shop_items set pro_price_fish = 158 where id = 'decor_keepsake_gramophone';
+update public.shop_items set pro_price_fish = 210 where id = 'decor_shelf_books';
+update public.shop_items set pro_price_fish = 585 where id = 'bundle_aurora_cottage';
+update public.shop_items set pro_price_fish = 566 where id = 'bundle_woodland_hygge';
+update public.shop_items set pro_price_fish = 645 where id = 'bundle_sage_conservatory';
+update public.shop_items set pro_price_fish = 285 where id = 'bundle_starlight_nook';

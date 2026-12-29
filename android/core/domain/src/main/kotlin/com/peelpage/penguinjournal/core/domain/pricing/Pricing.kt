@@ -97,3 +97,145 @@ object SalePricing {
         }
     }
 }
+
+enum class ProPlanTier {
+    NONE,
+    WEEKLY,
+    MONTHLY,
+    ANNUAL,
+    LIFETIME,
+    ADMIN_GRANT
+}
+
+enum class ProExpiryAlertKind {
+    NONE,
+    EXPIRING_SOON,
+    RECENTLY_EXPIRED
+}
+
+data class ProMembershipStatus(
+    val isPro: Boolean,
+    val tier: ProPlanTier,
+    val productId: String?,
+    val proSource: String,
+    val expiresAtEpochMillis: Long?,
+    val isAutoRenewing: Boolean,
+    val daysRemaining: Int?,
+    val alertKind: ProExpiryAlertKind
+) {
+    val isLifetime: Boolean
+        get() = tier == ProPlanTier.LIFETIME || (isPro && expiresAtEpochMillis == null && proSource != "admin_grant")
+
+    val canUpgradeOrChangePlan: Boolean
+        get() = !isLifetime
+}
+
+object ProMembershipPolicy {
+    private const val DAY_MILLIS = 86_400_000L
+    const val NON_RENEWING_REMINDER_DAYS = 7
+    const val AUTO_RENEWING_REMINDER_DAYS = 3
+    const val RECENT_EXPIRY_WINDOW_DAYS = 14
+
+    fun evaluate(
+        isProFlag: Boolean,
+        proSource: String,
+        proProductId: String?,
+        expiresAtEpochMillis: Long?,
+        lastExpiredAtEpochMillis: Long?,
+        isAutoRenewing: Boolean,
+        nowEpochMillis: Long
+    ): ProMembershipStatus {
+        val active = DualPrice.isProActive(isProFlag, expiresAtEpochMillis, nowEpochMillis)
+        val normalizedSource = proSource.trim().lowercase()
+        val normalizedProduct = proProductId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+        val tier = when {
+            !active -> ProPlanTier.NONE
+            normalizedSource == "admin_grant" -> ProPlanTier.ADMIN_GRANT
+            normalizedSource == "lifetime" || expiresAtEpochMillis == null -> ProPlanTier.LIFETIME
+            normalizedProduct == "peelpage.pro.weekly" -> ProPlanTier.WEEKLY
+            normalizedProduct == "peelpage.pro.monthly" -> ProPlanTier.MONTHLY
+            normalizedProduct == "peelpage.pro.annual" ||
+                normalizedProduct == "peelpage.pro.annual.winback" ||
+                normalizedProduct == "peelpage.pro.yearly" -> ProPlanTier.ANNUAL
+            else -> inferTierFromRemainingWindow(expiresAtEpochMillis, nowEpochMillis)
+        }
+
+        val daysRemaining = if (active && expiresAtEpochMillis != null) {
+            val diff = expiresAtEpochMillis - nowEpochMillis
+            if (diff <= 0L) 0 else ((diff + DAY_MILLIS - 1L) / DAY_MILLIS).toInt()
+        } else {
+            null
+        }
+
+        val effectiveExpiryForHistory = expiresAtEpochMillis ?: lastExpiredAtEpochMillis
+        val alertKind = when {
+            active && expiresAtEpochMillis != null && daysRemaining != null -> {
+                val threshold = if (isAutoRenewing) AUTO_RENEWING_REMINDER_DAYS else NON_RENEWING_REMINDER_DAYS
+                if (daysRemaining in 1..threshold) ProExpiryAlertKind.EXPIRING_SOON else ProExpiryAlertKind.NONE
+            }
+            !active && effectiveExpiryForHistory != null -> {
+                val elapsed = nowEpochMillis - effectiveExpiryForHistory
+                if (elapsed in 1L..(RECENT_EXPIRY_WINDOW_DAYS.toLong() * DAY_MILLIS)) {
+                    ProExpiryAlertKind.RECENTLY_EXPIRED
+                } else {
+                    ProExpiryAlertKind.NONE
+                }
+            }
+            else -> ProExpiryAlertKind.NONE
+        }
+
+        return ProMembershipStatus(
+            isPro = active,
+            tier = tier,
+            productId = if (active) normalizedProduct else null,
+            proSource = if (active) normalizedSource.ifEmpty { "subscription" } else "none",
+            expiresAtEpochMillis = if (active) expiresAtEpochMillis else effectiveExpiryForHistory,
+            isAutoRenewing = active && tier != ProPlanTier.LIFETIME && tier != ProPlanTier.ADMIN_GRANT && isAutoRenewing,
+            daysRemaining = daysRemaining,
+            alertKind = alertKind
+        )
+    }
+
+    private fun inferTierFromRemainingWindow(expiresAtEpochMillis: Long, nowEpochMillis: Long): ProPlanTier {
+        val days = ((expiresAtEpochMillis - nowEpochMillis) / DAY_MILLIS).toInt()
+        return when {
+            days > 45 -> ProPlanTier.ANNUAL
+            days > 10 -> ProPlanTier.MONTHLY
+            else -> ProPlanTier.WEEKLY
+        }
+    }
+}
+
+object PaywallPricingPolicy {
+    const val WINBACK_COOLDOWN_DAYS = 30L
+    const val CLOUD_SYNC_NUDGE_THRESHOLD = 5
+    private const val DAY_MILLIS = 86_400_000L
+
+    fun discountPercent(regularPriceMicros: Long, offerPriceMicros: Long): Int? {
+        if (regularPriceMicros <= 0L || offerPriceMicros <= 0L || offerPriceMicros >= regularPriceMicros) {
+            return null
+        }
+        val pct = kotlin.math.round(
+            ((regularPriceMicros - offerPriceMicros).toDouble() / regularPriceMicros.toDouble()) * 100.0
+        ).toInt()
+        return pct.takeIf { it in 5..95 }
+    }
+
+    fun shouldShowWinback(
+        isPro: Boolean,
+        lastShownAtMillis: Long?,
+        nowEpochMillis: Long,
+        cooldownDays: Long = WINBACK_COOLDOWN_DAYS
+    ): Boolean {
+        if (isPro) return false
+        if (lastShownAtMillis == null || lastShownAtMillis <= 0L) return true
+        return nowEpochMillis - lastShownAtMillis >= cooldownDays * DAY_MILLIS
+    }
+
+    fun shouldShowCloudSyncNudge(
+        isPro: Boolean,
+        recordedEntryCount: Int,
+        dismissed: Boolean
+    ): Boolean = !isPro && !dismissed && recordedEntryCount >= CLOUD_SYNC_NUDGE_THRESHOLD
+}

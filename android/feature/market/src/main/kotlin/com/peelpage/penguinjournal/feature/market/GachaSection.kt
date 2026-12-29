@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -20,18 +21,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +79,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
@@ -97,6 +108,7 @@ import com.peelpage.penguinjournal.core.domain.progress.GachaPoolEntry
 import com.peelpage.penguinjournal.core.domain.progress.GachaRarity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -129,6 +141,8 @@ internal fun GachaMachineSection(
     val scope = rememberCoroutineScope()
 
     var lastResult by remember { mutableStateOf<GachaDrawResult?>(null) }
+    var revealDialogResult by remember { mutableStateOf<GachaDrawResult?>(null) }
+    var showOddsSheet by remember { mutableStateOf(false) }
     var pulling by remember { mutableStateOf(false) }
     var crankAngle by remember { mutableFloatStateOf(0f) }
     var lastTickStep by remember { mutableIntStateOf(0) }
@@ -166,12 +180,19 @@ internal fun GachaMachineSection(
             pulling = false
             crankAngle = 0f
             lastTickStep = 0
-            callbacks.onShowToast(
-                L10n.text("shop.notEnoughFish", lang),
-                UIStickerAsset.BADGE_FISH_COIN.key,
-                null,
-                null
-            )
+            val voucherCount = appState.ownedItemQuantities["item_gacha_voucher"] ?: 0
+            val pullPrice = GachaEngine.effectivePullPrice(appState.isPro)
+            val insufficientFish = voucherCount <= 0 && appState.fishBalance < pullPrice
+            if (insufficientFish) {
+                callbacks.onRequestShortfallSheet(max(1, pullPrice - appState.fishBalance))
+            } else {
+                callbacks.onShowToast(
+                    L10n.text("shop.offline", lang),
+                    UIStickerAsset.BADGE_FISH_COIN.key,
+                    null,
+                    null
+                )
+            }
             return
         }
 
@@ -193,6 +214,7 @@ internal fun GachaMachineSection(
 
         lastResult = result
         capsulePhase = CapsuleRevealPhase.REVEALED
+        revealDialogResult = result
         crankAngle = 0f
         lastTickStep = 0
         pulling = false
@@ -217,6 +239,7 @@ internal fun GachaMachineSection(
             return
         }
         pulling = true
+        capsulePhase = CapsuleRevealPhase.HIDDEN
         scope.launch { performDrawAndReveal() }
     }
 
@@ -227,6 +250,7 @@ internal fun GachaMachineSection(
             return
         }
         pulling = true
+        capsulePhase = CapsuleRevealPhase.HIDDEN
         lastTickStep = 0
         scope.launch {
             for (step in 1..6) {
@@ -277,7 +301,11 @@ internal fun GachaMachineSection(
                     lastTickStep = 0
                 }
             },
-            onTapSpin = ::triggerTapSpin
+            onTapSpin = ::triggerTapSpin,
+            onOpenOdds = {
+                PeelHaptics.soft(context)
+                showOddsSheet = true
+            }
         )
 
         val revealedResult = lastResult
@@ -295,6 +323,22 @@ internal fun GachaMachineSection(
             languageCode = lang
         )
     }
+
+    val activeModalResult = revealDialogResult
+    if (activeModalResult != null) {
+        GachaPrizeRevealDialog(
+            result = activeModalResult,
+            languageCode = lang,
+            onDismiss = { revealDialogResult = null }
+        )
+    }
+
+    if (showOddsSheet) {
+        GachaOddsModalSheet(
+            languageCode = lang,
+            onDismiss = { showOddsSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -309,7 +353,8 @@ private fun InteractiveGachaMachineCard(
     capsuleSplit: Float,
     onCrankDragDelta: (Float) -> Unit,
     onCrankDragEnd: () -> Unit,
-    onTapSpin: () -> Unit
+    onTapSpin: () -> Unit,
+    onOpenOdds: () -> Unit
 ) {
     val colors = Palette.current
     val lang = appState.languageCode
@@ -358,12 +403,31 @@ private fun InteractiveGachaMachineCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            Text(
-                text = L10n.text("gachav2.capsuleTitle", lang),
-                style = PeelTypography.sectionTitle,
-                color = colors.ink,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = L10n.text("gachav2.capsuleTitle", lang),
+                    style = PeelTypography.sectionTitle,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 32.dp, minHeight = 32.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenOdds)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = L10n.text("gacha.odds.title", lang),
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             if (subtitle.isNotEmpty()) {
                 Text(
                     text = subtitle,
@@ -825,6 +889,130 @@ private fun GachaCapsuleDropOverlay(
 }
 
 @Composable
+internal fun GachaPrizeRevealDialog(
+    result: GachaDrawResult,
+    languageCode: String,
+    onDismiss: () -> Unit
+) {
+    val colors = Palette.current
+    val creamText = Color(0xFFFCF7ED)
+    val tapeStyle = if (result.isDuplicate) WashiTapeStyle.BUTTER else WashiTapeStyle.SAGE_GRID
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                DeckledPaperCard(
+                    seed = 42,
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 24.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(116.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            colors.cottageGlow.copy(alpha = 0.72f),
+                                            colors.butterSoft.copy(alpha = 0.35f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        ) {
+                            StickerArtwork(assetKey = result.prize.assetKey, size = 96.dp)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = L10n.text(result.prize.rarity.titleKey, languageCode),
+                                style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Bold),
+                                color = creamText,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(raritySolidFill(result.prize.rarity, colors))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                            if (!result.isDuplicate) {
+                                Text(
+                                    text = L10n.text("progress.gacha.new", languageCode),
+                                    style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Bold),
+                                    color = creamText,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF4F6A51))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = L10n.text(gachaPrizeTitleKey(result.prize), languageCode),
+                            style = PeelTypography.sectionTitle,
+                            color = colors.ink,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (result.isDuplicate) {
+                            Text(
+                                text = L10n.format("progress.gacha.duplicate", languageCode, result.refundFish),
+                                style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.SemiBold),
+                                color = colors.coral,
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Text(
+                                text = L10n.text("gachav2.unlockedInventory", languageCode),
+                                style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Medium),
+                                color = colors.waxSage,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        StitchedPillButton(
+                            text = L10n.text("common.done", languageCode),
+                            onClick = onDismiss,
+                            role = StitchedPillRole.PRIMARY,
+                            fullWidth = true
+                        )
+                    }
+                }
+
+                WashiTapeStrip(
+                    style = tapeStyle,
+                    width = 84.dp,
+                    height = 20.dp,
+                    rotationDegrees = -2f,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-9).dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GachaPrizeRevealCard(
     result: GachaDrawResult,
     languageCode: String,
@@ -1140,4 +1328,137 @@ private fun rarityBorderColor(rarity: GachaRarity, colors: PeelColors): Color = 
     GachaRarity.COMMON -> if (colors.isDark) Color(0xFFA88F70).copy(alpha = 0.78f) else Color(0xFF735940).copy(alpha = 0.38f)
     GachaRarity.RARE -> colors.lavender.copy(alpha = 0.55f)
     GachaRarity.EPIC -> colors.coral.copy(alpha = 0.55f)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GachaOddsModalSheet(
+    languageCode: String,
+    onDismiss: () -> Unit
+) {
+    val colors = Palette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val pool = GachaEngine.defaultPool
+    val totalWeight = max(1, pool.sumOf { max(1, it.weight) })
+    val tiers = listOf(GachaRarity.COMMON, GachaRarity.RARE, GachaRarity.EPIC)
+
+    fun pct(weight: Int): String =
+        String.format(Locale.US, "%.2f%%", weight.toDouble() * 100.0 / totalWeight.toDouble())
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.canvas
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            MarketSheetTopBar(
+                title = L10n.text("gacha.odds.title", languageCode),
+                closeLabel = L10n.text("common.close", languageCode),
+                onClose = onDismiss
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+            ) {
+                DeckledPaperCard(
+                    containerColor = colors.paperCream,
+                    seed = 83,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = L10n.text("gacha.odds.summary", languageCode),
+                            style = PeelTypography.cardTitle,
+                            color = colors.ink
+                        )
+                        tiers.forEach { tier ->
+                            val subset = pool.filter { it.rarity == tier }
+                            val tierWeight = subset.sumOf { max(1, it.weight) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "${L10n.text(tier.titleKey, languageCode)} (${subset.size})",
+                                    style = PeelTypography.body(sizeSp = 14.5f, weight = FontWeight.SemiBold),
+                                    color = colors.ink
+                                )
+                                Text(
+                                    text = pct(tierWeight),
+                                    style = PeelTypography.fishDigits.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Bold),
+                                    color = colors.lavender
+                                )
+                            }
+                        }
+                    }
+                }
+
+                DeckledPaperCard(
+                    containerColor = colors.butterSoft,
+                    seed = 84,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = L10n.text("gacha.odds.pity", languageCode),
+                        style = PeelTypography.body(sizeSp = 13.5f),
+                        color = colors.ink
+                    )
+                }
+
+                DeckledPaperCard(
+                    containerColor = colors.paperCream,
+                    seed = 85,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = L10n.text("gacha.odds.items", languageCode),
+                            style = PeelTypography.cardTitle,
+                            color = colors.ink
+                        )
+                        pool.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = L10n.text(gachaPrizeTitleKey(entry), languageCode),
+                                    style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = L10n.text(entry.rarity.titleKey, languageCode),
+                                    style = PeelTypography.caption(),
+                                    color = colors.inkSecondary
+                                )
+                                Text(
+                                    text = pct(entry.weight),
+                                    style = PeelTypography.fishDigits.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                    color = colors.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
 }

@@ -37,7 +37,8 @@ class DeepLinkParserTest {
     @Test
     fun parsesShopAndItemPathsQueriesAndUrlEncoding() {
         assertEquals(PeelDeepLink.ShopItemDetail("decor_lamp_warm"), DeepLinkParser.parse("peelpage://item/decor_lamp_warm"))
-        assertEquals(PeelDeepLink.ShopItemDetail("food salmon"), DeepLinkParser.parse("peelpage://item/food%20salmon"))
+        // Tokens containing spaces or '+' are safely rejected by safeTokenRegex and fall back to SHELF.
+        assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://item/food%20salmon"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://item"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://item/"))
 
@@ -55,23 +56,24 @@ class DeepLinkParserTest {
             DeepLinkParser.parse("peelpage://shop/ITEM/Outfit_Scarf")
         )
         assertEquals(
-            PeelDeepLink.ShopItemDetail("pack+special"),
+            PeelDeepLink.Tab(PeelDockTab.SHELF),
             DeepLinkParser.parse("peelpage://shop?item=pack%2Bspecial")
         )
         assertEquals(
-            PeelDeepLink.ShopItemDetail("pack+special"),
+            PeelDeepLink.Tab(PeelDockTab.SHELF),
             DeepLinkParser.parse("peelpage://item/pack+special")
         )
         assertEquals(
-            PeelDeepLink.ShopItemDetail("tea+set deluxe"),
+            PeelDeepLink.Tab(PeelDockTab.SHELF),
             DeepLinkParser.parse("peelpage://shop/item/tea+set%20deluxe")
         )
         assertEquals(PeelDeepLink.ShopTab("decor"), DeepLinkParser.parse("peelpage://shop?tab=DECOR"))
-        assertEquals(PeelDeepLink.ShopTab("sticker packs"), DeepLinkParser.parse("peelpage://shop?tab=Sticker%20Packs"))
-        assertEquals(PeelDeepLink.ShopTab("sticker packs"), DeepLinkParser.parse("peelpage://shop?tab=sticker+packs"))
+        assertEquals(PeelDeepLink.ShopTab("stickers"), DeepLinkParser.parse("peelpage://shop?tab=Stickers"))
+        assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop?tab=Sticker%20Packs"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop"))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop?tab="))
         assertEquals(PeelDeepLink.Tab(PeelDockTab.SHELF), DeepLinkParser.parse("peelpage://shop?category=decor"))
+        assertEquals(PeelDeepLink.PaywallWinback, DeepLinkParser.parse("peelpage://paywall?winback=1"))
     }
 
     @Test

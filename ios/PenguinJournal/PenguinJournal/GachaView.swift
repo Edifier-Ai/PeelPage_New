@@ -18,10 +18,10 @@ enum ShopSFXKind {
         }
     }
 
-    var fallbackEditorSFX: EditorSFX {
+    var editorSFX: EditorSFX {
         switch self {
-        case .gachaTick: return .stickerDrop
-        case .chime: return .fishChime
+        case .gachaTick: return .gachaTick
+        case .chime: return .chime
         case .pagePeel: return .pagePeel
         }
     }
@@ -31,31 +31,10 @@ enum ShopSFXKind {
 final class ShopSoundFX {
     static let shared = ShopSoundFX()
 
-    private var players: [String: AVAudioPlayer] = [:]
     private init() {}
 
     func play(_ kind: ShopSFXKind, quietMode: Bool) {
-        guard !quietMode, SoundPlayer.shared.sfxEnabled else { return }
-        if let player = cachedPlayer(for: kind.resourceName) {
-            try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-            try? AVAudioSession.sharedInstance().setActive(true)
-            player.currentTime = 0
-            player.play()
-        } else {
-            SoundPlayer.shared.playSFX(kind.fallbackEditorSFX, quietMode: quietMode)
-        }
-    }
-
-    private func cachedPlayer(for resource: String) -> AVAudioPlayer? {
-        if let existing = players[resource] { return existing }
-        let url = Bundle.main.url(forResource: resource, withExtension: "wav", subdirectory: "Sounds")
-            ?? Bundle.main.url(forResource: resource, withExtension: "wav", subdirectory: "Resources/Sounds")
-            ?? Bundle.main.url(forResource: resource, withExtension: "wav")
-        guard let url, let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
-        player.volume = 0.72
-        player.prepareToPlay()
-        players[resource] = player
-        return player
+        SoundPlayer.shared.playSFX(kind.editorSFX, quietMode: quietMode)
     }
 }
 
@@ -157,10 +136,17 @@ struct GachaView: View {
 
     var embeddedInScroll: Bool = false
 
+    private struct PresentedGachaResult: Identifiable {
+        let id = UUID()
+        let draw: GachaDrawResult
+    }
+
     @State private var ownedIDs: Set<String> = []
     @State private var lastResult: GachaDrawResult?
+    @State private var presentedResult: PresentedGachaResult?
     @State private var pulling = false
     @State private var shortfallContext: FishShortfallContext? = nil
+    @State private var showOddsSheet = false
 
     // Rotary brass crank state
     @State private var crankAngle: Double = 0
@@ -228,6 +214,17 @@ struct GachaView: View {
                 shortfallContext = nil
             }
         }
+        .sheet(isPresented: $showOddsSheet) {
+            GachaOddsSheet()
+        }
+        .sheet(item: $presentedResult) { item in
+            prizeRevealModalSheet(item.draw) {
+                presentedResult = nil
+            }
+            .presentationDetents([.height(400), .medium])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Palette.canvas)
+        }
     }
 
     private var gachaBodyContent: some View {
@@ -251,9 +248,23 @@ struct GachaView: View {
 
         return VStack(spacing: 10) {
             VStack(spacing: 3) {
-                Text(app.text("gachav2.capsuleTitle"))
-                    .font(PeelTypography.sectionTitle)
-                    .foregroundStyle(Palette.ink)
+                HStack(spacing: 6) {
+                    Text(app.text("gachav2.capsuleTitle"))
+                        .font(PeelTypography.sectionTitle)
+                        .foregroundStyle(Palette.ink)
+                    Button {
+                        PeelHaptics.soft(quietMode: quietMode)
+                        showOddsSheet = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(minWidth: 32, minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(GachaOddsSheet.titleText(languageCode: app.languageCode))
+                }
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(PeelTypography.caption)
@@ -573,6 +584,97 @@ struct GachaView: View {
         }
     }
 
+    // MARK: - Prize Reveal Modal Sheet
+
+    private func prizeRevealModalSheet(_ result: GachaDrawResult, onDismiss: @escaping () -> Void) -> some View {
+        ZStack {
+            Palette.canvas
+                .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x6761_6368))
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                DeckledPaperCard(
+                    fill: Palette.paperCream,
+                    padding: EdgeInsets(top: 24, leading: 22, bottom: 22, trailing: 22),
+                    seed: 42
+                ) {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [
+                                            Palette.cottageGlow.opacity(0.72),
+                                            Palette.butterSoft.opacity(0.35),
+                                            Color.clear
+                                        ],
+                                        center: .center,
+                                        startRadius: 8,
+                                        endRadius: 58
+                                    )
+                                )
+                                .frame(width: 116, height: 116)
+                            StickerArtwork(name: result.entry.assetKey, label: result.entry.id, tint: Palette.butterSoft)
+                                .frame(width: 96, height: 96)
+                        }
+
+                        HStack(spacing: 6) {
+                            Text(app.text("progress.gacha.rarity.\(result.entry.rarity.rawValue)"))
+                                .font(PeelTypography.body(size: 11.5, weight: .bold))
+                                .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(raritySolidFill(result.entry.rarity), in: Capsule())
+
+                            if !result.isDuplicate {
+                                Text(app.text("progress.gacha.new"))
+                                    .font(PeelTypography.body(size: 11.5, weight: .bold))
+                                    .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Color(red: 0.310, green: 0.416, blue: 0.318), in: Capsule())
+                            }
+                        }
+
+                        Text(app.text(result.entry.titleKey))
+                            .font(PeelTypography.sectionTitle)
+                            .foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+
+                        if result.isDuplicate {
+                            Text(app.format("progress.gacha.duplicate", result.refundFish))
+                                .font(PeelTypography.body(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Palette.coral)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text(app.text("gachav2.unlockedInventory"))
+                                .font(PeelTypography.body(size: 13, weight: .medium))
+                                .foregroundStyle(Palette.waxSage)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                        }
+
+                        StitchedPillButton(
+                            app.text("common.done"),
+                            role: .primary,
+                            fullWidth: true,
+                            action: onDismiss
+                        )
+                        .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .overlay(alignment: .top) {
+                    WashiTapeStrip(style: result.isDuplicate ? .butter : .sageGrid, width: 84, height: 20, rotationDegrees: -2)
+                        .offset(y: -9)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+    }
+
     // MARK: - Prize Reveal Card
 
     private func prizeRevealCard(_ result: GachaDrawResult) -> some View {
@@ -796,6 +898,7 @@ struct GachaView: View {
         }
 
         pulling = true
+        capsulePhase = .hidden
         lastTickStep = 0
         Task { @MainActor in
             for step in 1...6 {
@@ -828,6 +931,7 @@ struct GachaView: View {
             return
         }
         pulling = true
+        capsulePhase = .hidden
         Task { @MainActor in
             await performDrawAndReveal()
         }
@@ -884,11 +988,13 @@ struct GachaView: View {
                 crankAngle = 0
                 lastTickStep = 0
             }
+            presentedResult = PresentedGachaResult(draw: draw)
         } else {
             ShopSoundFX.shared.play(.chime, quietMode: quietMode)
             PeelHaptics.celebrate(quietMode: quietMode)
             lastResult = draw
             capsulePhase = .revealed
+            presentedResult = PresentedGachaResult(draw: draw)
             crankAngle = 0
             lastTickStep = 0
         }
@@ -924,6 +1030,207 @@ private struct CapsuleHalfShape: Shape {
         } else {
             return Path(roundedRect: rect, cornerRadii: RectangleCornerRadii(bottomLeading: rect.height, bottomTrailing: rect.height))
         }
+    }
+}
+
+// MARK: - Gacha Probability & Pity Disclosure Sheet (App Store 3.1.1)
+
+struct GachaOddsSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    private var langPrefix: String {
+        String(app.languageCode.prefix(2)).lowercased()
+    }
+
+    static func titleText(languageCode: String) -> String {
+        switch String(languageCode.prefix(2)).lowercased() {
+        case "zh": return "扭蛋概率与规则公示"
+        case "ja": return "ガチャ排出確率・ルール"
+        case "ko": return "가챠 확률 및 규칙 안내"
+        case "de": return "Gacha-Wahrscheinlichkeiten"
+        case "fr": return "Probabilités du Gacha"
+        case "es": return "Probabilidades del Gacha"
+        default: return "Gacha Odds & Rules"
+        }
+    }
+
+    private var summaryHeading: String {
+        switch langPrefix {
+        case "zh": return "稀有度基础概率（总权重 272）"
+        case "ja": return "レアリティ別排出確率"
+        case "ko": return "희귀도별 기본 확률"
+        case "de": return "Basis-Wahrscheinlichkeiten"
+        case "fr": return "Probabilités de base"
+        case "es": return "Probabilidades base"
+        default: return "Base Drop Rates"
+        }
+    }
+
+    private var pityRuleText: String {
+        switch langPrefix {
+        case "zh":
+            return "保底与重复规则：连续 9 次抽中已拥有物品后，第 10 次必得 1 件未拥有物品（按剩余未拥有物品权重比例抽取）。抽中已拥有物品自动返还小鱼干：普通 15、稀有 18、史诗 20。"
+        case "ja":
+            return "天井・重複ルール：9回連続で所持済みが出た場合、10回目は未所持アイテムが確定（残りの未所持プール内の重み比率で抽選）。重複時は小魚を自動返還（コモン15 / レア18 / エピック20）。"
+        case "ko":
+            return "천장 및 중복 규칙: 이미 보유한 아이템이 9회 연속 나오면 10회차에는 미보유 아이템이 확정 지급됩니다(남은 미보유 풀 가중치 비례). 중복 시 물고기 자동 환급: 일반 15, 희귀 18, 에픽 20."
+        case "de":
+            return "Pity- & Duplikatregel: Nach 9 Duplikaten in Folge garantiert der 10. Zug einen noch nicht besessenen Gegenstand (gewichtet nach dem verbleibenden Pool). Duplikate erstatten Fische: Gewöhnlich 15, Selten 18, Episch 20."
+        case "fr":
+            return "Règle de garantie et doublons : après 9 doublons consécutifs, le 10e tirage garantit un objet non possédé (pondéré selon les objets restants). Remboursement en poissons : Commun 15, Rare 18, Épique 20."
+        case "es":
+            return "Regla de garantía y duplicados: tras 9 duplicados seguidos, la 10.ª tirada garantiza un objeto no obtenido (ponderado entre los restantes). Reembolso en peces: Común 15, Raro 18, Épico 20."
+        default:
+            return "Pity & Duplicate Rule: After 9 consecutive duplicates, the 10th draw guarantees an unowned prize (weighted proportionally among remaining unowned prizes). Duplicate draws automatically refund Fish: Common 15, Rare 18, Epic 20."
+        }
+    }
+
+    private var itemsHeading: String {
+        switch langPrefix {
+        case "zh": return "奖池单项概率（共 16 件）"
+        case "ja": return "アイテム別排出確率（全16種）"
+        case "ko": return "개별 아이템 확률 (총 16종)"
+        case "de": return "Einzelchancen (16 Gegenstände)"
+        case "fr": return "Détail par objet (16 objets)"
+        case "es": return "Probabilidad por objeto (16)"
+        default: return "Individual Item Odds (16 Items)"
+        }
+    }
+
+    private func rarityLabel(_ rarity: GachaRarity) -> String {
+        switch rarity {
+        case .common:
+            switch langPrefix {
+            case "zh": return "普通"
+            case "ja": return "コモン"
+            case "ko": return "일반"
+            case "de": return "Gewöhnlich"
+            case "fr": return "Commun"
+            case "es": return "Común"
+            default: return "Common"
+            }
+        case .rare:
+            switch langPrefix {
+            case "zh": return "稀有"
+            case "ja": return "レア"
+            case "ko": return "희귀"
+            case "de": return "Selten"
+            case "fr": return "Rare"
+            case "es": return "Raro"
+            default: return "Rare"
+            }
+        case .epic:
+            switch langPrefix {
+            case "zh": return "史诗"
+            case "ja": return "エピック"
+            case "ko": return "에픽"
+            case "de": return "Episch"
+            case "fr": return "Épique"
+            case "es": return "Épico"
+            default: return "Epic"
+            }
+        }
+    }
+
+    private var totalWeight: Int {
+        max(1, GachaEngine.defaultPool.reduce(0) { $0 + max(1, $1.weight) })
+    }
+
+    private func pctString(weight: Int) -> String {
+        let pct = Double(weight) * 100.0 / Double(totalWeight)
+        return String(format: "%.2f%%", pct)
+    }
+
+    var body: some View {
+        let tiers: [GachaRarity] = [.common, .rare, .epic]
+
+        NavigationStack {
+            ZStack {
+                Palette.canvas
+                    .overlay(PaperGrainOverlay(opacity: 0.055))
+                    .ignoresSafeArea()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        DeckledPaperCard(
+                            fill: Palette.paperCream,
+                            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16),
+                            seed: 83
+                        ) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(summaryHeading)
+                                    .font(PeelTypography.cardTitle)
+                                    .foregroundStyle(Palette.ink)
+
+                                ForEach(tiers, id: \.rawValue) { tier in
+                                    let subset = GachaEngine.defaultPool.filter { $0.rarity == tier }
+                                    let tierWeight = subset.reduce(0) { $0 + max(1, $1.weight) }
+                                    HStack {
+                                        Text("\(rarityLabel(tier)) (\(subset.count))")
+                                            .font(PeelTypography.body(size: 14.5, weight: .semibold))
+                                            .foregroundStyle(Palette.ink)
+                                        Spacer()
+                                        Text(pctString(weight: tierWeight))
+                                            .font(PeelTypography.fishDigits(size: 14.5, weight: .bold))
+                                            .foregroundStyle(Palette.lavender)
+                                    }
+                                }
+                            }
+                        }
+
+                        DeckledPaperCard(
+                            fill: Palette.butterSoft,
+                            padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
+                            seed: 84
+                        ) {
+                            Text(pityRuleText)
+                                .font(PeelTypography.body(size: 13.5, weight: .regular))
+                                .foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        DeckledPaperCard(
+                            fill: Palette.paperCream,
+                            padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16),
+                            seed: 85
+                        ) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(itemsHeading)
+                                    .font(PeelTypography.cardTitle)
+                                    .foregroundStyle(Palette.ink)
+
+                                ForEach(GachaEngine.defaultPool) { entry in
+                                    HStack(spacing: 8) {
+                                        Text(app.text(entry.titleKey))
+                                            .font(PeelTypography.body(size: 13.5, weight: .medium))
+                                            .foregroundStyle(Palette.ink)
+                                            .lineLimit(1)
+                                        Text(rarityLabel(entry.rarity))
+                                            .font(PeelTypography.caption)
+                                            .foregroundStyle(Palette.inkSecondary)
+                                        Spacer()
+                                        Text(pctString(weight: entry.weight))
+                                            .font(PeelTypography.fishDigits(size: 13, weight: .semibold))
+                                            .foregroundStyle(Palette.inkSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+            }
+            .navigationTitle(Self.titleText(languageCode: app.languageCode))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(app.text("common.close")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

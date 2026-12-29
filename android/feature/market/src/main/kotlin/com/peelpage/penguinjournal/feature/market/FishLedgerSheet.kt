@@ -453,7 +453,7 @@ internal fun resolveLedgerIconKey(row: FishLedgerEntity): String {
         "shop_purchase", "item_purchase", "gift_sticker_pack" -> UIStickerAsset.SHOP_STOREFRONT.key
         "gacha_pull", "gacha_draw", "gacha_refund" -> "stk_item_gacha_box"
         "adventure_return", "adventure_reward" -> "stk_ui_world_map"
-        "seasonal_event" -> "stk_decor_slot_lantern"
+        "seasonal_event" -> "stk_ui_event_lantern"
         "feed_penguin" -> "stk_ui_feed_bowl"
         "penguin_energized_bonus",
         "penguin_level_gift",
@@ -463,7 +463,8 @@ internal fun resolveLedgerIconKey(row: FishLedgerEntity): String {
         "friend_greeting",
         "welcome_gift",
         "announcement_gift",
-        "return_gift" -> UIStickerAsset.BADGE_FISH_COIN.key
+        "return_gift",
+        "starter_pack" -> UIStickerAsset.BADGE_FISH_COIN.key
         else -> UIStickerAsset.BADGE_FISH_COIN.key
     }
 }
@@ -477,6 +478,7 @@ internal fun resolveLedgerReasonKey(row: FishLedgerEntity): String {
         RewardCalculator.JOURNAL_REASON -> "reason.journal"
         RewardCalculator.STREAK_REASON -> "reason.streak"
         RewardCalculator.WELCOME_REASON, "welcome_gift" -> "ledgerv2.reason.welcome_gift"
+        "starter_pack" -> "ledgerv2.reason.starter_pack"
         "announcement_gift" -> "ledgerv2.reason.announcement_gift"
         "shop_purchase" -> "reason.shop"
         "item_purchase" -> "progress.reason.item_purchase"

@@ -8,3 +8,15 @@ verify_jwt = false
 
 [functions.verify-pro-receipt]
 verify_jwt = true
+
+[functions.google-play-rtdn]
+verify_jwt = false
+
+[functions.apple-app-store-notifications]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.store-apple-token]
+verify_jwt = true

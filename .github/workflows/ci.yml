@@ -153,7 +153,7 @@ jobs:
         run: bash scripts/verify-supabase-migrations.sh
 
   ios-and-penguincore:
-    name: macOS (PenguinCore Swift + iOS/iPadOS Simulator Build)
+    name: macOS (PenguinCore Swift + iOS Simulator Build)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -163,6 +163,7 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+          pod --version
 
       - name: Run PenguinCore Swift domain checks
         run: |
@@ -177,26 +178,30 @@ jobs:
             --package-path Packages/PenguinCore \
             --scratch-path /tmp/peel-core-build
 
+      - name: Install CocoaPods dependencies
+        working-directory: ios/PenguinJournal
+        run: pod install
+
       - name: Cache SwiftPM source packages
         uses: actions/cache@v4
         with:
           path: /tmp/peel-spm-packages
-          key: spm-${{ runner.os }}-${{ hashFiles('ios/PenguinJournal/project.yml', 'ios/PenguinJournal/PenguinJournal.xcodeproj/project.pbxproj') }}
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/PenguinJournal/project.yml', 'ios/PenguinJournal/PenguinJournal.xcodeproj/project.pbxproj', 'ios/PenguinJournal/Podfile.lock') }}
           restore-keys: |
             spm-${{ runner.os }}-
 
       - name: Resolve SwiftPM dependencies
         run: |
           xcodebuild \
-            -project ios/PenguinJournal/PenguinJournal.xcodeproj \
+            -workspace ios/PenguinJournal/PenguinJournal.xcworkspace \
             -scheme PenguinJournal \
             -resolvePackageDependencies \
             -clonedSourcePackagesDirPath /tmp/peel-spm-packages
 
-      - name: Build iOS & iPadOS Simulator (PenguinJournal + PeelPageWidgets)
+      - name: Build iOS Simulator (PenguinJournal + PeelPageWidgets)
         run: |
           xcodebuild \
-            -project ios/PenguinJournal/PenguinJournal.xcodeproj \
+            -workspace ios/PenguinJournal/PenguinJournal.xcworkspace \
             -scheme PenguinJournal \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \

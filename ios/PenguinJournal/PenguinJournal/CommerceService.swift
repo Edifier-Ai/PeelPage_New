@@ -180,11 +180,14 @@ final class CommerceService {
     private(set) var items: [ShopItem] = []
     private(set) var rules: EconomyRules = .p0Default
     private(set) var rewardRules: RewardRules = CommerceService.fullDefaultRewardRules
+    private(set) var paywallConfig: RemotePaywallConfig = RemotePaywallConfig()
+    private(set) var clientOpsConfig: RemoteClientOpsConfig = RemoteClientOpsConfig()
     private(set) var remoteQuests: [RemoteQuestDefinition] = []
     private(set) var remoteAchievements: [RemoteAchievementDefinition] = []
     private(set) var shopError: String?
     private(set) var isLoadingShop = false
     var hasActiveStoreKitEntitlement = false
+    var isProAutoRenewing = false
     var snapshot = 0
     let remote: RemoteEndpoint?
     @ObservationIgnored var onSnapshotChange: (() -> Void)?
@@ -197,6 +200,35 @@ final class CommerceService {
     @ObservationIgnored private let pathMonitorQueue = DispatchQueue(label: "com.peelpage.commerce.pathMonitor", qos: .utility)
     @ObservationIgnored private var lastPathSatisfied = true
     @ObservationIgnored private var storeKitSignedJWS: String?
+    @ObservationIgnored private var linkedAliasUserIds: Set<UUID> = []
+
+    private static func linkedAliasesDefaultsKey(for userId: String) -> String {
+        "peel.commerce.linkedAliases.\(userId)"
+    }
+
+    func ownsStoreAccountToken(_ token: UUID) -> Bool {
+        if let current = UUID(uuidString: currentUserId), token == current {
+            return true
+        }
+        return linkedAliasUserIds.contains(token)
+    }
+
+    private func loadCachedLinkedAliases() {
+        guard !currentUserId.isEmpty else {
+            linkedAliasUserIds = []
+            return
+        }
+        let raw = UserDefaults.standard.stringArray(forKey: Self.linkedAliasesDefaultsKey(for: currentUserId)) ?? []
+        linkedAliasUserIds = Set(raw.compactMap(UUID.init(uuidString:)))
+    }
+
+    private func saveCachedLinkedAliases() {
+        guard !currentUserId.isEmpty else { return }
+        UserDefaults.standard.set(
+            linkedAliasUserIds.map { $0.uuidString.lowercased() }.sorted(),
+            forKey: Self.linkedAliasesDefaultsKey(for: currentUserId)
+        )
+    }
 
     var accessToken: String {
         get { KeychainTokenStore.accessToken }
@@ -242,6 +274,7 @@ final class CommerceService {
         }
         grantWelcomeIfNeeded()
         claimFreePacks()
+        loadCachedLinkedAliases()
         try? context.save()
         note()
         startConnectivityMonitor()
@@ -831,13 +864,14 @@ final class CommerceService {
             .filter { DateKeys.day($0.createdAt, timeZone: .current) == today }
             .reduce(0) { $0 + max(0, $1.delta) }
         let isOneTimePerRef = (reason == "achievement" || reason == "mood_jar")
+        let uidScope = currentUserId.isEmpty ? "" : "\(currentUserId):"
         let key: String
         if reason == "achievement" {
-            key = "reward:achievement:\(ref)"
+            key = "reward:\(uidScope)achievement:\(ref)"
         } else if reason == "mood_jar" {
-            key = "reward:mood_jar:\(ref)"
+            key = "reward:\(uidScope)mood_jar:\(ref)"
         } else {
-            key = "reward:\(reason):\(today):\(ref)"
+            key = "reward:\(uidScope)\(reason):\(today):\(ref)"
         }
         let alreadyClaimed = ledgerRow(key) != nil
             || (isOneTimePerRef && !ref.isEmpty && userRows.contains { $0.refID == ref && $0.delta > 0 })
@@ -1032,7 +1066,7 @@ final class CommerceService {
         note()
     }
 
-    func linkApple(sub: String, identityToken: String?, nonce: String?) async {
+    func linkApple(sub: String, identityToken: String?, nonce: String?, authorizationCode: String? = nil) async {
         guard let remote, let identityToken, !identityToken.isEmpty else {
             shopError = "Sign in with Apple requires a configured service."
             return
@@ -1065,11 +1099,23 @@ final class CommerceService {
 
             let wasAnonymousSession = profile.appleSub.isEmpty
             let previousUID = currentUserId
+            let previousAccessToken = accessToken
             if wasAnonymousSession && !previousUID.isEmpty && previousUID != session.user.id {
                 migrateUnsyncedPositiveGrants(from: previousUID, to: session.user.id)
                 UserDefaults.standard.set(session.user.id, forKey: Self.lastRemoteUserDefaultsKey)
             }
             saveSession(session)
+
+            if wasAnonymousSession,
+               !previousAccessToken.isEmpty,
+               !previousUID.isEmpty,
+               previousUID != session.user.id {
+                await linkAnonymousAccountRemote(previousAccessToken: previousAccessToken, aliasUID: previousUID)
+            }
+
+            if let code = authorizationCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+                await storeAppleAuthorizationCodeRemote(code)
+            }
 
             let patch = try JSONSerialization.data(withJSONObject: ["apple_sub": sub])
             let (patchData, patchHTTP) = try await sendAuthorizedRequest(
@@ -1092,6 +1138,79 @@ final class CommerceService {
         }
     }
 
+    @discardableResult
+    func deleteCloudAccount(appleAuthorizationCode: String? = nil) async -> Bool {
+        shopError = nil
+        let previousUID = currentUserId
+        if remote != nil {
+            do {
+                var bodyObj: [String: Any] = ["confirm": true]
+                if let code = appleAuthorizationCode?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !code.isEmpty {
+                    bodyObj["apple_authorization_code"] = code
+                }
+                let payload = try JSONSerialization.data(withJSONObject: bodyObj)
+                let (data, http) = try await sendAuthorizedRequest(
+                    path: "functions/v1/delete-account",
+                    method: "POST",
+                    body: payload,
+                    idempotent: false
+                )
+                try throwIfNeeded(data: data, response: http)
+            } catch {
+                shopError = error.localizedDescription
+                return false
+            }
+        }
+
+        activeFlushTask?.cancel()
+        activeFlushTask = nil
+        sessionTask?.cancel()
+        sessionTask = nil
+
+        KeychainTokenStore.clear()
+        UserDefaults.standard.removeObject(forKey: Self.lastRemoteUserDefaultsKey)
+        if !previousUID.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "peel.starterPack.claimed.\(previousUID)")
+            UserDefaults.standard.removeObject(forKey: "peel.penguin.returnGiftClaimedDay.\(previousUID)")
+            UserDefaults.standard.removeObject(forKey: "peel.penguin.lastClaimedGiftLevel.\(previousUID)")
+            UserDefaults.standard.removeObject(forKey: Self.linkedAliasesDefaultsKey(for: previousUID))
+        }
+        linkedAliasUserIds = []
+
+        hasActiveStoreKitEntitlement = false
+        storeKitIsLifetime = false
+        storeKitExpiresAt = nil
+        storeKitProductID = nil
+        storeKitSignedJWS = nil
+
+        let ledgerRows = (try? context.fetch(FetchDescriptor<FishLedgerRecord>())) ?? []
+        for row in ledgerRows { context.delete(row) }
+        let itemRows = (try? context.fetch(FetchDescriptor<OwnedItemRecord>())) ?? []
+        for row in itemRows { context.delete(row) }
+        let packRows = (try? context.fetch(FetchDescriptor<OwnedPackRecord>())) ?? []
+        for row in packRows { context.delete(row) }
+
+        let preservedLocale = profile.locale
+        profile.revenuecatAppUserId = UUID().uuidString
+        profile.appleSub = ""
+        profile.displayCode = DisplayCode.make()
+        profile.isProFlag = false
+        profile.proSource = "none"
+        profile.proExpiresAt = nil
+        profile.fishBalance = 0
+        profile.locale = preservedLocale
+        profile.welcomeGranted = false
+        profile.penguinStateJSON = "{}"
+
+        grantWelcomeIfNeeded()
+        claimFreePacks()
+        try? context.save()
+        note()
+        AnalyticsService.shared.syncUserID(profile.revenuecatAppUserId)
+        return true
+    }
+
     private func migrateUnsyncedPositiveGrants(from oldUID: String, to newUID: String) {
         let pending = (try? context.fetch(FetchDescriptor<FishLedgerRecord>(
             predicate: #Predicate { !$0.remoteSynced }
@@ -1102,6 +1221,65 @@ final class CommerceService {
             } else {
                 context.delete(row)
             }
+        }
+    }
+
+    func verifyAndApplyStoreKit(
+        active: Bool,
+        expires: Date?,
+        lifetime: Bool,
+        productID: String? = nil,
+        isAuthoritativeFullSync: Bool = false,
+        signedTransactionJWS: String? = nil
+    ) async -> Bool {
+        if remote != nil {
+            let outcome = await syncClientProStatusRemote(
+                productID: productID,
+                signedTransactionJWS: signedTransactionJWS
+            )
+            switch outcome {
+            case .verified(let serverActive):
+                hasActiveStoreKitEntitlement = serverActive
+                storeKitIsLifetime = lifetime && serverActive
+                storeKitExpiresAt = lifetime ? nil : expires
+                storeKitProductID = serverActive ? productID : nil
+                storeKitSignedJWS = serverActive ? signedTransactionJWS : nil
+                if !serverActive {
+                    revokeLocalStorePro()
+                }
+                return serverActive
+            case .rejected:
+                hasActiveStoreKitEntitlement = false
+                storeKitIsLifetime = false
+                storeKitExpiresAt = nil
+                storeKitProductID = nil
+                storeKitSignedJWS = nil
+                revokeLocalStorePro()
+                return false
+            case .offline:
+                return false
+            }
+        }
+
+        applyStoreKit(
+            active: active,
+            expires: expires,
+            lifetime: lifetime,
+            productID: productID,
+            isAuthoritativeFullSync: isAuthoritativeFullSync,
+            signedTransactionJWS: signedTransactionJWS
+        )
+        return active
+    }
+
+    private func revokeLocalStorePro() {
+        let source = profile.proSource.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if source != "admin_grant" {
+            profile.isProFlag = false
+            profile.proSource = "none"
+            profile.proExpiresAt = nil
+            try? context.save()
+            note()
         }
     }
 
@@ -1197,11 +1375,18 @@ final class CommerceService {
         }
     }
 
+    private enum RemoteVerifyOutcome {
+        case verified(active: Bool)
+        case rejected
+        case offline
+    }
+
+    @discardableResult
     private func syncClientProStatusRemote(
         productID: String?,
         signedTransactionJWS: String?
-    ) async {
-        guard remote != nil else { return }
+    ) async -> RemoteVerifyOutcome {
+        guard remote != nil else { return .offline }
         var bodyObj: [String: Any] = ["platform": "ios"]
         if let productID, !productID.isEmpty {
             bodyObj["product_id"] = productID
@@ -1210,20 +1395,27 @@ final class CommerceService {
             bodyObj["signed_transaction_jws"] = signedTransactionJWS
         }
 
-        guard let payload = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
+        guard let payload = try? JSONSerialization.data(withJSONObject: bodyObj) else { return .rejected }
         do {
-            let (_, http) = try await sendAuthorizedRequest(
+            let (data, http) = try await sendAuthorizedRequest(
                 path: "functions/v1/verify-pro-receipt",
                 method: "POST",
                 body: payload,
                 idempotent: true
             )
             if (200..<300).contains(http.statusCode) {
+                let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                let serverActive = (parsed?["active"] as? Bool) ?? true
                 try? await pullProfile()
                 note()
+                return .verified(active: serverActive)
             }
+            if [401, 403, 409, 422].contains(http.statusCode) {
+                return .rejected
+            }
+            return .offline
         } catch {
-            // Silently ignore when offline or Edge Function is not yet deployed.
+            return .offline
         }
     }
 
@@ -1234,6 +1426,7 @@ final class CommerceService {
         defer { isLoadingShop = false }
         do {
             try await ensureSession()
+            await pullLinkedAccountAliases()
             if hasActiveStoreKitEntitlement {
                 await syncClientProStatusRemote(
                     productID: storeKitProductID,
@@ -1251,6 +1444,133 @@ final class CommerceService {
             shopError = error.localizedDescription
         }
         note()
+    }
+
+    private func linkAnonymousAccountRemote(previousAccessToken: String, aliasUID: String) async {
+        guard remote != nil else { return }
+        let bodyObj: [String: Any] = [
+            "platform": "ios",
+            "action": "link_anonymous",
+            "previous_access_token": previousAccessToken
+        ]
+        guard let payload = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
+        if let (_, http) = try? await sendAuthorizedRequest(
+            path: "functions/v1/verify-pro-receipt",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        ), (200..<300).contains(http.statusCode) {
+            if let uuid = UUID(uuidString: aliasUID) {
+                linkedAliasUserIds.insert(uuid)
+                saveCachedLinkedAliases()
+            }
+        }
+    }
+
+    private func storeAppleAuthorizationCodeRemote(_ authorizationCode: String) async {
+        guard remote != nil else { return }
+        guard let payload = try? JSONSerialization.data(withJSONObject: ["authorization_code": authorizationCode]) else {
+            return
+        }
+        _ = try? await sendAuthorizedRequest(
+            path: "functions/v1/store-apple-token",
+            method: "POST",
+            body: payload,
+            idempotent: false
+        )
+    }
+
+    enum LevelGiftClaimOutcome {
+        case granted(delta: Int, balance: Int)
+        case alreadyClaimed(balance: Int)
+        case rejected
+        case offline
+    }
+
+    func claimPenguinLevelGiftRemote(
+        level: Int,
+        doubled: Bool,
+        idempotencyKey: String
+    ) async -> LevelGiftClaimOutcome {
+        guard remote != nil else { return .offline }
+        do {
+            let resp = try await remoteClaimPenguinLevelGift(
+                level: level,
+                doubled: doubled,
+                idempotencyKey: idempotencyKey
+            )
+            let reconciled = reconciledBalance(remoteBalance: resp.fishBalance)
+            if resp.status == "already_claimed" || resp.status == "replay" {
+                return .alreadyClaimed(balance: reconciled)
+            }
+            return .granted(delta: resp.delta, balance: reconciled)
+        } catch {
+            if Self.isNetworkUnreachableError(error) {
+                return .offline
+            }
+            if Self.isTerminalClientError(error) {
+                return .rejected
+            }
+            return .offline
+        }
+    }
+
+    @discardableResult
+    func reportInappropriateAd(
+        networkName: String?,
+        placementId: String?,
+        adFormat: String?,
+        details: String?
+    ) async -> Bool {
+        guard remote != nil else { return false }
+        var body: [String: Any] = [
+            "p_platform": "ios",
+            "p_reason": "inappropriate_ad"
+        ]
+        if let net = networkName?.trimmingCharacters(in: .whitespacesAndNewlines), !net.isEmpty {
+            body["p_network_name"] = String(net.prefix(64))
+        }
+        if let pid = placementId?.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty {
+            body["p_placement_id"] = String(pid.prefix(64))
+        }
+        if let fmt = adFormat?.trimmingCharacters(in: .whitespacesAndNewlines), !fmt.isEmpty {
+            body["p_ad_format"] = String(fmt.prefix(32))
+        }
+        if let det = details?.trimmingCharacters(in: .whitespacesAndNewlines), !det.isEmpty {
+            body["p_details"] = String(det.prefix(500))
+        }
+        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !version.isEmpty {
+            body["p_app_version"] = version
+        }
+        guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return false }
+        do {
+            let (_, http) = try await sendAuthorizedRequest(
+                path: "rest/v1/rpc/report_inappropriate_ad",
+                method: "POST",
+                body: payload,
+                idempotent: false
+            )
+            return (200..<300).contains(http.statusCode)
+        } catch {
+            return false
+        }
+    }
+
+    private func pullLinkedAccountAliases() async {
+        guard remote != nil else { return }
+        struct AliasRow: Decodable {
+            let aliasUserId: String
+            enum CodingKeys: String, CodingKey { case aliasUserId = "alias_user_id" }
+        }
+        guard let (data, http) = try? await sendAuthorizedRequest(
+            path: "rest/v1/user_linked_account_aliases?select=alias_user_id",
+            idempotent: true
+        ), (200..<300).contains(http.statusCode),
+              let rows = try? JSONDecoder().decode([AliasRow].self, from: data) else {
+            return
+        }
+        linkedAliasUserIds = Set(rows.compactMap { UUID(uuidString: $0.aliasUserId) })
+        saveCachedLinkedAliases()
     }
 
     func flushRewards() async {
@@ -1489,11 +1809,25 @@ final class CommerceService {
                 ? row.idempotencyKey
                 : "reward:\(mappedReason):\(row.refID.isEmpty ? UUID().uuidString : row.refID)"
             do {
-                let balance = try await remoteClaimReward(
-                    reason: mappedReason,
-                    refID: row.refID,
-                    idempotencyKey: effectiveKey
-                )
+                let balance: Int
+                if (mappedReason == "penguin_level_gift" || mappedReason == "penguin_level_gift_double"),
+                   row.refID.hasPrefix("lv_"),
+                   let levelNum = Int(row.refID.dropFirst(3)),
+                   levelNum >= 2 {
+                    await savePenguinStateRemote(profile.penguinStateJSON)
+                    let resp = try await remoteClaimPenguinLevelGift(
+                        level: levelNum,
+                        doubled: mappedReason == "penguin_level_gift_double",
+                        idempotencyKey: effectiveKey
+                    )
+                    balance = resp.fishBalance
+                } else {
+                    balance = try await remoteClaimReward(
+                        reason: mappedReason,
+                        refID: row.refID,
+                        idempotencyKey: effectiveKey
+                    )
+                }
                 row.remoteSynced = true
                 profile.fishBalance = reconciledBalance(remoteBalance: balance)
             } catch {
@@ -1558,6 +1892,59 @@ final class CommerceService {
     private func rememberOwned(packID: String, via: String, paid: Int) {
         guard !ownedPackIDs().contains(packID) else { return }
         context.insert(OwnedPackRecord(packID: packID, acquiredVia: via, paidFish: paid, userId: currentUserId))
+    }
+
+    static let starterPackOutfitID = "outfit_head_beret"
+    static let starterPackVoucherID = "item_gacha_voucher"
+    static let starterPackBonusFish = 150
+
+    var isStarterPackClaimed: Bool {
+        UserDefaults.standard.bool(forKey: "peel.starterPack.claimed.\(currentUserId)")
+    }
+
+    var activeStoreProductID: String? {
+        storeKitProductID
+    }
+
+    @discardableResult
+    func verifyAndGrantStarterPack(signedTransactionJWS: String) async -> Bool {
+        if remote != nil {
+            guard !signedTransactionJWS.isEmpty else { return false }
+            let outcome = await syncClientProStatusRemote(
+                productID: "peelpage.pack.starter",
+                signedTransactionJWS: signedTransactionJWS
+            )
+            if case .verified(let active) = outcome, active {
+                try? await pullProfile()
+                try? await pullInventory()
+                UserDefaults.standard.set(true, forKey: "peel.starterPack.claimed.\(currentUserId)")
+                note()
+                return true
+            }
+            return false
+        }
+        return grantStarterPackIfNeeded()
+    }
+
+    @discardableResult
+    func grantStarterPackIfNeeded() -> Bool {
+        // Offline-only fallback when no remote backend is configured.
+        guard remote == nil else { return false }
+        let key = "peel.starterPack.claimed.\(currentUserId)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return false }
+        let grant = FishGrant(
+            delta: Self.starterPackBonusFish,
+            reasonType: "starter_pack",
+            idempotencyKey: "starter_pack:\(currentUserId)",
+            refID: "peelpage.pack.starter"
+        )
+        applyLocal(grant, remoteSynced: true)
+        setOwnedItemQuantity(Self.starterPackOutfitID, quantity: max(1, quantity(of: Self.starterPackOutfitID)))
+        setOwnedItemQuantity(Self.starterPackVoucherID, quantity: quantity(of: Self.starterPackVoucherID) + 1)
+        UserDefaults.standard.set(true, forKey: key)
+        try? context.save()
+        note()
+        return true
     }
 
     func setOwnedItemQuantity(_ itemID: String, quantity: Int) {
@@ -1748,6 +2135,7 @@ final class CommerceService {
             adoptProvisionalLocalRecords(from: initialLocalUID, to: newUserID)
         }
         UserDefaults.standard.set(newUserID, forKey: Self.lastRemoteUserDefaultsKey)
+        loadCachedLinkedAliases()
         try? context.save()
         AnalyticsService.shared.syncUserID(newUserID)
     }
@@ -1851,29 +2239,14 @@ final class CommerceService {
         let remoteProActive = DualPrice.isProActive(isPro: row.isPro, expiresAt: row.proExpiresAt, now: now)
         let remoteIsLifetime = row.isPro && (row.proSource == "lifetime" || row.proExpiresAt == nil)
 
-        if hasActiveStoreKitEntitlement {
-            profile.isProFlag = true
-            if remoteIsLifetime || storeKitIsLifetime {
-                profile.proSource = "lifetime"
-                profile.proExpiresAt = nil
-            } else if remoteProActive,
-                      let remoteExp = row.proExpiresAt,
-                      let localExp = storeKitExpiresAt {
-                if remoteExp > localExp {
-                    profile.proSource = row.proSource ?? "subscription"
-                    profile.proExpiresAt = remoteExp
-                } else {
-                    profile.proSource = "subscription"
-                    profile.proExpiresAt = localExp
-                }
-            } else {
-                profile.proSource = "subscription"
-                profile.proExpiresAt = storeKitExpiresAt
-            }
-        } else {
-            profile.isProFlag = row.isPro
-            profile.proSource = row.proSource ?? profile.proSource
-            profile.proExpiresAt = row.proExpiresAt
+        // Server profile is authoritative when remote backend is configured; do not allow local flags to override.
+        profile.isProFlag = row.isPro
+        profile.proSource = row.proSource ?? (row.isPro ? "subscription" : "none")
+        profile.proExpiresAt = row.proExpiresAt
+        if !remoteProActive {
+            hasActiveStoreKitEntitlement = false
+            storeKitIsLifetime = false
+            storeKitExpiresAt = nil
         }
 
         if let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
@@ -2038,6 +2411,47 @@ final class CommerceService {
                 remoteAchievements = row.configValue.filter(\.isActive)
             }
         }
+
+        if let (pwData, pwHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.paywall_config",
+            idempotent: true
+        ),
+           (200..<300).contains(pwHTTP.statusCode) {
+            struct PaywallRow: Decodable {
+                var configValue: RemotePaywallConfig
+                enum CodingKeys: String, CodingKey { case configValue = "config_value" }
+            }
+            if let row = try? JSONDecoder().decode([PaywallRow].self, from: pwData).first {
+                paywallConfig = row.configValue
+            }
+        }
+
+        if let (opsData, opsHTTP) = try? await sendAuthorizedRequest(
+            path: "rest/v1/app_remote_config?select=config_value&config_key=eq.client_ops_config",
+            idempotent: true
+        ),
+           (200..<300).contains(opsHTTP.statusCode) {
+            struct OpsRow: Decodable {
+                var configValue: RemoteClientOpsConfig
+                enum CodingKeys: String, CodingKey { case configValue = "config_value" }
+            }
+            if let row = try? JSONDecoder().decode([OpsRow].self, from: opsData).first {
+                clientOpsConfig = row.configValue
+                TopOnAdManager.shared.applyRemoteOpsConfig(row.configValue)
+            }
+        }
+    }
+
+    func membershipStatus(now: Date = Date()) -> ProMembershipStatus {
+        ProMembershipPolicy.evaluate(
+            isProFlag: isPro,
+            proSource: profile.proSource,
+            proProductID: activeStoreProductID,
+            expiresAt: profile.proExpiresAt ?? storeKitExpiresAt,
+            lastExpiredAt: profile.proExpiresAt,
+            isAutoRenewing: isProAutoRenewing,
+            now: now
+        )
     }
 
     private func pullShopItems() async throws {
@@ -2186,6 +2600,26 @@ final class CommerceService {
         return decoded.remaining
     }
 
+    private func remoteClaimPenguinLevelGift(
+        level: Int,
+        doubled: Bool,
+        idempotencyKey: String
+    ) async throws -> LevelGiftClaimResponse {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "p_level": level,
+            "p_doubled": doubled,
+            "p_idempotency_key": idempotencyKey
+        ])
+        let (data, http) = try await sendAuthorizedRequest(
+            path: "rest/v1/rpc/claim_penguin_level_gift",
+            method: "POST",
+            body: payload,
+            idempotent: true
+        )
+        try throwIfNeeded(data: data, response: http)
+        return try JSONDecoder().decode(LevelGiftClaimResponse.self, from: data)
+    }
+
     private func remoteClaimReward(reason: String, refID: String, idempotencyKey: String) async throws -> Int {
         let payload = try JSONSerialization.data(withJSONObject: [
             "p_reason": reason,
@@ -2276,6 +2710,17 @@ private struct RemoteProfile: Decodable {
 private struct RewardResponse: Decodable {
     var fishBalance: Int
     enum CodingKeys: String, CodingKey { case fishBalance = "fish_balance" }
+}
+
+private struct LevelGiftClaimResponse: Decodable {
+    var status: String
+    var delta: Int
+    var fishBalance: Int
+    enum CodingKeys: String, CodingKey {
+        case status
+        case delta
+        case fishBalance = "fish_balance"
+    }
 }
 
 private struct PurchaseResponse: Decodable {

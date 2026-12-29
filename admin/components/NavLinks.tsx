@@ -34,6 +34,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "用户与数据",
     items: [
       { href: "/monitor", label: "运维监控", icon: "pulse" },
+      { href: "/reports", label: "举报审核", icon: "shield" },
       { href: "/audit", label: "审计日志", icon: "layout" },
       { href: "/users", label: "用户与资产", icon: "user" },
       { href: "/analytics", label: "数据分析", icon: "chart" },
@@ -54,6 +55,7 @@ const ICONS = {
   chart: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
   pulse: "M3 12h4l2.5-7 5 14 2.5-7H21",
+  shield: "M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z",
 };
 
 function Icon({ name }: { name: keyof typeof ICONS }) {

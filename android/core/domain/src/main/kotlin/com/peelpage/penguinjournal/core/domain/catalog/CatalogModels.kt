@@ -254,7 +254,7 @@ data class JournalTemplate(
                         id = "tpl_g_2",
                         type = "sticky_note",
                         frameStyleId = "sticky_butter",
-                        caption = "✨ Little joy",
+                        caption = "Little joy",
                         x = 0.70,
                         y = 0.56,
                         widthRatio = 0.36,

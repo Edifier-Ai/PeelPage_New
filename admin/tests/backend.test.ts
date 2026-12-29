@@ -6,15 +6,21 @@ import {
   createPack,
   deletePack,
   deleteStickerItem,
+  handleAdReport,
+  handleUserReport,
+  listAdReports,
   listAuditLogs,
   listPackSales,
+  listUserReports,
   loadAnalyticsOverview,
   parseOptionalFiniteNumber,
   readUpload,
   recordAuditLog,
+  revokePro,
   sanitizeSupabaseError,
   saveStickerItemUpload,
   saveUpload,
+  searchUser,
   toFiniteNumber,
   updatePack,
   upsertAnnouncement,
@@ -1081,6 +1087,125 @@ describe("backend local & Supabase mode hardening", () => {
       expect(logs).toHaveLength(1);
       expect(logs[0]?.target_user_id).toBeNull();
       expect(logs[0]?.note).toBe("saved tpl");
+    });
+  });
+
+  describe("moderation reports, Pro revocation, and user receipts/aliases", () => {
+    it("surfaces store receipts and linked aliases on searchUser and revokes Pro with audit trail", async () => {
+      const store = loadStore();
+      store.users = [
+        {
+          id: "00000000-0000-0000-0000-000000000101",
+          display_code: "PG-MOD01",
+          revenuecat_app_user_id: "00000000-0000-0000-0000-000000000101",
+          fish_balance: 120,
+          is_pro: true,
+          pro_source: "admin_grant",
+          pro_expires_at: "2027-02-01T00:00:00.000Z",
+          owned_pack_ids: [],
+        },
+      ];
+      store.storeReceipts = {
+        "00000000-0000-0000-0000-000000000101": [
+          {
+            receipt_key: "android:token_abc",
+            platform: "android",
+            product_id: "peelpage_pro_annual",
+            status: "active",
+            expires_at: "2027-02-01T00:00:00.000Z",
+            created_at: "2026-12-20T00:00:00.000Z",
+            updated_at: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+      };
+      store.linkedAliases = {
+        "00000000-0000-0000-0000-000000000101": [
+          {
+            alias_user_id: "00000000-0000-0000-0000-000000000999",
+            linked_via: "google_link",
+            created_at: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+      };
+      saveStore(store);
+
+      const found = await searchUser("PG-MOD01");
+      expect(found).not.toBeNull();
+      expect(found?.receipts).toHaveLength(1);
+      expect(found?.receipts[0]?.product_id).toBe("peelpage_pro_annual");
+      expect(found?.aliases).toHaveLength(1);
+      expect(found?.aliases[0]?.linked_via).toBe("google_link");
+
+      await revokePro("00000000-0000-0000-0000-000000000101", "误发回收", "ops@peelpage.app");
+      const after = await searchUser("PG-MOD01");
+      expect(after?.user.is_pro).toBe(false);
+      expect(after?.user.pro_source).toBe("none");
+      expect(after?.user.pro_expires_at).toBeNull();
+      expect(after?.audit.some((a) => a.action_type === "revoke_pro")).toBe(true);
+    });
+
+    it("resolves user reports (with nickname reset) and ad reports with audit logs", async () => {
+      const store = loadStore();
+      store.userReports = [
+        {
+          id: "00000000-0000-0000-0000-000000000201",
+          reporter_id: "00000000-0000-0000-0000-000000000101",
+          reported_user_id: "00000000-0000-0000-0000-000000000102",
+          reported_penguin_name: "BadName",
+          reason: "inappropriate_name",
+          status: "open",
+          handled_by: null,
+          handled_at: null,
+          resolution_note: null,
+          created_at: "2026-12-28T00:00:00.000Z",
+        },
+      ];
+      store.adReports = [
+        {
+          id: "00000000-0000-0000-0000-000000000301",
+          reporter_id: "00000000-0000-0000-0000-000000000101",
+          platform: "android",
+          network_name: "AdMob",
+          placement_id: "b1h5r3u436g51t",
+          ad_format: "interstitial",
+          reason: "inappropriate_ad",
+          details: "misleading install prompt",
+          app_version: "2.2.3",
+          status: "open",
+          handled_by: null,
+          handled_at: null,
+          resolution_note: null,
+          created_at: "2026-12-28T00:00:00.000Z",
+        },
+      ];
+      saveStore(store);
+
+      expect(await listUserReports("open")).toHaveLength(1);
+      expect(await listAdReports("open")).toHaveLength(1);
+
+      await handleUserReport({
+        reportId: "00000000-0000-0000-0000-000000000201",
+        status: "resolved",
+        note: "核实违规并重置昵称",
+        resetPenguinName: true,
+        actorEmail: "ops@peelpage.app",
+      });
+      await handleAdReport({
+        reportId: "00000000-0000-0000-0000-000000000301",
+        status: "resolved",
+        note: "已在 TopOn 后台屏蔽该广告主",
+        actorEmail: "ops@peelpage.app",
+      });
+
+      expect(await listUserReports("open")).toHaveLength(0);
+      const resolvedUsers = await listUserReports("resolved");
+      expect(resolvedUsers).toHaveLength(1);
+      expect(resolvedUsers[0]?.reported_penguin_name).toBe("Pip");
+
+      expect(await listAdReports("open")).toHaveLength(0);
+      const resolvedAds = await listAdReports("resolved");
+      expect(resolvedAds).toHaveLength(1);
+      expect(resolvedAds[0]?.resolution_note).toBe("已在 TopOn 后台屏蔽该广告主");
     });
   });
 });

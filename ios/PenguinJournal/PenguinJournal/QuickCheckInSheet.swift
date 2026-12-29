@@ -231,18 +231,14 @@ struct QuickCheckInSheet: View {
                             }
                             .overlay(alignment: .topTrailing) {
                                 if isSelected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(Palette.stickerWhite, Palette.lavender)
+                                    StationeryCheckBadgeIcon(checked: true, style: .lavender, size: 16.5)
                                         .shadow(color: Palette.shadow.opacity(0.18), radius: 2, y: 1)
                                         .padding(5)
                                 } else if !owned {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(Palette.inkSecondary)
-                                        .padding(4)
-                                        .background(Palette.paperCream.opacity(0.92), in: Circle())
+                                    StationeryLockCharmIcon(size: 12.5)
+                                        .padding(3.5)
+                                        .background(Palette.paperCream.opacity(0.94), in: Circle())
+                                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.55), lineWidth: 0.75))
                                         .padding(4)
                                 }
                             }
@@ -302,10 +298,8 @@ struct QuickCheckInSheet: View {
     private func moodDisambiguationCharm(for moodID: String) -> some View {
         if moodID == "stk_mood_sleepy" {
             HStack(spacing: 1.5) {
-                Image(systemName: "moon.zzz.fill")
-                    .font(.system(size: 10.5, weight: .bold))
+                StationeryMoonCharmIcon(size: 12)
             }
-            .foregroundStyle(Palette.lavender)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
             .background(Palette.paperCream.opacity(0.95), in: Capsule())
@@ -315,10 +309,8 @@ struct QuickCheckInSheet: View {
             .accessibilityHidden(true)
         } else if moodID == "stk_mood_shy" {
             HStack(spacing: 1.5) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 9.5, weight: .bold))
+                StationeryHeartIcon(size: 11)
             }
-            .foregroundStyle(Palette.coral)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
             .background(Palette.paperCream.opacity(0.95), in: Capsule())

@@ -403,22 +403,27 @@ struct PenguinRigView: View {
         let rightHugAlpha = frontHugBlend(localRotationDeg: pose.transform(for: .rightFlipper).rotationDeg, isLeft: false)
         let grainUIImage = PenguinRigAsset.image(PenguinRigAsset.torso)
 
+        let bodyKey = resolvedBodyAssetKey()
+        let isApron = (bodyKey == PenguinRigAsset.apron)
+        let clippedBodyImage: UIImage? = (!isApron ? bodyKey.flatMap { PenguinRigAsset.image($0) } : nil)
+
         ZStack {
-            // 1. Seamless one-piece bone-skinned mochi body, webbed feet, outward wings & hand-drawn face
+            // 1. Seamless one-piece bone-skinned mochi body, webbed feet, outward wings, fitted torso garment & face
             PenguinUnifiedMochiBaseCanvas(
                 pose: pose,
                 world: world,
                 baseSide: baseSide,
                 leftHugAlpha: leftHugAlpha,
                 rightHugAlpha: rightHugAlpha,
-                grainImage: grainUIImage
+                grainImage: grainUIImage,
+                bodyOutfitImage: clippedBodyImage,
+                bodyOutfitKey: isApron ? nil : bodyKey
             )
             .frame(width: size, height: size)
             .allowsHitTesting(false)
 
-            // 2. Body socket (shopkeeper apron, cable-knit sweater, butter raincoat)
-            if let bodyKey = resolvedBodyAssetKey(), let bodyW = world[.bodySocket] {
-                let isApron = (bodyKey == PenguinRigAsset.apron)
+            // 2. Body socket fallback (shopkeeper apron or missing asset)
+            if let bodyKey, (isApron || clippedBodyImage == nil), let bodyW = world[.bodySocket] {
                 bonePositionedAsset(
                     name: bodyKey,
                     label: "body",
@@ -486,6 +491,16 @@ struct PenguinRigView: View {
                     baseSide: baseSide
                 )
             } else if let key = handKey, let handW = world[.handSocket] {
+                let isUprightProp = (key == "stk_outfit_hand_teacup" || key == "stk_outfit_hand_lantern")
+                let stabilizedHand = isUprightProp
+                    ? WorldBoneTransform(
+                        x: handW.x,
+                        y: handW.y,
+                        rotationDeg: max(-8.0, min(8.0, handW.rotationDeg * 0.10)),
+                        scaleX: handW.scaleX,
+                        scaleY: handW.scaleY
+                    )
+                    : handW
                 bonePositionedAsset(
                     name: key,
                     label: "hand",
@@ -493,7 +508,7 @@ struct PenguinRigView: View {
                     width: baseSide * 0.30,
                     height: baseSide * 0.30,
                     pivot: .center,
-                    world: handW,
+                    world: stabilizedHand,
                     baseSide: baseSide
                 )
             }
@@ -1057,6 +1072,8 @@ private struct PenguinUnifiedMochiBaseCanvas: View {
     let leftHugAlpha: Double
     let rightHugAlpha: Double
     let grainImage: UIImage?
+    var bodyOutfitImage: UIImage? = nil
+    var bodyOutfitKey: String? = nil
 
     var body: some View {
         Canvas { context, canvasSize in
@@ -1255,6 +1272,61 @@ private struct PenguinUnifiedMochiBaseCanvas: View {
                 with: .color(PenguinMochiPalette.innerDividerInk),
                 style: StrokeStyle(lineWidth: innerStroke, lineCap: .round, lineJoin: .round)
             )
+
+            // 3b. Fitted torso garment clipped strictly inside Pip's live outer body contour so sleeves/edges meet Pip's wings with zero side gap
+            if let outfitImg = bodyOutfitImage, let bodyW = world[.bodySocket] {
+                let isOveralls = (bodyOutfitKey == "stk_outfit_body_overalls")
+                let wRatio: CGFloat = isOveralls ? 0.66 : 0.61
+                let hRatio: CGFloat = isOveralls ? 0.54 : 0.61
+                let pivotY: CGFloat = isOveralls ? 0.48 : 0.50
+                let w = baseSide * wRatio
+                let h = baseSide * hRatio
+                let bx = center.x + CGFloat(bodyW.x) * baseSide
+                let by = center.y + CGFloat(bodyW.y) * baseSide
+
+                var outfitCtx = context
+                outfitCtx.clip(to: bodyOuterPath)
+                outfitCtx.translateBy(x: bx, y: by)
+                outfitCtx.rotate(by: .degrees(bodyW.rotationDeg))
+                outfitCtx.scaleBy(x: CGFloat(bodyW.scaleX), y: CGFloat(bodyW.scaleY))
+                let resolvedOutfit = outfitCtx.resolve(Image(uiImage: outfitImg))
+                outfitCtx.draw(
+                    resolvedOutfit,
+                    in: CGRect(x: -w * 0.5, y: -h * pivotY, width: w, height: h)
+                )
+
+                // Redraw wing-root tuck creases on top of the garment so flippers visibly emerge from the garment sides
+                if leftOutAlpha > 0.01, let lw = leftWing, let lfw = world[.leftFlipper] {
+                    let localOut = lfw.rotationDeg - torsoW.rotationDeg
+                    let upperAlpha = leftOutAlpha * PenguinMochiSkinning.smoothstep(78.0, 108.0, localOut)
+                    let lowerAlpha = leftOutAlpha * (1.0 - PenguinMochiSkinning.smoothstep(52.0, 82.0, localOut))
+                    if upperAlpha > 0.02 {
+                        var cCtx = context
+                        cCtx.opacity = upperAlpha
+                        cCtx.stroke(lw.upperCheerStub, with: .color(PenguinMochiPalette.outlineInk), style: creaseStyle)
+                    }
+                    if lowerAlpha > 0.02 {
+                        var cCtx = context
+                        cCtx.opacity = lowerAlpha
+                        cCtx.stroke(lw.lowerArmpitStub, with: .color(PenguinMochiPalette.outlineInk), style: creaseStyle)
+                    }
+                }
+                if rightOutAlpha > 0.01, let rw = rightWing, let rfw = world[.rightFlipper] {
+                    let localOut = -(rfw.rotationDeg - torsoW.rotationDeg)
+                    let upperAlpha = rightOutAlpha * PenguinMochiSkinning.smoothstep(78.0, 108.0, localOut)
+                    let lowerAlpha = rightOutAlpha * (1.0 - PenguinMochiSkinning.smoothstep(52.0, 82.0, localOut))
+                    if upperAlpha > 0.02 {
+                        var cCtx = context
+                        cCtx.opacity = upperAlpha
+                        cCtx.stroke(rw.upperCheerStub, with: .color(PenguinMochiPalette.outlineInk), style: creaseStyle)
+                    }
+                    if lowerAlpha > 0.02 {
+                        var cCtx = context
+                        cCtx.opacity = lowerAlpha
+                        cCtx.stroke(rw.lowerArmpitStub, with: .color(PenguinMochiPalette.outlineInk), style: creaseStyle)
+                    }
+                }
+            }
 
             // Crisp single outer bottom arc over lower belly edge
             let bottomArc = PenguinMochiSkinning.buildBottomBellyArc(

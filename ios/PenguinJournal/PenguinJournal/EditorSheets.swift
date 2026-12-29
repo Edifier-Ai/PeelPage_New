@@ -502,9 +502,7 @@ struct EditorPaperSheet: View {
                                             .minimumScaleFactor(0.75)
                                         Spacer(minLength: 2)
                                         if selected {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(Palette.waxSage)
+                                            StationeryCheckBadgeIcon(checked: true, style: .sage, size: 15.5)
                                         }
                                     }
                                 }
@@ -675,8 +673,7 @@ struct EditorMoodSheet: View {
                                 .overlay(alignment: .topTrailing) {
                                     if !isOwned {
                                         HStack(spacing: 3) {
-                                            Image(systemName: "lock.fill")
-                                                .font(.system(size: 8.5, weight: .bold))
+                                            StationeryLockCharmIcon(size: 10.5)
                                             Text(app.text("editor.preview"))
                                                 .font(PeelTypography.body(size: 10, weight: .semibold))
                                                 .lineLimit(1)

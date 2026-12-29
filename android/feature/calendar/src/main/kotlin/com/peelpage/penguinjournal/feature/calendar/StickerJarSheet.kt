@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Vibration
@@ -88,6 +87,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.peelpage.penguinjournal.core.data.db.JournalEntryEntity
 import com.peelpage.penguinjournal.core.data.db.StickerJarRecordEntity
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleIcon
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleStyle
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
@@ -772,11 +773,9 @@ private fun MasonJarPhysicsStage(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = colors.lavender,
-                            modifier = Modifier.size(12.dp)
+                        StationerySparkleIcon(
+                            style = StationerySparkleStyle.LAVENDER,
+                            size = 12.5.dp
                         )
                         Text(
                             text = "+$overflowStickerCount",

@@ -21,10 +21,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -266,8 +269,8 @@ fun StickerButton(
 
 @Composable
 fun StickerGearBadgeIcon(
-    side: Dp = 22.dp,
-    tiltDegrees: Float = -5f,
+    side: Dp = 23.dp,
+    tiltDegrees: Float = -6f,
     modifier: Modifier = Modifier
 ) {
     val colors = Palette.current
@@ -276,69 +279,164 @@ fun StickerGearBadgeIcon(
             .size(side)
             .graphicsLayer { rotationZ = tiltDegrees }
     ) {
-        val w = size.width
-        val cx = w * 0.5f
+        val w = minOf(size.width, size.height)
+        val cx = size.width * 0.5f
         val cy = size.height * 0.5f
+        val teeth = 8
+        val outerR = w * 0.415f
+        val valleyR = w * 0.312f
 
         fun buildGearPath(scaleFactor: Float): Path {
-            val outerR = w * 0.42f * scaleFactor
-            val valleyR = w * 0.30f * scaleFactor
-            val teeth = 6
-            val path = Path()
-            val step = (2.0 * PI) / (teeth * 2)
-            for (i in 0 until teeth * 2) {
-                val angle = i * step
-                val r = if (i % 2 == 0) outerR else valleyR
-                val px = cx + (cos(angle) * r).toFloat()
-                val py = cy + (sin(angle) * r).toFloat()
-                if (i == 0) {
-                    path.moveTo(px, py)
-                } else {
-                    val midAngle = angle - step * 0.5
-                    val ctrlR = (outerR + valleyR) * 0.52f
-                    val ctrlX = cx + (cos(midAngle) * ctrlR).toFloat()
-                    val ctrlY = cy + (sin(midAngle) * ctrlR).toFloat()
-                    path.quadraticTo(ctrlX, ctrlY, px, py)
+            val totalSteps = teeth * 4
+            val rOut = outerR * scaleFactor
+            val rIn = valleyR * scaleFactor
+            val pts = ArrayList<Offset>(totalSteps)
+            for (step in 0 until totalSteps) {
+                val frac = step.toDouble() / totalSteps.toDouble()
+                val angle = frac * PI * 2.0 - PI * 0.5
+                val phase = step % 4
+                val r = if (phase == 1 || phase == 2) rOut else rIn
+                val shift = when (phase) {
+                    1 -> -0.042
+                    2 -> 0.042
+                    else -> 0.0
                 }
+                pts.add(
+                    Offset(
+                        cx + (cos(angle + shift) * r).toFloat(),
+                        cy + (sin(angle + shift) * r).toFloat()
+                    )
+                )
+            }
+            val path = Path()
+            val first = pts.first()
+            val last = pts.last()
+            path.moveTo((last.x + first.x) * 0.5f, (last.y + first.y) * 0.5f)
+            for (idx in pts.indices) {
+                val curr = pts[idx]
+                val next = pts[(idx + 1) % pts.size]
+                path.quadraticTo(curr.x, curr.y, (curr.x + next.x) * 0.5f, (curr.y + next.y) * 0.5f)
             }
             path.close()
             return path
         }
 
-        val dieCutPath = buildGearPath(1.12f)
+        val dieCutPath = buildGearPath(1.13f)
         drawPath(path = dieCutPath, color = colors.stickerWhite, style = Fill)
 
-        val gearPath = buildGearPath(0.96f)
+        val gearPath = buildGearPath(0.965f)
         drawPath(
             path = gearPath,
             brush = Brush.linearGradient(
-                colors = listOf(colors.sageSoft, colors.waxSage),
-                start = Offset.Zero,
-                end = Offset(w, w)
+                colors = listOf(Color(0xFFC4D9BD), Color(0xFF8AAB87)),
+                start = Offset(cx - outerR, cy - outerR),
+                end = Offset(cx + outerR, cy + outerR)
             ),
             style = Fill
         )
         drawPath(
             path = gearPath,
             color = colors.woodWalnut.copy(alpha = 0.88f),
-            style = Stroke(width = max(1.1f, w * 0.055f))
+            style = Stroke(width = max(1.05f, w * 0.05f), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
+        val bezelR = w * 0.21f
         drawCircle(
-            color = colors.butterSoft,
-            radius = w * 0.21f,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFCEDBF), Color(0xFFEBC782)),
+                start = Offset(cx - bezelR, cy - bezelR),
+                end = Offset(cx + bezelR, cy + bezelR)
+            ),
+            radius = bezelR,
             center = Offset(cx, cy)
         )
         drawCircle(
-            color = colors.woodWalnut.copy(alpha = 0.72f),
-            radius = w * 0.21f,
+            color = colors.woodWalnut.copy(alpha = 0.78f),
+            radius = bezelR,
             center = Offset(cx, cy),
             style = Stroke(width = max(0.9f, w * 0.04f))
         )
+
+        val rivetR = w * 0.095f
         drawCircle(
-            color = colors.paperCream,
-            radius = w * 0.11f,
+            color = Color(0xFFFCF7EB),
+            radius = rivetR,
             center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = colors.woodWalnut.copy(alpha = 0.68f),
+            radius = rivetR,
+            center = Offset(cx, cy),
+            style = Stroke(width = max(0.75f, w * 0.032f))
+        )
+    }
+}
+
+enum class StationerySparkleStyle {
+    GOLD,
+    LAVENDER,
+    SAGE
+}
+
+@Composable
+fun StationerySparkleIcon(
+    style: StationerySparkleStyle = StationerySparkleStyle.GOLD,
+    size: Dp = 14.dp,
+    modifier: Modifier = Modifier
+) {
+    val (topColor, bottomColor, outlineColor) = when (style) {
+        StationerySparkleStyle.GOLD -> Triple(Color(0xFFFFDE70), Color(0xFFDB8F24), Color(0xFF6B4014))
+        StationerySparkleStyle.LAVENDER -> Triple(Color(0xFFD1C2F5), Color(0xFF8069BD), Color(0xFF4F3D78))
+        StationerySparkleStyle.SAGE -> Triple(Color(0xFFBFDEBA), Color(0xFF638F69), Color(0xFF38573B))
+    }
+
+    Canvas(modifier = modifier.size(size)) {
+        val w = minOf(this.size.width, this.size.height)
+
+        fun fourPointStar(cx: Float, cy: Float, rx: Float, ry: Float, waist: Float): Path {
+            return Path().apply {
+                moveTo(cx, cy - ry)
+                quadraticTo(cx + rx * waist, cy - ry * waist, cx + rx, cy)
+                quadraticTo(cx + rx * waist, cy + ry * waist, cx, cy + ry)
+                quadraticTo(cx - rx * waist, cy + ry * waist, cx - rx, cy)
+                quadraticTo(cx - rx * waist, cy - ry * waist, cx, cy - ry)
+                close()
+            }
+        }
+
+        val mainCx = w * 0.43f
+        val mainCy = w * 0.56f
+        val mainR = w * 0.37f
+        val mainStar = fourPointStar(mainCx, mainCy, mainR * 0.92f, mainR, 0.25f)
+        drawPath(
+            path = mainStar,
+            brush = Brush.linearGradient(
+                colors = listOf(topColor, bottomColor),
+                start = Offset(mainCx - mainR, mainCy - mainR),
+                end = Offset(mainCx + mainR, mainCy + mainR)
+            ),
+            style = Fill
+        )
+        drawPath(
+            path = mainStar,
+            color = outlineColor,
+            style = Stroke(width = max(0.85f, w * 0.068f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.88f),
+            radius = max(0.9f, w * 0.075f),
+            center = Offset(mainCx, mainCy)
+        )
+
+        val miniCx = w * 0.78f
+        val miniCy = w * 0.24f
+        val miniR = w * 0.175f
+        val miniStar = fourPointStar(miniCx, miniCy, miniR, miniR, 0.28f)
+        drawPath(path = miniStar, color = topColor, style = Fill)
+        drawPath(
+            path = miniStar,
+            color = outlineColor.copy(alpha = 0.85f),
+            style = Stroke(width = max(0.65f, w * 0.048f), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }

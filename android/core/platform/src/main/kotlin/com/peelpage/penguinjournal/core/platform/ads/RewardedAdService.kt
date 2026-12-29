@@ -54,6 +54,9 @@ class RewardedAdService(context: Context) {
     @Volatile
     private var provider: RewardedAdProvider? = null
 
+    @Volatile
+    var isRewardedAdsEnabledProvider: () -> Boolean = { true }
+
     private val _adReadinessVersion = MutableStateFlow(0)
     val adReadinessVersion: StateFlow<Int> = _adReadinessVersion.asStateFlow()
 
@@ -88,6 +91,7 @@ class RewardedAdService(context: Context) {
 
     fun isPlacementReady(placement: RewardedAdPlacement, isPro: Boolean): Boolean {
         if (isPro) return true
+        if (!isRewardedAdsEnabledProvider()) return false
         val activeProvider = provider
         if (activeProvider != null) return activeProvider.isReady(placement)
         return allowDebugPlaceholder

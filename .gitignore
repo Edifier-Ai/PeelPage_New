@@ -8,6 +8,9 @@ xcuserdata/
 ios/**/-Xcc/
 ios/**/Supabase.plist
 ios/**/GoogleService-Info.plist
+ios/**/topon_ads.json
+ios/PenguinJournal/Pods/
+ios/PenguinJournal/PenguinJournal.xcworkspace/
 android/local.properties
 android/keystore.properties
 android/.idea/
@@ -20,6 +23,16 @@ android/**/google-services.json
 *.aab
 *.jks
 *.keystore
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*service-account*.json
+*credentials*.json
+*.sql.gz
+*.sql.gz.age
+*.dump
 firebase-debug.log
 firebase-debug.*.log
 admin/node_modules
@@ -31,8 +44,23 @@ admin/data/uploads/
 admin/.env
 admin/.env.local
 
-/android/core/platform/src/main/assets/topon_ads.json
+android/**/assets/topon_ads.json
+android/**/assets/google_auth.json
 /supabase/.temp/
 
 # Signed deliverables and private release maps
 /releases/
+
+# Self-hosted GCP infrastructure secrets and local runtime data
+infra/gcp-supabase/.env
+infra/gcp-supabase/backups/
+infra/gcp-supabase/volumes/db/data/
+infra/gcp-supabase/volumes/storage/
+infra/gcp-admin/.env.deploy
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example

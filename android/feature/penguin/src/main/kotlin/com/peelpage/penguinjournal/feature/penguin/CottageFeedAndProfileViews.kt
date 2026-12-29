@@ -70,6 +70,8 @@ import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.data.store.ShareCardKind
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleIcon
+import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleStyle
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
 import com.peelpage.penguinjournal.core.designsystem.component.StickerImageView
 import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillButton
@@ -228,7 +230,7 @@ private fun FeedDrawerHeaderBar(
     val colors = Palette.current
     val isEnergized = tier == PenguinFullnessTier.ENERGIZED
     val statusText = if (isEnergized) {
-        "✨ ${L10n.text("penguin.tier.energizedActiveShort", lang)}"
+        L10n.text("penguin.tier.energizedActiveShort", lang)
     } else {
         L10n.text("penguin.tier.feedToEnergizeShort", lang)
     }
@@ -248,7 +250,9 @@ private fun FeedDrawerHeaderBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Box(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .clip(CircleShape)
                 .background((if (isEnergized) colors.butterSoft else colors.paperCream).copy(alpha = 0.92f))
@@ -259,6 +263,9 @@ private fun FeedDrawerHeaderBar(
                 )
                 .padding(horizontal = 8.dp, vertical = 3.5.dp)
         ) {
+            if (isEnergized) {
+                StationerySparkleIcon(style = StationerySparkleStyle.GOLD, size = 11.5.dp)
+            }
             Text(
                 text = statusText,
                 style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.SemiBold),
@@ -988,19 +995,28 @@ private fun ProfileProgressSection(
                 .fillMaxWidth()
                 .padding(top = 2.dp)
         ) {
-            val buffText = if (tier == PenguinFullnessTier.ENERGIZED) {
-                "✨ ${L10n.text("penguin.tier.energizedBuffShort", lang)}"
+            val isEnergized = tier == PenguinFullnessTier.ENERGIZED
+            val buffText = if (isEnergized) {
+                L10n.text("penguin.tier.energizedBuffShort", lang)
             } else {
                 L10n.text("penguin.tier.feedToEnergizeShort", lang)
             }
-            Text(
-                text = buffText,
-                style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.SemiBold),
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
-            )
+            ) {
+                if (isEnergized) {
+                    StationerySparkleIcon(style = StationerySparkleStyle.GOLD, size = 12.dp)
+                }
+                Text(
+                    text = buffText,
+                    style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.SemiBold),
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (progress.level < PenguinLeveling.MAX_LEVEL) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -1221,9 +1237,10 @@ fun PenguinLevelUpGiftSheet(
                 PenguinOutfitMetadata.parse(item.metadataJSON)?.unlockLevel == level
         }?.title(lang)
     }
+    val isStageMilestone = unlockedOutfitTitle.isNullOrBlank() && (level == 6 || level == 13)
     val milestoneText = when {
         !unlockedOutfitTitle.isNullOrBlank() -> L10n.format("penguin.levelUp.unlockedOutfit", lang, unlockedOutfitTitle)
-        level == 6 || level == 13 -> "✨ ${L10n.text(stageForLevel.titleKey, lang)}"
+        level == 6 || level == 13 -> L10n.text(stageForLevel.titleKey, lang)
         else -> L10n.format("penguin.levelUp.giftBadge", lang, PenguinCare.LEVEL_UP_GIFT_BASE_FISH)
     }
 
@@ -1316,6 +1333,7 @@ fun PenguinLevelUpGiftSheet(
             appState = appState,
             stageForLevel = stageForLevel,
             milestoneText = milestoneText,
+            isStageMilestone = isStageMilestone,
             doubleLabel = doubleLabel,
             adReady = adReady,
             baseFish = baseFish,
@@ -1334,6 +1352,7 @@ private fun LevelUpGiftSheetBody(
     appState: PeelAppState,
     stageForLevel: PenguinGrowthStage,
     milestoneText: String,
+    isStageMilestone: Boolean,
     doubleLabel: String,
     adReady: Boolean,
     baseFish: Int,
@@ -1373,13 +1392,18 @@ private fun LevelUpGiftSheetBody(
                     color = colors.ink,
                     maxLines = 1
                 )
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.lavenderSoft)
                         .border(BorderStroke(0.9.dp, colors.lavender.copy(alpha = 0.65f)), CircleShape)
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
+                    if (isStageMilestone) {
+                        StationerySparkleIcon(style = StationerySparkleStyle.LAVENDER, size = 13.dp)
+                    }
                     Text(
                         text = milestoneText,
                         style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),

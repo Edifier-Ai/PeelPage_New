@@ -75,17 +75,17 @@ class SplashActivity : AppCompatActivity(), TopOnSplashCallbacks {
             adManager.config.enableUmpConsent &&
             (!adManager.isInitialized || !umpManager.canRequestAds)
         if (needsBlockingUmp) {
-            umpManager.requestConsentAndShowIfRequired(this) { canRequestAds ->
+            umpManager.requestConsentAndShowIfRequired(this) { consentState ->
                 if (hasNavigatedAway || isFinishing || isDestroyed) return@requestConsentAndShowIfRequired
-                peelApp.ensureAdsInitialized(personalizedAdsAllowed = canRequestAds)
-                if (!canRequestAds) {
+                peelApp.ensureAdsInitialized(consentState)
+                if (!consentState.canRequestAds) {
                     navigateForward()
                 } else {
                     startSplashAdFlow(peelApp, container)
                 }
             }
         } else {
-            peelApp.ensureAdsInitialized(personalizedAdsAllowed = umpManager.canRequestAds)
+            peelApp.ensureAdsInitialized(umpManager.currentConsentState())
             startSplashAdFlow(peelApp, container)
         }
     }
@@ -167,6 +167,8 @@ class SplashActivity : AppCompatActivity(), TopOnSplashCallbacks {
     private fun shouldSkipSplash(peelApp: PeelPageApplication): Boolean {
         val adManager = peelApp.topOnAdManager
         if (!adManager.config.isSplashConfigured) return true
+        if (!adManager.isSplashAdsEnabled) return true
+        if (adManager.isFullscreenAdsSuppressedForCurrentSession()) return true
         if (isHotStart && !adManager.isInitialized) return true
         if (adManager.isCachedProUser()) return true
         if (!isHotStart && intent?.data != null) return true
@@ -195,9 +197,9 @@ class SplashActivity : AppCompatActivity(), TopOnSplashCallbacks {
         peelApp.topOnAdManager.setAdPresentationActive(false)
         peelApp.preloadPostSplashAdsIfNeeded()
         if (!isHotStart) {
+            // Only forward deep-link URI data; never forward arbitrary external intent extras.
             val mainIntent = Intent(this, MainActivity::class.java).apply {
                 data = intent?.data
-                intent?.extras?.let { putExtras(it) }
             }
             startActivity(mainIntent)
         }

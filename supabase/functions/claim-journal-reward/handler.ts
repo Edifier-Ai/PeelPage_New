@@ -1,3 +1,5 @@
+import { readJsonBodyWithLimit } from "../_shared/security.ts";
+
 export type RpcResult = {
   data?: unknown;
   error?: { message?: string } | null;
@@ -14,6 +16,7 @@ export interface ClaimJournalRewardDeps {
 }
 
 const MAX_INT32 = 2_147_483_647;
+const MAX_CLAIM_BODY_BYTES = 16 * 1024;
 
 const DOMAIN_ERROR_STATUS: Record<string, number> = {
   UNAUTHORIZED: 401,
@@ -60,16 +63,14 @@ export async function handleClaimJournalReward(
     return Response.json({ error: "SERVER_MISCONFIGURED" }, { status: 500 });
   }
 
-  let body: Record<string, unknown>;
-  try {
-    const parsed: unknown = await req.json();
-    if (!isPlainObject(parsed)) {
-      return Response.json({ error: "BAD_BODY" }, { status: 400 });
-    }
-    body = parsed;
-  } catch {
+  const parsedBody = await readJsonBodyWithLimit(req, MAX_CLAIM_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return Response.json({ error: parsedBody.status === 413 ? "PAYLOAD_TOO_LARGE" : "BAD_BODY" }, { status: parsedBody.status });
+  }
+  if (!isPlainObject(parsedBody.value)) {
     return Response.json({ error: "BAD_BODY" }, { status: 400 });
   }
+  const body = parsedBody.value;
 
   if (
     typeof body.date_key !== "string" ||

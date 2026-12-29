@@ -37,11 +37,15 @@ targets:
         excludes:
           - PenguinJournal.entitlements
           - "**/._*"
+          - "**/Products.storekit"
+          - "**/*.example.*"
     dependencies:
       - package: PenguinCore
         product: PenguinCore
       - package: Firebase
         product: FirebaseAnalyticsCore
+      - package: Firebase
+        product: FirebaseCrashlytics
       - target: PeelPageWidgets
         embed: true
     postBuildScripts:
@@ -65,7 +69,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: PenguinJournal/PenguinJournal.entitlements
         CODE_SIGN_STYLE: Automatic
         CURRENT_PROJECT_VERSION: 7
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: "ZWN7FY85WA"
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Info.plist
@@ -82,13 +86,18 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.lifestyle
         INFOPLIST_KEY_NSFaceIDUsageDescription: "PeelPage uses Face ID to open your journal."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "PeelPage uses the microphone for on-device voice dictation."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "PeelPage saves your exported journal pages and share cards to Photos."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "PeelPage places photos you choose onto the journal page."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "PeelPage uses on-device speech recognition to transcribe your voice into your journal."
+        INFOPLIST_KEY_NSUserTrackingUsageDescription: "Allow PeelPage to deliver more relevant ads and measure app campaign performance. Your private journal entries and photos are never shared."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
@@ -101,7 +110,7 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_OBJC_BRIDGING_HEADER: PenguinJournal/PenguinJournal-Bridging-Header.h
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1"
 
   PeelPageWidgets:
     type: app-extension
@@ -120,7 +129,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: PeelPageWidgets/PeelPageWidgets.entitlements
         CODE_SIGN_STYLE: Automatic
         CURRENT_PROJECT_VERSION: 7
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: "ZWN7FY85WA"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: PeelPageWidgets/Info.plist
         INFOPLIST_KEY_CFBundleAllowMixedLocalizations: YES
@@ -147,7 +156,7 @@ targets:
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1"
 
 schemes:
   PenguinJournal:

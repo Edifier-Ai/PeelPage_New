@@ -15,20 +15,66 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
+data class UmpConsentState(
+    val canRequestAds: Boolean,
+    val isInEea: Boolean,
+    val adStorageGranted: Boolean,
+    val adUserDataGranted: Boolean,
+    val adPersonalizationGranted: Boolean
+) {
+    companion object {
+        val restricted = UmpConsentState(
+            canRequestAds = false,
+            isInEea = false,
+            adStorageGranted = false,
+            adUserDataGranted = false,
+            adPersonalizationGranted = false
+        )
+
+        val unrestricted = UmpConsentState(
+            canRequestAds = true,
+            isInEea = false,
+            adStorageGranted = true,
+            adUserDataGranted = true,
+            adPersonalizationGranted = true
+        )
+    }
+}
+
 class UmpConsentManager(
     context: Context,
     private val enabled: Boolean
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val defaultPrefs = appContext.getSharedPreferences(
+        "${appContext.packageName}_preferences",
+        Context.MODE_PRIVATE
+    )
     private val consentInformation: ConsentInformation =
         UserMessagingPlatform.getConsentInformation(appContext)
 
     private val _isPrivacyOptionsRequired = MutableStateFlow(false)
     val isPrivacyOptionsRequired: StateFlow<Boolean> = _isPrivacyOptionsRequired.asStateFlow()
 
+    @Volatile
+    var onConsentStateUpdated: ((UmpConsentState) -> Unit)? = null
+
     val canRequestAds: Boolean
-        get() = !enabled || runCatching { consentInformation.canRequestAds() }.getOrDefault(true)
+        get() = currentConsentState().canRequestAds
+
+    fun currentConsentState(): UmpConsentState {
+        if (!enabled) return UmpConsentState.unrestricted
+        val canRequest = runCatching { consentInformation.canRequestAds() }.getOrDefault(false)
+        val gdprApplies = defaultPrefs.getInt(KEY_IABTCF_GDPR_APPLIES, -1)
+        val purposeConsents = defaultPrefs.getString(KEY_IABTCF_PURPOSE_CONSENTS, "").orEmpty()
+        return evaluateConsentState(
+            enabled = enabled,
+            canRequestAds = canRequest,
+            gdprApplies = gdprApplies,
+            purposeConsents = purposeConsents
+        )
+    }
 
     fun refreshPrivacyOptionsStatus() {
         val required = runCatching {
@@ -41,10 +87,13 @@ class UmpConsentManager(
     fun requestConsentAndShowIfRequired(
         activity: Activity,
         timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
-        onComplete: (canRequestAds: Boolean) -> Unit
+        onComplete: (UmpConsentState) -> Unit
     ) {
         if (!enabled) {
-            onComplete(true)
+            val state = UmpConsentState.unrestricted
+            syncGdprStatusToTopOn(state)
+            onConsentStateUpdated?.invoke(state)
+            onComplete(state)
             return
         }
 
@@ -54,16 +103,19 @@ class UmpConsentManager(
             if (!completed.compareAndSet(false, true)) return
             mainHandler.removeCallbacksAndMessages(timeoutToken)
             refreshPrivacyOptionsStatus()
-            val allowed = runCatching { consentInformation.canRequestAds() }.getOrDefault(true)
-            syncGdprStatusToTopOn(allowed)
+            val state = currentConsentState()
+            syncGdprStatusToTopOn(state)
+            onConsentStateUpdated?.invoke(state)
             Log.i(
                 TAG,
                 "UMP consent finished ($source): status=${consentInformation.consentStatus}, " +
-                    "canRequestAds=$allowed, privacyOptionsRequired=${_isPrivacyOptionsRequired.value}"
+                    "canRequestAds=${state.canRequestAds}, personalized=${state.adPersonalizationGranted}, " +
+                    "eea=${state.isInEea}, privacyOptionsRequired=${_isPrivacyOptionsRequired.value}"
             )
-            onComplete(allowed)
+            onComplete(state)
         }
 
+        // Guard only the network info-update request; cancel once a consent form is presented to the user.
         mainHandler.postAtTime(
             { finishOnce("timeout") },
             timeoutToken,
@@ -82,6 +134,11 @@ class UmpConsentManager(
                     if (activity.isFinishing || activity.isDestroyed) {
                         finishOnce("activity_destroyed")
                         return@requestConsentInfoUpdate
+                    }
+                    if (consentInformation.consentStatus == ConsentInformation.ConsentStatus.REQUIRED &&
+                        consentInformation.isConsentFormAvailable
+                    ) {
+                        mainHandler.removeCallbacksAndMessages(timeoutToken)
                     }
                     UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
                         if (formError != null) {
@@ -108,8 +165,9 @@ class UmpConsentManager(
         runCatching {
             UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
                 refreshPrivacyOptionsStatus()
-                val allowed = runCatching { consentInformation.canRequestAds() }.getOrDefault(true)
-                syncGdprStatusToTopOn(allowed)
+                val state = currentConsentState()
+                syncGdprStatusToTopOn(state)
+                onConsentStateUpdated?.invoke(state)
                 onDismissed(formError?.message)
             }
         }.onFailure { error ->
@@ -118,11 +176,11 @@ class UmpConsentManager(
         }
     }
 
-    private fun syncGdprStatusToTopOn(canRequestAds: Boolean) {
+    private fun syncGdprStatusToTopOn(state: UmpConsentState) {
         runCatching {
-            val level = if (canRequestAds) ATSDK.PERSONALIZED else ATSDK.NONPERSONALIZED
+            val level = if (state.adPersonalizationGranted) ATSDK.PERSONALIZED else ATSDK.NONPERSONALIZED
             ATSDK.setGDPRUploadDataLevel(appContext, level)
-            val personalizedStatus = if (canRequestAds) {
+            val personalizedStatus = if (state.adPersonalizationGranted) {
                 ATAdConst.PRIVACY.PERSIONALIZED_ALLOW_STATUS
             } else {
                 ATAdConst.PRIVACY.PERSIONALIZED_LIMIT_STATUS
@@ -134,5 +192,42 @@ class UmpConsentManager(
     companion object {
         private const val TAG = "UmpConsentManager"
         private const val DEFAULT_TIMEOUT_MILLIS = 3500L
+        private const val KEY_IABTCF_GDPR_APPLIES = "IABTCF_gdprApplies"
+        private const val KEY_IABTCF_PURPOSE_CONSENTS = "IABTCF_PurposeConsents"
+
+        fun evaluateConsentState(
+            enabled: Boolean,
+            canRequestAds: Boolean,
+            gdprApplies: Int,
+            purposeConsents: String
+        ): UmpConsentState {
+            if (!enabled) return UmpConsentState.unrestricted
+            val inEea = gdprApplies == 1
+            if (!canRequestAds) {
+                return UmpConsentState(
+                    canRequestAds = false,
+                    isInEea = inEea,
+                    adStorageGranted = false,
+                    adUserDataGranted = false,
+                    adPersonalizationGranted = false
+                )
+            }
+            if (!inEea) {
+                return UmpConsentState.unrestricted
+            }
+            // IAB TCF v2.2 1-based purposes: 1=store/access, 3=personalized profile, 4=personalized ads.
+            val p1 = purposeConsents.getOrNull(0) == '1'
+            val p3 = purposeConsents.getOrNull(2) == '1'
+            val p4 = purposeConsents.getOrNull(3) == '1'
+            val personalized = p1 && p3 && p4
+            val adUserData = p1 && (p3 || p4)
+            return UmpConsentState(
+                canRequestAds = true,
+                isInEea = true,
+                adStorageGranted = p1,
+                adUserDataGranted = adUserData,
+                adPersonalizationGranted = personalized
+            )
+        }
     }
 }

@@ -12,6 +12,7 @@ import {
   AdminError,
   type AchievementDef,
   type AchievementMetric,
+  type AdReportRow,
   type AnalyticsEvent,
   type Announcement,
   type AuditRow,
@@ -19,6 +20,7 @@ import {
   type CuratedTemplate,
   type EconomyRules,
   type LedgerRow,
+  type LinkedAliasRow,
   type Pack,
   type PaywallConfig,
   type Profile,
@@ -27,7 +29,9 @@ import {
   type SeasonalEvent,
   type ShopItem,
   type Store,
+  type StoreReceiptRow,
   type UserOwnedItem,
+  type UserReportRow,
 } from "./types";
 
 export function getDataDir(): string {
@@ -83,7 +87,7 @@ export const defaultPaywallConfig: PaywallConfig = {
   starter_pack_display: "$1.99",
 };
 
-export const defaultClientOpsConfig: ClientOpsConfig = {
+export const defaultPlatformAdOpsConfig = {
   ads_enabled: true,
   splash_ads_enabled: true,
   interstitial_ads_enabled: true,
@@ -92,6 +96,12 @@ export const defaultClientOpsConfig: ClientOpsConfig = {
   hot_start_splash_cooldown_seconds: 60,
   interstitial_cooldown_seconds: 60,
   interstitial_daily_cap: 12,
+};
+
+export const defaultClientOpsConfig: ClientOpsConfig = {
+  ...defaultPlatformAdOpsConfig,
+  android: { ...defaultPlatformAdOpsConfig },
+  ios: { ...defaultPlatformAdOpsConfig },
   min_supported_android_version_code: 1,
   min_supported_ios_build: 1,
   maintenance_mode: false,
@@ -650,6 +660,10 @@ function emptyStore(): Store {
     announcements: [],
     templates: [],
     analyticsEvents: [],
+    storeReceipts: {},
+    linkedAliases: {},
+    userReports: [],
+    adReports: [],
   };
 }
 
@@ -767,6 +781,18 @@ export function loadStore(): Store {
       : [],
     monitorAlertEvents: Array.isArray(parsed.monitorAlertEvents)
       ? parsed.monitorAlertEvents.filter((row): row is AlertEventRow => isPlainObject(row))
+      : [],
+    storeReceipts: isPlainObject(parsed.storeReceipts)
+      ? (parsed.storeReceipts as Record<string, StoreReceiptRow[]>)
+      : {},
+    linkedAliases: isPlainObject(parsed.linkedAliases)
+      ? (parsed.linkedAliases as Record<string, LinkedAliasRow[]>)
+      : {},
+    userReports: Array.isArray(parsed.userReports)
+      ? parsed.userReports.filter((row): row is UserReportRow => isPlainObject(row))
+      : [],
+    adReports: Array.isArray(parsed.adReports)
+      ? parsed.adReports.filter((row): row is AdReportRow => isPlainObject(row))
       : [],
   };
 }

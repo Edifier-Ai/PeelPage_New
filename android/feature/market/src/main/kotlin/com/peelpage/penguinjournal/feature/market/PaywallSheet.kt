@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
@@ -90,19 +91,33 @@ import com.peelpage.penguinjournal.core.designsystem.penguin.PenguinRigPropOverr
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
+import com.peelpage.penguinjournal.core.domain.pricing.PaywallPricingPolicy
+import com.peelpage.penguinjournal.core.domain.pricing.ProExpiryAlertKind
+import com.peelpage.penguinjournal.core.domain.pricing.ProMembershipStatus
+import com.peelpage.penguinjournal.core.domain.pricing.ProPlanTier
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 import com.peelpage.penguinjournal.core.platform.ads.TopOnAdConfig
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
+import com.peelpage.penguinjournal.core.platform.billing.BillingCatalogState
 import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
+import com.peelpage.penguinjournal.core.platform.billing.BillingProductOffer
 import com.peelpage.penguinjournal.core.platform.billing.BillingPurchaseOutcome
+import com.peelpage.penguinjournal.core.platform.billing.BillingRestoreStatus
 import com.peelpage.penguinjournal.core.platform.billing.ProSkuOffer
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
 private const val ANNUAL_PRODUCT_ID = "peelpage.pro.annual"
+private const val ANNUAL_WINBACK_PRODUCT_ID = BillingClientWrapper.ANNUAL_WINBACK_PRODUCT_ID
 private const val WEEKLY_PRODUCT_ID = "peelpage.pro.weekly"
 private const val MONTHLY_PRODUCT_ID = "peelpage.pro.monthly"
 private const val LIFETIME_PRODUCT_ID = "peelpage.pro.lifetime"
@@ -120,7 +135,7 @@ private data class PaywallPerkItem(
 )
 
 private val paywallPerks = listOf(
-    PaywallPerkItem("sync", "stk_ui_cloud_sync", "android.paywallv2.perk.sync"),
+    PaywallPerkItem("sync", UIStickerAsset.BADGE_PRO_CROWN.key, "android.paywallv2.perk.sync"),
     PaywallPerkItem("shop", UIStickerAsset.BADGE_FISH_COIN.key, "paywallv2.perk.shop"),
     PaywallPerkItem("cottage", UIStickerAsset.NAV_PENGUIN_ROOM.key, "paywallv2.perk.cottage"),
     PaywallPerkItem("adventures", "stk_ui_world_map", "paywallv2.perk.adventures"),
@@ -135,7 +150,10 @@ fun PaywallSheet(
     appState: PeelAppState,
     billingWrapper: BillingClientWrapper,
     callbacks: PeelRootCallbacks,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialWinback: Boolean = false,
+    showWeeklyOption: Boolean = false,
+    showLifetimeOption: Boolean = true
 ) {
     val context = LocalContext.current
     val colors = Palette.current
@@ -147,18 +165,88 @@ fun PaywallSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedOfferId by remember { mutableStateOf(ANNUAL_PRODUCT_ID) }
+    val defaultSelectedId = remember(appState.paywallConfig.highlightPlan, showWeeklyOption, showLifetimeOption) {
+        when (appState.paywallConfig.highlightPlan.trim().lowercase()) {
+            "weekly" -> if (showWeeklyOption) WEEKLY_PRODUCT_ID else ANNUAL_PRODUCT_ID
+            "monthly" -> MONTHLY_PRODUCT_ID
+            "lifetime" -> if (showLifetimeOption) LIFETIME_PRODUCT_ID else ANNUAL_PRODUCT_ID
+            else -> ANNUAL_PRODUCT_ID
+        }
+    }
+    var selectedOfferId by remember(defaultSelectedId) { mutableStateOf(defaultSelectedId) }
     var isPurchasing by remember { mutableStateOf(false) }
     var isRestoring by remember { mutableStateOf(false) }
     var activeLegalTopic by remember { mutableStateOf<PaywallLegalTopic?>(null) }
+    var showingWinback by remember { mutableStateOf(initialWinback && !appState.isPro) }
+    var hasTriggeredWinbackInSession by remember { mutableStateOf(initialWinback && !appState.isPro) }
+    var didPurchaseInSession by remember { mutableStateOf(false) }
 
     val localizedPrices by billingWrapper.localizedPrices.collectAsState()
+    val productOffers by billingWrapper.productOffers.collectAsState()
+    val catalogState by billingWrapper.catalogState.collectAsState()
+    val hasPendingPurchase by billingWrapper.hasPendingPurchase.collectAsState()
+    val activePlayProductId by billingWrapper.activeProductId.collectAsState()
+    val uriHandler = LocalUriHandler.current
+
+    val membership = appState.proMembership
+    val currentActiveProductId = activePlayProductId ?: membership.productId
     val offers = BillingClientWrapper.offers
     val annualOffer = remember(offers) { offers.first { it.productId == ANNUAL_PRODUCT_ID } }
+    val winbackOffer = remember(offers) { offers.first { it.productId == ANNUAL_WINBACK_PRODUCT_ID } }
     val weeklyOffer = remember(offers) { offers.first { it.productId == WEEKLY_PRODUCT_ID } }
     val monthlyOffer = remember(offers) { offers.first { it.productId == MONTHLY_PRODUCT_ID } }
     val lifetimeOffer = remember(offers) { offers.first { it.productId == LIFETIME_PRODUCT_ID } }
     val selectedOffer = offers.firstOrNull { it.productId == selectedOfferId } ?: annualOffer
+
+    val annualPlayOffer = productOffers[ANNUAL_PRODUCT_ID]
+    val winbackPlayOffer = productOffers[ANNUAL_WINBACK_PRODUCT_ID]
+    val monthlyPlayOffer = productOffers[MONTHLY_PRODUCT_ID]
+    val selectedPlayOffer = productOffers[selectedOffer.productId]
+    val annualSavingsPercent = remember(monthlyPlayOffer, annualPlayOffer) {
+        if (monthlyPlayOffer != null && annualPlayOffer != null &&
+            monthlyPlayOffer.priceAmountMicros > 0L && annualPlayOffer.priceAmountMicros > 0L
+        ) {
+            BillingClientWrapper.computeSavingsPercent(
+                monthlyPriceMicros = monthlyPlayOffer.priceAmountMicros,
+                annualPriceMicros = annualPlayOffer.priceAmountMicros
+            )
+        } else {
+            null
+        }
+    }
+    val shouldDisplayWeekly = showWeeklyOption || currentActiveProductId == WEEKLY_PRODUCT_ID
+    val shouldDisplayLifetime = showLifetimeOption || membership.isLifetime
+    val winbackIntroMicros = winbackPlayOffer?.introPriceAmountMicros
+    val isWinbackOfferVerified = winbackPlayOffer != null &&
+        winbackIntroMicros != null &&
+        winbackIntroMicros > 0L &&
+        winbackPlayOffer.priceAmountMicros > winbackIntroMicros
+    val winbackPresentation = remember(winbackPlayOffer, annualPlayOffer, localizedPrices, lang) {
+        buildWinbackPresentation(
+            winbackPlayOffer = winbackPlayOffer,
+            annualPlayOffer = annualPlayOffer,
+            localizedPrices = localizedPrices,
+            winbackFallback = winbackOffer.fallbackPrice,
+            annualFallback = annualOffer.fallbackPrice,
+            languageCode = lang
+        )
+    }
+    val isSelectedOfferLoaded = productOffers.containsKey(selectedOffer.productId)
+    val selectedHasFreeTrial = when {
+        selectedOffer.isLifetime -> false
+        selectedPlayOffer != null -> selectedPlayOffer.hasFreeTrial
+        else -> selectedOffer.hasFreeTrial
+    }
+    val selectedTrialDays = selectedPlayOffer?.freeTrialDays ?: if (selectedHasFreeTrial) 7 else null
+    val isSelectingCurrentPlan = membership.isPro &&
+        !membership.isLifetime &&
+        currentActiveProductId == selectedOffer.productId
+
+    fun openManageSubscriptions() {
+        PeelHaptics.soft(context)
+        val url = BillingClientWrapper.manageSubscriptionsUrl(currentActiveProductId)
+        runCatching { uriHandler.openUri(url) }
+    }
 
     LaunchedEffect(Unit) {
         billingWrapper.connectIfNeeded()
@@ -171,43 +259,62 @@ fun PaywallSheet(
         analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
     }
 
+    fun handleRetryCatalog() {
+        PeelHaptics.soft(context)
+        scope.launch {
+            billingWrapper.connectIfNeeded()
+            billingWrapper.refreshProducts()
+        }
+    }
+
     fun handleRestorePurchases() {
         if (isRestoring) return
         isRestoring = true
         PeelHaptics.soft(context)
         scope.launch {
-            val restored = billingWrapper.restorePurchases()
+            val status = billingWrapper.restorePurchasesWithStatus()
             appStore.syncOnForeground()
             isRestoring = false
-            val msgKey = if (restored) "paywall.current" else "android.paywall.unavailable"
-            val sticker = if (restored) UIStickerAsset.BADGE_PRO_CROWN.key else null
+            val (msgKey, sticker) = when (status) {
+                BillingRestoreStatus.RESTORED -> "paywall.current" to UIStickerAsset.BADGE_PRO_CROWN.key
+                BillingRestoreStatus.NO_ACTIVE_PURCHASES -> "android.paywall.noPurchases" to null
+                BillingRestoreStatus.PENDING -> "android.paywall.purchasePending" to null
+                BillingRestoreStatus.ACCOUNT_CONFLICT -> "android.paywall.accountConflict" to null
+                BillingRestoreStatus.VERIFICATION_FAILED -> "android.paywall.verifyPending" to null
+                BillingRestoreStatus.SERVICE_UNAVAILABLE -> "android.paywall.unavailable" to null
+            }
             callbacks.onShowToast(L10n.text(msgKey, lang), sticker, null, null)
         }
     }
 
-    fun handlePurchaseSelectedOffer() {
-        if (appState.isPro || isPurchasing) return
+    fun handlePurchaseOffer(targetOffer: ProSkuOffer, closeOnSuccess: Boolean = false) {
+        if (membership.isLifetime || isPurchasing) return
+        if (!closeOnSuccess && isSelectingCurrentPlan) {
+            openManageSubscriptions()
+            return
+        }
         isPurchasing = true
         analytics.track(
-            eventName = "paywall_purchase_tap",
-            props = mapOf("offer_id" to selectedOffer.productId),
+            eventName = if (closeOnSuccess) "paywall_winback_purchase_tap" else "paywall_purchase_tap",
+            props = mapOf("offer_id" to targetOffer.productId),
             optedOut = appState.analyticsOptOut
         )
         scope.launch {
             val outcome = billingWrapper.purchaseOfferWithOutcome(
                 activity = context.findActivity(),
-                offer = selectedOffer
+                offer = targetOffer
             )
             appStore.syncOnForeground()
             isPurchasing = false
             when (outcome) {
                 BillingPurchaseOutcome.PURCHASED,
                 BillingPurchaseOutcome.ALREADY_OWNED -> {
+                    didPurchaseInSession = true
                     analytics.track(
                         eventName = AnalyticsEventName.PAYWALL_PURCHASE_SUCCESS,
                         props = mapOf(
-                            AnalyticsParamKey.OFFER_ID to selectedOffer.productId,
-                            AnalyticsParamKey.IS_LIFETIME to (selectedOffer.productId == LIFETIME_PRODUCT_ID).toString()
+                            AnalyticsParamKey.OFFER_ID to targetOffer.productId,
+                            AnalyticsParamKey.IS_LIFETIME to (targetOffer.productId == LIFETIME_PRODUCT_ID).toString()
                         ),
                         optedOut = appState.analyticsOptOut
                     )
@@ -219,10 +326,29 @@ fun PaywallSheet(
                         null,
                         null
                     )
+                    if (closeOnSuccess) {
+                        onDismiss()
+                    }
                 }
                 BillingPurchaseOutcome.PENDING -> {
                     callbacks.onShowToast(
                         L10n.text("android.paywall.purchasePending", lang),
+                        null,
+                        null,
+                        null
+                    )
+                }
+                BillingPurchaseOutcome.ACCOUNT_CONFLICT -> {
+                    callbacks.onShowToast(
+                        L10n.text("android.paywall.accountConflict", lang),
+                        null,
+                        null,
+                        null
+                    )
+                }
+                BillingPurchaseOutcome.VERIFICATION_FAILED -> {
+                    callbacks.onShowToast(
+                        L10n.text("android.paywall.verifyPending", lang),
                         null,
                         null,
                         null
@@ -236,6 +362,27 @@ fun PaywallSheet(
             }
             analytics.flush(appStore.remoteClient, appState.analyticsOptOut)
         }
+    }
+
+    fun handleCloseButton() {
+        PeelHaptics.soft(context)
+        val canPresentWinback = !showingWinback && !membership.isPro &&
+            !didPurchaseInSession && !hasTriggeredWinbackInSession
+        val hasVerifiedOffer = isWinbackOfferVerified &&
+            winbackPresentation != null &&
+            appStore.shouldPresentWinback()
+        if (canPresentWinback && hasVerifiedOffer) {
+            hasTriggeredWinbackInSession = true
+            appStore.markWinbackPresented()
+            analytics.track(
+                eventName = "paywall_winback_view",
+                props = mapOf("trigger" to "dismiss_intercept"),
+                optedOut = appState.analyticsOptOut
+            )
+            showingWinback = true
+            return
+        }
+        onDismiss()
     }
 
     ModalBottomSheet(
@@ -260,65 +407,127 @@ fun PaywallSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                PaywallTopBar(
-                    languageCode = lang,
-                    isRestoring = isRestoring,
-                    onRestore = ::handleRestorePurchases,
-                    onClose = {
-                        PeelHaptics.soft(context)
-                        onDismiss()
-                    }
-                )
-
-                PaywallHeroAuroraWindow(
-                    appState = appState,
-                    allowMotion = allowMotion,
-                    languageCode = lang
-                )
-
-                PaywallHeadlineBlock(
-                    penguinName = appState.penguinDisplayName,
-                    isPro = appState.isPro,
-                    languageCode = lang
-                )
-
-                PaywallPerkStickerGrid(languageCode = lang)
-
-                PaywallPricingTicketsSection(
-                    annualOffer = annualOffer,
-                    weeklyOffer = weeklyOffer,
-                    monthlyOffer = monthlyOffer,
-                    lifetimeOffer = lifetimeOffer,
-                    localizedPrices = localizedPrices,
-                    selectedOfferId = selectedOffer.productId,
-                    isAlreadyPro = appState.isPro,
-                    languageCode = lang,
-                    onSelectOffer = { offerId ->
-                        if (selectedOfferId != offerId) {
-                            PeelHaptics.selection(context)
-                            selectedOfferId = offerId
+                if (showingWinback && isWinbackOfferVerified && winbackPresentation != null) {
+                    PaywallWinbackSection(
+                        appState = appState,
+                        offerPresentation = winbackPresentation,
+                        allowMotion = allowMotion,
+                        isRestoring = isRestoring,
+                        isPurchasing = isPurchasing,
+                        onRestore = ::handleRestorePurchases,
+                        onClaimOffer = { handlePurchaseOffer(winbackOffer, closeOnSuccess = true) },
+                        onDismiss = onDismiss,
+                        onOpenPrivacy = {
+                            PeelHaptics.soft(context)
+                            activeLegalTopic = PaywallLegalTopic.PRIVACY
+                        },
+                        onOpenTerms = {
+                            PeelHaptics.soft(context)
+                            activeLegalTopic = PaywallLegalTopic.TERMS
                         }
-                    }
-                )
+                    )
+                } else {
+                    PaywallTopBar(
+                        languageCode = lang,
+                        isRestoring = isRestoring,
+                        onRestore = ::handleRestorePurchases,
+                        onClose = ::handleCloseButton
+                    )
 
-                PaywallPrimaryCtaFooter(
-                    selectedOffer = selectedOffer,
-                    displayPrice = localizedPrices[selectedOffer.productId] ?: selectedOffer.fallbackPrice,
-                    isAlreadyPro = appState.isPro,
-                    isPurchasing = isPurchasing,
-                    languageCode = lang,
-                    onPurchase = ::handlePurchaseSelectedOffer,
-                    onOpenPrivacy = {
-                        PeelHaptics.soft(context)
-                        activeLegalTopic = PaywallLegalTopic.PRIVACY
-                    },
-                    onOpenTerms = {
-                        PeelHaptics.soft(context)
-                        activeLegalTopic = PaywallLegalTopic.TERMS
-                    }
-                )
+                    PaywallHeroAuroraWindow(
+                        appState = appState,
+                        allowMotion = allowMotion,
+                        languageCode = lang
+                    )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                    PaywallHeadlineBlock(
+                        penguinName = appState.penguinDisplayName,
+                        isPro = appState.isPro,
+                        languageCode = lang
+                    )
+
+                    if (membership.isPro || membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED) {
+                        PaywallMembershipStatusBanner(
+                            membership = membership,
+                            languageCode = lang,
+                            onManageSubscription = ::openManageSubscriptions
+                        )
+                    }
+
+                    if (hasPendingPurchase) {
+                        PaywallNoticeStrip(
+                            text = L10n.text("android.paywall.pendingBanner", lang),
+                            tint = colors.butterSoft,
+                            borderColor = colors.lavender.copy(alpha = 0.5f),
+                            textColor = colors.ink
+                        )
+                    }
+
+                    if (catalogState == BillingCatalogState.UNAVAILABLE && productOffers.isEmpty()) {
+                        PaywallNoticeStrip(
+                            text = L10n.text("android.paywall.retryPrice", lang),
+                            tint = colors.coral.copy(alpha = 0.14f),
+                            borderColor = colors.coral.copy(alpha = 0.45f),
+                            textColor = colors.ink,
+                            onClick = ::handleRetryCatalog
+                        )
+                    }
+
+                    PaywallPerkStickerGrid(languageCode = lang)
+
+                    PaywallPricingTicketsSection(
+                        annualOffer = annualOffer,
+                        weeklyOffer = weeklyOffer,
+                        monthlyOffer = monthlyOffer,
+                        lifetimeOffer = lifetimeOffer,
+                        showWeeklyOption = shouldDisplayWeekly,
+                        showLifetimeOption = shouldDisplayLifetime,
+                        localizedPrices = localizedPrices,
+                        productOffers = productOffers,
+                        annualSavingsPercent = annualSavingsPercent,
+                        selectedOfferId = selectedOffer.productId,
+                        currentActiveProductId = if (membership.isPro) currentActiveProductId else null,
+                        isLifetimeOwned = membership.isLifetime,
+                        languageCode = lang,
+                        onSelectOffer = { offerId ->
+                            if (selectedOfferId != offerId) {
+                                PeelHaptics.selection(context)
+                                selectedOfferId = offerId
+                            }
+                        }
+                    )
+
+                    PaywallPrimaryCtaFooter(
+                        selectedOffer = selectedOffer,
+                        displayPrice = localizedPrices[selectedOffer.productId].orEmpty(),
+                        hasFreeTrial = selectedHasFreeTrial,
+                        trialDays = selectedTrialDays,
+                        isCatalogLoading = catalogState == BillingCatalogState.LOADING && productOffers.isEmpty(),
+                        isPriceLoaded = isSelectedOfferLoaded,
+                        isLifetimeOwned = membership.isLifetime,
+                        isAlreadyPro = membership.isPro,
+                        isSelectingCurrentPlan = isSelectingCurrentPlan,
+                        isPurchasing = isPurchasing,
+                        languageCode = lang,
+                        onPurchase = {
+                            if (isSelectedOfferLoaded || isSelectingCurrentPlan) {
+                                handlePurchaseOffer(selectedOffer)
+                            } else {
+                                handleRetryCatalog()
+                            }
+                        },
+                        onOpenPrivacy = {
+                            PeelHaptics.soft(context)
+                            activeLegalTopic = PaywallLegalTopic.PRIVACY
+                        },
+                        onOpenTerms = {
+                            PeelHaptics.soft(context)
+                            activeLegalTopic = PaywallLegalTopic.TERMS
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
     }
@@ -334,7 +543,7 @@ fun PaywallSheet(
 }
 
 @Composable
-private fun PaywallTopBar(
+internal fun PaywallTopBar(
     languageCode: String,
     isRestoring: Boolean,
     onRestore: () -> Unit,
@@ -491,7 +700,7 @@ private fun PaywallHeroAuroraWindow(
 }
 
 @Composable
-private fun AuroraNightSkyCanvas(
+internal fun AuroraNightSkyCanvas(
     animated: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -680,69 +889,259 @@ private fun PaywallPerkStickerGrid(languageCode: String) {
 }
 
 @Composable
-private fun PaywallPricingTicketsSection(
-    annualOffer: ProSkuOffer,
-    weeklyOffer: ProSkuOffer,
-    monthlyOffer: ProSkuOffer,
-    lifetimeOffer: ProSkuOffer,
-    localizedPrices: Map<String, String>,
-    selectedOfferId: String,
-    isAlreadyPro: Boolean,
+private fun PaywallMembershipStatusBanner(
+    membership: ProMembershipStatus,
     languageCode: String,
-    onSelectOffer: (String) -> Unit
+    onManageSubscription: () -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        AnnualTicketCard(
-            offer = annualOffer,
-            displayPrice = localizedPrices[annualOffer.productId] ?: annualOffer.fallbackPrice,
-            isSelected = selectedOfferId == annualOffer.productId,
-            enabled = !isAlreadyPro,
-            languageCode = languageCode,
-            onClick = { onSelectOffer(annualOffer.productId) }
-        )
+    val colors = Palette.current
+    val shape = RoundedCornerShape(14.dp)
+    val isExpired = !membership.isPro && membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED
+    val isExpiringSoon = membership.isPro && membership.alertKind == ProExpiryAlertKind.EXPIRING_SOON
+    val bgColor = when {
+        isExpired || isExpiringSoon -> colors.coral.copy(alpha = 0.14f)
+        else -> colors.sageSoft.copy(alpha = 0.72f)
+    }
+    val borderColor = when {
+        isExpired || isExpiringSoon -> colors.coral.copy(alpha = 0.55f)
+        else -> colors.waxSage.copy(alpha = 0.55f)
+    }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
+    val planLabel = when (membership.tier) {
+        ProPlanTier.WEEKLY -> L10n.text("paywall.weekly", languageCode)
+        ProPlanTier.MONTHLY -> L10n.text("paywall.monthly", languageCode)
+        ProPlanTier.ANNUAL -> L10n.text("paywall.annual", languageCode)
+        ProPlanTier.LIFETIME -> L10n.text("paywall.lifetime", languageCode)
+        ProPlanTier.ADMIN_GRANT -> L10n.text("android.paywall.adminGrant", languageCode)
+        ProPlanTier.NONE -> L10n.text("shelf.pro", languageCode)
+    }
+    val formattedDate = membership.expiresAtEpochMillis?.let(::formatIsoDate)
+    val statusDetail = when {
+        isExpired -> L10n.text("android.paywall.expiredBanner", languageCode)
+        membership.isLifetime -> L10n.text("android.paywall.lifetimeForever", languageCode)
+        isExpiringSoon && membership.daysRemaining != null ->
+            L10n.format("android.paywall.expiringSoon", languageCode, membership.daysRemaining.toString())
+        membership.isAutoRenewing && formattedDate != null ->
+            L10n.format("android.paywall.renewsOn", languageCode, formattedDate)
+        formattedDate != null ->
+            L10n.format("android.paywall.expiresOn", languageCode, formattedDate)
+        else -> L10n.text("paywall.current", languageCode)
+    }
+    val showManageButton = membership.isPro &&
+        !membership.isLifetime &&
+        membership.tier != ProPlanTier.ADMIN_GRANT
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .border(BorderStroke(1.dp, borderColor), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        StickerImageView(asset = UIStickerAsset.BADGE_PRO_CROWN, size = 24.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            CompactTicketCard(
-                offer = weeklyOffer,
-                displayPrice = localizedPrices[weeklyOffer.productId] ?: weeklyOffer.fallbackPrice,
-                isSelected = selectedOfferId == weeklyOffer.productId,
-                enabled = !isAlreadyPro,
-                languageCode = languageCode,
-                onClick = { onSelectOffer(weeklyOffer.productId) },
-                modifier = Modifier.weight(1f)
+            Text(
+                text = if (isExpired) {
+                    statusDetail
+                } else {
+                    "${L10n.text("android.paywall.currentPlan", languageCode)} · $planLabel"
+                },
+                style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Bold),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            CompactTicketCard(
-                offer = monthlyOffer,
-                displayPrice = localizedPrices[monthlyOffer.productId] ?: monthlyOffer.fallbackPrice,
-                isSelected = selectedOfferId == monthlyOffer.productId,
-                enabled = !isAlreadyPro,
-                languageCode = languageCode,
-                onClick = { onSelectOffer(monthlyOffer.productId) },
-                modifier = Modifier.weight(1f)
-            )
-            CompactTicketCard(
-                offer = lifetimeOffer,
-                displayPrice = localizedPrices[lifetimeOffer.productId] ?: lifetimeOffer.fallbackPrice,
-                isSelected = selectedOfferId == lifetimeOffer.productId,
-                enabled = !isAlreadyPro,
-                languageCode = languageCode,
-                onClick = { onSelectOffer(lifetimeOffer.productId) },
-                modifier = Modifier.weight(1f)
+            if (!isExpired) {
+                Text(
+                    text = statusDetail,
+                    style = PeelTypography.caption(),
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (showManageButton) {
+            Text(
+                text = L10n.text("android.paywall.manageSubscription", languageCode),
+                style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
+                color = colors.lavender,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.paperCream.copy(alpha = 0.92f))
+                    .border(BorderStroke(1.dp, colors.lavender.copy(alpha = 0.55f)), CircleShape)
+                    .clickable(onClick = onManageSubscription)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
     }
 }
 
 @Composable
+private fun PaywallNoticeStrip(
+    text: String,
+    tint: Color,
+    borderColor: Color,
+    textColor: Color,
+    onClick: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(tint)
+        .border(BorderStroke(1.dp, borderColor), shape)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(horizontal = 14.dp, vertical = 9.dp)
+
+    Text(
+        text = text,
+        style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.SemiBold),
+        color = textColor,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = baseModifier
+    )
+}
+
+@Composable
+private fun PaywallPricingTicketsSection(
+    annualOffer: ProSkuOffer,
+    weeklyOffer: ProSkuOffer,
+    monthlyOffer: ProSkuOffer,
+    lifetimeOffer: ProSkuOffer,
+    showWeeklyOption: Boolean,
+    showLifetimeOption: Boolean,
+    localizedPrices: Map<String, String>,
+    productOffers: Map<String, BillingProductOffer>,
+    annualSavingsPercent: Int?,
+    selectedOfferId: String,
+    currentActiveProductId: String?,
+    isLifetimeOwned: Boolean,
+    languageCode: String,
+    onSelectOffer: (String) -> Unit
+) {
+    val annualPlay = productOffers[annualOffer.productId]
+    val annualTrialDays = when {
+        annualPlay != null -> if (annualPlay.hasFreeTrial) annualPlay.freeTrialDays ?: 7 else null
+        else -> if (annualOffer.hasFreeTrial) 7 else null
+    }
+    val annualBadgeText = if (annualSavingsPercent != null) {
+        L10n.format("android.paywall.savePercent", languageCode, "${annualSavingsPercent}%")
+    } else {
+        L10n.text("paywallv2.bestValue", languageCode)
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        AnnualTicketCard(
+            offer = annualOffer,
+            displayPrice = localizedPrices[annualOffer.productId] ?: "—",
+            trialDays = annualTrialDays,
+            badgeText = if (currentActiveProductId == annualOffer.productId) {
+                L10n.text("android.paywall.currentPlan", languageCode)
+            } else {
+                annualBadgeText
+            },
+            isSelected = selectedOfferId == annualOffer.productId,
+            enabled = !isLifetimeOwned,
+            languageCode = languageCode,
+            onClick = { onSelectOffer(annualOffer.productId) }
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(if (showWeeklyOption) 8.dp else 10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (showWeeklyOption) {
+                CompactTicketCard(
+                    offer = weeklyOffer,
+                    displayPrice = localizedPrices[weeklyOffer.productId] ?: "—",
+                    isCurrentPlan = currentActiveProductId == weeklyOffer.productId,
+                    isSelected = selectedOfferId == weeklyOffer.productId,
+                    enabled = !isLifetimeOwned,
+                    languageCode = languageCode,
+                    onClick = { onSelectOffer(weeklyOffer.productId) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            CompactTicketCard(
+                offer = monthlyOffer,
+                displayPrice = localizedPrices[monthlyOffer.productId] ?: "—",
+                isCurrentPlan = currentActiveProductId == monthlyOffer.productId,
+                isSelected = selectedOfferId == monthlyOffer.productId,
+                enabled = !isLifetimeOwned,
+                languageCode = languageCode,
+                onClick = { onSelectOffer(monthlyOffer.productId) },
+                modifier = Modifier.weight(1f)
+            )
+            if (showLifetimeOption) {
+                CompactTicketCard(
+                    offer = lifetimeOffer,
+                    displayPrice = localizedPrices[lifetimeOffer.productId] ?: "—",
+                    isCurrentPlan = currentActiveProductId == lifetimeOffer.productId,
+                    isSelected = selectedOfferId == lifetimeOffer.productId,
+                    enabled = !isLifetimeOwned,
+                    languageCode = languageCode,
+                    onClick = { onSelectOffer(lifetimeOffer.productId) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Suppress("UNUSED_PARAMETER")
+private fun buildWinbackPresentation(
+    winbackPlayOffer: BillingProductOffer?,
+    annualPlayOffer: BillingProductOffer?,
+    localizedPrices: Map<String, String>,
+    winbackFallback: String,
+    annualFallback: String,
+    languageCode: String
+): WinbackOfferPresentation? {
+    val introPrice = winbackPlayOffer?.introFormattedPrice?.takeIf { it.isNotBlank() } ?: return null
+    val introMicros = winbackPlayOffer.introPriceAmountMicros?.takeIf { it > 0L } ?: return null
+    val regularMicros = winbackPlayOffer.priceAmountMicros.takeIf { it > introMicros }
+        ?: annualPlayOffer?.priceAmountMicros?.takeIf { it > introMicros }
+        ?: return null
+    val renewalPrice = winbackPlayOffer.formattedPrice.takeIf { it.isNotBlank() }
+        ?: annualPlayOffer?.formattedPrice?.takeIf { it.isNotBlank() }
+        ?: localizedPrices[ANNUAL_PRODUCT_ID]?.takeIf { it.isNotBlank() }
+        ?: return null
+    val discount = PaywallPricingPolicy.discountPercent(regularMicros, introMicros) ?: return null
+    val monthlyAmount = (introMicros.toDouble() / 1_000_000.0) / 12.0
+    val currencyCode = winbackPlayOffer.priceCurrencyCode.takeIf { it.isNotBlank() } ?: "USD"
+    val formattedMonthly = runCatching {
+        NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
+            currency = Currency.getInstance(currencyCode)
+        }.format(monthlyAmount)
+    }.getOrDefault(String.format(Locale.US, "$%.2f", monthlyAmount))
+    val monthlyText = L10n.format("paywallv2.winback.perMonth", languageCode, formattedMonthly)
+    return WinbackOfferPresentation(
+        displayPrice = introPrice,
+        renewalPrice = renewalPrice,
+        monthlyEquivalentText = monthlyText,
+        discountPercent = discount
+    )
+}
+
+@Composable
 private fun AnnualTicketCard(
     offer: ProSkuOffer,
     displayPrice: String,
+    trialDays: Int?,
+    badgeText: String,
     isSelected: Boolean,
     enabled: Boolean,
     languageCode: String,
@@ -808,13 +1207,20 @@ private fun AnnualTicketCard(
                         color = colors.ink,
                         maxLines = 1
                     )
-                    Text(
-                        text = L10n.text("paywallv2.trialSubtitle", languageCode),
-                        style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (trialDays != null && trialDays > 0) {
+                        val trialLabel = if (trialDays == 7) {
+                            L10n.text("paywallv2.trialSubtitle", languageCode)
+                        } else {
+                            L10n.format("android.paywall.trialDays", languageCode, trialDays.toString())
+                        }
+                        Text(
+                            text = trialLabel,
+                            style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Text(
@@ -828,7 +1234,7 @@ private fun AnnualTicketCard(
         }
 
         Text(
-            text = L10n.text("paywallv2.bestValue", languageCode),
+            text = badgeText,
             style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Bold),
             color = colors.stickerWhite,
             maxLines = 1,
@@ -847,6 +1253,7 @@ private fun AnnualTicketCard(
 private fun CompactTicketCard(
     offer: ProSkuOffer,
     displayPrice: String,
+    isCurrentPlan: Boolean,
     isSelected: Boolean,
     enabled: Boolean,
     languageCode: String,
@@ -856,7 +1263,11 @@ private fun CompactTicketCard(
     val colors = Palette.current
     val outerShape = remember { CottonTicketShape(cornerRadiusDp = 12f, notchRadiusDp = 5.5f) }
     val fill = if (isSelected) colors.butterSoft else colors.paperCream
-    val borderColor = if (isSelected) colors.lavender else colors.stitchLine.copy(alpha = 0.85f)
+    val borderColor = when {
+        isSelected -> colors.lavender
+        isCurrentPlan -> colors.waxSage
+        else -> colors.stitchLine.copy(alpha = 0.85f)
+    }
     val dashColor = if (isSelected) colors.lavender.copy(alpha = 0.45f) else colors.stitchLine.copy(alpha = 0.4f)
 
     Box(
@@ -917,7 +1328,13 @@ private fun CompactTicketCard(
 private fun PaywallPrimaryCtaFooter(
     selectedOffer: ProSkuOffer,
     displayPrice: String,
+    hasFreeTrial: Boolean,
+    trialDays: Int?,
+    isCatalogLoading: Boolean,
+    isPriceLoaded: Boolean,
+    isLifetimeOwned: Boolean,
     isAlreadyPro: Boolean,
+    isSelectingCurrentPlan: Boolean,
     isPurchasing: Boolean,
     languageCode: String,
     onPurchase: () -> Unit,
@@ -925,15 +1342,24 @@ private fun PaywallPrimaryCtaFooter(
     onOpenTerms: () -> Unit
 ) {
     val colors = Palette.current
-    val ctaLabel = if (isAlreadyPro) {
-        L10n.text("paywall.current", languageCode)
-    } else {
-        L10n.text(selectedOffer.ctaKey, languageCode)
+    val ctaLabel = when {
+        isLifetimeOwned -> L10n.text("paywall.current", languageCode)
+        isCatalogLoading -> L10n.text("android.paywall.loadingPrice", languageCode)
+        !isPriceLoaded && !isSelectingCurrentPlan -> L10n.text("android.paywall.retryPrice", languageCode)
+        isSelectingCurrentPlan -> L10n.text("android.paywall.manageSubscription", languageCode)
+        isAlreadyPro && !selectedOffer.isLifetime -> L10n.text("android.paywall.changePlan", languageCode)
+        selectedOffer.productId == ANNUAL_PRODUCT_ID && !hasFreeTrial ->
+            L10n.text("android.paywall.ctaAnnual", languageCode)
+        else -> L10n.text(selectedOffer.ctaKey, languageCode)
     }
-    val renewalNotice = if (selectedOffer.isLifetime) {
-        L10n.text("platform.paywall.zeroAds", languageCode)
-    } else {
-        L10n.format(selectedOffer.renewNoticeKey, languageCode, displayPrice)
+    val renewalNotice = when {
+        selectedOffer.isLifetime -> L10n.text("platform.paywall.zeroAds", languageCode)
+        displayPrice.isBlank() -> L10n.text("android.paywall.loadingPrice", languageCode)
+        selectedOffer.productId == ANNUAL_PRODUCT_ID && !hasFreeTrial ->
+            L10n.format("android.paywall.autoRenewAnnual", languageCode, displayPrice)
+        selectedOffer.productId == ANNUAL_PRODUCT_ID && trialDays != null && trialDays != 7 ->
+            L10n.format("android.paywall.autoRenewAnnual", languageCode, displayPrice)
+        else -> L10n.format(selectedOffer.renewNoticeKey, languageCode, displayPrice)
     }
 
     Column(
@@ -946,10 +1372,10 @@ private fun PaywallPrimaryCtaFooter(
         StitchedPillButton(
             text = ctaLabel,
             onClick = onPurchase,
-            role = if (isAlreadyPro) StitchedPillRole.SAGE else StitchedPillRole.PRIMARY,
+            role = if (isLifetimeOwned || isSelectingCurrentPlan) StitchedPillRole.SAGE else StitchedPillRole.PRIMARY,
             fullWidth = true,
-            enabled = !isAlreadyPro && !isPurchasing,
-            leadingSticker = if (isAlreadyPro) UIStickerAsset.BADGE_PRO_CROWN.key else null
+            enabled = !isLifetimeOwned && !isPurchasing && !isCatalogLoading,
+            leadingSticker = if (isLifetimeOwned) UIStickerAsset.BADGE_PRO_CROWN.key else null
         )
 
         Text(
@@ -957,7 +1383,7 @@ private fun PaywallPrimaryCtaFooter(
             style = PeelTypography.caption(),
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1122,6 +1548,11 @@ private fun ExternalLegalLinkRow(
     }
 }
 
+private fun formatIsoDate(epochMillis: Long): String =
+    DateTimeFormatter.ISO_LOCAL_DATE.format(
+        Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    )
+
 private fun formatWaxSealLabel(raw: String): String {
     if (raw.contains(" ")) {
         return raw.replaceFirst(" ", "\n")
@@ -1190,51 +1621,45 @@ private fun resolveLegalBody(topic: PaywallLegalTopic, languageCode: String): St
 private fun resolvePrivacyBody(langPrefix: String): String = when (langPrefix) {
     "zh" ->
         "PeelPage 采用本地优先隐私设计：\n\n" +
-            "1. 手账与照片隐私：所有手账标题、正文、心情打卡与照片默认仅存储于你的本机设备；" +
-            "开启 Pro 云同步后，仅使用端侧加密备份，开发者与第三方均无法访问。\n" +
+            "1. 手账与照片隐私：所有手账标题、正文、心情打卡与照片仅存储于你的当前本机设备，" +
+            "不上传至服务器，卸载应用将清除本地手账。\n" +
             "2. 账号与权益校验：匿名账号标识、小鱼干账本与会员订阅状态仅用于同步已购贴纸、" +
             "道具与会员权益，绝不包含任何个人手账内容。\n" +
             "3. 体验统计：你可随时在“设置 > 隐私与数据”中关闭匿名体验统计或清除本机全部手账数据。"
     "ja" ->
         "PeelPageはローカルファーストのプライバシー設計を採用しています。\n\n" +
-            "1. 日記と写真の保護：日記本文・タイトル・気分記録・写真は端末内にのみ保存され、" +
-            "Proクラウド同期を有効にした場合もご自身のプライベート保管庫にのみ暗号化保存されます。\n" +
+            "1. 日記と写真の保護：日記本文・タイトル・気分記録・写真はこの端末内にのみ保存され、サーバーへ送信されません。\n" +
             "2. 購入と会員状態：小魚残高や購読確認には日記データは一切含まれません。\n" +
             "3. データ管理：「設定 > プライバシーとデータ」からいつでも匿名統計の停止や端末データの消去が可能です。"
     "ko" ->
         "PeelPage는 로컬 우선 개인정보 보호 설계를 따릅니다.\n\n" +
-            "1. 일기 및 사진 보호: 모든 일기 본문, 제목, 기분 기록 및 사진은 기기 내에 저장되며, " +
-            "Pro 동기화 활성화 시에도 개인 비공개 금고에만 암호화되어 보관됩니다.\n" +
+            "1. 일기 및 사진 보호: 모든 일기 본문, 제목, 기분 기록 및 사진은 이 기기 내에만 저장되며 서버로 전송되지 않습니다.\n" +
             "2. 계정 및 구독 확인: 물고기 잔액과 구독 상태 확인에는 개인 일기 내용이 전혀 포함되지 않습니다.\n" +
-            "3. 데이터 관리: ‘설정 > 개인정보 및 데이터’에서 언제든 익명 통계를 끄거나 기기 데이터를 삭제할 수 있습니다。"
+            "3. 데이터 관리: ‘설정 > 개인정보 및 데이터’에서 언제든 익명 통계를 끄거나 기기 데이터를 삭제할 수 있습니다."
     "de" ->
         "PeelPage schützt deine Privatsphäre lokal zuerst:\n\n" +
-            "1. Tagebuch & Fotos: Alle Seiten, Titel, Stimmungen und Fotos bleiben auf deinem Gerät " +
-            "(bzw. bei aktivierter Pro-Synchronisierung verschlüsselt in deinem privaten Tresor).\n" +
+            "1. Tagebuch & Fotos: Alle Seiten, Titel, Stimmungen und Fotos bleiben ausschließlich auf deinem Gerät.\n" +
             "2. Konto & Abo-Prüfung: Fisch-Guthaben und Mitgliedschaftsstatus übertragen niemals Tagebuchinhalte.\n" +
             "3. Kontrolle: Unter „Einstellungen > Datenschutz & Daten“ kannst du anonyme Statistiken " +
             "jederzeit deaktivieren oder lokale Daten löschen."
     "fr" ->
         "PeelPage protège votre vie privée dès la conception :\n\n" +
-            "1. Journal et photos : Vos pages, titres, humeurs et photos restent sur votre appareil " +
-            "(et chiffrés dans votre coffre privé lorsque la synchronisation Pro est activée).\n" +
+            "1. Journal et photos : Vos pages, titres, humeurs et photos restent strictement sur votre appareil.\n" +
             "2. Compte et abonnement : Le solde de poissons et la vérification d’abonnement " +
             "n’incluent jamais le contenu de votre journal.\n" +
             "3. Contrôle : Vous pouvez désactiver les statistiques anonymes ou effacer les données locales " +
             "à tout moment dans « Réglages > Confidentialité et données »."
     "es" ->
         "PeelPage protege tu privacidad con un diseño local primero:\n\n" +
-            "1. Diario y fotos: Tus páginas, títulos, estados de ánimo y fotos permanecen en tu dispositivo " +
-            "(y cifrados en tu bóveda privada si activas la sincronización Pro).\n" +
+            "1. Diario y fotos: Tus páginas, títulos, estados de ánimo y fotos permanecen estrictamente en tu dispositivo.\n" +
             "2. Cuenta y suscripción: El saldo de peces y la verificación de suscripción " +
             "nunca incluyen el contenido de tu diario.\n" +
             "3. Control: Puedes desactivar las estadísticas anónimas o borrar los datos locales " +
             "en cualquier momento desde «Ajustes > Privacidad y datos»."
     else ->
         "PeelPage is built local-first for your privacy:\n\n" +
-            "1. Journal & Photo Privacy: Your journal pages, titles, mood check-ins, and photos stay on your device" +
-            "—and encrypted strictly inside your private cloud vault if you enable Pro Sync. " +
-            "Neither PeelPage nor third parties can read your journal.\n" +
+            "1. Journal & Photo Privacy: Your journal pages, titles, mood check-ins, and photos stay strictly on your device " +
+            "and are never uploaded to PeelPage servers.\n" +
             "2. Account & Entitlements: Anonymous account IDs, fish balances, and membership checks are used solely " +
             "to sync purchased stickers, items, and Pro perks, never journal content.\n" +
             "3. Data Control: You can opt out of anonymous usage stats or erase local journal data anytime " +

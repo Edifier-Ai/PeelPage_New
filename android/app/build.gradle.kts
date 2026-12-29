@@ -11,17 +11,18 @@ plugins {
 
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 android {
     namespace = "com.peelpage.penguinjournal"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.peelpage.penguinjournal"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 7
+        targetSdk = 36
+        versionCode = 11
         versionName = "2.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["admobAppId"] = providers
@@ -120,7 +121,7 @@ detekt {
 
 configurations.all {
     resolutionStrategy {
-        // Pin androidx.browser to 1.8.0 because 1.9.0 requires AGP 8.9.1 / compileSdk 36.
+        // Keep androidx.browser aligned with :core:platform (1.8.0) across mediation adapters.
         force("androidx.browser:browser:1.8.0")
     }
     if (name.endsWith("CompileClasspath")) {

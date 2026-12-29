@@ -52,8 +52,25 @@ object SoundPlayer {
     private const val PREFS_NAME = "peel.audio.prefs"
     private const val KEY_SFX_ENABLED = "peel.sfx.enabled"
     private const val SAMPLE_RATE = 22050
+    internal const val SFX_AUDIO_USAGE = AudioAttributes.USAGE_GAME
+    internal const val SFX_MASTER_GAIN = 0.40f
+    private const val FALLBACK_SFX_BASE_VOLUME = 0.65f
+    private const val PROCEDURAL_CACHE_DIR = "procedural_sfx_v2"
+    private const val LEGACY_PROCEDURAL_CACHE_DIR = "procedural_sfx"
     private const val AMBIENT_VOLUME = 0.34f
     private const val AMBIENT_DUCK_VOLUME = 0.12f
+
+    // Route game SFX to STREAM_MUSIC so volume tracks the media volume slider instead of system/ring volume.
+    internal fun buildSfxAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(SFX_AUDIO_USAGE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    internal fun effectiveSfxVolume(baseVolume: Float): Float =
+        (baseVolume * SFX_MASTER_GAIN).coerceIn(0.05f, 1.0f)
+
+    internal fun effectiveSfxVolume(sfx: EditorSFX): Float =
+        effectiveSfxVolume(sfx.defaultVolume)
 
     private enum class AmbientFocusState {
         GAINED,
@@ -131,10 +148,7 @@ object SoundPlayer {
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             _sfxEnabled.value = prefs.getBoolean(KEY_SFX_ENABLED, true)
 
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+            val attrs = buildSfxAudioAttributes()
             val pool = SoundPool.Builder()
                 .setMaxStreams(8)
                 .setAudioAttributes(attrs)
@@ -147,7 +161,8 @@ object SoundPlayer {
                     } else {
                         loadedSoundIds.add(sampleId)
                         if (pendingPlaySampleIds.remove(sampleId) && !isQuietMode && _sfxEnabled.value) {
-                            sfxBySampleId[sampleId]?.defaultVolume ?: 0.65f
+                            val baseVolume = sfxBySampleId[sampleId]?.defaultVolume ?: FALLBACK_SFX_BASE_VOLUME
+                            effectiveSfxVolume(baseVolume)
                         } else {
                             null
                         }
@@ -188,7 +203,7 @@ object SoundPlayer {
             }
         }
         if (shouldPlayNow) {
-            val vol = sfx.defaultVolume
+            val vol = effectiveSfxVolume(sfx)
             pool.play(id, vol, vol, 1, 0, 1.0f)
         }
     }
@@ -383,7 +398,8 @@ object SoundPlayer {
     }
 
     private fun preloadSounds(context: Context, pool: SoundPool) {
-        val procDir = File(context.cacheDir, "procedural_sfx").apply { mkdirs() }
+        runCatching { File(context.cacheDir, LEGACY_PROCEDURAL_CACHE_DIR).deleteRecursively() }
+        val procDir = File(context.cacheDir, PROCEDURAL_CACHE_DIR).apply { mkdirs() }
         for (sfx in EditorSFX.entries) {
             val assetName = sfx.assetFile
             if (assetName != null) {
@@ -423,9 +439,9 @@ object SoundPlayer {
                     val p = i.toDouble() / count
                     val env = sin(p * PI)
                     val freq = 340.0 + 240.0 * p
-                    val tone = sin(2.0 * PI * freq * t) * 0.22
-                    val noise = (rng.nextDouble(-1.0, 1.0)) * 0.28
-                    ((tone + noise) * env * Short.MAX_VALUE * 0.6).toInt()
+                    val tone = sin(2.0 * PI * freq * t) * 0.14
+                    val noise = (rng.nextDouble(-1.0, 1.0)) * 0.22
+                    ((tone + noise) * env * Short.MAX_VALUE * 0.45).toInt()
                         .coerceIn(-32767, 32767).toShort()
                 }
             }
@@ -441,7 +457,7 @@ object SoundPlayer {
                             amp += exp(-dt * 42.0) * rng.nextDouble(-1.0, 1.0)
                         }
                     }
-                    (amp * 0.65 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+                    (amp * 0.34 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
                 }
             }
             EditorSFX.PENGUIN_CHIRP -> {
@@ -458,7 +474,7 @@ object SoundPlayer {
                     val vibrato = sin(2.0 * PI * 27.0 * t) * 16.0
                     phase += 2.0 * PI * (baseFreq + vibrato) / SAMPLE_RATE
                     val env = sin(p * PI)
-                    (sin(phase) * env * 0.48 * Short.MAX_VALUE).toInt()
+                    (sin(phase) * env * 0.24 * Short.MAX_VALUE).toInt()
                         .coerceIn(-32767, 32767).toShort()
                 }
             }

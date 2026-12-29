@@ -37,10 +37,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import android.app.Activity
 import android.content.Context
@@ -115,10 +119,14 @@ import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.platform.ads.RewardedAdService
+import com.peelpage.penguinjournal.core.platform.ads.ShownAdMetadata
 import com.peelpage.penguinjournal.core.platform.ads.TopOnInterstitialAdManager
 import com.peelpage.penguinjournal.core.platform.ads.UmpConsentManager
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
+import com.peelpage.penguinjournal.core.platform.auth.GoogleAccountSignInManager
+import com.peelpage.penguinjournal.core.platform.auth.GoogleSignInOutcome
 import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
+import com.peelpage.penguinjournal.core.platform.billing.BillingRestoreStatus
 import com.peelpage.penguinjournal.feature.calendar.CalendarScreen
 import com.peelpage.penguinjournal.feature.calendar.ReportSheet
 import com.peelpage.penguinjournal.feature.calendar.StickerJarSheet
@@ -151,7 +159,7 @@ private data class OpenEditorRequest(
 
 private sealed interface RootModalRoute {
     data class QuickCheckIn(val pureJarDropOnly: Boolean) : RootModalRoute
-    data object Paywall : RootModalRoute
+    data class Paywall(val initialWinback: Boolean = false) : RootModalRoute
     data object Ledger : RootModalRoute
     data object Settings : RootModalRoute
     data object Quests : RootModalRoute
@@ -180,7 +188,9 @@ fun RootScreen(
     onConsumeDeepLink: () -> Unit,
     modifier: Modifier = Modifier,
     interstitialAdManager: TopOnInterstitialAdManager? = null,
-    umpConsentManager: UmpConsentManager? = null
+    umpConsentManager: UmpConsentManager? = null,
+    googleSignInManager: GoogleAccountSignInManager? = null,
+    lastShownAdProvider: (() -> ShownAdMetadata?)? = null
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -207,6 +217,7 @@ fun RootScreen(
     var activeToast by remember { mutableStateOf<AppToastData?>(null) }
     var queuedPassiveToast by remember { mutableStateOf<AppToastData?>(null) }
     var checkInDropsAtOpen by remember { mutableIntStateOf(0) }
+    var checkInEntriesAtOpen by remember { mutableIntStateOf(0) }
     val isPrivacyOptionsRequired by (
         umpConsentManager?.isPrivacyOptionsRequired?.collectAsState()
             ?: remember { mutableStateOf(false) }
@@ -224,7 +235,13 @@ fun RootScreen(
         if (next != null || closingModal == null) return
         val scenario = when (closingModal) {
             is RootModalRoute.QuickCheckIn ->
-                if (appState.standaloneJarDrops.size > checkInDropsAtOpen) "quick_checkin_complete" else null
+                if (appState.standaloneJarDrops.size > checkInDropsAtOpen ||
+                    appState.recordedEntries.size > checkInEntriesAtOpen
+                ) {
+                    "quick_checkin_complete"
+                } else {
+                    null
+                }
             is RootModalRoute.Report -> "report_close"
             is RootModalRoute.ReadingMode -> "reading_mode_close"
             RootModalRoute.Quests -> "quests_close"
@@ -242,6 +259,7 @@ fun RootScreen(
         if (activeRootModal == target) return
         if (target is RootModalRoute.QuickCheckIn) {
             checkInDropsAtOpen = appState.standaloneJarDrops.size
+            checkInEntriesAtOpen = appState.recordedEntries.size
         }
         if (activeRootModal != null) {
             queuedRootModal = target
@@ -321,7 +339,7 @@ fun RootScreen(
         val optedOut = appState.analyticsOptOut
         when (modal) {
             is RootModalRoute.QuickCheckIn -> analytics.trackScreen("quick_checkin", "QuickCheckInSheet", optedOut)
-            RootModalRoute.Paywall -> analytics.trackScreen("paywall", "PaywallSheet", optedOut)
+            is RootModalRoute.Paywall -> analytics.trackScreen("paywall", "PaywallSheet", optedOut)
             RootModalRoute.Ledger -> analytics.trackScreen("fish_ledger", "FishLedgerSheet", optedOut)
             RootModalRoute.Settings -> analytics.trackScreen("settings", "SettingsSheet", optedOut)
             RootModalRoute.Quests -> analytics.trackScreen("quests", "QuestSheet", optedOut)
@@ -440,7 +458,8 @@ fun RootScreen(
                     }
                 }
             }
-            PeelDeepLink.Paywall -> requestRootModal(RootModalRoute.Paywall)
+            PeelDeepLink.Paywall -> requestRootModal(RootModalRoute.Paywall(initialWinback = false))
+            PeelDeepLink.PaywallWinback -> requestRootModal(RootModalRoute.Paywall(initialWinback = true))
             PeelDeepLink.Ledger -> requestRootModal(RootModalRoute.Ledger)
             PeelDeepLink.QuickCheckIn -> requestRootModal(RootModalRoute.QuickCheckIn(false))
             PeelDeepLink.Settings -> requestRootModal(RootModalRoute.Settings)
@@ -507,7 +526,7 @@ fun RootScreen(
                 requestRootModal(RootModalRoute.QuickCheckIn(pureJarDropOnly))
             },
             onOpenPaywall = {
-                requestRootModal(RootModalRoute.Paywall)
+                requestRootModal(RootModalRoute.Paywall(initialWinback = false))
             },
             onOpenLedger = {
                 requestRootModal(RootModalRoute.Ledger)
@@ -632,6 +651,7 @@ fun RootScreen(
                                 initialTabName = shopInitialTab,
                                 highlightItemId = shopHighlightItemId,
                                 callbacks = callbacks,
+                                billingWrapper = billingWrapper,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -693,7 +713,6 @@ fun RootScreen(
                         appState = appState,
                         callbacks = callbacks,
                         onClose = {
-                            val closedEntryId = currentEditor.entryId
                             openEditorRequest = null
                             rootFocusManager.clearFocus(force = true)
                             val imm = context.getSystemService(InputMethodManager::class.java)
@@ -738,6 +757,80 @@ fun RootScreen(
                         onOpenPrivacyOptions = {
                             val activity = context.findHostActivity() ?: return@RootModalSheetsHost
                             umpConsentManager?.showPrivacyOptionsForm(activity)
+                        },
+                        lastShownAd = lastShownAdProvider?.invoke(),
+                        onRequestLinkGoogleAccount = if (googleSignInManager?.isConfigured == true) {
+                            {
+                                val activity = context.findHostActivity()
+                                val manager = googleSignInManager
+                                scope.launch {
+                                    if (activity == null) {
+                                        enqueueToast(
+                                            L10n.text("android.account.linkFailed", lang),
+                                            null,
+                                            null,
+                                            null
+                                        )
+                                        return@launch
+                                    }
+                                    when (val outcome = manager.signIn(activity)) {
+                                        is GoogleSignInOutcome.Success -> {
+                                            val linked = appStore.linkAccount(
+                                                subjectId = outcome.subjectId,
+                                                idToken = outcome.idToken,
+                                                provider = "google",
+                                                nonce = outcome.rawNonce
+                                            )
+                                            if (linked) {
+                                                val restoreStatus = billingWrapper.restorePurchasesWithStatus()
+                                                appStore.syncOnForeground()
+                                                if (restoreStatus == BillingRestoreStatus.ACCOUNT_CONFLICT) {
+                                                    enqueueToast(
+                                                        L10n.text("android.paywall.accountConflict", lang),
+                                                        null,
+                                                        null,
+                                                        null
+                                                    )
+                                                } else {
+                                                    enqueueToast(
+                                                        L10n.text("android.shelf.accountLinked", lang),
+                                                        UIStickerAsset.BADGE_CLOUD_SYNCED.key,
+                                                        null,
+                                                        null
+                                                    )
+                                                }
+                                            } else {
+                                                enqueueToast(
+                                                    L10n.text("android.account.linkFailed", lang),
+                                                    null,
+                                                    null,
+                                                    null
+                                                )
+                                            }
+                                        }
+                                        GoogleSignInOutcome.Canceled -> Unit
+                                        GoogleSignInOutcome.NotConfigured -> {
+                                            enqueueToast(
+                                                L10n.text("android.account.linkUnavailable", lang),
+                                                null,
+                                                null,
+                                                null
+                                            )
+                                        }
+                                        GoogleSignInOutcome.NoAccounts,
+                                        GoogleSignInOutcome.Failed -> {
+                                            enqueueToast(
+                                                L10n.text("android.account.linkFailed", lang),
+                                                null,
+                                                null,
+                                                null
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            null
                         },
                         callbacks = callbacks,
                         onDismiss = ::dismissCurrentModalAndQueueNext
@@ -803,6 +896,84 @@ fun RootScreen(
                 controller = flightController,
                 modifier = Modifier.zIndex(80f)
             )
+
+            val ops = appState.clientOpsConfig
+            val currentVersionCode = remember(context) {
+                runCatching {
+                    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                    PackageInfoCompat.getLongVersionCode(info)
+                }.getOrDefault(Long.MAX_VALUE)
+            }
+            val needsForceUpdate = ops.minSupportedAndroidVersionCode > 1 &&
+                currentVersionCode < ops.minSupportedAndroidVersionCode.toLong()
+            if (needsForceUpdate) {
+                val uriHandler = LocalUriHandler.current
+                AlertDialog(
+                    onDismissRequest = {},
+                    containerColor = colors.paperCream,
+                    title = {
+                        Text(
+                            text = L10n.text("ops.forceUpdateTitle", lang),
+                            style = PeelTypography.cardTitle,
+                            color = colors.ink
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = L10n.text("ops.forceUpdateBody", lang),
+                            style = PeelTypography.body(sizeSp = 14.5f),
+                            color = colors.inkSecondary
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    uriHandler.openUri(
+                                        "https://play.google.com/store/apps/details?id=${BillingClientWrapper.PLAY_PACKAGE_ID}"
+                                    )
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = L10n.text("ops.forceUpdateAction", lang),
+                                color = colors.lavender,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                )
+            } else if (ops.maintenanceMode && !appState.isLocked) {
+                val message = ops.maintenanceMessage(lang).ifBlank { L10n.text("ops.maintenanceTitle", lang) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.butterSoft)
+                        .border(BorderStroke(1.dp, colors.stitchLine), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .zIndex(70f)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = L10n.text("ops.maintenanceTitle", lang),
+                            style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Bold),
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = message,
+                            style = PeelTypography.caption(),
+                            color = colors.inkSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -817,6 +988,8 @@ private fun RootModalSheetsHost(
     rewardedAdService: RewardedAdService,
     isPrivacyOptionsRequired: Boolean,
     onOpenPrivacyOptions: () -> Unit,
+    lastShownAd: ShownAdMetadata?,
+    onRequestLinkGoogleAccount: (() -> Unit)?,
     callbacks: PeelRootCallbacks,
     onDismiss: () -> Unit
 ) {
@@ -829,12 +1002,15 @@ private fun RootModalSheetsHost(
             callbacks = callbacks,
             onDismiss = onDismiss
         )
-        RootModalRoute.Paywall -> PaywallSheet(
+        is RootModalRoute.Paywall -> PaywallSheet(
             appStore = appStore,
             appState = appState,
             billingWrapper = billingWrapper,
             callbacks = callbacks,
-            onDismiss = onDismiss
+            onDismiss = onDismiss,
+            initialWinback = activeModal.initialWinback,
+            showWeeklyOption = appState.paywallConfig.showWeeklyOption,
+            showLifetimeOption = appState.paywallConfig.showLifetimeOption
         )
         RootModalRoute.Ledger -> FishLedgerSheet(
             appState = appState,
@@ -846,6 +1022,8 @@ private fun RootModalSheetsHost(
             callbacks = callbacks,
             isPrivacyOptionsRequired = isPrivacyOptionsRequired,
             onOpenPrivacyOptions = onOpenPrivacyOptions,
+            lastShownAd = lastShownAd,
+            onRequestLinkGoogleAccount = onRequestLinkGoogleAccount,
             onDismiss = onDismiss
         )
         RootModalRoute.Quests -> QuestSheet(
@@ -874,6 +1052,7 @@ private fun RootModalSheetsHost(
                         initialTabName = activeModal.initialTab,
                         highlightItemId = null,
                         callbacks = callbacks,
+                        billingWrapper = billingWrapper,
                         onCloseModal = onDismiss
                     )
                 }

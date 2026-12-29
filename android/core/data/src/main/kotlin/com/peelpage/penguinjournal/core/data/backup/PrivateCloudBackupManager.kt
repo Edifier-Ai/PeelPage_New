@@ -72,24 +72,37 @@ class AesGcmVaultCipher(
         val key = secretKeyProvider()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(VAULT_AAD_V1)
         val iv = cipher.iv
         val encrypted = cipher.doFinal(plainBytes)
 
-        val combined = ByteArray(1 + iv.size + encrypted.size)
-        combined[0] = iv.size.toByte()
-        System.arraycopy(iv, 0, combined, 1, iv.size)
-        System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
+        val combined = ByteArray(1 + 1 + iv.size + encrypted.size)
+        combined[0] = FORMAT_V1_MARKER
+        combined[1] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 2, iv.size)
+        System.arraycopy(encrypted, 0, combined, 2 + iv.size, encrypted.size)
         return combined
     }
 
     override fun decrypt(combined: ByteArray): ByteArray {
         require(combined.size >= MIN_COMBINED_BYTES) { "Encrypted vault payload too short" }
+        val key = secretKeyProvider()
+        if (combined[0] == FORMAT_V1_MARKER) {
+            val ivLen = combined[1].toInt() and 0xFF
+            require(ivLen in 12..16 && 2 + ivLen < combined.size) { "Invalid GCM IV length" }
+            val iv = combined.copyOfRange(2, 2 + ivLen)
+            val cipherBytes = combined.copyOfRange(2 + ivLen, combined.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(VAULT_AAD_V1)
+            return cipher.doFinal(cipherBytes)
+        }
+
+        // Legacy format fallback (no version marker or AAD) so existing backups stay restorable.
         val ivLen = combined[0].toInt() and 0xFF
         require(ivLen in 12..16 && 1 + ivLen < combined.size) { "Invalid GCM IV length" }
         val iv = combined.copyOfRange(1, 1 + ivLen)
         val cipherBytes = combined.copyOfRange(1 + ivLen, combined.size)
-
-        val key = secretKeyProvider()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(cipherBytes)
@@ -99,6 +112,8 @@ class AesGcmVaultCipher(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val MIN_COMBINED_BYTES = 16
+        private const val FORMAT_V1_MARKER: Byte = 0x56 // 'V'
+        private val VAULT_AAD_V1 = "peelpage.vault.v1".toByteArray(Charsets.UTF_8)
         private const val ANDROID_KEYSTORE_ALIAS = "peelpage_vault_aes_key"
 
         fun forAndroidKeyStore(): AesGcmVaultCipher = AesGcmVaultCipher {
@@ -184,12 +199,21 @@ class PrivateCloudBackupManager(
 
         val combined = vaultCipher.encrypt(plainBytes)
         vaultFile.parentFile?.mkdirs()
-        vaultFile.writeBytes(combined)
+        val tmpFile = File(vaultFile.parentFile, "${vaultFile.name}.tmp")
+        tmpFile.outputStream().use { out ->
+            out.write(combined)
+            out.fd.sync()
+        }
+        if (!tmpFile.renameTo(vaultFile)) {
+            vaultFile.writeBytes(combined)
+            tmpFile.delete()
+        }
         true
     }.getOrDefault(false)
 
     suspend fun restoreFromPrivateVaultIfPresent(dao: JournalDao): Boolean = runCatching {
         if (!vaultFile.isFile) return@runCatching true
+        if (vaultFile.length() > MAX_VAULT_FILE_BYTES) return@runCatching false
         val combined = vaultFile.readBytes()
         val plain = vaultCipher.decrypt(combined).toString(Charsets.UTF_8)
         val payload = json.decodeFromString<EncryptedJournalVaultPayload>(plain)
@@ -240,4 +264,8 @@ class PrivateCloudBackupManager(
         }
         true
     }.getOrDefault(false)
+
+    companion object {
+        private const val MAX_VAULT_FILE_BYTES = 32L * 1024L * 1024L
+    }
 }

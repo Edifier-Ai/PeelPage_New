@@ -22,6 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +71,25 @@ import com.peelpage.penguinjournal.core.domain.date.DateKeys
 import com.peelpage.penguinjournal.core.domain.items.ShopItem
 import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
 import com.peelpage.penguinjournal.core.domain.penguin.PenguinAnimState
+import com.peelpage.penguinjournal.core.domain.pricing.ProExpiryAlertKind
+import com.peelpage.penguinjournal.core.domain.pricing.ProMembershipStatus
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.collectAsState
+import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
+import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
+import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillButton
+import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillRole
+import com.peelpage.penguinjournal.core.designsystem.feedback.EditorSFX
+import com.peelpage.penguinjournal.core.designsystem.feedback.SoundPlayer
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsEventName
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsParamKey
+import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
+import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
+import com.peelpage.penguinjournal.core.platform.billing.BillingPurchaseOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -104,6 +125,7 @@ fun ShopScreen(
     initialTabName: String?,
     highlightItemId: String?,
     callbacks: PeelRootCallbacks,
+    billingWrapper: BillingClientWrapper? = null,
     onCloseModal: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -212,6 +234,14 @@ fun ShopScreen(
 
             if (selectedTab != ShopTab.GACHA) {
                 ShopWoodenStallBanner(appState = appState)
+                val membership = appState.proMembership
+                if (membership.alertKind != ProExpiryAlertKind.NONE) {
+                    ShopProExpiryReminderStrip(
+                        membership = membership,
+                        languageCode = lang,
+                        onOpenPaywall = callbacks.onOpenPaywall
+                    )
+                }
             }
 
             WashiSegmentBar(
@@ -229,6 +259,7 @@ fun ShopScreen(
                 appStore = appStore,
                 appState = appState,
                 callbacks = callbacks,
+                billingWrapper = billingWrapper,
                 onSelectPack = { selectedPack = it },
                 onSelectItem = { selectedItem = it }
             )
@@ -279,6 +310,50 @@ fun ShopScreen(
             callbacks = callbacks,
             onDismiss = { selectedItem = null },
             onJumpToGacha = { selectedTab = ShopTab.GACHA }
+        )
+    }
+}
+
+@Composable
+private fun ShopProExpiryReminderStrip(
+    membership: ProMembershipStatus,
+    languageCode: String,
+    onOpenPaywall: () -> Unit
+) {
+    val colors = Palette.current
+    val shape = RoundedCornerShape(14.dp)
+    val message = if (membership.alertKind == ProExpiryAlertKind.EXPIRING_SOON && membership.daysRemaining != null) {
+        L10n.format("android.paywall.expiringSoon", languageCode, membership.daysRemaining.toString())
+    } else {
+        L10n.text("android.paywall.expiredBanner", languageCode)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+            .clip(shape)
+            .background(colors.coral.copy(alpha = 0.14f))
+            .border(BorderStroke(1.dp, colors.coral.copy(alpha = 0.5f)), shape)
+            .clickable(onClick = onOpenPaywall)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        StickerImageView(asset = UIStickerAsset.BADGE_PRO_CROWN, size = 20.dp)
+        Text(
+            text = message,
+            style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.SemiBold),
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = L10n.text("android.paywall.renewNow", languageCode),
+            style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
+            color = colors.coral,
+            maxLines = 1
         )
     }
 }
@@ -615,6 +690,7 @@ private fun ShopShelfBody(
     appStore: PeelAppStore,
     appState: PeelAppState,
     callbacks: PeelRootCallbacks,
+    billingWrapper: BillingClientWrapper?,
     onSelectPack: (StickerPack) -> Unit,
     onSelectItem: (ShopItem) -> Unit
 ) {
@@ -631,23 +707,34 @@ private fun ShopShelfBody(
                     )
             }
 
-            if (orderedPacks.isEmpty()) {
-                EmptyStage(
-                    stickerKey = UIStickerAsset.EMPTY_SHOP.key,
-                    title = L10n.text("shop.empty.title", lang),
-                    body = L10n.text("shop.empty.body", lang)
-                )
-            } else {
-                WoodenCubbyShelf(
-                    items = orderedPacks,
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                ) { pack ->
-                    ShopStickerPackCard(
-                        pack = pack,
-                        owned = appState.ownedPackIds.contains(pack.id),
-                        languageCode = lang,
-                        onClick = { onSelectPack(pack) }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (!appState.starterPackClaimed && billingWrapper != null) {
+                    ShopStarterBoxBanner(
+                        appState = appState,
+                        billingWrapper = billingWrapper,
+                        callbacks = callbacks,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                }
+
+                if (orderedPacks.isEmpty()) {
+                    EmptyStage(
+                        stickerKey = UIStickerAsset.EMPTY_SHOP.key,
+                        title = L10n.text("shop.empty.title", lang),
+                        body = L10n.text("shop.empty.body", lang)
+                    )
+                } else {
+                    WoodenCubbyShelf(
+                        items = orderedPacks,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    ) { pack ->
+                        ShopStickerPackCard(
+                            pack = pack,
+                            owned = appState.ownedPackIds.contains(pack.id),
+                            languageCode = lang,
+                            onClick = { onSelectPack(pack) }
+                        )
+                    }
                 }
             }
         }
@@ -721,4 +808,185 @@ private fun ShopGeneralItemsShelfContent(
             }
         }
     }
+}
+
+@Composable
+private fun ShopStarterBoxBanner(
+    appState: PeelAppState,
+    billingWrapper: BillingClientWrapper,
+    callbacks: PeelRootCallbacks,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val colors = Palette.current
+    val lang = appState.languageCode
+    val scope = rememberCoroutineScope()
+    val priceText by billingWrapper.starterPackPrice.collectAsState()
+    var isPurchasing by remember { mutableStateOf(false) }
+    var showGachaOdds by remember { mutableStateOf(false) }
+
+    LaunchedEffect(billingWrapper) {
+        billingWrapper.refreshStarterPackProduct()
+    }
+
+    DeckledPaperCard(
+        containerColor = colors.butterSoft,
+        seed = 67,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.size(width = 76.dp, height = 42.dp)) {
+                StickerArtwork(
+                    assetKey = "stk_outfit_head_beret",
+                    size = 38.dp,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                StickerArtwork(
+                    assetKey = UIStickerAsset.BADGE_FISH_COIN.key,
+                    size = 30.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(x = 2.dp, y = 2.dp)
+                )
+                StickerArtwork(
+                    assetKey = "stk_item_gacha_voucher",
+                    size = 30.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(y = (-1).dp)
+                )
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = L10n.text("shopv2.starterBox.title", lang),
+                        style = PeelTypography.cardTitle,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                PeelHaptics.soft(context)
+                                showGachaOdds = true
+                            }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = L10n.text("gacha.odds.title", lang),
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = L10n.text("shopv2.starterBox.contents", lang),
+                    style = PeelTypography.caption(),
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            StitchedPillButton(
+                text = priceText,
+                onClick = {
+                    if (isPurchasing) return@StitchedPillButton
+                    isPurchasing = true
+                    PeelHaptics.soft(context)
+                    scope.launch {
+                        val outcome = billingWrapper.purchaseStarterPack(context.findShopActivity())
+                        isPurchasing = false
+                        when (outcome) {
+                            BillingPurchaseOutcome.PURCHASED,
+                            BillingPurchaseOutcome.ALREADY_OWNED -> {
+                                AnalyticsService(context).track(
+                                    eventName = AnalyticsEventName.STARTER_PACK_PURCHASE_SUCCESS,
+                                    props = mapOf(AnalyticsParamKey.OFFER_ID to BillingClientWrapper.STARTER_PACK_PRODUCT_ID),
+                                    optedOut = appState.analyticsOptOut
+                                )
+                                PeelHaptics.celebrate(context)
+                                SoundPlayer.play(EditorSFX.CHIME)
+                                callbacks.onShowToast(
+                                    L10n.text("shopv2.starterBox.claimed", lang),
+                                    "stk_outfit_head_beret",
+                                    null,
+                                    null
+                                )
+                            }
+                            BillingPurchaseOutcome.PENDING -> {
+                                callbacks.onShowToast(
+                                    L10n.text("android.paywall.purchasePending", lang),
+                                    null,
+                                    null,
+                                    null
+                                )
+                            }
+                            BillingPurchaseOutcome.ACCOUNT_CONFLICT -> {
+                                callbacks.onShowToast(
+                                    L10n.text("android.paywall.accountConflict", lang),
+                                    null,
+                                    null,
+                                    null
+                                )
+                            }
+                            BillingPurchaseOutcome.VERIFICATION_FAILED -> {
+                                callbacks.onShowToast(
+                                    L10n.text("android.paywall.verifyPending", lang),
+                                    null,
+                                    null,
+                                    null
+                                )
+                            }
+                            BillingPurchaseOutcome.USER_CANCELED -> Unit
+                            else -> {
+                                callbacks.onShowToast(
+                                    L10n.text("android.paywall.unavailable", lang),
+                                    null,
+                                    null,
+                                    null
+                                )
+                            }
+                        }
+                    }
+                },
+                role = StitchedPillRole.PRIMARY,
+                compact = true,
+                enabled = !isPurchasing
+            )
+        }
+    }
+
+    if (showGachaOdds) {
+        GachaOddsModalSheet(
+            languageCode = lang,
+            onDismiss = { showGachaOdds = false }
+        )
+    }
+}
+
+private fun Context.findShopActivity(): Activity? {
+    var cur: Context? = this
+    while (cur is ContextWrapper) {
+        if (cur is Activity) return cur
+        cur = cur.baseContext
+    }
+    return null
 }

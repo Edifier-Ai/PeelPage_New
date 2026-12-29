@@ -1,0 +1,36 @@
+{
+  email {$CADDY_EMAIL:support@poyocraft.com}
+  servers {
+    timeouts {
+      read_header 10s
+      read_body 30s
+      write 60s
+      idle 120s
+    }
+  }
+}
+
+{$API_DOMAIN:api-peelpage.poyocraft.com} {
+  encode zstd gzip
+
+  request_body {
+    max_size 6MB
+  }
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    -Server
+  }
+
+  handle /health {
+    respond "ok" 200
+  }
+
+  reverse_proxy kong:8000 {
+    header_up X-Forwarded-Proto https
+    header_up X-Real-IP {remote_host}
+  }
+}

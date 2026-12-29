@@ -167,6 +167,21 @@ final class FriendsService {
         }
     }
 
+    func report(friendID: String, reason: String = "inappropriate_name", commerce: CommerceService) async -> Bool {
+        errorMessage = nil
+        do {
+            _ = try await callRPC(
+                name: "friend_report",
+                body: ["p_friend_id": friendID, "p_reason": reason],
+                commerce: commerce
+            )
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     func greet(friend: FriendSummary, commerce: CommerceService) async -> Int? {
         errorMessage = nil
         guard commerce.remote != nil else { return nil }

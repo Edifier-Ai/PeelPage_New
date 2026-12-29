@@ -177,6 +177,12 @@ class FriendsSocialRepository(
             refresh(optimistic)
         }
 
+    suspend fun reportFriend(friendId: String, reason: String = "inappropriate_name"): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!appStore.remoteClient.isConfigured) return@withContext false
+            appStore.remoteClient.reportFriend(friendId = friendId, reason = reason)
+        }
+
     suspend fun greetFriend(
         friend: FriendRecord,
         current: FriendsSnapshot

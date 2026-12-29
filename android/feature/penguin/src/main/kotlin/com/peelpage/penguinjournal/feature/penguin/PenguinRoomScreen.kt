@@ -664,22 +664,27 @@ private fun FestivalLanternPill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier
                 .clip(CircleShape)
-                .background(colors.paperCream.copy(alpha = 0.90f))
-                .border(0.8.dp, colors.stitchLine.copy(alpha = 0.60f), CircleShape)
-                .padding(horizontal = if (isCompactWidth) 8.dp else 9.dp, vertical = 5.dp)
+                .background(colors.paperCream.copy(alpha = 0.95f))
+                .border(1.dp, colors.fish.copy(alpha = 0.55f), CircleShape)
+                .padding(
+                    start = if (isCompactWidth) 7.dp else 8.dp,
+                    end = if (isCompactWidth) 10.dp else 11.dp,
+                    top = 5.dp,
+                    bottom = 5.dp
+                )
         ) {
             StickerArtwork(
-                assetKey = "stk_decor_slot_lantern",
-                size = if (isCompactWidth) 16.dp else 18.dp
+                assetKey = "stk_ui_event_lantern",
+                size = if (isCompactWidth) 20.dp else 22.dp
             )
             Text(
                 text = label,
                 style = PeelTypography.body(
-                    sizeSp = if (isCompactWidth) 11f else 11.5f,
-                    weight = FontWeight.SemiBold
+                    sizeSp = if (isCompactWidth) 11.5f else 12f,
+                    weight = FontWeight.Bold
                 ),
                 color = colors.ink,
                 maxLines = 1

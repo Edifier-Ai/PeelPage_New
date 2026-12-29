@@ -228,12 +228,12 @@ struct FishLedgerView: View {
         case "shop_purchase", "item_purchase", "gift_sticker_pack": return UIStickerAsset.shopStorefront.rawValue
         case "gacha_pull", "gacha_draw", "gacha_refund": return "stk_item_gacha_box"
         case "adventure_return", "adventure_reward": return "stk_ui_world_map"
-        case "seasonal_event": return "stk_decor_slot_lantern"
+        case "seasonal_event": return "stk_ui_event_lantern"
         case "feed_penguin": return "stk_ui_feed_bowl"
         case "penguin_energized_bonus", "penguin_level_gift", "penguin_level_gift_double": return UIStickerAsset.navPenguinRoom.rawValue
         case "ad_fish_topup": return UIStickerAsset.badgeFishCoin.rawValue
         case "mood_jar": return "stk_mood_happy"
-        case "welcome_gift", "announcement_gift", "return_gift": return UIStickerAsset.badgeFishCoin.rawValue
+        case "welcome_gift", "announcement_gift", "return_gift", "starter_pack": return UIStickerAsset.badgeFishCoin.rawValue
         default: return UIStickerAsset.badgeFishCoin.rawValue
         }
     }
@@ -247,6 +247,7 @@ struct FishLedgerView: View {
         case RewardCalculator.journalReason: return app.text("reason.journal")
         case RewardCalculator.streakReason: return app.text("reason.streak")
         case RewardCalculator.welcomeReason, "welcome_gift": return app.text("ledgerv2.reason.welcome_gift")
+        case "starter_pack": return app.text("ledgerv2.reason.starter_pack")
         case "announcement_gift": return app.text("ledgerv2.reason.announcement_gift")
         case "shop_purchase": return app.text("reason.shop")
         case "item_purchase": return app.text("progress.reason.item_purchase")

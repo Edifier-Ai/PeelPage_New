@@ -76,7 +76,7 @@ extension JournalTemplate {
             ],
             canvas: CanvasDocument(items: [
                 CanvasItem(id: "tpl_g_1", type: "sticker", stickerId: "stk_deco_gold_star", x: 0.82, y: 0.22, widthRatio: 0.22, rotationDeg: -8, zIndex: 1),
-                CanvasItem(id: "tpl_g_2", type: "sticky_note", caption: "✨ Keep the warmth", x: 0.72, y: 0.72, widthRatio: 0.34, rotationDeg: 4, zIndex: 2)
+                CanvasItem(id: "tpl_g_2", type: "sticky_note", caption: "Keep the warmth", x: 0.72, y: 0.72, widthRatio: 0.34, rotationDeg: 4, zIndex: 2)
             ]),
             isPro: false,
             sortOrder: 1

@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -79,10 +80,17 @@ import com.peelpage.penguinjournal.core.designsystem.feedback.SoundPlayer
 import com.peelpage.penguinjournal.core.designsystem.l10n.L10n
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
+import com.peelpage.penguinjournal.core.domain.pricing.ProExpiryAlertKind
+import com.peelpage.penguinjournal.core.domain.pricing.ProPlanTier
+import com.peelpage.penguinjournal.core.platform.ads.ShownAdMetadata
 import com.peelpage.penguinjournal.core.platform.ads.TopOnAdConfig
 import com.peelpage.penguinjournal.core.platform.analytics.AnalyticsService
+import com.peelpage.penguinjournal.core.platform.billing.BillingClientWrapper
 import com.peelpage.penguinjournal.core.platform.notification.ReminderScheduler
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 
@@ -96,7 +104,9 @@ fun SettingsSheet(
     callbacks: PeelRootCallbacks,
     onDismiss: () -> Unit,
     isPrivacyOptionsRequired: Boolean = false,
-    onOpenPrivacyOptions: () -> Unit = {}
+    onOpenPrivacyOptions: () -> Unit = {},
+    lastShownAd: ShownAdMetadata? = null,
+    onRequestLinkGoogleAccount: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = Palette.current
@@ -106,8 +116,14 @@ fun SettingsSheet(
 
     var showPrivacyLockSheet by remember { mutableStateOf(false) }
     var showAnalyticsPolicySheet by remember { mutableStateOf(false) }
+    var showLocalStorageInfoDialog by remember { mutableStateOf(false) }
+    var showReportAdDialog by remember { mutableStateOf(false) }
+    var reportAdDetails by remember { mutableStateOf("") }
+    var isSubmittingAdReport by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
     var confirmEraseDialog by remember { mutableStateOf(false) }
+    var confirmDeleteAccountDialog by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
     var notificationsDenied by remember {
         mutableStateOf(appState.remindersEnabled && !ReminderScheduler.hasNotificationPermission(context))
     }
@@ -202,16 +218,16 @@ fun SettingsSheet(
                 PeelHaptics.soft(context)
                 callbacks.onOpenPaywall()
             },
-            onLinkAccount = {
-                PeelHaptics.soft(context)
-                callbacks.onShowToast(
-                    L10n.text("android.account.linkUnavailable", lang),
-                    null,
-                    null,
-                    null
-                )
+            onLinkAccount = onRequestLinkGoogleAccount?.let { linkAction ->
+                {
+                    PeelHaptics.soft(context)
+                    linkAction()
+                }
             },
-            onToggleCloudSync = ::handleCloudSyncToggle,
+            onClickLocalStorageInfo = {
+                PeelHaptics.soft(context)
+                showLocalStorageInfoDialog = true
+            },
             onToggleReminders = ::handleRemindersToggle,
             onClickTimePicker = {
                 PeelHaptics.selection(context)
@@ -237,6 +253,11 @@ fun SettingsSheet(
                 PeelHaptics.soft(context)
                 onOpenPrivacyOptions()
             },
+            onOpenReportAd = {
+                PeelHaptics.soft(context)
+                reportAdDetails = ""
+                showReportAdDialog = true
+            },
             onOpenAnalyticsInfo = {
                 PeelHaptics.soft(context)
                 showAnalyticsPolicySheet = true
@@ -244,11 +265,14 @@ fun SettingsSheet(
             onToggleAnalyticsAllow = { allow ->
                 val optOut = !allow
                 appStore.setAnalyticsOptOut(optOut)
-                AnalyticsService(context).setOptedOut(optOut)
             },
             onRequestEraseAll = {
                 PeelHaptics.soft(context)
                 confirmEraseDialog = true
+            },
+            onRequestDeleteAccount = {
+                PeelHaptics.soft(context)
+                confirmDeleteAccountDialog = true
             },
             onCopySupportCode = {
                 copyTextToClipboard(context, appState.profile.displayCode)
@@ -301,6 +325,106 @@ fun SettingsSheet(
         )
     }
 
+    if (showLocalStorageInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocalStorageInfoDialog = false },
+            containerColor = colors.paperCream,
+            title = {
+                Text(
+                    text = L10n.text("android.shelf.cloudBackup", lang),
+                    style = PeelTypography.cardTitle,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Text(
+                    text = L10n.text("android.cloud.body", lang),
+                    style = PeelTypography.body(sizeSp = 14.5f),
+                    color = colors.inkSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showLocalStorageInfoDialog = false }) {
+                    Text(text = L10n.text("common.close", lang), color = colors.lavender)
+                }
+            }
+        )
+    }
+
+    if (showReportAdDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSubmittingAdReport) showReportAdDialog = false },
+            containerColor = colors.paperCream,
+            title = {
+                Text(
+                    text = L10n.text("settings.reportAd", lang),
+                    style = PeelTypography.cardTitle,
+                    color = colors.ink
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = L10n.text("settings.reportAdBody", lang),
+                        style = PeelTypography.body(sizeSp = 14f),
+                        color = colors.inkSecondary
+                    )
+                    OutlinedTextField(
+                        value = reportAdDetails,
+                        onValueChange = { reportAdDetails = it.take(500) },
+                        placeholder = {
+                            Text(
+                                text = L10n.text("settings.reportAdPlaceholder", lang),
+                                style = PeelTypography.caption(),
+                                color = colors.inkTertiary
+                            )
+                        },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSubmittingAdReport,
+                    onClick = { showReportAdDialog = false }
+                ) {
+                    Text(text = L10n.text("common.cancel", lang), color = colors.inkSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isSubmittingAdReport,
+                    onClick = {
+                        isSubmittingAdReport = true
+                        scope.launch {
+                            val ok = appStore.reportInappropriateAd(
+                                networkName = lastShownAd?.networkName,
+                                placementId = lastShownAd?.placementId,
+                                adFormat = lastShownAd?.adFormat,
+                                details = reportAdDetails.trim().ifBlank { null }
+                            )
+                            isSubmittingAdReport = false
+                            showReportAdDialog = false
+                            callbacks.onShowToast(
+                                L10n.text(if (ok) "settings.reportAdSubmitted" else "settings.reportAdFailed", lang),
+                                null,
+                                null,
+                                null
+                            )
+                        }
+                    }
+                ) {
+                    Text(
+                        text = L10n.text("social.friends.report", lang),
+                        color = colors.coral,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
+    }
+
     if (confirmEraseDialog) {
         EraseLocalJournalsDialog(
             languageCode = lang,
@@ -309,6 +433,39 @@ fun SettingsSheet(
                 confirmEraseDialog = false
                 scope.launch {
                     appStore.eraseAllLocalJournals()
+                }
+            }
+        )
+    }
+
+    if (confirmDeleteAccountDialog) {
+        DeleteCloudAccountDialog(
+            languageCode = lang,
+            isDeleting = isDeletingAccount,
+            onDismiss = { if (!isDeletingAccount) confirmDeleteAccountDialog = false },
+            onConfirmDelete = {
+                if (isDeletingAccount) return@DeleteCloudAccountDialog
+                isDeletingAccount = true
+                scope.launch {
+                    val deleted = appStore.deleteCloudAccount()
+                    isDeletingAccount = false
+                    confirmDeleteAccountDialog = false
+                    if (deleted) {
+                        callbacks.onShowToast(
+                            L10n.text("shelf.deleteAccountSuccess", lang),
+                            null,
+                            null,
+                            null
+                        )
+                        onDismiss()
+                    } else {
+                        callbacks.onShowToast(
+                            L10n.text("shelf.deleteAccountFailed", lang),
+                            null,
+                            null,
+                            null
+                        )
+                    }
                 }
             }
         )
@@ -323,8 +480,8 @@ private fun SettingsSheetScrollBody(
     languageCode: String,
     onClose: () -> Unit,
     onOpenPaywall: () -> Unit,
-    onLinkAccount: () -> Unit,
-    onToggleCloudSync: (Boolean) -> Unit,
+    onLinkAccount: (() -> Unit)?,
+    onClickLocalStorageInfo: () -> Unit,
     onToggleReminders: (Boolean) -> Unit,
     onClickTimePicker: () -> Unit,
     onToggleAdventureAlerts: (Boolean) -> Unit,
@@ -333,9 +490,11 @@ private fun SettingsSheetScrollBody(
     onSelectLanguage: (String) -> Unit,
     onOpenPrivacyLock: () -> Unit,
     onOpenPrivacyOptions: () -> Unit,
+    onOpenReportAd: () -> Unit,
     onOpenAnalyticsInfo: () -> Unit,
     onToggleAnalyticsAllow: (Boolean) -> Unit,
     onRequestEraseAll: () -> Unit,
+    onRequestDeleteAccount: () -> Unit,
     onCopySupportCode: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -365,7 +524,7 @@ private fun SettingsSheetScrollBody(
                     languageCode = languageCode,
                     onOpenPaywall = onOpenPaywall,
                     onLinkAccount = onLinkAccount,
-                    onToggleCloudSync = onToggleCloudSync
+                    onClickLocalStorageInfo = onClickLocalStorageInfo
                 )
 
                 PreferencesAndRemindersSection(
@@ -386,9 +545,11 @@ private fun SettingsSheetScrollBody(
                     languageCode = languageCode,
                     onOpenPrivacyLock = onOpenPrivacyLock,
                     onOpenPrivacyOptions = onOpenPrivacyOptions,
+                    onOpenReportAd = onOpenReportAd,
                     onOpenAnalyticsInfo = onOpenAnalyticsInfo,
                     onToggleAnalyticsAllow = onToggleAnalyticsAllow,
-                    onRequestEraseAll = onRequestEraseAll
+                    onRequestEraseAll = onRequestEraseAll,
+                    onRequestDeleteAccount = onRequestDeleteAccount
                 )
 
                 SettingsSupportFooter(
@@ -406,63 +567,50 @@ private fun AccountAndCloudSection(
     appState: PeelAppState,
     languageCode: String,
     onOpenPaywall: () -> Unit,
-    onLinkAccount: () -> Unit,
-    onToggleCloudSync: (Boolean) -> Unit
+    onLinkAccount: (() -> Unit)?,
+    onClickLocalStorageInfo: () -> Unit
 ) {
     val colors = Palette.current
+    val uriHandler = LocalUriHandler.current
+    val membership = appState.proMembership
+    val proPlanBadge = when (membership.tier) {
+        ProPlanTier.WEEKLY -> L10n.text("paywall.weekly", languageCode)
+        ProPlanTier.MONTHLY -> L10n.text("paywall.monthly", languageCode)
+        ProPlanTier.ANNUAL -> L10n.text("paywall.annual", languageCode)
+        ProPlanTier.LIFETIME -> L10n.text("paywall.lifetime", languageCode)
+        ProPlanTier.ADMIN_GRANT -> L10n.text("android.paywall.adminGrant", languageCode)
+        ProPlanTier.NONE -> if (membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED) {
+            L10n.text("android.paywall.renewNow", languageCode)
+        } else {
+            "Pro"
+        }
+    }
+    val formattedExpiry = membership.expiresAtEpochMillis?.let { millis ->
+        DateTimeFormatter.ISO_LOCAL_DATE.format(
+            Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+        )
+    }
+    val proMetaLine = when {
+        membership.isPro && membership.isLifetime ->
+            L10n.text("android.paywall.lifetimeForever", languageCode)
+        membership.isPro && membership.alertKind == ProExpiryAlertKind.EXPIRING_SOON && membership.daysRemaining != null ->
+            L10n.format("android.paywall.expiringSoon", languageCode, membership.daysRemaining.toString())
+        membership.isPro && membership.isAutoRenewing && formattedExpiry != null ->
+            L10n.format("android.paywall.renewsOn", languageCode, formattedExpiry)
+        membership.isPro && formattedExpiry != null ->
+            L10n.format("android.paywall.expiresOn", languageCode, formattedExpiry)
+        !membership.isPro && membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED ->
+            L10n.text("android.paywall.expiredBanner", languageCode)
+        else -> null
+    }
+    val showManageSubscriptionRow = membership.isPro &&
+        !membership.isLifetime &&
+        membership.tier != ProPlanTier.ADMIN_GRANT
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionHeader(text = L10n.text("settings.section.account", languageCode))
 
         StationeryGroupCard {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
-                    .clickable(onClick = onOpenPaywall)
-            ) {
-                StickerImageView(asset = UIStickerAsset.BADGE_PRO_CROWN, size = 28.dp)
-                Text(
-                    text = L10n.text("shelf.pro", languageCode),
-                    style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (appState.isPro) {
-                    SettingsStatusCapsule(
-                        text = L10n.text("paywall.current", languageCode),
-                        fill = colors.sageSoft,
-                        textColor = colors.waxSage
-                    )
-                } else {
-                    SettingsStatusCapsule(
-                        text = "Pro",
-                        fill = colors.lavenderSoft,
-                        textColor = colors.lavender
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            StationeryGroupDivider()
-
-            AccountLinkRow(
-                isLinked = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(appState.profile.authSub),
-                languageCode = languageCode,
-                onLinkAccount = onLinkAccount
-            )
-
-            StationeryGroupDivider()
-
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -470,35 +618,140 @@ private fun AccountAndCloudSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 44.dp)
+                        .clickable(onClick = onOpenPaywall)
                 ) {
-                    StickerArtwork(assetKey = "stk_ui_cloud_sync", size = 28.dp)
+                    StickerImageView(asset = UIStickerAsset.BADGE_PRO_CROWN, size = 28.dp)
                     Text(
-                        text = L10n.text("android.shelf.cloudBackup", languageCode),
+                        text = L10n.text("shelf.pro", languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    PeelSwitch(
-                        checked = appState.cloudSyncEnabled,
-                        onCheckedChange = onToggleCloudSync
+                    if (membership.isPro) {
+                        SettingsStatusCapsule(
+                            text = proPlanBadge,
+                            fill = if (membership.alertKind == ProExpiryAlertKind.EXPIRING_SOON) {
+                                colors.coral.copy(alpha = 0.14f)
+                            } else {
+                                colors.sageSoft
+                            },
+                            textColor = if (membership.alertKind == ProExpiryAlertKind.EXPIRING_SOON) {
+                                colors.coral
+                            } else {
+                                colors.waxSage
+                            }
+                        )
+                    } else {
+                        SettingsStatusCapsule(
+                            text = proPlanBadge,
+                            fill = if (membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED) {
+                                colors.coral.copy(alpha = 0.14f)
+                            } else {
+                                colors.lavenderSoft
+                            },
+                            textColor = if (membership.alertKind == ProExpiryAlertKind.RECENTLY_EXPIRED) {
+                                colors.coral
+                            } else {
+                                colors.lavender
+                            }
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                if (!appState.cloudSyncError.isNullOrBlank()) {
-                    val rawErr = appState.cloudSyncError.orEmpty()
-                    val resolvedErr = L10n.text(rawErr, languageCode).let {
-                        if (it == rawErr && rawErr != "android.shelf.syncFailed") rawErr
-                        else L10n.text("android.shelf.syncFailed", languageCode)
-                    }
+                if (proMetaLine != null) {
                     Text(
-                        text = resolvedErr,
+                        text = proMetaLine,
                         style = PeelTypography.caption(),
-                        color = colors.coral,
-                        modifier = Modifier.padding(start = 39.dp)
+                        color = if (membership.alertKind != ProExpiryAlertKind.NONE) colors.coral else colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 39.dp, bottom = 2.dp)
                     )
                 }
+            }
+
+            if (showManageSubscriptionRow) {
+                StationeryGroupDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clickable {
+                            runCatching {
+                                uriHandler.openUri(BillingClientWrapper.manageSubscriptionsUrl(membership.productId))
+                            }
+                        }
+                ) {
+                    Text(
+                        text = L10n.text("android.paywall.manageSubscription", languageCode),
+                        style = PeelTypography.body(sizeSp = 15f, weight = FontWeight.Medium),
+                        color = colors.lavender,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 39.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            val isAccountLinked = PeelRemoteSyncCoordinator.isAuthenticLinkedSub(appState.profile.authSub)
+            if (isAccountLinked || onLinkAccount != null) {
+                StationeryGroupDivider()
+
+                AccountLinkRow(
+                    isLinked = isAccountLinked,
+                    languageCode = languageCode,
+                    onLinkAccount = { onLinkAccount?.invoke() }
+                )
+            }
+
+            StationeryGroupDivider()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clickable(onClick = onClickLocalStorageInfo)
+            ) {
+                StickerImageView(asset = UIStickerAsset.NAV_JOURNAL, size = 28.dp)
+                Text(
+                    text = L10n.text("android.shelf.cloudBackup", languageCode),
+                    style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsStatusCapsule(
+                    text = L10n.deviceAdaptedText("cloud.local", languageCode),
+                    fill = colors.canvas,
+                    textColor = colors.inkSecondary
+                )
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -897,9 +1150,11 @@ private fun PrivacyAndDataSection(
     languageCode: String,
     onOpenPrivacyLock: () -> Unit,
     onOpenPrivacyOptions: () -> Unit,
+    onOpenReportAd: () -> Unit,
     onOpenAnalyticsInfo: () -> Unit,
     onToggleAnalyticsAllow: (Boolean) -> Unit,
-    onRequestEraseAll: () -> Unit
+    onRequestEraseAll: () -> Unit,
+    onRequestDeleteAccount: () -> Unit
 ) {
     val colors = Palette.current
 
@@ -1009,6 +1264,40 @@ private fun PrivacyAndDataSection(
                 }
             }
 
+            if (!appState.isPro && appState.isRemoteConfigured) {
+                StationeryGroupDivider()
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clickable(onClick = onOpenReportAd)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(22.dp).padding(horizontal = 2.dp)
+                    )
+                    Text(
+                        text = L10n.text("settings.reportAd", languageCode),
+                        style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             StationeryGroupDivider()
 
             Row(
@@ -1032,6 +1321,37 @@ private fun PrivacyAndDataSection(
                 }
                 Text(
                     text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
+                    style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
+                    color = colors.coral,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            StationeryGroupDivider()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clickable(onClick = onRequestDeleteAccount)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = null,
+                        tint = colors.coral,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    text = L10n.text("shelf.deleteAccount", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.coral,
                     maxLines = 1,
@@ -1127,6 +1447,49 @@ private fun SettingsSupportFooter(
             ) {
                 Text(
                     text = L10n.text("paywallv2.termsLink", languageCode),
+                    style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                    color = colors.inkSecondary
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable {
+                        runCatching { uriHandler.openUri(TopOnAdConfig.ACCOUNT_DELETION_URL) }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = L10n.text("shelf.accountDeletionLink", languageCode),
+                    style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
+                    color = colors.inkSecondary
+                )
+            }
+
+            Text(
+                text = "·",
+                style = PeelTypography.caption(),
+                color = colors.inkTertiary
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clickable {
+                        runCatching { uriHandler.openUri(TopOnAdConfig.SUPPORT_URL) }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = L10n.text("shelf.supportLink", languageCode),
                     style = PeelTypography.caption().copy(textDecoration = TextDecoration.Underline),
                     color = colors.inkSecondary
                 )
@@ -1318,6 +1681,52 @@ private fun EraseLocalJournalsDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
+                Text(
+                    text = L10n.text("common.cancel", languageCode),
+                    color = colors.inkSecondary
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteCloudAccountDialog(
+    languageCode: String,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    val colors = Palette.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.paperCream,
+        title = {
+            Text(
+                text = L10n.text("shelf.deleteAccount", languageCode),
+                style = PeelTypography.cardTitle,
+                color = colors.ink
+            )
+        },
+        text = {
+            Text(
+                text = L10n.text("shelf.deleteAccountBody", languageCode),
+                style = PeelTypography.body(sizeSp = 14.5f),
+                color = colors.inkSecondary
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirmDelete, enabled = !isDeleting) {
+                Text(
+                    text = L10n.text("common.delete", languageCode),
+                    color = colors.coral,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isDeleting) {
                 Text(
                     text = L10n.text("common.cancel", languageCode),
                     color = colors.inkSecondary

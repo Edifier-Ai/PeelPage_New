@@ -1836,29 +1836,55 @@ export async function runMonitorCheck(options: {
       });
     }
   } else if (decision.action === "execute_stop") {
-    vmStopResult = await controlGcpVm("stop");
-    if (vmStopResult.ok) {
-      dashboard.config = await saveMonitorConfig(decision.nextConfigPatch);
-      try {
-        const opsCfg = await loadClientOpsConfig();
-        if (!opsCfg.maintenance_mode) {
-          await saveClientOpsConfig({ ...opsCfg, maintenance_mode: true });
-        }
-      } catch (err) {
-        console.error("[peelpage-monitor] Failed to enable maintenance banner during auto-stop:", err);
+    const previousConfigPatch: Partial<MonitorConfig> = {
+      circuit_state: config.circuit_state,
+      circuit_month: config.circuit_month,
+      circuit_triggered_at: config.circuit_triggered_at,
+      circuit_stop_scheduled_at: config.circuit_stop_scheduled_at,
+      circuit_stopped_at: config.circuit_stopped_at,
+    };
+    let prevMaintenanceMode: boolean | null = null;
+    try {
+      const opsCfg = await loadClientOpsConfig();
+      prevMaintenanceMode = opsCfg.maintenance_mode;
+      if (!opsCfg.maintenance_mode) {
+        await saveClientOpsConfig({ ...opsCfg, maintenance_mode: true });
       }
-      await recordAuditLog({
-        adminEmail: "system@peelpage-monitor",
-        actionType: "auto_stop_budget_circuit",
-        note: `月度费用 ${formatUsd(budget.effectiveCostUsd)}（基于 ${formatBillingTime(budget.billingAsOf)} 账单）触发 ${config.hard_stop_percent}% 预算熔断，自动停止 ${gcpCfg.vmName}`,
-        payload: {
-          effective_usd: budget.effectiveCostUsd,
-          budget_usd: budget.budgetUsd,
-          hard_stop_usd: budget.hardStopUsd,
-          billing_as_of: budget.billingAsOf,
-          billing_basis: budget.billingBasisLabel,
-        },
-      }).catch(() => {});
+    } catch (err) {
+      console.error("[peelpage-monitor] Failed to enable maintenance banner before auto-stop:", err);
+    }
+    try {
+      dashboard.config = await saveMonitorConfig(decision.nextConfigPatch);
+    } catch (err) {
+      console.error("[peelpage-monitor] Failed to persist stopped monitor config before auto-stop:", err);
+    }
+    await recordAuditLog({
+      adminEmail: "system@peelpage-monitor",
+      actionType: "auto_stop_budget_circuit",
+      note: `月度费用 ${formatUsd(budget.effectiveCostUsd)}（基于 ${formatBillingTime(budget.billingAsOf)} 账单）触发 ${config.hard_stop_percent}% 预算熔断，准备自动停止 ${gcpCfg.vmName}`,
+      payload: {
+        effective_usd: budget.effectiveCostUsd,
+        budget_usd: budget.budgetUsd,
+        hard_stop_usd: budget.hardStopUsd,
+        billing_as_of: budget.billingAsOf,
+        billing_basis: budget.billingBasisLabel,
+      },
+    }).catch(() => {});
+
+    vmStopResult = await controlGcpVm("stop");
+    if (!vmStopResult.ok) {
+      // VM did not stop so Postgres is still reachable; roll back pre-stop state changes.
+      dashboard.config = await saveMonitorConfig(previousConfigPatch).catch(() => dashboard.config);
+      if (prevMaintenanceMode === false) {
+        try {
+          const opsCfg = await loadClientOpsConfig();
+          if (opsCfg.maintenance_mode) {
+            await saveClientOpsConfig({ ...opsCfg, maintenance_mode: false });
+          }
+        } catch {
+          // Ignore rollback error
+        }
+      }
     }
 
     const title = vmStopResult.ok
@@ -2084,42 +2110,89 @@ export async function manualControlBackendVm(
   if (trimmedNote.length < 2) {
     throw new AdminError("请填写至少两个字的操作原因");
   }
-  const res = await controlGcpVm(action);
-  if (!res.ok) {
-    throw new AdminError(`执行主机${action === "stop" ? "停机" : "启动"}失败：${res.error || "未知错误"}`);
-  }
 
   const nowIso = new Date().toISOString();
   if (action === "stop") {
+    const prevConfig = await loadMonitorConfig();
+    let prevMaintenanceMode: boolean | null = null;
+    try {
+      const opsCfg = await loadClientOpsConfig();
+      prevMaintenanceMode = opsCfg.maintenance_mode;
+      if (!opsCfg.maintenance_mode) {
+        await saveClientOpsConfig({ ...opsCfg, maintenance_mode: true });
+      }
+    } catch {
+      // Non-blocking
+    }
     await saveMonitorConfig({
       circuit_state: "stopped",
       circuit_month: billingMonthKey(),
       circuit_stopped_at: nowIso,
-    });
-  } else {
-    const current = await loadMonitorConfig();
-    if (current.circuit_state === "stopped") {
+    }).catch(() => {});
+    await recordAuditLog({
+      adminEmail,
+      actionType: "manual_vm_control",
+      note: `手动停止主机 ${getGcpTargetConfig().vmName}：${trimmedNote}`,
+      payload: { action },
+    }).catch(() => {});
+    await recordAlertEvent({
+      alert_key: "manual_vm_control",
+      severity: "action",
+      title: "管理员手动停止后端主机",
+      message: `操作人 ${adminEmail}：${trimmedNote}`,
+      channel: "admin_action",
+      delivered: true,
+    }).catch(() => {});
+
+    const res = await controlGcpVm("stop");
+    if (!res.ok) {
       await saveMonitorConfig({
-        circuit_state: "overridden",
-        circuit_month: billingMonthKey(),
-        circuit_overridden_at: nowIso,
-        circuit_overridden_by: adminEmail,
-        circuit_override_note: trimmedNote,
-      });
+        circuit_state: prevConfig.circuit_state,
+        circuit_month: prevConfig.circuit_month,
+        circuit_stopped_at: prevConfig.circuit_stopped_at,
+      }).catch(() => {});
+      if (prevMaintenanceMode === false) {
+        try {
+          const opsCfg = await loadClientOpsConfig();
+          if (opsCfg.maintenance_mode) {
+            await saveClientOpsConfig({ ...opsCfg, maintenance_mode: false });
+          }
+        } catch {
+          // Ignore rollback error
+        }
+      }
+      throw new AdminError(`执行主机停机失败：${res.error || "未知错误"}`);
     }
+    return res;
+  }
+
+  const res = await controlGcpVm("start");
+  if (!res.ok) {
+    throw new AdminError(`执行主机启动失败：${res.error || "未知错误"}`);
+  }
+
+  const current = await loadMonitorConfig();
+  if (current.circuit_state === "stopped") {
+    await saveMonitorConfig({
+      circuit_state: "overridden",
+      circuit_month: billingMonthKey(),
+      circuit_overridden_at: nowIso,
+      circuit_overridden_by: adminEmail,
+      circuit_override_note: trimmedNote,
+    });
   }
 
   await recordAuditLog({
     adminEmail,
     actionType: "manual_vm_control",
-    note: `手动${action === "stop" ? "停止" : "启动"}主机 ${getGcpTargetConfig().vmName}：${trimmedNote}`,
+    note: `手动启动主机 ${getGcpTargetConfig().vmName}：${trimmedNote}`,
     payload: { action, operation: res.operationName ?? null },
   });
 
   await recordAlertEvent({
     alert_key: "manual_vm_control",
     severity: "action",
-    title: `管理员手动${action === "stop" ? "停止" : "启动"}后端主机`,
+    title: "管理员手动启动后端主机",
     message: `操作人 ${adminEmail}：${trimmedNote}`,
     channel: "admin_action",
     delivered: true,

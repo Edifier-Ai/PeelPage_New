@@ -148,6 +148,7 @@ fun EditorScreen(
     val dictationController = remember(context) { DictationController(context) }
     val isListening by dictationController.isListening.collectAsState()
     val partialTranscript by dictationController.partialTranscript.collectAsState()
+    val isOnDeviceDictation by dictationController.isOnDeviceRecognition.collectAsState()
     val activeAmbient by SoundPlayer.activeAmbient.collectAsState()
     val isAiSupported = remember(context) {
         appState.isAiSupportedOnDevice || OnDevicePenguinNoteGenerator.isDeviceAiAvailable(context)
@@ -509,8 +510,8 @@ fun EditorScreen(
             .asSequence()
             .flatMap { it.items.asSequence() }
             .firstOrNull { it.itemKey == item.itemKey }
-            ?.assetUrl
-            ?: item.assetUrl
+            ?.resolvedRemoteUrl
+            ?: item.resolvedRemoteUrl
 
         val piece = CanvasItem(
             id = UUID.randomUUID().toString(),
@@ -1132,6 +1133,7 @@ fun EditorScreen(
                                 if (isListening) {
                                     DictationLiveBanner(
                                         partialTranscript = partialTranscript,
+                                        isOnDevice = isOnDeviceDictation,
                                         lang = lang,
                                         onStop = { dictationController.stopDictation() }
                                     )

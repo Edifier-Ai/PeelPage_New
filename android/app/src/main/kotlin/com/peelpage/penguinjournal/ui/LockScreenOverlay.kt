@@ -59,8 +59,10 @@ import com.peelpage.penguinjournal.core.designsystem.theme.LocalLanguageCode
 import com.peelpage.penguinjournal.core.designsystem.theme.Palette
 import com.peelpage.penguinjournal.core.designsystem.theme.PeelTypography
 import com.peelpage.penguinjournal.core.platform.security.AppLockManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -78,7 +80,16 @@ fun LockScreenOverlay(
 
     var digits by remember { mutableStateOf("") }
     var isWrong by remember { mutableStateOf(false) }
+    var isVerifying by remember { mutableStateOf(false) }
+    var lockoutRemainingSeconds by remember { mutableStateOf(appStore.remainingPinLockoutSeconds()) }
     val shakeAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(lockoutRemainingSeconds) {
+        if (lockoutRemainingSeconds > 0) {
+            delay(1000L)
+            lockoutRemainingSeconds = appStore.remainingPinLockoutSeconds()
+        }
+    }
 
     fun triggerBiometric() {
         val activity = context as? FragmentActivity ?: return
@@ -87,7 +98,11 @@ fun LockScreenOverlay(
             title = L10n.text("privacy.title", lang),
             subtitle = L10n.text("android.privacy.reason", lang),
             negativeButtonText = L10n.text("common.cancel", lang),
-            onSuccess = { appStore.unlockApp() }
+            onSuccess = {
+                appStore.resetPinFailures()
+                lockoutRemainingSeconds = 0
+                appStore.unlockApp()
+            }
         )
     }
 
@@ -98,19 +113,34 @@ fun LockScreenOverlay(
     }
 
     fun appendDigit(d: Char) {
-        if (isWrong || digits.length >= appState.pinLength) return
+        val remaining = appStore.remainingPinLockoutSeconds()
+        if (remaining > 0) {
+            lockoutRemainingSeconds = remaining
+            PeelHaptics.solid(context)
+            return
+        }
+        if (isWrong || isVerifying || digits.length >= appState.pinLength) return
         PeelHaptics.selection(context)
         val next = digits + d
         digits = next
         if (next.length == appState.pinLength) {
-            if (appStore.verifyPin(next)) {
-                PeelHaptics.celebrate(context)
-                digits = ""
-                appStore.unlockApp()
-            } else {
-                isWrong = true
-                PeelHaptics.solid(context)
-                scope.launch {
+            isVerifying = true
+            scope.launch {
+                val matched = withContext(Dispatchers.Default) {
+                    appStore.verifyPin(next)
+                }
+                isVerifying = false
+                if (matched) {
+                    appStore.resetPinFailures()
+                    lockoutRemainingSeconds = 0
+                    PeelHaptics.celebrate(context)
+                    digits = ""
+                    appStore.unlockApp()
+                } else {
+                    val cooldown = appStore.recordPinFailure()
+                    lockoutRemainingSeconds = cooldown
+                    isWrong = true
+                    PeelHaptics.solid(context)
                     shakeAnim.snapTo(0f)
                     shakeAnim.animateTo(1f, tween(380))
                     delay(80L)
@@ -202,7 +232,13 @@ fun LockScreenOverlay(
                         }
                     }
 
-                    if (isWrong) {
+                    if (lockoutRemainingSeconds > 0) {
+                        Text(
+                            text = "${L10n.text("privacy.wrong", lang)} (${lockoutRemainingSeconds}s)",
+                            style = PeelTypography.caption(sizeSp = 13f, weight = FontWeight.SemiBold),
+                            color = colors.coral
+                        )
+                    } else if (isWrong) {
                         Text(
                             text = L10n.text("privacy.wrong", lang),
                             style = PeelTypography.caption(sizeSp = 13f, weight = FontWeight.SemiBold),

@@ -25,7 +25,10 @@ import com.peelpage.penguinjournal.core.data.supabase.GachaPullRpcResponseDto
 import com.peelpage.penguinjournal.core.data.supabase.ItemPurchaseRpcResponseDto
 import com.peelpage.penguinjournal.core.data.supabase.PackPurchaseRpcResponseDto
 import com.peelpage.penguinjournal.core.data.supabase.ProMonthlyPerksRpcResponseDto
+import com.peelpage.penguinjournal.core.data.supabase.ProReceiptVerificationResult
+import com.peelpage.penguinjournal.core.data.supabase.RemoteClientOpsConfig
 import com.peelpage.penguinjournal.core.data.supabase.RemoteConfigBundle
+import com.peelpage.penguinjournal.core.data.supabase.RemotePaywallConfig
 import com.peelpage.penguinjournal.core.data.supabase.RemoteConfigCache
 import com.peelpage.penguinjournal.core.data.supabase.RemoteSeasonalEventSnapshot
 import com.peelpage.penguinjournal.core.data.supabase.RemoteTemplateDto
@@ -62,6 +65,8 @@ import com.peelpage.penguinjournal.core.domain.policy.DisplayCode
 import com.peelpage.penguinjournal.core.domain.policy.JournalContentPolicy
 import com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy
 import com.peelpage.penguinjournal.core.domain.pricing.DualPrice
+import com.peelpage.penguinjournal.core.domain.pricing.ProMembershipPolicy
+import com.peelpage.penguinjournal.core.domain.pricing.ProMembershipStatus
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
 import com.peelpage.penguinjournal.core.domain.pricing.PurchaseQuote
 import com.peelpage.penguinjournal.core.domain.progress.AchievementDefinition
@@ -85,7 +90,9 @@ import com.peelpage.penguinjournal.core.domain.world.SeasonalEventEngine
 import com.peelpage.penguinjournal.core.domain.world.SeasonalEventProgress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -166,10 +173,15 @@ data class PeelAppState(
         displayCode = "PG-PEEL21"
     ),
     val isPro: Boolean = false,
+    val proProductId: String? = null,
+    val proAutoRenewing: Boolean = false,
+    val proLastExpiredAtEpochMillis: Long? = null,
     val fishBalance: Int = 50,
     val languageCode: String = "en",
     val economyRules: EconomyRules = EconomyRules.p0Default,
     val rewardRules: RewardRules = RewardRules.p0Default,
+    val paywallConfig: RemotePaywallConfig = RemotePaywallConfig(),
+    val clientOpsConfig: RemoteClientOpsConfig = RemoteClientOpsConfig(),
     val penguinState: PenguinState = PenguinState(),
     val effectiveHunger: Int = 70,
     val fullnessTier: PenguinFullnessTier = PenguinFullnessTier.COZY,
@@ -183,6 +195,8 @@ data class PeelAppState(
     val gachaOwnedIds: Set<String> = emptySet(),
     val gachaConsecutiveDuplicates: Int = 0,
     val day1GuideDismissed: Boolean = false,
+    val cloudSyncNudgeDismissed: Boolean = false,
+    val starterPackClaimed: Boolean = false,
     val ledger: List<FishLedgerEntity> = emptyList(),
     val folders: List<JournalFolderEntity> = emptyList(),
     val entries: List<JournalEntryEntity> = emptyList(),
@@ -238,6 +252,17 @@ data class PeelAppState(
     val hasReadyAdventure: Boolean
         get() = penguinState.adventure?.let { AdventureEngine.isReadyToClaim(it, System.currentTimeMillis()) } == true
 
+    val proMembership: ProMembershipStatus
+        get() = ProMembershipPolicy.evaluate(
+            isProFlag = profile.isProFlag,
+            proSource = profile.proSource,
+            proProductId = proProductId,
+            expiresAtEpochMillis = profile.proExpiresAtEpochMillis,
+            lastExpiredAtEpochMillis = proLastExpiredAtEpochMillis,
+            isAutoRenewing = proAutoRenewing,
+            nowEpochMillis = System.currentTimeMillis()
+        )
+
     val dailyJournalFishRemaining: Int
         get() {
             val todayKey = DateKeys.day(System.currentTimeMillis())
@@ -264,6 +289,7 @@ class PeelAppStore(
     private val prefs = appContext.getSharedPreferences("peel.app.prefs", Context.MODE_PRIVATE)
     private val ledgerMutex = Mutex()
     private val remoteRefreshMutex = Mutex()
+    private var pendingPenguinSaveJob: Job? = null
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Volatile
@@ -272,6 +298,14 @@ class PeelAppStore(
 
     @Volatile
     var rewardRules: RewardRules = RewardRules.p0Default
+        private set
+
+    @Volatile
+    var paywallConfig: RemotePaywallConfig = RemotePaywallConfig()
+        private set
+
+    @Volatile
+    var clientOpsConfig: RemoteClientOpsConfig = RemoteClientOpsConfig()
         private set
 
     @Volatile
@@ -288,7 +322,16 @@ class PeelAppStore(
 
     @Volatile
     private var localSubscriptionProductId: String? = null
+    @Volatile
     private var localPurchaseToken: String? = null
+
+    @Volatile
+    private var cachedLinkedAccountAliases: Set<String> = emptySet()
+
+    private fun resolveAppVersionName(): String =
+        runCatching {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0)?.versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: APP_VERSION_NUMBER
 
     private val initialLockOn: Boolean = isLockEnabledInPrefs()
     private val _state = MutableStateFlow(
@@ -406,6 +449,8 @@ class PeelAppStore(
                 isRemoteConfigured = remoteClient.isConfigured,
                 economyRules = economyRules,
                 rewardRules = rewardRules,
+                paywallConfig = paywallConfig,
+                clientOpsConfig = clientOpsConfig,
                 catalogPacks = initialPacks,
                 shopItems = initialItems,
                 templates = initialTemplates,
@@ -415,6 +460,8 @@ class PeelAppStore(
                 gachaOwnedIds = loadStringSet(KEY_GACHA_OWNED),
                 gachaConsecutiveDuplicates = max(0, prefs.getInt(KEY_GACHA_PITY, 0)),
                 day1GuideDismissed = prefs.getBoolean(KEY_DAY1_GUIDE_DISMISSED, false),
+                cloudSyncNudgeDismissed = prefs.getBoolean(KEY_CLOUD_SYNC_NUDGE_DISMISSED, false),
+                starterPackClaimed = prefs.getBoolean(scopedPrefKey(KEY_STARTER_PACK_CLAIMED, profile.revenuecatAppUserId), false),
                 frozenDates = loadStringSet(KEY_FROZEN_DATES),
                 claimedDailyQuestIdsToday = loadStringSet("$KEY_CLAIMED_DAILY_PREFIX$today"),
                 claimedAchievementIds = loadStringSet(KEY_CLAIMED_ACHIEVEMENTS),
@@ -475,6 +522,25 @@ class PeelAppStore(
             )
             val progress = PenguinLeveling.progress(penguin.clampedAffectionXP)
             val isProActive = DualPrice.isProActive(prof.isProFlag, prof.proExpiresAtEpochMillis, currentNow)
+            val savedProProductId = prefs.getString(scopedPrefKey(KEY_PRO_PRODUCT_ID, curUid), null)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            val savedProAutoRenew = prefs.getBoolean(scopedPrefKey(KEY_PRO_AUTO_RENEWING, curUid), false)
+            val savedProLastExpired = prefs.getLong(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, curUid), 0L)
+                .takeIf { it > 0L }
+            val effectiveLastExpired = when {
+                isProActive -> null
+                prof.proExpiresAtEpochMillis != null && prof.proExpiresAtEpochMillis <= currentNow ->
+                    prof.proExpiresAtEpochMillis
+                else -> savedProLastExpired
+            }
+            if (!isProActive && prof.proExpiresAtEpochMillis != null &&
+                prof.proExpiresAtEpochMillis <= currentNow &&
+                savedProLastExpired != prof.proExpiresAtEpochMillis
+            ) {
+                prefs.edit()
+                    .putLong(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, curUid), prof.proExpiresAtEpochMillis)
+                    .apply()
+            }
             val ownedPackIdSet = c.ownedPacks
                 .filter { it.userId.isBlank() || it.userId == curUid }
                 .map { it.packID }
@@ -513,7 +579,10 @@ class PeelAppStore(
                 jars = j.jars
             )
 
-            val lastClaimedGiftLvl = prefs.getInt(KEY_LAST_CLAIMED_GIFT_LEVEL, 1)
+            val lastClaimedGiftLvl = max(
+                prefs.getInt(scopedPrefKey(KEY_LAST_CLAIMED_GIFT_LEVEL, curUid), 1),
+                prefs.getInt(KEY_LAST_CLAIMED_GIFT_LEVEL, 1)
+            )
             val unclaimedLevels = if (penguin.adoptedAt != null && progress.level > lastClaimedGiftLvl) {
                 ((lastClaimedGiftLvl + 1)..progress.level).toList()
             } else {
@@ -538,6 +607,9 @@ class PeelAppStore(
                     isRemoteConfigured = remoteClient.isConfigured,
                     profile = prof,
                     isPro = isProActive,
+                    proProductId = if (isProActive) savedProProductId else null,
+                    proAutoRenewing = isProActive && savedProAutoRenew,
+                    proLastExpiredAtEpochMillis = effectiveLastExpired,
                     fishBalance = prof.fishBalance,
                     economyRules = economyRules,
                     rewardRules = rewardRules,
@@ -706,6 +778,8 @@ class PeelAppStore(
                     cur.copy(
                         economyRules = economyRules,
                         rewardRules = rewardRules,
+                        paywallConfig = paywallConfig,
+                        clientOpsConfig = clientOpsConfig,
                         dailyQuests = QuestCatalog.dailyQuests(today, activeQuestPool),
                         achievements = activeAchievements.filter { it.isActive }
                     )
@@ -784,10 +858,15 @@ class PeelAppStore(
                 localReadIds = localRead,
                 localClaimedIds = localClaimed,
                 nowEpochMillis = now,
-                appVersion = APP_VERSION_NUMBER
+                appVersion = resolveAppVersionName()
             )
             saveMailboxLetters(letters)
             _state.update { it.copy(mailboxLetters = letters) }
+        }
+
+        remoteClient.fetchLinkedAccountAliases()?.let { aliases ->
+            cachedLinkedAccountAliases = aliases
+            saveStringSet(scopedPrefKey(KEY_LINKED_ALIASES, sessionUserId), aliases)
         }
 
         remoteSync.flushPendingLedger { prizeId ->
@@ -831,6 +910,8 @@ class PeelAppStore(
         bundle.resolvedRewardRules()?.let { rewardRules = it }
         bundle.questPool?.takeIf { it.isNotEmpty() }?.let { activeQuestPool = it }
         bundle.achievements?.takeIf { it.isNotEmpty() }?.let { activeAchievements = it }
+        bundle.paywallConfig?.let { paywallConfig = it }
+        bundle.clientOpsConfig?.let { clientOpsConfig = it }
     }
 
     private fun filterVisibleLedger(allRows: List<FishLedgerEntity>, currentUserId: String): List<FishLedgerEntity> {
@@ -947,7 +1028,10 @@ class PeelAppStore(
             )
         )
         val lvl = PenguinLeveling.level(adopted.clampedAffectionXP)
-        prefs.edit().putInt(KEY_LAST_CLAIMED_GIFT_LEVEL, max(1, lvl)).apply()
+        prefs.edit()
+            .putInt(scopedPrefKey(KEY_LAST_CLAIMED_GIFT_LEVEL, prof.revenuecatAppUserId), max(1, lvl))
+            .putInt(KEY_LAST_CLAIMED_GIFT_LEVEL, max(1, lvl))
+            .apply()
         commerceDao.upsertProfile(prof.copy(penguinStateJSON = adopted.encodeJSON()))
         emitAnalytics("onboarding_adopt", mapOf("is_pro" to _state.value.isPro.toString()))
     }
@@ -1106,9 +1190,11 @@ class PeelAppStore(
     }
 
     suspend fun claimLevelUpGift(level: Int, doubled: Boolean): Int = withContext(Dispatchers.IO) {
-        val lastClaimed = prefs.getInt(KEY_LAST_CLAIMED_GIFT_LEVEL, 1)
+        val prof = commerceDao.getProfile() ?: return@withContext 0
+        val uid = prof.revenuecatAppUserId
+        val scopedKey = scopedPrefKey(KEY_LAST_CLAIMED_GIFT_LEVEL, uid)
+        val lastClaimed = max(prefs.getInt(scopedKey, 1), prefs.getInt(KEY_LAST_CLAIMED_GIFT_LEVEL, 1))
         if (level <= lastClaimed) return@withContext 0
-        prefs.edit().putInt(KEY_LAST_CLAIMED_GIFT_LEVEL, level).apply()
 
         val reason = if (doubled) {
             RewardCalculator.PENGUIN_LEVEL_GIFT_DOUBLE_REASON
@@ -1121,18 +1207,61 @@ class PeelAppStore(
             PenguinCare.LEVEL_UP_GIFT_BASE_FISH
         }
         val amount = rewardRules[reason]?.amount ?: fallbackAmount
+        val idemKey = "level_gift:$uid:$level"
+
+        if (remoteClient.isConfigured) {
+            pendingPenguinSaveJob?.cancel()
+            remoteClient.savePenguinState(prof.penguinStateJSON)
+            val res = remoteClient.claimPenguinLevelGift(
+                level = level,
+                doubled = doubled,
+                idempotencyKey = idemKey
+            )
+            if (res.isSuccess) {
+                val parsed = res.body?.let {
+                    runCatching {
+                        remoteClient.json.decodeFromString<com.peelpage.penguinjournal.core.data.supabase.RewardRpcResponseDto>(it)
+                    }.getOrNull()
+                }
+                val serverDelta = parsed?.delta ?: amount
+                if (parsed?.fishBalance != null) {
+                    remoteSync.updateReconciledBalance(parsed.fishBalance)
+                }
+                if (serverDelta > 0) {
+                    applyFishGrantInternal(
+                        FishGrant(
+                            delta = serverDelta,
+                            reasonType = reason,
+                            idempotencyKey = idemKey,
+                            refID = "lv_$level"
+                        ),
+                        forceRemoteSynced = true
+                    )
+                }
+                prefs.edit().putInt(scopedKey, level).apply()
+                _state.update { cur ->
+                    cur.copy(unclaimedLevelUpGifts = cur.unclaimedLevelUpGifts.filter { it > level })
+                }
+                return@withContext serverDelta
+            }
+            if (!res.networkFailed) {
+                return@withContext 0
+            }
+        }
+
         val grant = FishGrant(
             delta = amount,
             reasonType = reason,
-            idempotencyKey = "level_gift:$level",
-            refID = "level:$level"
+            idempotencyKey = idemKey,
+            refID = "lv_$level"
         )
         val granted = applyFishGrantInternal(grant)
         if (granted > 0) {
+            prefs.edit().putInt(scopedKey, level).apply()
             flushPendingRewardsAsync()
-        }
-        _state.update { cur ->
-            cur.copy(unclaimedLevelUpGifts = cur.unclaimedLevelUpGifts.filter { it > level })
+            _state.update { cur ->
+                cur.copy(unclaimedLevelUpGifts = cur.unclaimedLevelUpGifts.filter { it > level })
+            }
         }
         granted
     }
@@ -1243,7 +1372,11 @@ class PeelAppStore(
 
         val isPro = _state.value.isPro
         val rewardAmount = AdventureEngine.rewardFishRange(adv.seed, isPro)
-        val fish = claimRuleRewardInternal("adventure_return", "${adv.destinationID}:${adv.startedAt}", rewardAmount)
+        val fish = claimRuleRewardInternal(
+            reason = "adventure_return",
+            refID = "${adv.destinationID}:${adv.startedAt}:seed:${adv.seed}",
+            customAmount = rewardAmount
+        )
         val newPostcards = List(AdventureEngine.postcardsCount(isPro)) { adv.destinationID }
         updatePenguinState { cur ->
             cur.copy(
@@ -1281,6 +1414,11 @@ class PeelAppStore(
 
         val initialCanvas = if (!initialStickerKey.isNullOrBlank()) {
             val locked = !_state.value.ownedStickerKeys.contains(initialStickerKey)
+            val remoteUrl = _state.value.catalogPacks
+                .asSequence()
+                .flatMap { it.items.asSequence() }
+                .firstOrNull { it.itemKey == initialStickerKey }
+                ?.resolvedRemoteUrl
             CanvasDocument.encodeLongStrip(
                 CanvasDocument(
                     items = listOf(
@@ -1288,6 +1426,7 @@ class PeelAppStore(
                             id = UUID.randomUUID().toString(),
                             type = if (initialStickerKey.startsWith("tape_")) "washi_tape" else "sticker",
                             stickerId = initialStickerKey,
+                            stickerImageURL = remoteUrl,
                             x = 0.72,
                             y = 0.22,
                             widthRatio = 0.26,
@@ -1695,11 +1834,31 @@ class PeelAppStore(
         )
     }
 
+    private fun decodeSampledBitmap(sourceUri: Uri, maxEdge: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching {
+            appContext.contentResolver.openInputStream(sourceUri)?.use {
+                BitmapFactory.decodeStream(it, null, boundsOpts)
+            }
+        }.getOrNull()
+        val width = boundsOpts.outWidth
+        val height = boundsOpts.outHeight
+        if (width <= 0 || height <= 0) return null
+        var sampleSize = 1
+        while (max(width / sampleSize, height / sampleSize) > maxEdge * 2) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return runCatching {
+            appContext.contentResolver.openInputStream(sourceUri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            }
+        }.getOrNull()
+    }
+
     suspend fun importPhotoAttachment(entryId: String, sourceUri: Uri): JournalAttachmentEntity? =
         withContext(Dispatchers.IO) {
-            val rawBitmap = runCatching {
-                appContext.contentResolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull() ?: return@withContext null
+            val rawBitmap = decodeSampledBitmap(sourceUri, 1600) ?: return@withContext null
 
             val attachDir = File(appContext.filesDir, "JournalPhotos").apply { mkdirs() }
             val id = UUID.randomUUID().toString()
@@ -1753,9 +1912,7 @@ class PeelAppStore(
     // MARK: - Custom Stickers & Collage Combos
 
     suspend fun importCustomSticker(uri: Uri): CustomStickerEntry? = withContext(Dispatchers.IO) {
-        val bmp = runCatching {
-            appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        }.getOrNull() ?: return@withContext null
+        val bmp = decodeSampledBitmap(uri, 512) ?: return@withContext null
 
         val scaled = scaleDownBitmap(bmp, 512)
         val dir = File(appContext.filesDir, "CustomStickers").apply { mkdirs() }
@@ -1777,7 +1934,16 @@ class PeelAppStore(
 
     suspend fun deleteCustomSticker(entry: CustomStickerEntry) = withContext(Dispatchers.IO) {
         val fileName = entry.uri.removePrefix("local-custom://")
-        File(File(appContext.filesDir, "CustomStickers"), fileName).delete()
+        if (CUSTOM_STICKER_FILENAME_REGEX.matches(fileName)) {
+            val dir = File(appContext.filesDir, "CustomStickers")
+            val target = File(dir, fileName)
+            val isInside = runCatching {
+                target.canonicalPath.startsWith(dir.canonicalPath + File.separator)
+            }.getOrDefault(false)
+            if (isInside) {
+                target.delete()
+            }
+        }
         val updated = loadCustomStickers().filter { it.id != entry.id }
         saveCustomStickers(updated)
         _state.update { it.copy(customStickers = updated) }
@@ -2473,6 +2639,63 @@ class PeelAppStore(
         _state.update { it.copy(day1GuideDismissed = true) }
     }
 
+    fun dismissCloudSyncNudge() {
+        prefs.edit().putBoolean(KEY_CLOUD_SYNC_NUDGE_DISMISSED, true).apply()
+        _state.update { it.copy(cloudSyncNudgeDismissed = true) }
+    }
+
+    fun shouldPresentWinback(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val lastShown = prefs.getLong(KEY_WINBACK_LAST_SHOWN_AT, 0L).takeIf { it > 0L }
+        return com.peelpage.penguinjournal.core.domain.pricing.PaywallPricingPolicy.shouldShowWinback(
+            isPro = _state.value.isPro,
+            lastShownAtMillis = lastShown,
+            nowEpochMillis = nowMillis,
+            cooldownDays = paywallConfig.winbackCooldownDays.coerceAtLeast(1).toLong()
+        )
+    }
+
+    fun markWinbackPresented(nowMillis: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_WINBACK_LAST_SHOWN_AT, nowMillis).apply()
+    }
+
+    suspend fun verifyAndGrantStarterPack(
+        purchaseToken: String
+    ): ProReceiptVerificationResult? = withContext(Dispatchers.IO) {
+        if (!remoteClient.isConfigured) {
+            grantStarterPackIfNeeded(forceRemoteSynced = true)
+            return@withContext null
+        }
+        val result = remoteClient.syncClientProStatusDetailed(
+            productId = STARTER_PACK_PRODUCT_ID,
+            purchaseToken = purchaseToken
+        )
+        if (result.isVerified && result.active != false) {
+            grantStarterPackIfNeeded(forceRemoteSynced = true)
+            refreshRemote()
+        }
+        result
+    }
+
+    suspend fun grantStarterPackIfNeeded(forceRemoteSynced: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+        val prof = commerceDao.getProfile() ?: return@withContext false
+        val uid = prof.revenuecatAppUserId
+        val key = scopedPrefKey(KEY_STARTER_PACK_CLAIMED, uid)
+        if (prefs.getBoolean(key, false)) return@withContext false
+
+        val grant = FishGrant(
+            delta = STARTER_PACK_BONUS_FISH,
+            reasonType = "starter_pack",
+            idempotencyKey = "starter_pack:$uid",
+            refID = STARTER_PACK_PRODUCT_ID
+        )
+        applyFishGrantInternal(grant, forceRemoteSynced = forceRemoteSynced)
+        grantSingleOwnedItemInternal(STARTER_PACK_OUTFIT_ID)
+        grantSingleOwnedItemInternal(STARTER_PACK_VOUCHER_ID)
+        prefs.edit().putBoolean(key, true).apply()
+        _state.update { it.copy(starterPackClaimed = true) }
+        true
+    }
+
     suspend fun claimDailyQuest(quest: DailyQuestDefinition): Int = withContext(Dispatchers.IO) {
         if (evaluateDailyQuestProgress(quest) < quest.targetCount) return@withContext 0
         val today = DateKeys.day(System.currentTimeMillis())
@@ -2480,10 +2703,11 @@ class PeelAppStore(
         val claimed = loadStringSet(key)
         if (claimed.contains(quest.id)) return@withContext 0
 
+        val uid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
         val grant = FishGrant(
             delta = quest.rewardFish,
             reasonType = "quest",
-            idempotencyKey = "quest:$today:${quest.id}",
+            idempotencyKey = "quest:$uid:$today:${quest.id}",
             refID = "$today:${quest.id}"
         )
         val delta = applyFishGrantInternal(grant)
@@ -2501,10 +2725,11 @@ class PeelAppStore(
         val claimed = loadStringSet(KEY_CLAIMED_ACHIEVEMENTS)
         if (claimed.contains(ach.id)) return@withContext 0
 
+        val uid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
         val grant = FishGrant(
             delta = ach.rewardFish,
             reasonType = "achievement",
-            idempotencyKey = "achievement:${ach.id}",
+            idempotencyKey = "achievement:$uid:${ach.id}",
             refID = ach.id
         )
         val delta = applyFishGrantInternal(grant)
@@ -2529,7 +2754,8 @@ class PeelAppStore(
         val fish = if (proTrack) tier.proRewardFish else tier.freeRewardFish
         val expectedItemId = if (proTrack) tier.proRewardItemID else tier.freeRewardItemID
         val trackTag = if (proTrack) "pro" else "free"
-        val idempotencyKey = "event:${s.seasonalEvent.id}:$trackTag:$tierNumber"
+        val uid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
+        val idempotencyKey = "event:$uid:${s.seasonalEvent.id}:$trackTag:$tierNumber"
 
         if (remoteClient.isConfigured) {
             val res = remoteClient.claimEventTier(
@@ -2614,7 +2840,7 @@ class PeelAppStore(
             if (remoteClient.isConfigured && isValidUuid(letterId)) {
                 val res = remoteClient.claimAnnouncementGift(
                     announcementId = letterId,
-                    idempotencyKey = "mail:gift:$letterId"
+                    idempotencyKey = "mail:gift:$uid:$letterId"
                 )
                 if (!res.isSuccess) {
                     _state.update { it.copy(shopError = res.body ?: "Mailbox gift claim failed") }
@@ -2673,18 +2899,86 @@ class PeelAppStore(
         }
     }
 
+    suspend fun acceptsBillingAccountId(accountId: String?): Boolean = withContext(Dispatchers.IO) {
+        if (accountId.isNullOrBlank()) return@withContext true
+        val normalized = accountId.trim().lowercase()
+        val current = billingAccountId()?.trim()?.lowercase()
+        if (current != null && normalized == current) return@withContext true
+        if (cachedLinkedAccountAliases.contains(normalized)) return@withContext true
+        val uid = current ?: commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
+        if (uid.isNotBlank()) {
+            val savedAliases = loadStringSet(scopedPrefKey(KEY_LINKED_ALIASES, uid))
+            if (savedAliases.contains(normalized)) {
+                cachedLinkedAccountAliases = cachedLinkedAccountAliases + savedAliases
+                return@withContext true
+            }
+        }
+        false
+    }
+
+    suspend fun reportInappropriateAd(
+        networkName: String?,
+        placementId: String?,
+        adFormat: String?,
+        details: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!remoteClient.isConfigured) return@withContext false
+        remoteClient.reportInappropriateAd(
+            networkName = networkName,
+            placementId = placementId,
+            adFormat = adFormat,
+            details = details,
+            appVersion = resolveAppVersionName()
+        )
+    }
+
+    suspend fun verifyStoreProPurchase(
+        productId: String,
+        purchaseToken: String
+    ): ProReceiptVerificationResult? = withContext(Dispatchers.IO) {
+        if (!remoteClient.isConfigured) return@withContext null
+        val result = remoteClient.syncClientProStatusDetailed(
+            productId = productId,
+            purchaseToken = purchaseToken
+        )
+        if (result.isVerified) {
+            val uid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
+            val resolvedProduct = result.productId?.takeIf { it.isNotBlank() } ?: productId
+            if (uid.isNotBlank() && resolvedProduct.isNotBlank()) {
+                prefs.edit()
+                    .putString(scopedPrefKey(KEY_PRO_PRODUCT_ID, uid), resolvedProduct)
+                    .remove(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, uid))
+                    .apply()
+            }
+        }
+        result
+    }
+
     suspend fun applyProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
         productId: String? = null,
         purchaseToken: String? = null,
-        isAuthoritativeFullSync: Boolean = false
+        isAuthoritativeFullSync: Boolean = false,
+        isAutoRenewing: Boolean = false,
+        skipRemoteVerification: Boolean = false
     ) = withContext(Dispatchers.IO) {
         val prof = commerceDao.getProfile() ?: return@withContext
         val now = System.currentTimeMillis()
         localSubscriptionActive = true
         localSubscriptionProductId = productId
         localPurchaseToken = purchaseToken
+
+        val uid = prof.revenuecatAppUserId
+        val resolvedProduct = productId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (proSource == "lifetime") "peelpage.pro.lifetime" else null
+        prefs.edit().apply {
+            if (resolvedProduct != null) {
+                putString(scopedPrefKey(KEY_PRO_PRODUCT_ID, uid), resolvedProduct)
+            }
+            putBoolean(scopedPrefKey(KEY_PRO_AUTO_RENEWING, uid), proSource != "lifetime" && isAutoRenewing)
+            remove(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, uid))
+        }.apply()
 
         val updated = mergeProEntitlementProfile(
             profile = prof,
@@ -2696,10 +2990,14 @@ class PeelAppStore(
         commerceDao.upsertProfile(updated)
 
         if (remoteClient.isConfigured) {
-            val synced = remoteClient.syncClientProStatus(
-                purchaseToken = purchaseToken,
-                productId = productId
-            )
+            val synced = if (skipRemoteVerification) {
+                true
+            } else {
+                remoteClient.syncClientProStatus(
+                    purchaseToken = purchaseToken,
+                    productId = productId
+                )
+            }
             if (synced) {
                 val curUid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
                 remoteClient.fetchUserProfile(curUid)?.let { remoteProfile ->
@@ -2714,6 +3012,17 @@ class PeelAppStore(
         localSubscriptionProductId = null
         localPurchaseToken = null
         val prof = commerceDao.getProfile() ?: return@withContext
+        val uid = prof.revenuecatAppUserId
+        val wasStorePro = prof.isProFlag && shouldRevokeLocalStorePro(prof.proSource)
+        prefs.edit().apply {
+            remove(scopedPrefKey(KEY_PRO_PRODUCT_ID, uid))
+            putBoolean(scopedPrefKey(KEY_PRO_AUTO_RENEWING, uid), false)
+            if (wasStorePro) {
+                val expiredAt = prof.proExpiresAtEpochMillis?.takeIf { it <= System.currentTimeMillis() }
+                    ?: System.currentTimeMillis()
+                putLong(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, uid), expiredAt)
+            }
+        }.apply()
         val updated = revokeStoreProProfileIfApplicable(prof)
         if (updated != prof) {
             commerceDao.upsertProfile(updated)
@@ -2730,10 +3039,30 @@ class PeelAppStore(
         if (!PeelRemoteSyncCoordinator.isAuthenticLinkedSub(normalizedSubjectId)) return@withContext false
         if (idToken.isNullOrBlank() || !remoteClient.isConfigured) return@withContext false
         val prof = commerceDao.getProfile() ?: return@withContext false
+        val previousSession = remoteClient.cachedSession()
+        val wasAnonymous = !PeelRemoteSyncCoordinator.isAuthenticLinkedSub(prof.authSub)
 
         val session = remoteClient.signInWithIdToken(provider, idToken, nonce)
             ?: return@withContext false
-        if (session.userId != prof.revenuecatAppUserId) revokeLocalStoreProEntitlement()
+
+        var mergedPreviousAccount = false
+        if (wasAnonymous &&
+            previousSession != null &&
+            previousSession.userId.isNotBlank() &&
+            previousSession.userId != session.userId &&
+            previousSession.accessToken.isNotBlank()
+        ) {
+            mergedPreviousAccount = remoteClient.linkAnonymousAccount(previousSession.accessToken)
+            if (mergedPreviousAccount) {
+                val nextAliases = cachedLinkedAccountAliases + previousSession.userId.lowercase()
+                cachedLinkedAccountAliases = nextAliases
+                saveStringSet(scopedPrefKey(KEY_LINKED_ALIASES, session.userId), nextAliases)
+            }
+        }
+
+        if (session.userId != prof.revenuecatAppUserId && !mergedPreviousAccount) {
+            revokeLocalStoreProEntitlement()
+        }
         remoteSync.alignLocalUserWithSession(session.userId)
 
         val currentProf = commerceDao.getProfile() ?: prof
@@ -2768,21 +3097,15 @@ class PeelAppStore(
     }
 
     suspend fun setCloudSync(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
-        if (enabled && !_state.value.isPro) return@withContext false
-        val ok = if (enabled) {
-            backupManager.restoreFromPrivateVaultIfPresent(journalDao) &&
-                backupManager.syncToPrivateVault(journalDao)
-        } else {
-            true
-        }
-        prefs.edit().putBoolean(KEY_CLOUD_SYNC, enabled && ok).apply()
+        // Android v1 stores journal pages strictly on-device; cross-device cloud backup is disabled.
+        prefs.edit().putBoolean(KEY_CLOUD_SYNC, false).apply()
         _state.update {
             it.copy(
-                cloudSyncEnabled = enabled && ok,
-                cloudSyncError = if (ok) null else "android.shelf.syncFailed"
+                cloudSyncEnabled = false,
+                cloudSyncError = null
             )
         }
-        ok
+        !enabled
     }
 
     fun isLockEnabledInPrefs(): Boolean =
@@ -2814,7 +3137,37 @@ class PeelAppStore(
         _state.update { it.copy(isBiometricEnabled = enabled) }
     }
 
+    fun remainingPinLockoutSeconds(nowMillis: Long = System.currentTimeMillis()): Int {
+        val lockoutUntil = prefs.getLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
+        if (lockoutUntil <= nowMillis) return 0
+        return (((lockoutUntil - nowMillis) + 999L) / 1000L).toInt()
+    }
+
+    fun recordPinFailure(nowMillis: Long = System.currentTimeMillis()): Int {
+        val attempts = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0) + 1
+        val cooldownSeconds = when {
+            attempts >= 10 -> 900
+            attempts >= 8 -> 300
+            attempts >= 5 -> 30
+            else -> 0
+        }
+        val editor = prefs.edit().putInt(KEY_PIN_FAILED_ATTEMPTS, attempts)
+        if (cooldownSeconds > 0) {
+            editor.putLong(KEY_PIN_LOCKOUT_UNTIL, nowMillis + cooldownSeconds * 1000L)
+        }
+        editor.apply()
+        return cooldownSeconds
+    }
+
+    fun resetPinFailures() {
+        prefs.edit()
+            .remove(KEY_PIN_FAILED_ATTEMPTS)
+            .remove(KEY_PIN_LOCKOUT_UNTIL)
+            .apply()
+    }
+
     fun verifyPin(rawInput: String): Boolean {
+        if (remainingPinLockoutSeconds() > 0) return false
         val expected = prefs.getString(KEY_PIN_HASH, null) ?: return false
         val legacySalt = prefs.getString(KEY_PIN_SALT, null)
         val result = PinHashUtil.verifyPin(
@@ -2900,7 +3253,76 @@ class PeelAppStore(
     suspend fun eraseAllLocalJournals() = withContext(Dispatchers.IO) {
         journalDao.eraseAllLocalJournalData()
         File(appContext.filesDir, "JournalPhotos").deleteRecursively()
+        backupManager.vaultFile.delete()
+        File(appContext.filesDir, "private_cloud_vault").deleteRecursively()
+        File(appContext.cacheDir, "exports").deleteRecursively()
         refreshWidgetSnapshotInternal()
+    }
+
+    suspend fun deleteCloudAccount(): Boolean = withContext(Dispatchers.IO) {
+        if (remoteClient.isConfigured) {
+            val ok = remoteClient.deleteCloudAccount()
+            if (!ok) return@withContext false
+        }
+        val oldUid = commerceDao.getProfile()?.revenuecatAppUserId.orEmpty()
+        remoteClient.clearSession()
+        localSubscriptionActive = false
+        localSubscriptionProductId = null
+        localPurchaseToken = null
+        commerceDao.deleteAllLedger()
+        commerceDao.deleteAllOwnedItems()
+        commerceDao.deleteAllOwnedPacks()
+        commerceDao.deleteAllProfiles()
+
+        val editor = prefs.edit()
+        if (oldUid.isNotBlank()) {
+            editor
+                .remove(scopedPrefKey(KEY_STARTER_PACK_CLAIMED, oldUid))
+                .remove(scopedPrefKey(KEY_PRO_PRODUCT_ID, oldUid))
+                .remove(scopedPrefKey(KEY_PRO_AUTO_RENEWING, oldUid))
+                .remove(scopedPrefKey(KEY_PRO_LAST_EXPIRED_AT, oldUid))
+                .remove(scopedPrefKey(KEY_LAST_CLAIMED_GIFT_LEVEL, oldUid))
+                .remove(scopedPrefKey(KEY_LINKED_ALIASES, oldUid))
+        }
+        cachedLinkedAccountAliases = emptySet()
+        editor
+            .remove(KEY_GACHA_OWNED)
+            .remove(KEY_GACHA_PITY)
+            .remove(KEY_CLOUD_SYNC)
+            .remove(KEY_WINBACK_LAST_SHOWN_AT)
+            .remove(KEY_FROZEN_DATES)
+            .remove(KEY_CLAIMED_ACHIEVEMENTS)
+            .remove(KEY_CLAIMED_PRO_MONTHS)
+            .remove(KEY_CLAIMED_JAR_MONTHS)
+            .apply()
+
+        val freshUid = UUID.randomUUID().toString().lowercase()
+        val lang = _state.value.languageCode
+        val freshProfile = CommerceProfileEntity(
+            revenuecatAppUserId = freshUid,
+            displayCode = DisplayCode.make(),
+            fishBalance = economyRules.welcomeBonusFish,
+            locale = lang,
+            welcomeGranted = true,
+            penguinStateJSON = PenguinState().encodeJSON()
+        )
+        commerceDao.upsertProfile(freshProfile)
+        claimFreePacksInternal(freshUid, _state.value.catalogPacks)
+        _state.update {
+            it.copy(
+                starterPackClaimed = false,
+                cloudSyncEnabled = false,
+                gachaOwnedIds = emptySet(),
+                gachaConsecutiveDuplicates = 0,
+                claimedAchievementIds = emptySet(),
+                claimedProPerkMonths = emptySet(),
+                claimedMoodJarMonths = emptySet(),
+                frozenDates = emptySet(),
+                friendsSnapshot = FriendsSnapshot(isRemoteConfigured = remoteClient.isConfigured)
+            )
+        }
+        refreshWidgetSnapshotInternal()
+        true
     }
 
     private suspend fun updatePenguinState(transform: (PenguinState) -> PenguinState) {
@@ -2910,7 +3332,9 @@ class PeelAppStore(
         val encoded = updated.encodeJSON()
         commerceDao.upsertProfile(prof.copy(penguinStateJSON = encoded))
         if (remoteClient.isConfigured) {
-            scope.launch {
+            pendingPenguinSaveJob?.cancel()
+            pendingPenguinSaveJob = scope.launch {
+                delay(PENGUIN_STATE_SAVE_DEBOUNCE_MILLIS)
                 remoteClient.savePenguinState(encoded)
             }
         }
@@ -2971,7 +3395,8 @@ class PeelAppStore(
             .filter { it.reasonType == reason && DateKeys.day(it.createdAtEpochMillis) == today }
             .sumOf { max(0, it.delta) }
         val isOneTimePerRef = reason == "achievement" || reason == "mood_jar"
-        val key = if (isOneTimePerRef) "reward:$reason:$refID" else "reward:$reason:$today:$refID"
+        val uidPrefix = if (curUid.isNotBlank()) "$curUid:" else ""
+        val key = if (isOneTimePerRef) "reward:$uidPrefix$reason:$refID" else "reward:$uidPrefix$reason:$today:$refID"
         val already = allLedger.any { it.idempotencyKey == key } ||
             (isOneTimePerRef && refID.isNotBlank() && allLedger.any { it.refID == refID && it.delta > 0 })
         val effectiveRules = if (customAmount != null && customAmount > 0) {
@@ -2990,7 +3415,10 @@ class PeelAppStore(
         return granted
     }
 
-    private suspend fun applyFishGrantInternal(grant: FishGrant): Int = ledgerMutex.withLock {
+    private suspend fun applyFishGrantInternal(
+        grant: FishGrant,
+        forceRemoteSynced: Boolean = false
+    ): Int = ledgerMutex.withLock {
         if (grant.delta <= 0) return@withLock 0
         val prof = commerceDao.getProfile() ?: return@withLock 0
         if (commerceDao.getLedgerByKey(grant.idempotencyKey) != null) return@withLock 0
@@ -3003,7 +3431,7 @@ class PeelAppStore(
                 balanceAfter = newBal,
                 reasonType = grant.reasonType,
                 refID = grant.refID,
-                remoteSynced = !remoteClient.isConfigured
+                remoteSynced = forceRemoteSynced || !remoteClient.isConfigured
             )
         )
         if (rowId == -1L) return@withLock 0
@@ -3172,6 +3600,13 @@ class PeelAppStore(
         private const val KEY_GACHA_OWNED = "peel.progress.gacha.owned"
         private const val KEY_GACHA_PITY = "peel.progress.gacha.pity"
         private const val KEY_DAY1_GUIDE_DISMISSED = "peel.home.day1GuideDismissed"
+        private const val KEY_CLOUD_SYNC_NUDGE_DISMISSED = "peel.home.cloudSyncNudgeDismissed"
+        private const val KEY_WINBACK_LAST_SHOWN_AT = "peel.paywall.winbackLastShownAt"
+        private const val KEY_STARTER_PACK_CLAIMED = "peel.starterPack.claimed"
+        private const val STARTER_PACK_PRODUCT_ID = "peelpage.pack.starter"
+        private const val STARTER_PACK_OUTFIT_ID = "outfit_head_beret"
+        private const val STARTER_PACK_VOUCHER_ID = "item_gacha_voucher"
+        private const val STARTER_PACK_BONUS_FISH = 150
         private const val KEY_FROZEN_DATES = "peel.progress.streak.frozenDates"
         private const val KEY_CLAIMED_DAILY_PREFIX = "peel.quests.daily."
         private const val KEY_CLAIMED_ACHIEVEMENTS = "peel.quests.achievements"
@@ -3191,12 +3626,20 @@ class PeelAppStore(
         private const val KEY_PIN_LEN = "peel.lock.pinLength"
         private const val KEY_PIN_SALT = "peel.lock.pinSalt"
         private const val KEY_PIN_HASH = "peel.lock.pinHash"
+        private const val KEY_PIN_FAILED_ATTEMPTS = "peel.lock.failedAttempts"
+        private const val KEY_PIN_LOCKOUT_UNTIL = "peel.lock.lockoutUntil"
+        private const val PENGUIN_STATE_SAVE_DEBOUNCE_MILLIS = 1500L
+        private val CUSTOM_STICKER_FILENAME_REGEX = Regex("^[0-9a-fA-F-]+\\.png$")
         private const val KEY_REMINDERS_ON = "peel.notif.enabled"
         private const val KEY_REMINDER_HOUR = "peel.notif.hour"
         private const val KEY_REMINDER_MINUTE = "peel.notif.minute"
         private const val KEY_REMINDER_ADVENTURE = "peel.notif.adventure"
         private const val KEY_ANALYTICS_OPT_OUT = "peel.analytics.optOut"
         private const val KEY_AI_NOTE_ON = "peel.ai.penguinNote.enabled"
+        private const val KEY_PRO_PRODUCT_ID = "peel.pro.productId"
+        private const val KEY_PRO_AUTO_RENEWING = "peel.pro.autoRenewing"
+        private const val KEY_PRO_LAST_EXPIRED_AT = "peel.pro.lastExpiredAt"
+        private const val KEY_LINKED_ALIASES = "peel.account.linkedAliases"
 
         fun mergeProEntitlementProfile(
             profile: CommerceProfileEntity,

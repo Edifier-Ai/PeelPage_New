@@ -225,11 +225,14 @@ open class EncryptedSupabaseTokenStorage(
     private val cipher: TokenCipher
 ) : SupabaseTokenStorage {
 
+    @Volatile
+    private var memorySession: SupabaseAuthSession? = null
+
     override fun load(): SupabaseAuthSession? {
         val rawAccess = store.getString(KEY_ACCESS_TOKEN)
         val rawRefresh = store.getString(KEY_REFRESH_TOKEN)
         val rawUserId = store.getString(KEY_USER_ID)
-        if (rawAccess.isNullOrBlank() || rawUserId.isNullOrBlank()) return null
+        if (rawAccess.isNullOrBlank() || rawUserId.isNullOrBlank()) return memorySession
 
         val accessDecoded = decodeField(rawAccess, KEY_ACCESS_TOKEN) ?: run {
             clearTokens()
@@ -258,6 +261,7 @@ open class EncryptedSupabaseTokenStorage(
             refreshToken = refreshDecoded.value,
             userId = userDecoded.value
         )
+        memorySession = session
         if (accessDecoded.wasLegacyPlaintext || userDecoded.wasLegacyPlaintext || refreshDecoded.wasLegacyPlaintext) {
             runCatching { save(session) }
         }
@@ -265,6 +269,8 @@ open class EncryptedSupabaseTokenStorage(
     }
 
     override fun save(session: SupabaseAuthSession) {
+        // Keep in-memory session so temporary Keystore failures do not trigger repeated anonymous signups.
+        memorySession = session
         val encrypted = runCatching {
             mapOf(
                 KEY_ACCESS_TOKEN to cipher.encrypt(session.accessToken, KEY_ACCESS_TOKEN),
@@ -283,6 +289,7 @@ open class EncryptedSupabaseTokenStorage(
     }
 
     override fun clearTokens() {
+        memorySession = null
         store.removeKeys(KEY_ACCESS_TOKEN, KEY_REFRESH_TOKEN, KEY_USER_ID)
     }
 
@@ -344,6 +351,11 @@ class SupabaseSessionStore(
 
     fun recordRemoteUserId(userId: String) {
         storage.saveLastRemoteUserId(userId)
+    }
+
+    fun clearSession() {
+        storage.clearTokens()
+        storage.saveLastRemoteUserId("")
     }
 
     suspend fun ensureSession(forceRefresh: Boolean, hasLinkedIdentity: Boolean): SupabaseAuthSession? =

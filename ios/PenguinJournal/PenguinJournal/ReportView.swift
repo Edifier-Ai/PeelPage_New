@@ -196,14 +196,11 @@ struct ReportView: View {
                         onPrevious()
                     }
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(PeelTypography.body(size: 15, weight: .bold))
-                        .foregroundStyle(Palette.inkSecondary)
+                    StationeryChevronCircle(direction: .left, size: 34)
                         .frame(width: 44, height: 44)
-                        .background(Palette.canvas, in: Circle())
-                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 0.9))
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StickerPressStyle())
 
                 Spacer()
 
@@ -221,14 +218,11 @@ struct ReportView: View {
                         onNext()
                     }
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(PeelTypography.body(size: 15, weight: .bold))
-                        .foregroundStyle(Palette.inkSecondary)
+                    StationeryChevronCircle(direction: .right, size: 34)
                         .frame(width: 44, height: 44)
-                        .background(Palette.canvas, in: Circle())
-                        .overlay(Circle().strokeBorder(Palette.stitchLine.opacity(0.6), lineWidth: 0.9))
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StickerPressStyle())
             }
         }
     }

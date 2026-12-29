@@ -6,6 +6,15 @@ import { fileURLToPath } from "node:url";
 
 import { handleRevenueCatWebhook } from "../functions/revenuecat-webhook/handler.ts";
 import { handleClaimJournalReward, mapDomainError } from "../functions/claim-journal-reward/handler.ts";
+import { handleGooglePlayRtdn } from "../functions/google-play-rtdn/handler.ts";
+import { handleDeleteAccount } from "../functions/delete-account/handler.ts";
+import { handleAppleAppStoreNotification } from "../functions/apple-app-store-notifications/handler.ts";
+import { handleStoreAppleToken } from "../functions/store-apple-token/handler.ts";
+import {
+  lookupAppleTransaction,
+  resetAppleJwtCacheForTests,
+  signAppleAppStoreJwt,
+} from "../functions/verify-pro-receipt/apple.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FUNCTIONS_DIR = path.resolve(__dirname, "../functions");
@@ -25,7 +34,7 @@ function makeEnv(overrides = {}) {
 // Static import pinning & non-leak verification on index.ts
 // ============================================================
 test("Edge Function index.ts files pin exact @supabase/supabase-js version and do not leak error.message", () => {
-  for (const fn of ["revenuecat-webhook", "claim-journal-reward", "verify-pro-receipt"]) {
+  for (const fn of ["revenuecat-webhook", "claim-journal-reward", "verify-pro-receipt", "google-play-rtdn", "apple-app-store-notifications", "delete-account", "store-apple-token"]) {
     const content = fs.readFileSync(path.join(FUNCTIONS_DIR, fn, "index.ts"), "utf8");
     assert.match(
       content,
@@ -704,7 +713,674 @@ test("Apple store reply must match account, app, transaction, product and enviro
 test("RevenueCat requires a known SKU, production purchase and valid subscription expiry", () => {
   const ent = {product_identifier:monthly,is_sandbox:false,expires_date:future.toISOString()};
   assert.equal(revenueCatResult(ent,"alice",false).active,true);
-  for (const change of [{is_sandbox:true},{product_identifier:"other"},{expires_date:null}]) {
+  for (const change of [{is_sandbox:true},{product_identifier:"other"},{product_identifier:"peelpage.pack.starter"},{expires_date:null}]) {
     assert.equal(revenueCatResult({...ent,...change},"alice",false),null);
   }
+  const winbackEnt = {product_identifier:"peelpage.pro.annual.winback",is_sandbox:false,expires_date:future.toISOString()};
+  assert.equal(revenueCatResult(winbackEnt,"alice",false).active,true);
+  const winbackPlay = {
+    externalAccountIdentifiers: { obfuscatedExternalAccountId: "alice" },
+    lineItems: [{ productId: "peelpage.pro.annual.winback", expiryTime: future.toISOString() }],
+    subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+  };
+  assert.equal(playResult(winbackPlay, "alice", "peelpage.pro.annual.winback", "t-wb", false).active, true);
+  assert.equal(playResult(winbackPlay, "alice", "peelpage.pack.starter", "t-sp", false), null);
+});
+
+// ============================================================
+// google-play-rtdn & extended playResult tests
+// ============================================================
+function makePubSubEnvelope(payload, messageId = "msg-rtdn-1") {
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
+  return JSON.stringify({
+    message: { messageId, data: encoded, publishTime: new Date().toISOString() },
+    subscription: "projects/peelpage/subscriptions/play-rtdn",
+  });
+}
+
+test("Play result detects acknowledgement state, linkedPurchaseToken, autoRenewing, and RTDN product resolution", () => {
+  const richSub = {
+    ...playSub,
+    acknowledgementState: "ACKNOWLEDGEMENT_STATE_PENDING",
+    linkedPurchaseToken: "old-token-123",
+    lineItems: [{
+      productId: "peelpage.pro.annual",
+      expiryTime: future.toISOString(),
+      autoRenewingPlan: { autoRenewEnabled: true },
+    }],
+  };
+  const resolved = playResult(richSub, null, null, "new-token-456", false);
+  assert.equal(resolved.active, true);
+  assert.equal(resolved.product, "peelpage.pro.annual");
+  assert.equal(resolved.owner, "alice");
+  assert.equal(resolved.needsAcknowledge, true);
+  assert.equal(resolved.linkedPurchaseToken, "old-token-123");
+  assert.equal(resolved.autoRenewing, true);
+
+  const lifetimePendingAck = playResult(
+    { purchaseState: 0, acknowledgementState: 0, obfuscatedExternalAccountId: "alice" },
+    null,
+    lifetime,
+    "life-tok",
+    false,
+  );
+  assert.equal(lifetimePendingAck.needsAcknowledge, true);
+  assert.equal(lifetimePendingAck.owner, "alice");
+});
+
+test("google-play-rtdn enforces auth, handles subscription upgrade with linked token deactivation and voided refunds", async () => {
+  const rtdnEnv = makeEnv({ GOOGLE_PLAY_RTDN_TOKEN: "rtdn-secret-xyz" });
+
+  // Unauthenticated request rejected
+  const unauthRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", { method: "POST", body: "{}" }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async () => null,
+      createRpcClient: () => async () => ({ data: null, error: null }),
+    },
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // Subscription upgrade notification verifies Play API, records new purchase, deactivates linked token, and acknowledges
+  const rpcCalls = [];
+  const ackCalls = [];
+  const subNotifRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", {
+      method: "POST",
+      headers: { "X-RTDN-Token": "rtdn-secret-xyz" },
+      body: makePubSubEnvelope({
+        packageName: "com.peelpage.penguinjournal",
+        eventTimeMillis: "1798761600000",
+        subscriptionNotification: {
+          notificationType: 2,
+          purchaseToken: "tok_new_annual",
+          subscriptionId: "peelpage.pro.annual",
+        },
+      }, "msg-sub-1"),
+    }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async () => ({
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: "d1000000-0000-4000-8000-000000000077" },
+        acknowledgementState: "ACKNOWLEDGEMENT_STATE_PENDING",
+        linkedPurchaseToken: "tok_old_monthly",
+        subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+        lineItems: [{ productId: "peelpage.pro.annual", expiryTime: future.toISOString() }],
+      }),
+      acknowledgePlayPurchase: async (p) => {
+        ackCalls.push(p);
+        return true;
+      },
+      createRpcClient: () => async (fn, params) => {
+        rpcCalls.push({ fn, params });
+        return { data: { status: "synced" }, error: null };
+      },
+    },
+  );
+  assert.equal(subNotifRes.status, 200);
+  assert.equal(rpcCalls[0].fn, "service_check_rtdn_event");
+  assert.equal(rpcCalls[1].fn, "service_record_store_purchase");
+  assert.equal(rpcCalls[1].params.p_product_id, "peelpage.pro.annual");
+  assert.equal(rpcCalls[1].params.p_active, true);
+  assert.equal(rpcCalls[2].fn, "service_deactivate_store_receipt");
+  assert.equal(rpcCalls[3].fn, "service_record_rtdn_event");
+  assert.equal(rpcCalls[3].params.p_status, "processed");
+  assert.equal(ackCalls.length, 1);
+  assert.equal(ackCalls[0].productId, "peelpage.pro.annual");
+
+  // Transient Play API failure (503) must NOT record messageId so Pub/Sub retry succeeds (NEW-02)
+  const retryRpcCalls = [];
+  let retryLookupCount = 0;
+  const makeRetryReq = () => new Request("https://fn.local/rtdn", {
+    method: "POST",
+    headers: { "X-RTDN-Token": "rtdn-secret-xyz" },
+    body: makePubSubEnvelope({
+      packageName: "com.peelpage.penguinjournal",
+      eventTimeMillis: "1798761600001",
+      subscriptionNotification: {
+        notificationType: 2,
+        purchaseToken: "tok_retry_annual",
+        subscriptionId: "peelpage.pro.annual",
+      },
+    }, "msg-sub-retry-1"),
+  });
+  const retryRecorded = new Set();
+  const retryDeps = {
+    getEnv: rtdnEnv,
+    lookupPlayPurchase: async () => {
+      retryLookupCount += 1;
+      if (retryLookupCount === 1) return null;
+      return {
+        externalAccountIdentifiers: { obfuscatedExternalAccountId: "d1000000-0000-4000-8000-000000000077" },
+        acknowledgementState: "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+        subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+        lineItems: [{ productId: "peelpage.pro.annual", expiryTime: future.toISOString() }],
+      };
+    },
+    createRpcClient: () => async (fn, params) => {
+      retryRpcCalls.push({ fn, params });
+      if (fn === "service_check_rtdn_event") {
+        return { data: { status: retryRecorded.has(params.p_message_id) ? "duplicate" : "new" }, error: null };
+      }
+      if (fn === "service_record_rtdn_event") {
+        retryRecorded.add(params.p_message_id);
+        return { data: { status: "recorded" }, error: null };
+      }
+      return { data: { status: "synced" }, error: null };
+    },
+  };
+  const firstAttempt = await handleGooglePlayRtdn(makeRetryReq(), retryDeps);
+  assert.equal(firstAttempt.status, 503);
+  assert.equal(retryRecorded.has("msg-sub-retry-1"), false);
+  const secondAttempt = await handleGooglePlayRtdn(makeRetryReq(), retryDeps);
+  assert.equal(secondAttempt.status, 200);
+  assert.equal(retryRecorded.has("msg-sub-retry-1"), true);
+
+  // Duplicate RTDN messageId must short-circuit before calling Play API
+  let duplicatePlayCalls = 0;
+  const dupRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", {
+      method: "POST",
+      headers: { "X-RTDN-Token": "rtdn-secret-xyz" },
+      body: makePubSubEnvelope({
+        packageName: "com.peelpage.penguinjournal",
+        eventTimeMillis: "1798761600000",
+        subscriptionNotification: {
+          notificationType: 2,
+          purchaseToken: "tok_new_annual",
+          subscriptionId: "peelpage.pro.annual",
+        },
+      }, "msg-sub-1"),
+    }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async () => {
+        duplicatePlayCalls += 1;
+        return null;
+      },
+      createRpcClient: () => async () => ({ data: { status: "duplicate" }, error: null }),
+    },
+  );
+  assert.equal(dupRes.status, 200);
+  assert.deepEqual(await dupRes.json(), { ok: true, status: "duplicate" });
+  assert.equal(duplicatePlayCalls, 0);
+
+  // Query-string ?token= must be rejected; OIDC without expected email must fail closed (500)
+  const queryAuthRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn?token=rtdn-secret-xyz", { method: "POST", body: "{}" }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async () => null,
+      createRpcClient: () => async () => ({ data: null, error: null }),
+    },
+  );
+  assert.equal(queryAuthRes.status, 401);
+
+  const missingEmailOidcRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", {
+      method: "POST",
+      headers: { Authorization: "Bearer fake-oidc" },
+      body: "{}",
+    }),
+    {
+      getEnv: makeEnv({
+        GOOGLE_PLAY_RTDN_TOKEN: "",
+        GOOGLE_PLAY_RTDN_AUDIENCE: "https://api-peelpage.poyocraft.com/functions/v1/google-play-rtdn",
+        GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT_EMAIL: "",
+      }),
+      verifyOidcBearer: async () => true,
+      lookupPlayPurchase: async () => null,
+      createRpcClient: () => async () => ({ data: null, error: null }),
+    },
+  );
+  assert.equal(missingEmailOidcRes.status, 500);
+
+  // Voided purchase notification deactivates receipt even without Play lookup
+  const voidCalls = [];
+  const voidRes = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", {
+      method: "POST",
+      headers: { Authorization: "Bearer rtdn-secret-xyz" },
+      body: makePubSubEnvelope({
+        packageName: "com.peelpage.penguinjournal",
+        eventTimeMillis: "1798761700000",
+        voidedPurchaseNotification: {
+          purchaseToken: "tok_refunded_lifetime",
+          orderId: "GPA.1234",
+          productType: 2,
+          refundType: 1,
+        },
+      }, "msg-void-1"),
+    }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async () => {
+        throw new Error("should not call Play API on voidedPurchaseNotification");
+      },
+      createRpcClient: () => async (fn, params) => {
+        voidCalls.push({ fn, params });
+        return { data: { status: fn === "service_record_rtdn_event" ? "recorded" : "deactivated" }, error: null };
+      },
+    },
+  );
+  assert.equal(voidRes.status, 200);
+  assert.deepEqual(await voidRes.json(), { ok: true, status: "deactivated" });
+  assert.equal(voidCalls[0].fn, "service_check_rtdn_event");
+  assert.equal(voidCalls[1].fn, "service_deactivate_store_receipt");
+  assert.equal(voidCalls[2].fn, "service_record_rtdn_event");
+});
+
+test("starter pack one-time product verifies via playResult and RTDN dispatches service_record_starter_pack_purchase", async () => {
+  const starterParsed = playResult(
+    { purchaseState: 0, acknowledgementState: 0, obfuscatedExternalAccountId: "d1000000-0000-4000-8000-000000000088" },
+    "d1000000-0000-4000-8000-000000000088",
+    "peelpage.pack.starter",
+    "starter-tok-1",
+    false,
+  );
+  assert.equal(starterParsed.active, true);
+  assert.equal(starterParsed.product, "peelpage.pack.starter");
+  assert.equal(starterParsed.needsAcknowledge, true);
+
+  const rtdnEnv = makeEnv({ GOOGLE_PLAY_RTDN_TOKEN: "rtdn-secret-xyz" });
+  const rpcCalls = [];
+  const ackCalls = [];
+  const res = await handleGooglePlayRtdn(
+    new Request("https://fn.local/rtdn", {
+      method: "POST",
+      headers: { "X-RTDN-Token": "rtdn-secret-xyz" },
+      body: makePubSubEnvelope({
+        packageName: "com.peelpage.penguinjournal",
+        eventTimeMillis: "1798761800000",
+        oneTimeProductNotification: {
+          notificationType: 1,
+          purchaseToken: "starter-tok-1",
+          sku: "peelpage.pack.starter",
+        },
+      }, "msg-otp-starter-1"),
+    }),
+    {
+      getEnv: rtdnEnv,
+      lookupPlayPurchase: async ({ isLifetime, productId }) => {
+        assert.equal(isLifetime, true);
+        assert.equal(productId, "peelpage.pack.starter");
+        return {
+          purchaseState: 0,
+          acknowledgementState: 0,
+          obfuscatedExternalAccountId: "d1000000-0000-4000-8000-000000000088",
+        };
+      },
+      acknowledgePlayPurchase: async (p) => {
+        ackCalls.push(p);
+        return true;
+      },
+      createRpcClient: () => async (fn, params) => {
+        rpcCalls.push({ fn, params });
+        return { data: { status: "synced", granted: true }, error: null };
+      },
+    },
+  );
+  assert.equal(res.status, 200);
+  assert.equal(rpcCalls[0].fn, "service_check_rtdn_event");
+  assert.equal(rpcCalls[1].fn, "service_record_starter_pack_purchase");
+  assert.equal(rpcCalls[1].params.p_active, true);
+  assert.equal(rpcCalls[2].fn, "service_record_rtdn_event");
+  assert.equal(ackCalls.length, 1);
+  assert.equal(ackCalls[0].productId, "peelpage.pack.starter");
+  assert.equal(ackCalls[0].isLifetime, true);
+});
+
+test("delete-account requires POST, bearer token, confirm=true, and executes prepare + auth delete in order", async () => {
+  const order = [];
+  const baseDeps = {
+    getEnv: makeEnv(),
+    resolveUserId: async () => "user-delete-1",
+    prepareDeletion: async (uid) => {
+      order.push(`prepare:${uid}`);
+      return { ok: true };
+    },
+    deleteAuthUser: async (uid) => {
+      order.push(`auth:${uid}`);
+      return { ok: true };
+    },
+  };
+
+  const wrongMethod = await handleDeleteAccount(new Request("https://fn.local/delete-account", { method: "GET" }), baseDeps);
+  assert.equal(wrongMethod.status, 405);
+
+  const noAuth = await handleDeleteAccount(
+    new Request("https://fn.local/delete-account", { method: "POST", body: JSON.stringify({ confirm: true }) }),
+    baseDeps,
+  );
+  assert.equal(noAuth.status, 401);
+
+  const noConfirm = await handleDeleteAccount(
+    new Request("https://fn.local/delete-account", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok" },
+      body: JSON.stringify({ confirm: false }),
+    }),
+    baseDeps,
+  );
+  assert.equal(noConfirm.status, 400);
+
+  const okRes = await handleDeleteAccount(
+    new Request("https://fn.local/delete-account", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok" },
+      body: JSON.stringify({ confirm: true }),
+    }),
+    baseDeps,
+  );
+  assert.equal(okRes.status, 200);
+  assert.deepEqual(await okRes.json(), { ok: true, status: "deleted" });
+  assert.deepEqual(order, ["prepare:user-delete-1", "auth:user-delete-1"]);
+});
+
+function makeFakeJws(payload) {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  return `${b64({ alg: "ES256" })}.${b64(payload)}.fakesig`;
+}
+
+test("apple.ts dynamically signs verifiable ES256 App Store Server API JWTs from PKCS#8 .p8 keys and falls back to Sandbox for review", async () => {
+  resetAppleJwtCacheForTests();
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey)).toString("base64");
+  const pem = `-----BEGIN PRIVATE KEY-----\\n${pkcs8}\\n-----END PRIVATE KEY-----`;
+
+  const jwt = await signAppleAppStoreJwt(
+    {
+      issuerId: "11111111-2222-4333-8444-555555555555",
+      keyId: "ABC123DEF4",
+      privateKeyPem: pem,
+      bundleId: "com.peelpage.penguinjournal",
+    },
+    1_700_000_000,
+  );
+  const [h, p, s] = jwt.split(".");
+  assert.deepEqual(JSON.parse(Buffer.from(h, "base64url").toString()), {
+    alg: "ES256",
+    kid: "ABC123DEF4",
+    typ: "JWT",
+  });
+  const claims = JSON.parse(Buffer.from(p, "base64url").toString());
+  assert.equal(claims.iss, "11111111-2222-4333-8444-555555555555");
+  assert.equal(claims.aud, "appstoreconnect-v1");
+  assert.equal(claims.bid, "com.peelpage.penguinjournal");
+  assert.equal(claims.exp - claims.iat, 900);
+
+  const validSig = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    keyPair.publicKey,
+    Buffer.from(s, "base64url"),
+    new TextEncoder().encode(`${h}.${p}`),
+  );
+  assert.equal(validSig, true);
+
+  // Production 404 falls back to Sandbox when ALLOW_APPLE_SANDBOX_FALLBACK is not false
+  const urls = [];
+  const env = makeEnv({
+    APPLE_APP_STORE_ISSUER_ID: "11111111-2222-4333-8444-555555555555",
+    APPLE_APP_STORE_KEY_ID: "ABC123DEF4",
+    APPLE_APP_STORE_PRIVATE_KEY: pem,
+    ALLOW_STORE_TEST_PURCHASES: "false",
+  });
+  const lookedUp = await lookupAppleTransaction({
+    transactionId: "2000000123456",
+    hintedEnvironment: "Production",
+    getEnv: env,
+    fetcher: async (url) => {
+      urls.push(String(url));
+      if (String(url).includes("api.storekit.apple.com")) {
+        return new Response("not found", { status: 404 });
+      }
+      return Response.json({ signedTransactionInfo: makeFakeJws({ transactionId: "2000000123456" }) });
+    },
+  });
+  assert.equal(lookedUp?.environment, "Sandbox");
+  assert.equal(urls.length, 2);
+  assert.ok(urls[0].startsWith("https://api.storekit.apple.com/"));
+  assert.ok(urls[1].startsWith("https://api.storekit-sandbox.apple.com/"));
+});
+
+test("apple-app-store-notifications verifies renewals and starter pack refunds via authoritative Apple API lookup", async () => {
+  const env = makeEnv({
+    APPLE_APP_STORE_SERVER_API_BEARER: "legacy-bearer",
+    APPLE_BUNDLE_ID: "com.peelpage.penguinjournal",
+  });
+  const ownerId = "a2000000-0000-4000-8000-000000000099";
+
+  // 1. TEST notification
+  const testRes = await handleAppleAppStoreNotification(
+    new Request("https://fn.local/assn", {
+      method: "POST",
+      body: JSON.stringify({
+        signedPayload: makeFakeJws({
+          notificationType: "TEST",
+          notificationUUID: "uuid-test-1",
+          data: { bundleId: "com.peelpage.penguinjournal", environment: "Sandbox" },
+        }),
+      }),
+    }),
+    {
+      getEnv: env,
+      lookupTransaction: async () => { throw new Error("should not lookup for TEST"); },
+      createRpcClient: () => () => { throw new Error("should not call rpc for TEST"); },
+    },
+  );
+  assert.equal(testRes.status, 200);
+  assert.equal((await testRes.json()).status, "test_received");
+
+  // 2. DID_RENEW subscription sync
+  const rpcCalls = [];
+  const futureExpiryMs = Date.now() + 30 * 86_400_000;
+  const renewRes = await handleAppleAppStoreNotification(
+    new Request("https://fn.local/assn", {
+      method: "POST",
+      body: JSON.stringify({
+        signedPayload: makeFakeJws({
+          notificationType: "DID_RENEW",
+          notificationUUID: "uuid-renew-1",
+          data: {
+            bundleId: "com.peelpage.penguinjournal",
+            environment: "Production",
+            signedTransactionInfo: makeFakeJws({ transactionId: "90001234" }),
+          },
+        }),
+      }),
+    }),
+    {
+      getEnv: env,
+      lookupTransaction: async ({ transactionId }) => {
+        assert.equal(transactionId, "90001234");
+        return {
+          environment: "Production",
+          signedTransactionInfo: makeFakeJws({
+            transactionId: "90001234",
+            productId: "peelpage.pro.annual",
+            bundleId: "com.peelpage.penguinjournal",
+            environment: "Production",
+            type: "Auto-Renewable Subscription",
+            appAccountToken: ownerId,
+            expiresDate: futureExpiryMs,
+          }),
+        };
+      },
+      createRpcClient: () => async (fn, params) => {
+        rpcCalls.push({ fn, params });
+        return { data: { status: "synced" }, error: null };
+      },
+    },
+  );
+  assert.equal(renewRes.status, 200);
+  const renewSync = rpcCalls.find((c) => c.fn === "service_record_store_purchase");
+  assert.ok(renewSync);
+  assert.equal(renewSync.params.p_user_id, ownerId);
+  assert.equal(renewSync.params.p_product_id, "peelpage.pro.annual");
+  assert.equal(renewSync.params.p_active, true);
+
+  // 3. REFUND on starter pack revokes active=false (server RPC reclaims rewards)
+  const refundRes = await handleAppleAppStoreNotification(
+    new Request("https://fn.local/assn", {
+      method: "POST",
+      body: JSON.stringify({
+        signedPayload: makeFakeJws({
+          notificationType: "REFUND",
+          notificationUUID: "uuid-refund-1",
+          data: {
+            bundleId: "com.peelpage.penguinjournal",
+            environment: "Production",
+            signedTransactionInfo: makeFakeJws({ transactionId: "90005678" }),
+          },
+        }),
+      }),
+    }),
+    {
+      getEnv: env,
+      lookupTransaction: async () => ({
+        environment: "Production",
+        signedTransactionInfo: makeFakeJws({
+          transactionId: "90005678",
+          productId: "peelpage.pack.starter",
+          bundleId: "com.peelpage.penguinjournal",
+          environment: "Production",
+          type: "Non-Consumable",
+          appAccountToken: ownerId,
+          revocationDate: Date.now() - 1000,
+        }),
+      }),
+      createRpcClient: () => async (fn, params) => {
+        rpcCalls.push({ fn, params });
+        return { data: { status: "deactivated", reclaimed_fish: 150 }, error: null };
+      },
+    },
+  );
+  assert.equal(refundRes.status, 200);
+  const starterSync = rpcCalls.find((c) => c.fn === "service_record_starter_pack_purchase");
+  assert.ok(starterSync);
+  assert.equal(starterSync.params.p_active, false);
+
+  // 4. Invalid JWS signature rejected (401), DID_FAIL_TO_RENEW preserves active grace period, and duplicate UUID short-circuits
+  const invalidSigRes = await handleAppleAppStoreNotification(
+    new Request("https://fn.local/assn", {
+      method: "POST",
+      body: JSON.stringify({ signedPayload: makeFakeJws({ notificationType: "TEST" }) }),
+    }),
+    {
+      getEnv: env,
+      verifySignedPayload: async () => false,
+      lookupTransaction: async () => null,
+      createRpcClient: () => async () => ({ data: null, error: null }),
+    },
+  );
+  assert.equal(invalidSigRes.status, 401);
+
+  const graceExpiryMs = Date.now() + 5 * 86_400_000;
+  const graceCalls = [];
+  const graceRes = await handleAppleAppStoreNotification(
+    new Request("https://fn.local/assn", {
+      method: "POST",
+      body: JSON.stringify({
+        signedPayload: makeFakeJws({
+          notificationType: "DID_FAIL_TO_RENEW",
+          subtype: "GRACE_PERIOD",
+          notificationUUID: "uuid-grace-1",
+          data: {
+            bundleId: "com.peelpage.penguinjournal",
+            environment: "Production",
+            signedTransactionInfo: makeFakeJws({ transactionId: "90009999" }),
+          },
+        }),
+      }),
+    }),
+    {
+      getEnv: env,
+      verifySignedPayload: async () => true,
+      lookupTransaction: async () => ({
+        environment: "Production",
+        signedTransactionInfo: makeFakeJws({
+          transactionId: "90009999",
+          originalTransactionId: "90001000",
+          productId: "peelpage.pro.annual",
+          bundleId: "com.peelpage.penguinjournal",
+          environment: "Production",
+          type: "Auto-Renewable Subscription",
+          appAccountToken: ownerId,
+          expiresDate: Date.now() - 60_000,
+        }),
+      }),
+      lookupSubscriptionStatus: async ({ originalTransactionId }) => {
+        assert.equal(originalTransactionId, "90001000");
+        return { environment: "Production", gracePeriodExpiresDateMs: graceExpiryMs, status: 4 };
+      },
+      createRpcClient: () => async (fn, params) => {
+        graceCalls.push({ fn, params });
+        return { data: { status: "synced" }, error: null };
+      },
+    },
+  );
+  assert.equal(graceRes.status, 200);
+  const graceSync = graceCalls.find((c) => c.fn === "service_record_store_purchase");
+  assert.ok(graceSync);
+  assert.equal(graceSync.params.p_active, true);
+  assert.equal(graceSync.params.p_expires_at, new Date(graceExpiryMs).toISOString());
+});
+
+test("delete-account revokes Apple refresh token when Apple credentials are configured and store-apple-token stores code", async () => {
+  const revoked = [];
+  const delRes = await handleDeleteAccount(
+    new Request("https://fn.local/delete-account", {
+      method: "POST",
+      headers: { Authorization: "Bearer user-jwt", "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true, apple_authorization_code: "auth-code-123" }),
+    }),
+    {
+      getEnv: makeEnv({
+        APPLE_SIGNIN_CLIENT_ID: "com.peelpage.penguinjournal",
+        APPLE_SIGNIN_CLIENT_SECRET: "siwa-secret",
+      }),
+      resolveUserId: async () => "user-apple-del-1",
+      consumeAppleRefreshToken: async () => null,
+      exchangeAppleAuthCode: async ({ code }) => code === "auth-code-123" ? "rt-apple-999" : null,
+      revokeAppleToken: async (p) => {
+        revoked.push(p);
+        return true;
+      },
+      prepareDeletion: async () => ({ ok: true }),
+      deleteAuthUser: async () => ({ ok: true }),
+    },
+  );
+  assert.equal(delRes.status, 200);
+  assert.deepEqual(await delRes.json(), { ok: true, status: "deleted", apple_revoked: true });
+  assert.equal(revoked.length, 1);
+  assert.equal(revoked[0].token, "rt-apple-999");
+
+  const stored = [];
+  const storeRes = await handleStoreAppleToken(
+    new Request("https://fn.local/store-apple-token", {
+      method: "POST",
+      headers: { Authorization: "Bearer user-jwt", "Content-Type": "application/json" },
+      body: JSON.stringify({ authorization_code: "auth-code-abc" }),
+    }),
+    {
+      getEnv: makeEnv({
+        APPLE_SIGNIN_CLIENT_ID: "com.peelpage.penguinjournal",
+        APPLE_SIGNIN_CLIENT_SECRET: "siwa-secret",
+      }),
+      resolveUserId: async () => "user-apple-store-1",
+      exchangeAuthCode: async () => "rt-stored-1",
+      storeRefreshToken: async (uid, rt) => {
+        stored.push({ uid, rt });
+        return { ok: true };
+      },
+    },
+  );
+  assert.equal(storeRes.status, 200);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].rt, "rt-stored-1");
 });

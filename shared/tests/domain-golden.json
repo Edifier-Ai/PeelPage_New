@@ -68,7 +68,7 @@
       }
     },
     {
-      "name": "pro_first_journal_1_5x_multiplier",
+      "name": "pro_first_journal_1_25x_multiplier",
       "input": {
         "dateKey": "2026-11-21",
         "entryID": "pro_a",
@@ -80,10 +80,10 @@
         "isPro": true
       },
       "expected": {
-        "totalFish": 45,
+        "totalFish": 38,
         "grants": [
           {
-            "delta": 45,
+            "delta": 38,
             "reasonType": "journal_reward",
             "idempotencyKey": "journal:2026-11-21:pro_a",
             "refID": "day:2026-11-21"
@@ -92,22 +92,22 @@
       }
     },
     {
-      "name": "pro_second_journal_clamped_to_cap",
+      "name": "pro_extra_journal_clamped_to_cap",
       "input": {
         "dateKey": "2026-11-21",
         "entryID": "pro_b",
-        "journalsRewardedToday": 1,
-        "fishEarnedFromJournalsToday": 45,
+        "journalsRewardedToday": 3,
+        "fishEarnedFromJournalsToday": 64,
         "alreadyClaimedForThisEntry": false,
         "streakDays": 2,
         "streakBonusAlreadyGranted": false,
         "isPro": true
       },
       "expected": {
-        "totalFish": 15,
+        "totalFish": 11,
         "grants": [
           {
-            "delta": 15,
+            "delta": 11,
             "reasonType": "journal_reward",
             "idempotencyKey": "journal:2026-11-21:pro_b",
             "refID": "day:2026-11-21"

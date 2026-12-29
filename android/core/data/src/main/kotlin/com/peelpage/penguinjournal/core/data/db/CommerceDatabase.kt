@@ -135,6 +135,18 @@ interface CommerceDao {
 
     @Query("DELETE FROM owned_items WHERE userId != :userId")
     suspend fun purgeOwnedItemsNotMatchingUser(userId: String)
+
+    @Query("DELETE FROM commerce_profile")
+    suspend fun deleteAllProfiles()
+
+    @Query("DELETE FROM owned_packs")
+    suspend fun deleteAllOwnedPacks()
+
+    @Query("DELETE FROM owned_items")
+    suspend fun deleteAllOwnedItems()
+
+    @Query("DELETE FROM fish_ledger")
+    suspend fun deleteAllLedger()
 }
 
 @Database(

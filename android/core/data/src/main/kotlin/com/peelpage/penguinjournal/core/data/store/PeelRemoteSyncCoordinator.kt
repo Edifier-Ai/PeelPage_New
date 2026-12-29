@@ -170,7 +170,8 @@ class PeelRemoteSyncCoordinator internal constructor(
                 handleReplayedGachaOutcome(dto, pairedRefund, onGachaPrizeGranted)
                 updateReconciledBalance(dto.fishBalance)
             } else if (!res.networkFailed &&
-                (res.body?.contains("INSUFFICIENT_FISH", ignoreCase = true) == true ||
+                (res.isTerminalClientError && !isAuthErrorBody(res.body) ||
+                    res.body?.contains("INSUFFICIENT_FISH", ignoreCase = true) == true ||
                     res.body?.contains("INSUFFICIENT_ITEMS", ignoreCase = true) == true)
             ) {
                 commerceDao.deleteLedgerByKey(pullRow.idempotencyKey)
@@ -231,6 +232,8 @@ class PeelRemoteSyncCoordinator internal constructor(
         val candidates = unsynced.filter {
             !it.remoteSynced && it.delta > 0 && it.reasonType !in excludedReasons
         }
+        val currentPenguinJson = commerceDao.getProfile()?.penguinStateJSON
+        var pushedPenguinForLevel = false
         for (row in candidates) {
             val mappedReason = if (row.reasonType == "adventure_reward") "adventure_return" else row.reasonType
             val effectiveKey = if (row.idempotencyKey.length >= 4) {
@@ -238,11 +241,38 @@ class PeelRemoteSyncCoordinator internal constructor(
             } else {
                 "reward:$mappedReason:${row.refID}"
             }
-            val res = remoteClient.claimGenericReward(
-                reason = mappedReason,
-                refId = row.refID,
-                idempotencyKey = effectiveKey
-            )
+            val isLevelGift = mappedReason == RewardCalculator.PENGUIN_LEVEL_GIFT_REASON ||
+                mappedReason == RewardCalculator.PENGUIN_LEVEL_GIFT_DOUBLE_REASON
+            val res = if (isLevelGift) {
+                val parsedLevel = row.refID
+                    .removePrefix("lv_")
+                    .removePrefix("lvl_")
+                    .removePrefix("level:")
+                    .toIntOrNull()
+                if (parsedLevel != null && parsedLevel in 2..20) {
+                    if (!pushedPenguinForLevel && !currentPenguinJson.isNullOrBlank()) {
+                        remoteClient.savePenguinState(currentPenguinJson)
+                        pushedPenguinForLevel = true
+                    }
+                    remoteClient.claimPenguinLevelGift(
+                        level = parsedLevel,
+                        doubled = mappedReason == RewardCalculator.PENGUIN_LEVEL_GIFT_DOUBLE_REASON,
+                        idempotencyKey = effectiveKey
+                    )
+                } else {
+                    remoteClient.claimGenericReward(
+                        reason = mappedReason,
+                        refId = row.refID,
+                        idempotencyKey = effectiveKey
+                    )
+                }
+            } else {
+                remoteClient.claimGenericReward(
+                    reason = mappedReason,
+                    refId = row.refID,
+                    idempotencyKey = effectiveKey
+                )
+            }
             if (res.isSuccess) {
                 commerceDao.upsertLedger(row.copy(remoteSynced = true))
                 val parsed = res.body?.let { decodeRewardResponse(it) }
@@ -250,7 +280,7 @@ class PeelRemoteSyncCoordinator internal constructor(
                     updateReconciledBalance(parsed.fishBalance)
                 }
             } else if (res.isTerminalClientError && !isAuthErrorBody(res.body)) {
-                // Non-retryable 4xx (e.g., HTTP 400 INTERNAL_REWARD_REASON) must not loop forever.
+                // Non-retryable 4xx must not loop forever.
                 commerceDao.deleteLedgerByKey(row.idempotencyKey)
             }
         }
@@ -266,31 +296,27 @@ class PeelRemoteSyncCoordinator internal constructor(
         val remoteIsLifetime = remote.isPro && (remote.proSource == "lifetime" || remoteExpiresMs == null)
         val localIsLifetime = local.isProFlag && local.proSource == "lifetime" && local.proExpiresAtEpochMillis == null
 
-        val mergedIsPro: Boolean
-        val mergedSource: String
-        val mergedExpires: Long?
+        val remoteActive = DualPrice.isProActive(remote.isPro, remoteExpiresMs, nowEpochMillis)
 
-        if (hasLocalSubscriptionEntitlement) {
-            mergedIsPro = true
-            if (remoteIsLifetime || localIsLifetime) {
-                mergedSource = "lifetime"
-                mergedExpires = null
-            } else {
-                val remoteActive = DualPrice.isProActive(remote.isPro, remoteExpiresMs, nowEpochMillis)
-                if (remoteActive && remoteExpiresMs != null &&
-                    (local.proExpiresAtEpochMillis == null || remoteExpiresMs > local.proExpiresAtEpochMillis)
-                ) {
-                    mergedSource = remote.proSource ?: "subscription"
-                    mergedExpires = remoteExpiresMs
-                } else {
-                    mergedSource = local.proSource.ifBlank { "subscription" }
-                    mergedExpires = local.proExpiresAtEpochMillis
-                }
-            }
+        // When remote backend is configured, server profile is authoritative; never let local booleans override revoked/inactive server Pro.
+        val mergedIsPro: Boolean = if (remoteClient.isConfigured) {
+            remote.isPro
         } else {
-            mergedIsPro = remote.isPro
-            mergedSource = remote.proSource ?: "none"
-            mergedExpires = remoteExpiresMs
+            remote.isPro || hasLocalSubscriptionEntitlement
+        }
+        val mergedSource: String = if (remoteClient.isConfigured) {
+            remote.proSource ?: if (remote.isPro) "subscription" else "none"
+        } else if (hasLocalSubscriptionEntitlement && !remoteActive) {
+            if (remoteIsLifetime || localIsLifetime) "lifetime" else local.proSource.ifBlank { "subscription" }
+        } else {
+            remote.proSource ?: "none"
+        }
+        val mergedExpires: Long? = if (remoteClient.isConfigured) {
+            remoteExpiresMs
+        } else if (hasLocalSubscriptionEntitlement && !remoteActive) {
+            if (remoteIsLifetime || localIsLifetime) null else local.proExpiresAtEpochMillis
+        } else {
+            remoteExpiresMs
         }
 
         val localPenguin = PenguinState.decodeJSON(local.penguinStateJSON)

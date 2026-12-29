@@ -20,6 +20,10 @@ class TopOnAdConfigTest {
                 "fish_shortfall_topup": "YOUR_PLACEHOLDER"
               },
               "adjustAppToken": "svzoqwrefbwg",
+              "adjustEventTokens": {
+                "subscription_purchase": "abc123",
+                "starter_pack_purchase": "YOUR_PLACEHOLDER"
+              },
               "splashTimeoutMillis": 4500,
               "hotStartSplashCooldownSeconds": 45,
               "interstitialCooldownSeconds": 90,
@@ -38,11 +42,16 @@ class TopOnAdConfigTest {
         assertEquals(90L, config.interstitialCooldownSeconds)
         assertEquals("n6b20f487737b7", config.interstitialPlacementId)
         assertEquals("svzoqwrefbwg", config.adjustAppToken)
+        assertEquals("abc123", config.adjustEventTokenFor("subscription_purchase"))
+        assertEquals("", config.adjustEventTokenFor("starter_pack_purchase"))
+        assertEquals("", config.adjustEventTokenFor("missing_key"))
         assertEquals("b_custom_treat", config.rewardedPlacementIdFor(RewardedAdPlacement.DAILY_FREE_TREAT))
         assertEquals("n6b20f487c3534", config.rewardedPlacementIdFor(RewardedAdPlacement.FISH_SHORTFALL_TOP_UP))
         assertEquals("n6b20f487c3534", config.rewardedPlacementIdFor(RewardedAdPlacement.LEVEL_UP_DOUBLE_GIFT))
         assertEquals("https://bitraode.com/privacyPolicy.html", TopOnAdConfig.PRIVACY_POLICY_URL)
         assertEquals("https://bitraode.com/termsOfService.html", TopOnAdConfig.TERMS_OF_SERVICE_URL)
+        assertEquals("https://bitraode.com/accountDeletion.html", TopOnAdConfig.ACCOUNT_DELETION_URL)
+        assertEquals("https://bitraode.com", TopOnAdConfig.SUPPORT_URL)
         assertEquals("https://bitraode.com", TopOnAdConfig.OFFICIAL_WEBSITE_URL)
     }
 
@@ -71,5 +80,9 @@ class TopOnAdConfigTest {
         assertFalse(malformed.isSplashConfigured)
         assertFalse(malformed.isInterstitialConfigured)
         assertFalse(malformed.isAdjustConfigured)
+        assertEquals(300L, TopOnAdConfig.DEFAULT_HOT_START_COOLDOWN_SECONDS)
+        assertEquals(180L, TopOnAdConfig.DEFAULT_INTERSTITIAL_COOLDOWN_SECONDS)
+        assertEquals(300L, TopOnAdConfig.empty.hotStartSplashCooldownSeconds)
+        assertEquals(180L, TopOnAdConfig.empty.interstitialCooldownSeconds)
     }
 }

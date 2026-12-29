@@ -136,9 +136,7 @@ struct FriendsView: View {
             showPrivacyInfo = true
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "lock.shield.fill")
-                    .foregroundStyle(Palette.waxSage)
-                    .font(PeelTypography.body(size: 14, weight: .semibold))
+                StationeryLockShieldIcon(size: 20)
                 Text(app.text("social.friends.privacyNote"))
                     .font(PeelTypography.body(size: 13, weight: .medium))
                     .foregroundStyle(Palette.inkSecondary)
@@ -317,6 +315,15 @@ struct FriendsView: View {
                     Spacer()
 
                     Menu {
+                        Button {
+                            Task {
+                                if await service.report(friendID: friend.id, commerce: app.commerce) {
+                                    app.showToast(app.text("social.friends.reported"))
+                                }
+                            }
+                        } label: {
+                            Label(app.text("social.friends.report"), systemImage: "exclamationmark.bubble")
+                        }
                         Button(role: .destructive) {
                             Task { await service.remove(friendID: friend.id, commerce: app.commerce) }
                         } label: {
@@ -772,9 +779,7 @@ private struct FriendsPrivacyInfoSheet: View {
                     ) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
-                                Image(systemName: "lock.shield.fill")
-                                    .foregroundStyle(Palette.waxSage)
-                                    .font(.system(size: 18, weight: .semibold))
+                                StationeryLockShieldIcon(size: 24)
                                 Text(app.text("social.friends.privacyNote"))
                                     .font(PeelTypography.cardTitle)
                                     .foregroundStyle(Palette.ink)

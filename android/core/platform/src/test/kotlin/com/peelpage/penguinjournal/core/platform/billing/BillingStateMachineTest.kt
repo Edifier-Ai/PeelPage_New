@@ -12,6 +12,7 @@ class BillingStateMachineTest {
     private val dayMillis = 86_400_000L
 
     private val annualOffer = BillingClientWrapper.offers.first { it.productId == "peelpage.pro.annual" }
+    private val winbackOffer = BillingClientWrapper.offers.first { it.productId == "peelpage.pro.annual.winback" }
     private val monthlyOffer = BillingClientWrapper.offers.first { it.productId == "peelpage.pro.monthly" }
     private val lifetimeOffer = BillingClientWrapper.offers.first { it.productId == "peelpage.pro.lifetime" }
 
@@ -25,18 +26,30 @@ class BillingStateMachineTest {
         val grants = mutableListOf<GrantedEntitlement>()
         val tokens = mutableListOf<String>()
         val authoritativeSyncFlags = mutableListOf<Boolean>()
+        val autoRenewFlags = mutableListOf<Boolean>()
         var revokeCount: Int = 0
+        var verifyHandler: suspend (String, String) -> BillingEntitlementVerification = { _, _ ->
+            BillingEntitlementVerification()
+        }
+
+        override suspend fun verifyStorePurchase(
+            productId: String,
+            purchaseToken: String
+        ): BillingEntitlementVerification = verifyHandler(productId, purchaseToken)
 
         override suspend fun grantProEntitlement(
             proSource: String,
             expiresAtMillis: Long?,
             productId: String,
             purchaseToken: String,
-            isAuthoritativeFullSync: Boolean
+            isAuthoritativeFullSync: Boolean,
+            isAutoRenewing: Boolean,
+            isRestore: Boolean
         ) {
             tokens += purchaseToken
             grants += GrantedEntitlement(proSource, expiresAtMillis, productId)
             authoritativeSyncFlags += isAuthoritativeFullSync
+            autoRenewFlags += isAutoRenewing
         }
 
         override suspend fun revokeStoreProEntitlement() {
@@ -52,17 +65,26 @@ class BillingStateMachineTest {
 
         var subProducts: List<BillingProductOffer> = listOf(
             BillingProductOffer("peelpage.pro.annual", BillingProductType.SUBS, "$29.99", "offer_annual"),
-            BillingProductOffer("peelpage.pro.monthly", BillingProductType.SUBS, "$4.99", "offer_monthly"),
-            BillingProductOffer("peelpage.pro.weekly", BillingProductType.SUBS, "$1.99", "offer_weekly")
+            BillingProductOffer(
+                productId = "peelpage.pro.annual.winback",
+                productType = BillingProductType.SUBS,
+                formattedPrice = "$29.99",
+                offerToken = "offer_winback",
+                introFormattedPrice = "$19.99",
+                introPriceAmountMicros = 19_990_000L
+            ),
+            BillingProductOffer("peelpage.pro.monthly", BillingProductType.SUBS, "$6.99", "offer_monthly"),
+            BillingProductOffer("peelpage.pro.weekly", BillingProductType.SUBS, "$3.99", "offer_weekly")
         )
         var inAppProducts: List<BillingProductOffer> = listOf(
-            BillingProductOffer("peelpage.pro.lifetime", BillingProductType.INAPP, "$79.99", null)
+            BillingProductOffer("peelpage.pro.lifetime", BillingProductType.INAPP, "$99.99", null)
         )
         var subsQueryOk: Boolean = true
         var inAppQueryOk: Boolean = true
         var activeSubPurchases: List<BillingPurchaseRecord> = emptyList()
         var activeInAppPurchases: List<BillingPurchaseRecord> = emptyList()
         var acknowledgeResult: Boolean = true
+        val capturedReplacements = mutableListOf<BillingSubscriptionReplacement?>()
         var launchHandler: suspend (String, BillingProductType, String?) -> BillingResponseStatus = { _, _, _ ->
             BillingResponseStatus.OK
         }
@@ -81,8 +103,12 @@ class BillingStateMachineTest {
         override suspend fun launchPurchaseFlow(
             productId: String,
             productType: BillingProductType,
-            offerToken: String?
-        ): BillingResponseStatus = launchHandler(productId, productType, offerToken)
+            offerToken: String?,
+            replacement: BillingSubscriptionReplacement?
+        ): BillingResponseStatus {
+            capturedReplacements += replacement
+            return launchHandler(productId, productType, offerToken)
+        }
 
         override suspend fun acknowledgePurchase(purchaseToken: String): Boolean {
             acknowledgedTokens += purchaseToken
@@ -225,6 +251,7 @@ class BillingStateMachineTest {
         val cases = listOf(
             Triple(monthlyOffer, "subscription", fixedNow + 30L * dayMillis),
             Triple(annualOffer, "subscription", fixedNow + 365L * dayMillis),
+            Triple(winbackOffer, "subscription", fixedNow + 365L * dayMillis),
             Triple(lifetimeOffer, "lifetime", null)
         )
 
@@ -729,5 +756,123 @@ class BillingStateMachineTest {
         gwPartial.activeSubPurchases = gwMonth2.activeSubPurchases
         assertTrue(machinePartial.restorePurchases())
         assertEquals(listOf(false), sinkPartial.authoritativeSyncFlags)
+    }
+
+    @Test
+    fun serverVerificationFailureAndConflictBlockAcknowledgeAndLocalGrant() = runTest {
+        val (machineConflict, gwConflict, sinkConflict) = createMachine()
+        sinkConflict.verifyHandler = { _, _ ->
+            BillingEntitlementVerification(status = BillingEntitlementVerifyStatus.ACCOUNT_CONFLICT)
+        }
+        val conflictOutcome = machineConflict.onPurchasesUpdated(
+            BillingPurchaseUpdate(
+                status = BillingResponseStatus.OK,
+                purchases = listOf(
+                    BillingPurchaseRecord(
+                        purchaseToken = "tok_conflict",
+                        productIds = listOf(annualOffer.productId),
+                        state = BillingPurchaseState.PURCHASED,
+                        isAcknowledged = false,
+                        purchaseTimeMillis = fixedNow
+                    )
+                )
+            )
+        )
+        assertEquals(BillingPurchaseOutcome.ACCOUNT_CONFLICT, conflictOutcome)
+        assertTrue(gwConflict.acknowledgedTokens.isEmpty())
+        assertTrue(sinkConflict.grants.isEmpty())
+
+        val (machineRetry, gwRetry, sinkRetry) = createMachine()
+        sinkRetry.verifyHandler = { _, _ ->
+            BillingEntitlementVerification(status = BillingEntitlementVerifyStatus.RETRYABLE_ERROR)
+        }
+        val retryOutcome = machineRetry.onPurchasesUpdated(
+            BillingPurchaseUpdate(
+                status = BillingResponseStatus.OK,
+                purchases = listOf(
+                    BillingPurchaseRecord(
+                        purchaseToken = "tok_retry",
+                        productIds = listOf(monthlyOffer.productId),
+                        state = BillingPurchaseState.PURCHASED,
+                        isAcknowledged = false,
+                        purchaseTimeMillis = fixedNow
+                    )
+                )
+            )
+        )
+        assertEquals(BillingPurchaseOutcome.VERIFICATION_FAILED, retryOutcome)
+        assertTrue(gwRetry.acknowledgedTokens.isEmpty())
+        assertTrue(sinkRetry.grants.isEmpty())
+    }
+
+    @Test
+    fun serverAcknowledgedVerificationSkipsClientAckUsesAuthoritativeExpiryAndEnablesPlanReplacement() = runTest {
+        val serverTrialExpiry = fixedNow + 7L * dayMillis
+        val (machine, gateway, sink) = createMachine()
+        sink.verifyHandler = { _, _ ->
+            BillingEntitlementVerification(
+                status = BillingEntitlementVerifyStatus.VERIFIED,
+                serverAcknowledged = true,
+                verifiedExpiresAtMillis = serverTrialExpiry,
+                isActive = true
+            )
+        }
+
+        val outcome = machine.onPurchasesUpdated(
+            BillingPurchaseUpdate(
+                status = BillingResponseStatus.OK,
+                purchases = listOf(
+                    BillingPurchaseRecord(
+                        purchaseToken = "tok_monthly_active",
+                        productIds = listOf(monthlyOffer.productId),
+                        state = BillingPurchaseState.PURCHASED,
+                        isAcknowledged = false,
+                        purchaseTimeMillis = fixedNow,
+                        isAutoRenewing = true
+                    )
+                )
+            )
+        )
+        assertEquals(BillingPurchaseOutcome.PURCHASED, outcome)
+        assertTrue("Server already acknowledged, client must skip duplicate ack", gateway.acknowledgedTokens.isEmpty())
+        assertEquals(listOf(GrantedEntitlement("subscription", serverTrialExpiry, monthlyOffer.productId)), sink.grants)
+        assertEquals(listOf(true), sink.autoRenewFlags)
+        assertEquals(monthlyOffer.productId, machine.activeProductId.value)
+        assertTrue(machine.isActiveAutoRenewing.value)
+
+        // Switching from active monthly plan to annual plan forwards oldPurchaseToken replacement params
+        gateway.launchHandler = { _, _, _ -> BillingResponseStatus.USER_CANCELED }
+        machine.startPurchase(annualOffer, hasActivity = true, replacementMode = 2)
+        val replacement = gateway.capturedReplacements.last()
+        assertEquals("tok_monthly_active", replacement?.oldPurchaseToken)
+        assertEquals(2, replacement?.replacementMode)
+    }
+
+    @Test
+    fun restorePurchasesWithStatusDistinguishesNoPurchasesAndHelperCalculations() = runTest {
+        val (machine, _, _) = createMachine()
+        assertEquals(BillingRestoreStatus.NO_ACTIVE_PURCHASES, machine.restorePurchasesWithStatus())
+
+        assertEquals(7, BillingClientWrapper.parseIsoPeriodToDays("P7D"))
+        assertEquals(7, BillingClientWrapper.parseIsoPeriodToDays("P1W"))
+        assertEquals(30, BillingClientWrapper.parseIsoPeriodToDays("P1M"))
+        assertEquals(365, BillingClientWrapper.parseIsoPeriodToDays("P1Y"))
+        assertEquals(null, BillingClientWrapper.parseIsoPeriodToDays("invalid"))
+
+        assertEquals(50, BillingClientWrapper.computeSavingsPercent(4_990_000L, 29_940_000L))
+        assertEquals(null, BillingClientWrapper.computeSavingsPercent(0L, 29_990_000L))
+
+        val (machineDiscState, _, _) = createMachine()
+        machineDiscState.onDisconnected()
+        assertEquals(BillingCatalogState.UNAVAILABLE, machineDiscState.catalogState.value)
+
+        assertEquals(
+            "https://play.google.com/store/account/subscriptions?sku=peelpage.pro.annual&package=com.peelpage.penguinjournal",
+            BillingClientWrapper.manageSubscriptionsUrl("peelpage.pro.annual")
+        )
+        assertEquals(
+            "https://play.google.com/store/account/subscriptions?package=com.peelpage.penguinjournal",
+            BillingClientWrapper.manageSubscriptionsUrl("peelpage.pro.lifetime")
+        )
     }
 }

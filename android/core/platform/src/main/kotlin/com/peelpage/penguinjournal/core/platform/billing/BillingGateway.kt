@@ -25,15 +25,62 @@ enum class BillingPurchaseOutcome {
     PENDING,
     USER_CANCELED,
     ALREADY_OWNED,
+    ACCOUNT_CONFLICT,
+    VERIFICATION_FAILED,
     UNAVAILABLE,
     ERROR
 }
+
+enum class BillingRestoreStatus {
+    RESTORED,
+    NO_ACTIVE_PURCHASES,
+    PENDING,
+    ACCOUNT_CONFLICT,
+    VERIFICATION_FAILED,
+    SERVICE_UNAVAILABLE
+}
+
+enum class BillingCatalogState {
+    LOADING,
+    LOADED,
+    UNAVAILABLE
+}
+
+enum class BillingEntitlementVerifyStatus {
+    VERIFIED,
+    ACCOUNT_CONFLICT,
+    RETRYABLE_ERROR
+}
+
+data class BillingEntitlementVerification(
+    val status: BillingEntitlementVerifyStatus = BillingEntitlementVerifyStatus.VERIFIED,
+    val serverAcknowledged: Boolean = false,
+    val verifiedExpiresAtMillis: Long? = null,
+    val isActive: Boolean = true
+) {
+    val isVerified: Boolean
+        get() = status == BillingEntitlementVerifyStatus.VERIFIED
+}
+
+data class BillingSubscriptionReplacement(
+    val oldPurchaseToken: String,
+    val replacementMode: Int
+)
 
 data class BillingProductOffer(
     val productId: String,
     val productType: BillingProductType,
     val formattedPrice: String,
-    val offerToken: String? = null
+    val offerToken: String? = null,
+    val priceAmountMicros: Long = 0L,
+    val priceCurrencyCode: String = "",
+    val billingPeriodIso: String? = null,
+    val hasFreeTrial: Boolean = false,
+    val freeTrialPeriodIso: String? = null,
+    val freeTrialDays: Int? = null,
+    val introFormattedPrice: String? = null,
+    val introPriceAmountMicros: Long? = null,
+    val basePlanId: String? = null
 )
 
 data class BillingPurchaseRecord(
@@ -43,7 +90,20 @@ data class BillingPurchaseRecord(
     val isAcknowledged: Boolean,
     val purchaseTimeMillis: Long = 0L,
     val isAutoRenewing: Boolean = false,
-    val accountId: String? = null
+    val accountId: String? = null,
+    val orderId: String = "",
+    val signature: String = ""
+)
+
+data class VerifiedPurchaseAnalyticsEvent(
+    val productId: String,
+    val isSubscription: Boolean,
+    val priceAmountMicros: Long,
+    val currencyCode: String,
+    val orderId: String,
+    val signature: String,
+    val purchaseToken: String,
+    val purchaseTimeMillis: Long
 )
 
 data class BillingPurchasesQueryResult(
@@ -59,12 +119,19 @@ data class BillingPurchaseUpdate(
 interface BillingEntitlementSink {
     suspend fun acceptsAccount(accountId: String?): Boolean = accountId == null
 
+    suspend fun verifyStorePurchase(
+        productId: String,
+        purchaseToken: String
+    ): BillingEntitlementVerification = BillingEntitlementVerification()
+
     suspend fun grantProEntitlement(
         proSource: String,
         expiresAtMillis: Long?,
         productId: String,
         purchaseToken: String,
-        isAuthoritativeFullSync: Boolean = false
+        isAuthoritativeFullSync: Boolean = false,
+        isAutoRenewing: Boolean = false,
+        isRestore: Boolean = false
     )
 
     suspend fun revokeStoreProEntitlement()
@@ -81,7 +148,8 @@ interface BillingGateway {
     suspend fun launchPurchaseFlow(
         productId: String,
         productType: BillingProductType,
-        offerToken: String?
+        offerToken: String?,
+        replacement: BillingSubscriptionReplacement? = null
     ): BillingResponseStatus
 
     suspend fun acknowledgePurchase(purchaseToken: String): Boolean

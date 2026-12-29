@@ -10,21 +10,25 @@ export function UserActionsPanel({
   userId,
   displayCode,
   balance,
+  isActivePro,
   lifetimePro,
   packs,
   adjustFish,
   grantPack,
   grantPro,
+  revokePro,
   deleteAccount,
 }: {
   userId: string;
   displayCode: string;
   balance: number;
+  isActivePro: boolean;
   lifetimePro: boolean;
   packs: Array<{ id: string; title: string; owned: boolean }>;
   adjustFish: (formData: FormData) => Promise<ActionResult>;
   grantPack: (formData: FormData) => Promise<ActionResult>;
   grantPro: (formData: FormData) => Promise<ActionResult>;
+  revokePro: (formData: FormData) => Promise<ActionResult>;
   deleteAccount: (formData: FormData) => Promise<ActionResult>;
 }) {
   const [tab, setTab] = useState<Tab>("fish");
@@ -156,51 +160,81 @@ export function UserActionsPanel({
         ) : null}
 
         {tab === "pro" ? (
-          lifetimePro ? (
-            <p className="rounded-xl bg-[#e3f0e6] px-3.5 py-3 text-sm font-medium text-[#2f6b45]">
-              该用户为永久 Pro，已锁定限时 Pro 发放
-            </p>
-          ) : (
-            <EntityForm
-              key="pro"
-              mode="inline"
-              action={grantPro}
-              submitLabel="确认发放"
-              pendingLabel="发放中…"
-              successMessage="限时 Pro 已发放"
-              onSuccess={() => setDays("")}
-              idempotent
-              hotkey={false}
-              resetOnSuccess
-              confirm={{ title: `向 ${displayCode} 发放 ${days || "?"} 天 Pro？`, message: "操作会写入审计记录。", confirmLabel: "确认发放" }}
-            >
-              {hidden}
-              <label className="field">
-                <span className="field-label">天数（1–366）</span>
-                <input
-                  name="days"
-                  type="number"
-                  min={1}
-                  max={366}
-                  step={1}
-                  required
-                  value={days}
-                  onChange={(e) => setDays(e.target.value)}
-                />
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {[7, 30, 90, 365].map((d) => (
-                  <button key={d} type="button" className="btn btn-secondary btn-sm" onClick={() => setDays(String(d))}>
-                    {d} 天
-                  </button>
-                ))}
+          <div className="space-y-4">
+            {lifetimePro ? (
+              <p className="rounded-xl bg-[#e3f0e6] px-3.5 py-3 text-sm font-medium text-[#2f6b45]">
+                该用户为永久 Pro，已锁定限时 Pro 发放
+              </p>
+            ) : (
+              <EntityForm
+                key="pro"
+                mode="inline"
+                action={grantPro}
+                submitLabel="确认发放"
+                pendingLabel="发放中…"
+                successMessage="限时 Pro 已发放"
+                onSuccess={() => setDays("")}
+                idempotent
+                hotkey={false}
+                resetOnSuccess
+                confirm={{ title: `向 ${displayCode} 发放 ${days || "?"} 天 Pro？`, message: "操作会写入审计记录。", confirmLabel: "确认发放" }}
+              >
+                {hidden}
+                <label className="field">
+                  <span className="field-label">天数（1–366）</span>
+                  <input
+                    name="days"
+                    type="number"
+                    min={1}
+                    max={366}
+                    step={1}
+                    required
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[7, 30, 90, 365].map((d) => (
+                    <button key={d} type="button" className="btn btn-secondary btn-sm" onClick={() => setDays(String(d))}>
+                      {d} 天
+                    </button>
+                  ))}
+                </div>
+                <label className="field">
+                  <span className="field-label">原因</span>
+                  <input name="reason" required minLength={2} placeholder="至少 2 个字，将写入审计记录" />
+                </label>
+              </EntityForm>
+            )}
+
+            {isActivePro ? (
+              <div className="border-t border-line pt-4">
+                <p className="mb-2 text-xs font-semibold text-coral">撤销当前 Pro 权益</p>
+                <EntityForm
+                  key="revoke-pro"
+                  mode="inline"
+                  action={revokePro}
+                  submitLabel="撤销 Pro 会员"
+                  pendingLabel="撤销中…"
+                  successMessage="Pro 会员已撤销"
+                  idempotent
+                  hotkey={false}
+                  resetOnSuccess
+                  confirm={{
+                    title: `撤销 ${displayCode} 的 Pro 会员？`,
+                    message: "将立即把该用户的 is_pro 置为 false 并清空到期时间，操作写入审计日志。",
+                    confirmLabel: "确认撤销",
+                  }}
+                >
+                  {hidden}
+                  <label className="field">
+                    <span className="field-label">撤销原因</span>
+                    <input name="reason" required minLength={2} placeholder="例如：退款核销或误发收回" />
+                  </label>
+                </EntityForm>
               </div>
-              <label className="field">
-                <span className="field-label">原因</span>
-                <input name="reason" required minLength={2} placeholder="至少 2 个字，将写入审计记录" />
-              </label>
-            </EntityForm>
-          )
+            ) : null}
+          </div>
         ) : null}
 
         {tab === "delete" ? (

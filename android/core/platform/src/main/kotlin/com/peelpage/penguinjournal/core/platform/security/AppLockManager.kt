@@ -42,10 +42,7 @@ object AppLockManager {
 
     fun canAuthenticateBiometric(context: Context): Boolean {
         val manager = BiometricManager.from(context)
-        val res = manager.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.BIOMETRIC_WEAK
-        )
+        val res = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
         return isBiometricStatusUsable(res)
     }
 
@@ -79,10 +76,7 @@ object AppLockManager {
             .setTitle(title)
             .setSubtitle(subtitle)
             .setNegativeButtonText(negativeButtonText)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK
-            )
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
         prompt.authenticate(info)
     }

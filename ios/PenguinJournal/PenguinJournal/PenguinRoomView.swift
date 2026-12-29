@@ -339,7 +339,9 @@ struct PenguinRoomView: View {
         }) {
             CottageDoorHubSheet(friendsService: friendsService, initialTab: doorHubInitialTab)
         }
-        .sheet(isPresented: $showMoodJar) {
+        .sheet(isPresented: $showMoodJar, onDismiss: {
+            TopOnInterstitialAdManager.shared.showIfReady(scenario: "mood_jar_close", isPro: app.commerce.isPro)
+        }) {
             StickerJarView(monthKey: currentMonthKey, entries: currentMonthEntries) { entryID in
                 showMoodJar = false
                 openEntry = OpenEntry(id: entryID)
@@ -428,7 +430,7 @@ struct PenguinRoomView: View {
                 HStack {
                     Spacer(minLength: 4)
                     compactWallBadge(
-                        assetName: "stk_decor_slot_lantern",
+                        assetName: "stk_ui_event_lantern",
                         label: app.text("world.cottage.event"),
                         compact: isCompactWidth
                     ) {
@@ -445,19 +447,39 @@ struct PenguinRoomView: View {
             PeelHaptics.soft(intensity: 0.55, quietMode: quietMode)
             action()
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 StickerArtwork(name: assetName, label: "", tint: Palette.butterSoft)
-                    .frame(width: compact ? 16 : 18, height: compact ? 16 : 18)
+                    .frame(width: compact ? 20 : 22, height: compact ? 20 : 22)
+                    .shadow(color: Palette.shadow.opacity(0.18), radius: 1.8, x: 0, y: 1)
                 Text(label)
-                    .font(PeelTypography.body(size: compact ? 11.0 : 11.5, weight: .semibold))
+                    .font(PeelTypography.body(size: compact ? 11.5 : 12.0, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, compact ? 8 : 9)
+            .padding(.leading, compact ? 7 : 8)
+            .padding(.trailing, compact ? 10 : 11)
             .padding(.vertical, 5)
-            .background(Palette.paperCream.opacity(0.90), in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.stitchLine.opacity(0.60), lineWidth: 0.8))
+            .background {
+                ZStack {
+                    Capsule().fill(Palette.paperCream.opacity(0.95))
+                    Capsule().fill(Palette.butterSoft.opacity(colorScheme == .dark ? 0.16 : 0.42))
+                }
+            }
+            .overlay(
+                Capsule()
+                    .inset(by: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(colorScheme == .dark ? 0.16 : 0.72), Color.clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.9
+                    )
+            )
+            .overlay(Capsule().strokeBorder(Palette.fish.opacity(0.55), lineWidth: 1))
+            .shadow(color: Palette.shadow.opacity(colorScheme == .dark ? 0.34 : 0.16), radius: 5, x: 0, y: 2)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }

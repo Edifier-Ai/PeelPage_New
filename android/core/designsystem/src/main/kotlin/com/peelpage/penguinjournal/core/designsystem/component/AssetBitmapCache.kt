@@ -43,19 +43,37 @@ object AssetBitmapCache {
         return img
     }
 
+    private val customStickerFilenameRegex = Regex("^[0-9a-fA-F-]+\\.png$")
+
     private fun decodeRawBitmap(context: Context, keyOrUri: String): Bitmap? {
         if (keyOrUri.startsWith("local-custom://")) {
             val fileName = keyOrUri.removePrefix("local-custom://")
-            val customFile = File(File(context.filesDir, "CustomStickers"), fileName)
-            if (customFile.isFile) {
+            if (!customStickerFilenameRegex.matches(fileName)) return null
+            val customDir = File(context.filesDir, "CustomStickers")
+            val customFile = File(customDir, fileName)
+            val isInsideCustomDir = runCatching {
+                customFile.canonicalPath.startsWith(customDir.canonicalPath + File.separator)
+            }.getOrDefault(false)
+            if (isInsideCustomDir && customFile.isFile) {
                 return BitmapFactory.decodeFile(customFile.absolutePath)
             }
             return null
         }
-        if (keyOrUri.startsWith("/") && File(keyOrUri).isFile) {
-            return BitmapFactory.decodeFile(keyOrUri)
+        if (keyOrUri.startsWith("/")) {
+            val photoDir = File(context.filesDir, "JournalPhotos")
+            val target = File(keyOrUri)
+            val isInsidePhotos = runCatching {
+                target.canonicalPath.startsWith(photoDir.canonicalPath + File.separator)
+            }.getOrDefault(false)
+            if (isInsidePhotos && target.isFile) {
+                return BitmapFactory.decodeFile(target.absolutePath)
+            }
+            return null
         }
         val cleanName = keyOrUri.removeSuffix(".png")
+        if (cleanName.contains("..") || cleanName.contains("/") || cleanName.contains("\\")) {
+            return null
+        }
         return runCatching {
             context.assets.open("artwork/$cleanName.png").use { stream ->
                 BitmapFactory.decodeStream(stream)

@@ -455,7 +455,8 @@ struct JournalPageRenderView: View {
     @ViewBuilder
     private func washiTapeElement(item: CanvasItem, width: CGFloat) -> some View {
         let height = max(16, width * 0.28)
-        if let key = item.stickerId, key != "tape_sage_grid", let img = UIImage(named: key) {
+        if let key = item.stickerId, key != "tape_sage_grid",
+           let img = resolveCatalogStickerImage(stickerID: key, remoteURL: item.stickerImageURL) {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFit()
@@ -486,18 +487,7 @@ struct JournalPageRenderView: View {
     }
 
     private func resolveCatalogStickerImage(stickerID: String, remoteURL: String?) -> UIImage? {
-        if let assetImg = UIImage(named: stickerID) {
-            return assetImg
-        }
-        guard let address = remoteURL, !address.isEmpty else { return nil }
-        let key = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = URL.cachesDirectory
-            .appending(path: "PeelPage-Stickers", directoryHint: .isDirectory)
-            .appending(path: key)
-        if let data = try? Data(contentsOf: file), let cached = UIImage(data: data) {
-            return cached
-        }
-        return nil
+        StickerImageCache.cachedImageSync(stickerID: stickerID, remoteURL: remoteURL)
     }
 }
 

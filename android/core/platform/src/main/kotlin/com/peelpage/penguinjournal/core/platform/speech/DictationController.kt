@@ -25,6 +25,9 @@ class DictationController(private val context: Context) {
     private val _partialTranscript = MutableStateFlow("")
     val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
 
+    private val _isOnDeviceRecognition = MutableStateFlow(true)
+    val isOnDeviceRecognition: StateFlow<Boolean> = _isOnDeviceRecognition.asStateFlow()
+
     fun hasRecordAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
@@ -69,6 +72,7 @@ class DictationController(private val context: Context) {
         }
 
         recognizer = sr
+        _isOnDeviceRecognition.value = onDeviceSupported
         _partialTranscript.value = ""
         _isListening.value = true
 

@@ -9,8 +9,10 @@
 /* Begin PBXBuildFile section */
 		1248096A3F141A3309F00BEA /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 02F9D08A417E9FABC7A0456F /* FirebaseAnalyticsCore */; };
 		44D5365B64E34A9C55A68AB3 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */; };
+		53F9C9E70571C3DB113EF7DB /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = B1D329A40D2971A0516B1A43 /* FirebaseCrashlytics */; };
 		744FBF41C6F6A5EFA5E9F66B /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5B233E181DC277370E12B905 /* PenguinCore */; };
+		E8BB36DC5C2772D8AE3570DA /* Pods_PenguinJournal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 34C5BCB4B950B7B9BEB7032A /* Pods_PenguinJournal.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,14 +40,17 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		34C5BCB4B950B7B9BEB7032A /* Pods_PenguinJournal.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_PenguinJournal.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PeelPageWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D8C410A8AA8CEB24AA8A442 /* Pods-PenguinJournal.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.release.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.release.xcconfig"; sourceTree = "<group>"; };
 		7D9CFD7033549AE833F04328 /* PenguinCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PenguinCore; path = ../../Packages/PenguinCore; sourceTree = SOURCE_ROOT; };
+		DA30C89A038EFC1614A03210 /* Pods-PenguinJournal.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.debug.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.debug.xcconfig"; sourceTree = "<group>"; };
 		EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PenguinJournal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0FC7F707F260EC0E4025DF4D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		0FC7F707F260EC0E4025DF4D /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -53,10 +58,14 @@
 			);
 			target = 82DD074539636651B9D878A4 /* PeelPageWidgets */;
 		};
-		EFE7282E3FA122A4DDC28540 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		EFE7282E3FA122A4DDC28540 /* Exceptions for "PenguinJournal" folder in "PenguinJournal" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				PenguinJournal.entitlements,
+				Products.storekit,
+				"Resources/GoogleService-Info.example.plist",
+				Resources/Supabase.example.plist,
+				Resources/topon_ads.example.json,
 			);
 			target = 433707805830CED9E1F8C09F /* PenguinJournal */;
 		};
@@ -66,7 +75,7 @@
 		609A985301DE273FB6DB374A /* PeelPageWidgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0FC7F707F260EC0E4025DF4D /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+				0FC7F707F260EC0E4025DF4D /* Exceptions for "PeelPageWidgets" folder in "PeelPageWidgets" target */,
 			);
 			explicitFileTypes = {
 			};
@@ -78,7 +87,7 @@
 		950CC3FFFF891F34B243D25A /* PenguinJournal */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				EFE7282E3FA122A4DDC28540 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+				EFE7282E3FA122A4DDC28540 /* Exceptions for "PenguinJournal" folder in "PenguinJournal" target */,
 			);
 			explicitFileTypes = {
 			};
@@ -96,12 +105,22 @@
 			files = (
 				AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */,
 				1248096A3F141A3309F00BEA /* FirebaseAnalyticsCore in Frameworks */,
+				53F9C9E70571C3DB113EF7DB /* FirebaseCrashlytics in Frameworks */,
+				E8BB36DC5C2772D8AE3570DA /* Pods_PenguinJournal.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		20681B5FF2997F0EF4230B01 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				34C5BCB4B950B7B9BEB7032A /* Pods_PenguinJournal.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		2098ED19C514FA3DD6790A76 /* PenguinJournal */ = {
 			isa = PBXGroup;
 			children = (
@@ -127,6 +146,16 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		7617F4B814451060DA122E9C /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				DA30C89A038EFC1614A03210 /* Pods-PenguinJournal.debug.xcconfig */,
+				4D8C410A8AA8CEB24AA8A442 /* Pods-PenguinJournal.release.xcconfig */,
+			);
+			name = Pods;
+			path = Pods;
+			sourceTree = "<group>";
+		};
 		C6F03A16B97748B873A9C66B = {
 			isa = PBXGroup;
 			children = (
@@ -135,6 +164,8 @@
 				950CC3FFFF891F34B243D25A /* PenguinJournal */,
 				2098ED19C514FA3DD6790A76 /* PenguinJournal */,
 				64DEF7D600107F16FAF99283 /* Products */,
+				7617F4B814451060DA122E9C /* Pods */,
+				20681B5FF2997F0EF4230B01 /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -145,11 +176,14 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 669D401CF8F1C5520ACBD59C /* Build configuration list for PBXNativeTarget "PenguinJournal" */;
 			buildPhases = (
+				E5C504DBEC6DD28982943F7C /* [CP] Check Pods Manifest.lock */,
 				AF9DBE4463062CBE3B092DA5 /* Sources */,
 				15C38B9710DC56821D595BD2 /* Resources */,
 				41B8113EA952502C65BA78B1 /* Frameworks */,
 				2482C29FED97274B2F9C5B10 /* Embed Foundation Extensions */,
 				E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */,
+				346838DA968590066088CB96 /* [CP] Embed Pods Frameworks */,
+				6B77D6920AA8A75708290579 /* [CP] Copy Pods Resources */,
 			);
 			buildRules = (
 			);
@@ -163,6 +197,7 @@
 			packageProductDependencies = (
 				5B233E181DC277370E12B905 /* PenguinCore */,
 				02F9D08A417E9FABC7A0456F /* FirebaseAnalyticsCore */,
+				B1D329A40D2971A0516B1A43 /* FirebaseCrashlytics */,
 			);
 			productName = PenguinJournal;
 			productReference = EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */;
@@ -183,8 +218,6 @@
 				609A985301DE273FB6DB374A /* PeelPageWidgets */,
 			);
 			name = PeelPageWidgets;
-			packageProductDependencies = (
-			);
 			productName = PeelPageWidgets;
 			productReference = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -199,11 +232,11 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					433707805830CED9E1F8C09F = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = ZWN7FY85WA;
 						ProvisioningStyle = Automatic;
 					};
 					82DD074539636651B9D878A4 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = ZWN7FY85WA;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -225,7 +258,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				61A60F57AB5D89455F6B008A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
-				820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "../../Packages/PenguinCore" */,
+				820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "PenguinCore" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 64DEF7D600107F16FAF99283 /* Products */;
@@ -256,6 +289,40 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		346838DA968590066088CB96 /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-frameworks-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		6B77D6920AA8A75708290579 /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
 		E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -274,6 +341,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nif [ -f \"$PLIST\" ]; then\n  /usr/libexec/PlistBuddy -c \"Delete :CFBundleAllowMixedLocalizations\" \"$PLIST\" 2>/dev/null || true\n  /usr/libexec/PlistBuddy -c \"Add :CFBundleAllowMixedLocalizations bool true\" \"$PLIST\"\n  /usr/libexec/PlistBuddy -c \"Delete :CFBundleLocalizations\" \"$PLIST\" 2>/dev/null || true\n  /usr/libexec/PlistBuddy -c \"Add :CFBundleLocalizations array\" \"$PLIST\"\n  for loc in en zh-Hans ja ko de fr es; do\n    /usr/libexec/PlistBuddy -c \"Add :CFBundleLocalizations: string $loc\" \"$PLIST\"\n  done\nfi\n";
+		};
+		E5C504DBEC6DD28982943F7C /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-PenguinJournal-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -311,20 +400,12 @@
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
-				INFOPLIST_KEY_CFBundleLocalizations = (
-					en,
-					"zh-Hans",
-					ja,
-					ko,
-					de,
-					fr,
-					es,
-				);
+				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans ja ko de fr es";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -341,12 +422,13 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
 		67853CFE84BE69834D169D48 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D8C410A8AA8CEB24AA8A442 /* Pods-PenguinJournal.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
@@ -354,36 +436,34 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
-				DEVELOPMENT_TEAM = "";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
-				INFOPLIST_KEY_CFBundleLocalizations = (
-					en,
-					"zh-Hans",
-					ja,
-					ko,
-					de,
-					fr,
-					es,
-				);
+				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans ja ko de fr es";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "PeelPage saves your exported journal pages and share cards to Photos.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Allow PeelPage to deliver more relevant ads and measure app campaign performance. Your private journal entries and photos are never shared.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 2.2.3;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -393,7 +473,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "PenguinJournal/PenguinJournal-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -455,6 +535,7 @@
 		};
 		A05812E3D989D73108E46282 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DA30C89A038EFC1614A03210 /* Pods-PenguinJournal.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
@@ -462,36 +543,34 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
-				DEVELOPMENT_TEAM = "";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPage;
-				INFOPLIST_KEY_CFBundleLocalizations = (
-					en,
-					"zh-Hans",
-					ja,
-					ko,
-					de,
-					fr,
-					es,
-				);
+				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans ja ko de fr es";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "PeelPage uses Face ID to open your journal.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PeelPage uses the microphone for on-device voice dictation.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "PeelPage saves your exported journal pages and share cards to Photos.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "PeelPage places photos you choose onto the journal page.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "PeelPage uses on-device speech recognition to transcribe your voice into your journal.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Allow PeelPage to deliver more relevant ads and measure app campaign performance. Your private journal entries and photos are never shared.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 2.2.3;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -501,7 +580,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "PenguinJournal/PenguinJournal-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -512,20 +591,12 @@
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleAllowMixedLocalizations = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PeelPageWidgets;
-				INFOPLIST_KEY_CFBundleLocalizations = (
-					en,
-					"zh-Hans",
-					ja,
-					ko,
-					de,
-					fr,
-					es,
-				);
+				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans ja ko de fr es";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -542,7 +613,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -642,7 +713,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "../../Packages/PenguinCore" */ = {
+		820AAE93BFC479FC9464DC2D /* XCLocalSwiftPackageReference "PenguinCore" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../Packages/PenguinCore;
 		};
@@ -668,6 +739,11 @@
 		5B233E181DC277370E12B905 /* PenguinCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PenguinCore;
+		};
+		B1D329A40D2971A0516B1A43 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 61A60F57AB5D89455F6B008A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
