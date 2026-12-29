@@ -204,7 +204,8 @@ struct SettingsSheet: View {
                                 Text(subtitle)
                                     .font(PeelTypography.caption)
                                     .foregroundStyle(proStatus.alertKind == .expiringSoon ? Palette.coral : Palette.inkSecondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
 
@@ -481,8 +482,9 @@ struct SettingsSheet: View {
                     Text(app.text("platform.shelf.appleIntelligence"))
                         .font(PeelTypography.body(size: 15.5, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .tint(Palette.lavender)
@@ -586,8 +588,9 @@ struct SettingsSheet: View {
                     Text(app.text("shelf.analyticsAllowTitle"))
                         .font(PeelTypography.body(size: 15.5, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
 
                     Button {
@@ -634,7 +637,8 @@ struct SettingsSheet: View {
                             Text(adPrivacyOptionsTitle)
                                 .font(PeelTypography.body(size: 15.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Spacer(minLength: 6)
 
@@ -662,8 +666,9 @@ struct SettingsSheet: View {
                             Text(app.text("settings.reportAd"))
                                 .font(PeelTypography.body(size: 15.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.85)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Spacer(minLength: 6)
 
@@ -696,8 +701,10 @@ struct SettingsSheet: View {
                         Text(deviceAdaptedText("shelf.deleteAll"))
                             .font(PeelTypography.body(size: 15.5, weight: .semibold))
                             .foregroundStyle(Palette.coral)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Spacer(minLength: 0)
                     }
@@ -719,8 +726,10 @@ struct SettingsSheet: View {
                         Text(app.text("shelf.deleteAccount"))
                             .font(PeelTypography.body(size: 15.5, weight: .semibold))
                             .foregroundStyle(Palette.coral)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Spacer(minLength: 0)
 

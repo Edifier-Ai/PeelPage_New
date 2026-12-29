@@ -13,16 +13,16 @@ world.cottage.phase.night	Night	夜	밤	Nacht	Nuit	Noche	深夜
 world.decor.title	Cottage Decor	小屋の模様替え	오두막 꾸미기	Hütten-Deko	Décor du chalet	Decoración	企鹅小屋装修
 world.decor.sets	Theme Sets	テーマセット	테마 세트	Themen-Sets	Ensembles	Sets temáticos	主题套装
 world.decor.items	Furniture & Walls	家具・壁紙	가구 및 벽지	Möbel & Wände	Meubles & murs	Muebles y paredes	单品家具与墙面
-world.decor.applySet	Apply Set	セット適用	세트 적용	Set anwenden	Appliquer	Aplicar set	一键换装套装
+world.decor.applySet	Apply Set	セット適用	세트 적용	Set anwenden	Appliquer	Aplicar set	一键套用
 world.decor.equip	Place	配置する	배치하기	Platzieren	Placer	Colocar	摆放
 world.decor.remove	Remove	はずす	해제	Entfernen	Retirer	Quitar	收起
-world.decor.previewStageTitle	Live Cottage Preview	小屋ライブプレビュー	오두막 실시간 미리보기	Live-Hüttenvorschau	Aperçu du chalet	Vista previa en vivo	小屋实景试装台
+world.decor.previewStageTitle	Cottage Preview	小屋ライブプレビュー	오두막 실시간 미리보기	Live-Hüttenvorschau	Aperçu du chalet	Vista previa en vivo	小屋实景预览
 world.decor.previewBadge	Previewing	試着プレビュー中	미리보기 중	Vorschau aktiv	Aperçu en cours	Vista previa	预览中
 world.decor.currentBadge	Current Cottage	現在の小屋	현재 오두막	Aktuelle Hütte	Chalet actuel	Cabaña actual	当前实景
 world.decor.tryPreview	Preview	試着する	미리보기	Vorschau	Aperçu	Probar	预览
 world.decor.previewingBtn	Previewing	試着中	미리보기 중	Aktiv	En aperçu	Viendo	预览中
 world.decor.resetPreview	Reset	元に戻す	원래대로	Zurücksetzen	Réinitialiser	Restaurar	还原
-world.decor.previewSpeech	Ooh, this looks so cozy!	わあ、すごく素敵なお部屋だね！	와, 방이 정말 포근해졌어요!	Oh, wie gemütlich das aussieht!	Oh, comme c'est douillet !	¡Qué acogedor queda así!	哇，这样布置好温馨呀！
+world.decor.previewSpeech	Ooh, this looks so cozy!	わあ、すごく素敵なお部屋だね！	와, 방이 정말 포근해졌어요!	Oh, wie gemütlich das aussieht!	Oh, comme c'est douillet !	¡Qué acogedor queda así!	哇，这样摆好好看呀！
 world.decor.slot.wallpaper	Wallpaper	壁紙	벽지	Tapete	Papier peint	Papel tapiz	壁纸
 world.decor.slot.floor	Floor	床	바닥	Boden	Sol	Suelo	地板
 world.decor.slot.window	Window	窓	창문	Fenster	Fenêtre	Ventana	窗户
@@ -47,7 +47,7 @@ world.landmark.aurora_station.sub	Glass dome under emerald skies	エメラルド
 world.landmark.cocoa_cabin.title	Hot Cocoa Cabin	ホットココア小屋	핫초코 오두막	Kakao-Hütte	Chalet Chocolat Chaud	Cabaña de Cacao	热可可木屋
 world.landmark.cocoa_cabin.sub	Steaming mugs & cinnamon toast	湯気の立つココアとシナモン	김이 모락모락 나는 핫초코	Dampfende Tassen & Zimt	Tasses fumantes et cannelle	Tazas humeantes y canela	飘着肉桂香气的雪地木屋
 world.landmark.whale_bay.title	Whale Bay	クジラ湾	고래 만	Walbucht	Baie des Baleines	Bahía de Ballenas	鲸鱼湾
-world.landmark.whale_bay.sub	Gentle songs across quiet ice	静かな氷に響く優しい歌声	고요한 얼음 바다의 노래	Sanfte Lieder übers Eis	Chants doux sur la glace	Cantos suaves sobre el hielo	冰湾里传来温柔的鲸歌
+world.landmark.whale_bay.sub	Soft whale songs across quiet ice	静かな氷に響く優しい歌声	고요한 얼음 바다의 노래	Sanfte Lieder übers Eis	Chants doux sur la glace	Cantos suaves sobre el hielo	安静冰湾里回荡着悠长的鲸歌
 world.landmark.iceberg_cafe.title	Iceberg Cafe	氷山カフェ	빙산 카페	Eisberg-Café	Café Iceberg	Café Iceberg	冰山咖啡馆
 world.landmark.iceberg_cafe.sub	Pour-over coffee on floating ice	流氷の上のハンドドリップ	유빙 위의 핸드드립 커피	Filterkaffee auf Treibeis	Café filtre sur la banquise	Café sobre hielo flotante	浮冰上的手冲咖啡小馆
 world.landmark.penguin_springs.title	Penguin Hot Springs	ペンギン温泉	펭귄 온천	Pinguin-Thermen	Sources des Pingouins	Aguas Termales	企鹅温泉

@@ -894,8 +894,9 @@ private fun WoodenDeskShowcase(
                     ),
                     style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Medium),
                     color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
                 if (!isFutureMonth) {

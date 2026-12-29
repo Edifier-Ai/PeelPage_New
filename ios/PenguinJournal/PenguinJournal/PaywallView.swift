@@ -1237,14 +1237,16 @@ struct PaywallView: View {
                     Text(planTitle)
                         .font(PeelTypography.handwritten(size: 22, relativeTo: .title2, uiStyle: .title2))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(winbackMonthlyEquivalentText)
                         .font(PeelTypography.body(size: 13.5, weight: .semibold))
                         .foregroundStyle(Palette.coral)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 8)

@@ -357,16 +357,20 @@ struct WorldMapSheet: View {
                     .frame(width: 68, height: 68)
 
                     VStack(alignment: .leading, spacing: 4) {
+                        AssetCategoryBadge(kind: .postcard, compact: true)
+
                         Text(app.text(landmark.titleKey))
                             .font(PeelTypography.sectionTitle)
                             .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+                            .lineLimit(2)
                             .minimumScaleFactor(0.84)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text("\(app.format("world.map.visits", visits)) · \(formatDurationHours(duration))")
                             .font(PeelTypography.fishDigits(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                 }
@@ -431,6 +435,8 @@ struct WorldMapSheet: View {
                     seed: 71
                 ) {
                     VStack(spacing: 16) {
+                        AssetCategoryBadge(kind: .postcard, compact: false)
+
                         StickerArtwork(
                             name: landmark.postcardAssetKey,
                             label: app.text(landmark.titleKey),

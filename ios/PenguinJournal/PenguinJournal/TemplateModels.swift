@@ -54,7 +54,7 @@ extension JournalTemplate {
             ],
             descriptionI18n: [
                 "en": "Wind down with three small moments worth keeping.",
-                "zh": "记下今天值得珍藏的三件微小美好。",
+                "zh": "记下今天让你开心或想感谢的三件小事。",
                 "ja": "今日あった小さな幸せを3つ記録。",
                 "ko": "오늘 있었던 작은 행복 3가지를 기록해요.",
                 "de": "Halte drei kleine schöne Momente fest.",
@@ -94,7 +94,7 @@ extension JournalTemplate {
             ],
             descriptionI18n: [
                 "en": "Clear your mind before bed with a gentle check-in.",
-                "zh": "睡前用几个轻问题梳理思绪。",
+                "zh": "睡前花两分钟，把今天的想法理一理。",
                 "ja": "寝る前に今日の気持ちをやさしく整理。",
                 "ko": "잠들기 전 오늘 마음을 차분히 정리해요.",
                 "de": "Ordne deine Gedanken sanft vor dem Schlaf.",
@@ -107,7 +107,7 @@ extension JournalTemplate {
             moodStickerId: "stk_mood_calm",
             promptTextI18n: [
                 "en": "• Energy level (1–5):\n• Highlight of the day:\n• What I can let go of tonight:\n",
-                "zh": "• 今日能量值（1-5）：\n• 今天的高光时刻：\n• 今晚可以放下的事：\n",
+                "zh": "• 今天的状态（1–5）：\n• 今天最开心的一刻：\n• 今晚可以放下的事：\n",
                 "ja": "• 今日のエネルギー（1〜5）：\n• 今日いちばんの場面：\n• 今夜手放していいこと：\n",
                 "ko": "• 오늘의 에너지 (1-5):\n• 오늘의 하이라이트:\n• 오늘 밤 내려놓을 생각:\n",
                 "de": "• Energielevel (1–5):\n• Highlight des Tages:\n• Was ich heute loslassen kann:\n",
@@ -212,7 +212,7 @@ extension JournalTemplate {
             ],
             descriptionI18n: [
                 "en": "For heavy days: breathe, name the feeling, and be kind.",
-                "zh": "低能量日专用：深呼吸，接纳当下的感受。",
+                "zh": "有点累的时候：深呼吸，把现在的感受写下来。",
                 "ja": "疲れた日に。深呼吸して今の気持ちをそのまま。",
                 "ko": "지친 날을 위한 호흡과 마음 돌봄 메모.",
                 "de": "Für schwere Tage: atmen und freundlich bleiben.",
@@ -225,7 +225,7 @@ extension JournalTemplate {
             moodStickerId: "stk_mood_rainy",
             promptTextI18n: [
                 "en": "Right now I feel:\n\nOne kind thing I can do for myself in the next hour:\n",
-                "zh": "此刻我的感受是：\n\n接下来一小时我可以对自己做的一件温柔小事：\n",
+                "zh": "现在我的感受是：\n\n接下来一小时，想为自己做一件什么小事：\n",
                 "ja": "いまの気持ち：\n\nこれから1時間、自分にできるやさしいこと：\n",
                 "ko": "지금 내 기분:\n\n앞으로 한 시간 동안 나를 위해 할 작은 일:\n",
                 "de": "Gerade fühle ich mich:\n\nEine freundliche Sache für mich jetzt:\n",

@@ -578,11 +578,11 @@ struct QuestSheetView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(localizedQuestTitle(quest))
-                        .font(PeelTypography.cardTitle)
+                        .font(PeelTypography.handwritten(size: 18, relativeTo: .headline, uiStyle: .headline))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.80)
-                        .allowsTightening(true)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if !showClaimButton {
                         HStack(spacing: 5) {
@@ -642,10 +642,11 @@ struct QuestSheetView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(localizedAchievementTitle(ach))
-                        .font(PeelTypography.cardTitle)
+                        .font(PeelTypography.handwritten(size: 18, relativeTo: .headline, uiStyle: .headline))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.84)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
                         GeometryReader { proxy in

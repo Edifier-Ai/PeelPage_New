@@ -448,9 +448,9 @@ private fun DailyQuestTitleColumn(
     ) {
         Text(
             text = quest.resolveTitle(languageCode, L10n.text(quest.titleKey, languageCode)),
-            style = PeelTypography.cardTitle,
+            style = PeelTypography.handwritten(18f),
             color = colors.ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
@@ -513,9 +513,9 @@ private fun AchievementRowCard(
             ) {
                 Text(
                     text = achievement.resolveTitle(languageCode, L10n.text(achievement.titleKey, languageCode)),
-                    style = PeelTypography.cardTitle,
+                    style = PeelTypography.handwritten(18f),
                     color = colors.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 

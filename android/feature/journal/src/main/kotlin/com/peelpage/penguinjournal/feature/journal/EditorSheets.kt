@@ -233,7 +233,8 @@ internal fun EditorMoodSheet(
                                     text = L10n.text(MoodCatalog.titleKey(item.itemKey), lang),
                                     style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.SemiBold),
                                     color = if (isOwned) colors.ink else colors.inkSecondary,
-                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -402,7 +403,7 @@ internal fun EditorPaperSheet(
                                         weight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
                                     color = colors.ink,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -797,7 +798,8 @@ internal fun EditorStickersSheet(
                                         text = gacha.title(lang),
                                         style = PeelTypography.caption(sizeSp = 11f, weight = FontWeight.Medium),
                                         color = colors.inkSecondary,
-                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

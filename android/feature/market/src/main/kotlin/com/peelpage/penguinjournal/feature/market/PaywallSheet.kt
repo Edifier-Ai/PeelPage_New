@@ -1200,12 +1200,16 @@ private fun AnnualTicketCard(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 15.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = L10n.text(offer.titleKey, languageCode),
                         style = PeelTypography.handwritten(23f),
                         color = colors.ink,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (trialDays != null && trialDays > 0) {
                         val trialLabel = if (trialDays == 7) {
@@ -1217,7 +1221,7 @@ private fun AnnualTicketCard(
                             text = trialLabel,
                             style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
                             color = colors.inkSecondary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1311,7 +1315,8 @@ private fun CompactTicketCard(
                 text = L10n.text(offer.titleKey, languageCode),
                 style = PeelTypography.handwritten(16.5f),
                 color = colors.ink,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -1383,8 +1388,6 @@ private fun PaywallPrimaryCtaFooter(
             style = PeelTypography.caption(),
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 

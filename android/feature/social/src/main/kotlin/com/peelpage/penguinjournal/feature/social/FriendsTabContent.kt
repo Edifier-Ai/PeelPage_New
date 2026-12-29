@@ -412,7 +412,7 @@ private fun PrivacyProtectionPill(
             text = L10n.text("social.friends.privacyNote", languageCode),
             style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Medium),
             color = colors.inkSecondary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -452,7 +452,7 @@ private fun FriendsOfflineCard(languageCode: String) {
                 style = PeelTypography.body(sizeSp = 13.5f),
                 color = colors.inkSecondary,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -786,7 +786,7 @@ private fun FriendItemHeaderRow(
                         text = L10n.text("social.friends.receivedGreeting", languageCode),
                         style = PeelTypography.body(sizeSp = 12f, weight = FontWeight.SemiBold),
                         color = colors.fish,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

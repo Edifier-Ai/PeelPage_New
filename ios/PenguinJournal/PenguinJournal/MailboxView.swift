@@ -337,6 +337,7 @@ struct MailboxSheet: View {
         let isRead = readIDs.contains(letter.id)
         let tapeStyles: [WashiTapeStyle] = [.coral, .lavender, .sageGrid]
         let hasGift = letter.giftFish > 0 || !(letter.giftItemID?.isEmpty ?? true)
+        let giftItem = letter.giftItemID.flatMap { id in app.commerce.items.first(where: { $0.id == id }) }
 
         return DeckledPaperCard(
             fill: isRead ? Palette.paperCream : Palette.butterSoft.opacity(0.65),
@@ -364,6 +365,25 @@ struct MailboxSheet: View {
                     .font(PeelTypography.body(size: 14.5, weight: .regular))
                     .foregroundStyle(Palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if hasGift {
+                    HStack(spacing: 8) {
+                        if letter.giftFish > 0 {
+                            CompactRewardChip(
+                                assetKey: UIStickerAsset.badgeFishCoin.rawValue,
+                                kind: .fish,
+                                label: "+\(letter.giftFish)"
+                            )
+                        }
+                        if let giftItem {
+                            CompactRewardChip(
+                                assetKey: giftItem.assetKey,
+                                kind: AssetCategoryKind.from(shopItem: giftItem),
+                                label: giftItem.title(language: app.languageCode)
+                            )
+                        }
+                    }
+                }
 
                 if !isRead {
                     HStack(spacing: 10) {

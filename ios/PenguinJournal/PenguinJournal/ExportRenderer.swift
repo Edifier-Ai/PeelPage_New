@@ -768,13 +768,13 @@ struct ExportSheet: View {
         let localized = app.text(key)
         if localized != key { return localized }
         switch app.languageCode {
-        case "zh": return "未拥有的试贴贴纸将被剔除"
+        case "zh": return "导出时会移除未拥有的试贴贴纸"
         case "ja": return "試し貼りシールは除外されます"
         case "ko": return "미보유 스티커 제외 안내"
         case "de": return "Probe-Sticker werden entfernt"
         case "fr": return "Stickers d’essai exclus"
         case "es": return "Stickers de prueba excluidos"
-        default: return "Preview stickers excluded"
+        default: return "Unowned preview stickers won't be exported"
         }
     }
 
@@ -783,7 +783,7 @@ struct ExportSheet: View {
         let localized = app.text(key)
         if localized != key { return localized }
         switch app.languageCode {
-        case "zh": return "剔除并导出"
+        case "zh": return "移除并导出"
         case "ja": return "除外して書き出す"
         case "ko": return "제외하고 내보내기"
         case "de": return "Ohne sie exportieren"

@@ -441,7 +441,7 @@ object SeasonalEventEngine {
                 "de" to "Schreibe 14 Tage lang Tagebuch, um Laternenpunkte und Deko zu sammeln.",
                 "fr" to "Écrivez chaque jour pendant 14 jours pour débloquer des récompenses d'aurore.",
                 "es" to "Escribe cada día durante 14 días para desbloquear recompensas de aurora.",
-                "zh" to "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。"
+                "zh" to "在 14 天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋奖励。"
             ),
             badgeAssetKey = "stk_ui_event_lantern",
             availableFromEpochMillis = startOfMonth.toInstant().toEpochMilli(),

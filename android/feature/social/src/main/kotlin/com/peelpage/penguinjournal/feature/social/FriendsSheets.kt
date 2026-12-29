@@ -527,7 +527,7 @@ private fun FriendGiftPackSheetBody(
             text = L10n.format("social.gift.subtitle", languageCode, friendName),
             style = PeelTypography.body(sizeSp = 14.5f, weight = FontWeight.Medium),
             color = colors.inkSecondary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
@@ -666,7 +666,7 @@ private fun FriendGiftPackRow(
                 text = pack.title(languageCode),
                 style = PeelTypography.cardTitle,
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -712,7 +712,7 @@ internal fun SocialSheetHeader(
             text = title,
             style = PeelTypography.pageTitle,
             color = colors.ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )

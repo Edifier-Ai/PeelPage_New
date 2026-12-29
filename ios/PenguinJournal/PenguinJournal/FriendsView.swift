@@ -140,8 +140,9 @@ struct FriendsView: View {
                 Text(app.text("social.friends.privacyNote"))
                     .font(PeelTypography.body(size: 13, weight: .medium))
                     .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Image(systemName: "info.circle")
                     .font(.system(size: 14, weight: .semibold))
@@ -306,7 +307,8 @@ struct FriendsView: View {
                                     .font(PeelTypography.body(size: 11, weight: .semibold))
                                 Text(app.text("social.friends.receivedGreeting"))
                                     .font(PeelTypography.body(size: 12, weight: .semibold))
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .foregroundStyle(Palette.fish)
                         }
@@ -630,7 +632,8 @@ struct FriendGiftPackSheet: View {
                     Text(app.format("social.gift.subtitle", friend.penguin.name))
                         .font(PeelTypography.body(size: 14.5, weight: .medium))
                         .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let err = localErrorMessage ?? service.errorMessage, !err.isEmpty {
                         HStack(spacing: 8) {
@@ -717,8 +720,9 @@ struct FriendGiftPackSheet: View {
                 Text(pack.title(language: app.languageCode))
                     .font(PeelTypography.cardTitle)
                     .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.84)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 

@@ -1066,8 +1066,8 @@ struct RootView: View {
             x: 0,
             y: 1.5
         )
-        .frame(width: 58, height: 58)
-        .offset(y: -3)
+        .frame(width: 62, height: 64)
+        .offset(y: -2)
         .accessibilityHidden(true)
     }
 
@@ -1090,24 +1090,32 @@ struct RootView: View {
                 tab = value
             }
         } label: {
-            StickerImageView(asset: asset, size: CGSize(width: 52, height: 52), tiltDegrees: isSelected ? 0 : tilt)
-                .scaleEffect(isBouncing ? 1.16 : (isSelected ? 1.00 : 0.88))
-                .offset(y: isSelected ? -3 : 0)
-                .saturation(isHighlighted ? 1.0 : 0.76)
-                .opacity(isHighlighted ? 1.0 : 0.78)
-                .shadow(
-                    color: Palette.shadow.opacity(isSelected ? (colorScheme == .dark ? 0.42 : 0.22) : 0.08),
-                    radius: isSelected ? 6 : 2,
-                    x: 0,
-                    y: isSelected ? 4 : 1
-                )
-                .animation(
-                    PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quiet),
-                    value: isBouncing
-                )
-                .frame(maxWidth: .infinity)
-                .frame(height: 80)
-                .contentShape(Rectangle())
+            VStack(spacing: 1.5) {
+                StickerImageView(asset: asset, size: CGSize(width: 40, height: 40), tiltDegrees: isSelected ? 0 : tilt)
+                    .scaleEffect(isBouncing ? 1.14 : (isSelected ? 1.00 : 0.90))
+                    .saturation(isHighlighted ? 1.0 : 0.78)
+                    .opacity(isHighlighted ? 1.0 : 0.80)
+                    .shadow(
+                        color: Palette.shadow.opacity(isSelected ? (colorScheme == .dark ? 0.40 : 0.20) : 0.08),
+                        radius: isSelected ? 5 : 2,
+                        x: 0,
+                        y: isSelected ? 3 : 1
+                    )
+                    .animation(
+                        PeelMotion.animation(PeelMotion.bouncy, reduceMotion: reduceMotion, quietMode: quiet),
+                        value: isBouncing
+                    )
+
+                Text(title)
+                    .font(PeelTypography.body(size: 10.5, weight: isSelected ? .bold : .semibold))
+                    .foregroundStyle(isSelected ? Palette.ink : Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .offset(y: isSelected ? -2 : 0)
+            .frame(maxWidth: .infinity)
+            .frame(height: 80)
+            .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle(selected: false))
         .background {
@@ -1121,7 +1129,7 @@ struct RootView: View {
                 Capsule()
                     .fill(dockIndicatorColor)
                     .frame(width: 18, height: 3.5)
-                    .padding(.bottom, 5)
+                    .padding(.bottom, 3)
                     .matchedGeometryEffect(id: "peel.dock.indicator", in: dockSelectionNamespace)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -1184,7 +1192,7 @@ struct RootView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     StitchedPillButton(app.text("ops.forceUpdateAction"), role: .primary, fullWidth: true) {
-                        if let url = URL(string: "https://apps.apple.com/app/peelpage") {
+                        if let url = URL(string: "https://apps.apple.com/app/id6853656392") {
                             UIApplication.shared.open(url)
                         }
                     }

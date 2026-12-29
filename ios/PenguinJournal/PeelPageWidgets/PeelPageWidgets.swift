@@ -236,7 +236,7 @@ private enum WidgetCopy {
         }
         if m.contains("curious") || m.contains("excit") {
             switch code {
-            case "zh": return "好奇雀跃"
+            case "zh": return "好奇"
             case "ja": return "わくわく"
             case "ko": return "설렘"
             case "de": return "Neugierig"
@@ -257,7 +257,7 @@ private enum WidgetCopy {
             }
         }
         switch code {
-        case "zh": return "温暖惬意"
+        case "zh": return "惬意"
         case "ja": return "ぽかぽか"
         case "ko": return "포근함"
         case "de": return "Gemütlich"

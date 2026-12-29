@@ -510,7 +510,9 @@ struct JournalHomeView: View {
                     .font(PeelTypography.body(size: 14, weight: .semibold))
                     .foregroundStyle(done ? Palette.inkSecondary : Palette.ink)
                     .strikethrough(done)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if !done {
                     Image(systemName: "chevron.right")
@@ -794,13 +796,14 @@ struct JournalHomeView: View {
                     .offset(x: 6, y: 5)
 
                     // 5. Breathable, high-contrast status headline + concise single-metric status row
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(headlineText)
                             .font(PeelTypography.body(size: 16, weight: .bold))
                             .tracking(0.25)
                             .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.82)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         HStack(alignment: .center, spacing: 8) {
                             HStack(alignment: .center, spacing: 5.5) {
@@ -812,8 +815,9 @@ struct JournalHomeView: View {
                                 Text(statusLineText)
                                     .font(PeelTypography.fishDigits(size: 13, weight: .semibold))
                                     .foregroundStyle(Palette.ink.opacity(colorScheme == .dark ? 0.82 : 0.76))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.82)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
 
                             if shouldOpenFeed {
@@ -883,6 +887,7 @@ struct JournalHomeView: View {
                         .font(PeelTypography.body(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.inkSecondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
                     if todayCount > 0 {
                         Text(app.format("home.todayBadge", todayCount))
@@ -898,22 +903,22 @@ struct JournalHomeView: View {
                             )
                     }
 
-                    Text(app.format("home.dailyFishRemaining", app.commerce.remainingJournalFishToday()))
-                        .font(PeelTypography.body(size: 11, weight: .medium))
-                        .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
-                        .background(Palette.sageSoft.opacity(colorScheme == .dark ? 0.5 : 0.8), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Palette.waxSage.opacity(0.6), lineWidth: 0.8)
-                        )
-
                     Spacer(minLength: 28)
                 }
                 .frame(minHeight: 22)
+
+                Text(app.format("home.dailyFishRemaining", app.commerce.remainingJournalFishToday()))
+                    .font(PeelTypography.body(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(Palette.sageSoft.opacity(colorScheme == .dark ? 0.5 : 0.8), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Palette.waxSage.opacity(0.6), lineWidth: 0.8)
+                    )
 
                 // 7-day colorful penguin mood sticker stamp row (hero of the card)
                 recentDaysMoodStrip
@@ -941,9 +946,10 @@ struct JournalHomeView: View {
                             Text(promptText)
                                 .font(PeelTypography.body(size: 13.5, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .lineLimit(2)
                                 .minimumScaleFactor(0.85)
                                 .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Spacer(minLength: 4)
 

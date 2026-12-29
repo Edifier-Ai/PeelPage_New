@@ -556,7 +556,7 @@ private fun StickerJarHeaderBar(
             style = PeelTypography.sectionTitle,
             color = colors.ink,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )

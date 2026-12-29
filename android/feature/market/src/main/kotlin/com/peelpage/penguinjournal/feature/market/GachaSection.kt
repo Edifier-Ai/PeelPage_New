@@ -85,6 +85,8 @@ import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.designsystem.component.AssetBitmapCache
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryBadge
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
@@ -312,12 +314,14 @@ internal fun GachaMachineSection(
         if (revealedResult != null && capsulePhase == CapsuleRevealPhase.REVEALED) {
             GachaPrizeRevealCard(
                 result = revealedResult,
+                catalogItems = appState.shopItems,
                 languageCode = lang
             )
         }
 
         GachaPrizePoolGrid(
             pool = GachaEngine.defaultPool,
+            catalogItems = appState.shopItems,
             gachaOwnedIds = appState.gachaOwnedIds,
             ownedItemQuantities = appState.ownedItemQuantities,
             languageCode = lang
@@ -328,6 +332,7 @@ internal fun GachaMachineSection(
     if (activeModalResult != null) {
         GachaPrizeRevealDialog(
             result = activeModalResult,
+            catalogItems = appState.shopItems,
             languageCode = lang,
             onDismiss = { revealDialogResult = null }
         )
@@ -433,7 +438,7 @@ private fun InteractiveGachaMachineCard(
                     text = subtitle,
                     style = PeelTypography.caption(),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
@@ -473,7 +478,7 @@ private fun InteractiveGachaMachineCard(
                     text = pityText,
                     style = PeelTypography.caption(sizeSp = 11.5f, weight = FontWeight.SemiBold),
                     color = if (pullsUntilPity <= 1) colors.lavender else colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
@@ -523,8 +528,9 @@ private fun GachaStatusPriceRow(
             text = statusPrompt,
             style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Medium),
             color = colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }
@@ -891,12 +897,16 @@ private fun GachaCapsuleDropOverlay(
 @Composable
 internal fun GachaPrizeRevealDialog(
     result: GachaDrawResult,
+    catalogItems: List<com.peelpage.penguinjournal.core.domain.items.ShopItem>,
     languageCode: String,
     onDismiss: () -> Unit
 ) {
     val colors = Palette.current
     val creamText = Color(0xFFFCF7ED)
     val tapeStyle = if (result.isDuplicate) WashiTapeStyle.BUTTER else WashiTapeStyle.SAGE_GRID
+    val categoryKind = remember(result.prize.id, catalogItems) {
+        AssetCategoryKind.from(result.prize, catalogItems)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -937,7 +947,15 @@ internal fun GachaPrizeRevealDialog(
                             StickerArtwork(assetKey = result.prize.assetKey, size = 96.dp)
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AssetCategoryBadge(
+                                kind = categoryKind,
+                                compact = false,
+                                languageCode = languageCode
+                            )
                             Text(
                                 text = L10n.text(result.prize.rarity.titleKey, languageCode),
                                 style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.Bold),
@@ -1015,11 +1033,15 @@ internal fun GachaPrizeRevealDialog(
 @Composable
 internal fun GachaPrizeRevealCard(
     result: GachaDrawResult,
+    catalogItems: List<com.peelpage.penguinjournal.core.domain.items.ShopItem>,
     languageCode: String,
     modifier: Modifier = Modifier
 ) {
     val colors = Palette.current
     val tapeStyle = if (result.isDuplicate) WashiTapeStyle.BUTTER else WashiTapeStyle.SAGE_GRID
+    val categoryKind = remember(result.prize.id, catalogItems) {
+        AssetCategoryKind.from(result.prize, catalogItems)
+    }
 
     Box(modifier = modifier.fillMaxWidth()) {
         DeckledPaperCard(
@@ -1044,6 +1066,7 @@ internal fun GachaPrizeRevealCard(
 
                 GachaPrizeRevealTextColumn(
                     result = result,
+                    categoryKind = categoryKind,
                     languageCode = languageCode,
                     modifier = Modifier.weight(1f)
                 )
@@ -1065,6 +1088,7 @@ internal fun GachaPrizeRevealCard(
 @Composable
 private fun GachaPrizeRevealTextColumn(
     result: GachaDrawResult,
+    categoryKind: AssetCategoryKind,
     languageCode: String,
     modifier: Modifier = Modifier
 ) {
@@ -1075,7 +1099,15 @@ private fun GachaPrizeRevealTextColumn(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = modifier
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AssetCategoryBadge(
+                kind = categoryKind,
+                compact = true,
+                languageCode = languageCode
+            )
             Text(
                 text = L10n.text(result.prize.rarity.titleKey, languageCode),
                 style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.Bold),
@@ -1102,7 +1134,7 @@ private fun GachaPrizeRevealTextColumn(
             text = L10n.text(gachaPrizeTitleKey(result.prize), languageCode),
             style = PeelTypography.cardTitle,
             color = colors.ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
@@ -1117,7 +1149,7 @@ private fun GachaPrizeRevealTextColumn(
                 text = L10n.text("gachav2.unlockedInventory", languageCode),
                 style = PeelTypography.caption(),
                 color = colors.waxSage,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1168,6 +1200,7 @@ private fun normalizeAngleDelta(rawDelta: Float): Float = when {
 @Composable
 private fun GachaPrizePoolGrid(
     pool: List<GachaPoolEntry>,
+    catalogItems: List<com.peelpage.penguinjournal.core.domain.items.ShopItem>,
     gachaOwnedIds: Set<String>,
     ownedItemQuantities: Map<String, Int>,
     languageCode: String
@@ -1195,6 +1228,7 @@ private fun GachaPrizePoolGrid(
                     (ownedItemQuantities[first.canonicalId] ?: 0) > 0
                 GachaPoolEntryCard(
                     entry = first,
+                    categoryKind = AssetCategoryKind.from(first, catalogItems),
                     owned = firstOwned,
                     languageCode = languageCode,
                     modifier = Modifier.weight(1f)
@@ -1206,6 +1240,7 @@ private fun GachaPrizePoolGrid(
                         (ownedItemQuantities[second.canonicalId] ?: 0) > 0
                     GachaPoolEntryCard(
                         entry = second,
+                        categoryKind = AssetCategoryKind.from(second, catalogItems),
                         owned = secondOwned,
                         languageCode = languageCode,
                         modifier = Modifier.weight(1f)
@@ -1221,6 +1256,7 @@ private fun GachaPrizePoolGrid(
 @Composable
 private fun GachaPoolEntryCard(
     entry: GachaPoolEntry,
+    categoryKind: AssetCategoryKind,
     owned: Boolean,
     languageCode: String,
     modifier: Modifier = Modifier
@@ -1251,10 +1287,46 @@ private fun GachaPoolEntryCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AssetCategoryBadge(
+                    kind = categoryKind,
+                    compact = true,
+                    languageCode = languageCode
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (owned) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF4F6A51))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = creamText,
+                            modifier = Modifier.size(9.dp)
+                        )
+                        Text(
+                            text = L10n.text("editor.owned", languageCode),
+                            style = PeelTypography.body(sizeSp = 10f, weight = FontWeight.Bold),
+                            color = creamText,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             StickerArtwork(
                 assetKey = entry.assetKey,
-                size = 66.dp,
-                modifier = Modifier.padding(top = 6.dp)
+                size = 64.dp,
+                modifier = Modifier.padding(top = 2.dp)
             )
 
             Text(
@@ -1277,31 +1349,6 @@ private fun GachaPoolEntryCard(
                     .border(BorderStroke(0.9.dp, rarityBorderColor(entry.rarity, colors)), CircleShape)
                     .padding(horizontal = 9.dp, vertical = 3.dp)
             )
-        }
-
-        if (owned) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .clip(CircleShape)
-                    .background(Color(0xFF4F6A51))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = creamText,
-                    modifier = Modifier.size(9.dp)
-                )
-                Text(
-                    text = L10n.text("editor.owned", languageCode),
-                    style = PeelTypography.body(sizeSp = 10f, weight = FontWeight.Bold),
-                    color = creamText,
-                    maxLines = 1
-                )
-            }
         }
     }
 }
@@ -1438,7 +1485,7 @@ internal fun GachaOddsModalSheet(
                                     text = L10n.text(gachaPrizeTitleKey(entry), languageCode),
                                     style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
                                     color = colors.ink,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )

@@ -258,14 +258,14 @@ private fun WinbackOfferTicket(
                         text = L10n.text("paywallv2.winback.planTitle", languageCode),
                         style = PeelTypography.handwritten(22f),
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = offer.monthlyEquivalentText,
                         style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.SemiBold),
                         color = colors.coral,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -414,8 +414,6 @@ private fun WinbackCtaFooter(
             style = PeelTypography.caption(),
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 

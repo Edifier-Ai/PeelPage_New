@@ -517,7 +517,7 @@ public enum SeasonalEventEngine {
                 "de": "Schreibe 14 Tage lang Tagebuch, um Laternenpunkte und Deko zu sammeln.",
                 "fr": "Écrivez chaque jour pendant 14 jours pour débloquer des récompenses d'aurore.",
                 "es": "Escribe cada día durante 14 días para desbloquear recompensas de aurora.",
-                "zh": "在14天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋好礼。"
+                "zh": "在 14 天极光节期间写手账攒积分，解锁免费与 Pro 专属小屋奖励。"
             ],
             availableFrom: start,
             availableUntil: end,

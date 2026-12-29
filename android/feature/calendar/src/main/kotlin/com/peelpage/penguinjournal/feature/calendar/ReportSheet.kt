@@ -262,7 +262,7 @@ private fun ReportHeaderBar(
             style = PeelTypography.sectionTitle,
             color = colors.ink,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -498,7 +498,8 @@ private fun ReportStatCard(
                     text = label,
                     style = PeelTypography.body(sizeSp = 12f, weight = FontWeight.SemiBold),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

@@ -1,10 +1,10 @@
 # PeelPage
 
-> 2.2.3（iOS Build 7 / Android versionCode 11）为当前发布候选版。
+> 2.2.3（iOS Build 8 / Android versionCode 12）为当前正式发布版。
 
 ![Version](https://img.shields.io/badge/version-2.2.3-8AA889) ![iOS](https://img.shields.io/badge/iOS-17%2B-D9B48B) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-6E9B87) ![Admin](https://img.shields.io/badge/admin-Next.js%2015-2E2319) ![License](https://img.shields.io/badge/license-See%20LICENSE-blue)
 
-企鹅手账 **PeelPage**（当前版本 **`v2.2.3`** / iOS Build `7` / Android `versionCode = 11` / Admin `2.2.3`）——覆盖 iOS（iPhone）与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
+企鹅手账 **PeelPage**（当前版本 **`v2.2.3`** / iOS Build `8` / Android `versionCode = 12` / Admin `2.2.3`）——覆盖 iOS（iPhone）与 Android 双端的手账拼贴、2D 骨骼动态企鹅养成应用及配套运营平台。
 
 日记正文与个人照片保存在设备本地（iOS Pro 可选同步至个人私有 CloudKit 容器；Android 手账仅保存在当前设备本地，云端账号保留 Pro 会员、小鱼干账本与已购装扮/贴纸资产）；南极市集、小鱼干账本、任务与扭蛋、好友轻互动及会员状态由 Supabase 与 Next.js 15 运营后台支撑。
 
@@ -16,8 +16,9 @@
 - Android 精简 TopOn 聚合适配器至 10 家海外 Google Play 主流网络（移除国内与小众厂商适配器及硬编码凭证），接入 Firebase Crashlytics，落地 Google Consent Mode v2 + IAB TCF v2.2 同意解析 + Adjust DMA 归因同步及 `purchase` / 广告漏斗事件埋点。
 - 新增端内云端账号永久注销（`delete-account` Edge Function + 双端设置入口 + 运营后台注销操作）、新手礼盒 `peelpage.pack.starter` 服务端验单与幂等发奖（含 RTDN 退款追踪）及好友举报（`friend_report` RPC）。
 - Paywall 修复深色模式与多语言价格卡截断，支持远端 `paywall_config` 控制周卡/终身展示与挽留冷却；首页显示每日剩余小鱼干额度，修复余额不足补给弹窗实时差额刷新。
+- 双端完成 7 语种文案自然化与层级精简、独立资产与奖励图标品类角标补齐、多语言卡片标题防截断适配，以及 iOS Firebase Crashlytics dSYM 自动上传脚本接入。
 - Pro 奖励调整为 1.25 倍，Pro 每日写作额度调整为 75，小鱼干商品统一为约 25% 会员折扣。
-- iOS、Android 与管理后台版本统一为 `2.2.3`，iOS Build 与 Android `versionCode` 统一为 `7`。
+- iOS、Android 与管理后台版本统一为 `2.2.3`（iOS Build `8` / Android `versionCode = 12` / Admin `2.2.3`）。
 
 ## v2.2.1 更新摘要
 

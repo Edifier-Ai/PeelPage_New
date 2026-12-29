@@ -1,3 +1,4 @@
+import PenguinCore
 import SwiftUI
 import UIKit
 
@@ -825,5 +826,220 @@ struct WaxSealBadge: View {
         .rotationEffect(.degrees(rotationDegrees))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.replacingOccurrences(of: "\n", with: " "))
+    }
+}
+
+// MARK: - Unified Asset Category Taxonomy & Badges
+
+enum AssetCategoryKind: String, CaseIterable, Sendable {
+    case sticker
+    case fish
+    case food
+    case outfit
+    case decor
+    case keepsake
+    case consumable
+    case bundle
+    case postcard
+
+    var titleKey: String {
+        "badge.kind.\(rawValue)"
+    }
+
+    var symbolName: String {
+        switch self {
+        case .sticker: return "seal.fill"
+        case .fish: return "fish.fill"
+        case .food: return "cup.and.saucer.fill"
+        case .outfit: return "tshirt.fill"
+        case .decor: return "sofa.fill"
+        case .keepsake: return "sparkles"
+        case .consumable: return "wand.and.stars"
+        case .bundle: return "gift.fill"
+        case .postcard: return "envelope.fill"
+        }
+    }
+
+    func palette(for colorScheme: ColorScheme) -> (fill: Color, border: Color, icon: Color) {
+        let isDark = colorScheme == .dark
+        switch self {
+        case .sticker:
+            return (Palette.lavenderSoft, Palette.lavender.opacity(isDark ? 0.72 : 0.65), Palette.lavender)
+        case .fish:
+            return (Palette.butterSoft, Palette.fish.opacity(isDark ? 0.72 : 0.80), isDark ? Palette.fish : Palette.woodDark)
+        case .food:
+            return (Palette.butterSoft, Palette.woodWarm.opacity(isDark ? 0.85 : 0.90), Palette.woodDark)
+        case .outfit:
+            return (Palette.coral.opacity(isDark ? 0.26 : 0.17), Palette.coral.opacity(isDark ? 0.72 : 0.65), Palette.coral)
+        case .decor:
+            return (Palette.sageSoft, Palette.waxSage.opacity(isDark ? 0.72 : 0.72), Palette.waxSage)
+        case .keepsake:
+            return (Palette.glacierSoft, Palette.polar.opacity(isDark ? 0.68 : 0.45), Palette.polar)
+        case .consumable:
+            return (Palette.lavenderSoft, Palette.lavender.opacity(isDark ? 0.72 : 0.65), Palette.lavender)
+        case .bundle:
+            return (Palette.coral.opacity(isDark ? 0.26 : 0.17), Palette.coral.opacity(isDark ? 0.72 : 0.65), Palette.coral)
+        case .postcard:
+            return (Palette.glacierSoft, Palette.polar.opacity(isDark ? 0.68 : 0.45), Palette.polar)
+        }
+    }
+
+    static func from(shopItem: ShopItem) -> AssetCategoryKind {
+        switch shopItem.kind {
+        case .food:
+            return .food
+        case .outfit:
+            return .outfit
+        case .consumable, .gacha:
+            return .consumable
+        case .bundle:
+            return .bundle
+        case .decor:
+            if RoomLayoutHelper.slot(for: shopItem) == .keepsake
+                || shopItem.id == ProPerks.monthlyGiftItemID
+                || shopItem.id == "item_aurora_snow_charm" {
+                return .keepsake
+            }
+            return .decor
+        }
+    }
+
+    static func from(gachaEntry: GachaPoolEntry, catalogItems: [ShopItem]) -> AssetCategoryKind {
+        let canonical = GachaEngine.canonicalPrizeID(gachaEntry.id)
+        if let direct = catalogItems.first(where: { $0.id == canonical }) {
+            return from(shopItem: direct)
+        }
+        if let rewardID = gachaEntry.rewardShopItemID,
+           let fallback = catalogItems.first(where: { $0.id == rewardID }) {
+            return from(shopItem: fallback)
+        }
+        if gachaEntry.assetKey.hasPrefix("stk_outfit_") { return .outfit }
+        if gachaEntry.assetKey.hasPrefix("stk_decor_") { return .decor }
+        return .keepsake
+    }
+
+    static func slotTitleKey(for shopItem: ShopItem) -> String? {
+        if shopItem.kind == .decor, let slot = RoomLayoutHelper.slot(for: shopItem) {
+            return "world.decor.slot.\(slot.rawValue)"
+        }
+        if shopItem.kind == .outfit, let meta = PenguinOutfitMetadata.parse(from: shopItem.metadataJSON) {
+            return "penguin.slot.\(meta.slot.rawValue)"
+        }
+        return nil
+    }
+}
+
+struct AssetCategoryBadge: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    let kind: AssetCategoryKind
+    var compact: Bool = false
+
+    var body: some View {
+        let colors = kind.palette(for: colorScheme)
+        HStack(spacing: compact ? 3 : 4) {
+            Image(systemName: kind.symbolName)
+                .font(.system(size: compact ? 8.5 : 10, weight: .bold))
+                .foregroundStyle(colors.icon)
+            Text(app.text(kind.titleKey))
+                .font(PeelTypography.body(size: compact ? 10 : 11, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, compact ? 6 : 8)
+        .padding(.vertical, compact ? 2.5 : 3.5)
+        .background(colors.fill, in: Capsule())
+        .overlay(Capsule().strokeBorder(colors.border, lineWidth: compact ? 0.85 : 0.95))
+    }
+}
+
+struct LabeledGiftTile: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let assetKey: String
+    let kind: AssetCategoryKind
+    let caption: String
+    var artworkSize: CGFloat = 60
+    var tiltDegrees: Double = 0
+    var captionIsNumeric: Bool = false
+
+    var body: some View {
+        let colors = kind.palette(for: colorScheme)
+        let cardFill = colorScheme == .dark ? Palette.elevated : Palette.paperCream
+
+        VStack(spacing: 8) {
+            HStack {
+                AssetCategoryBadge(kind: kind, compact: false)
+                Spacer(minLength: 0)
+            }
+
+            ZStack {
+                Circle()
+                    .fill(colors.fill.opacity(colorScheme == .dark ? 0.72 : 0.85))
+                    .frame(width: artworkSize + 14, height: artworkSize + 14)
+
+                StickerArtwork(name: assetKey, label: caption, tint: colors.fill)
+                    .frame(width: artworkSize, height: artworkSize)
+                    .rotationEffect(.degrees(tiltDegrees))
+                    .shadow(color: Palette.shadow.opacity(0.14), radius: 4, x: 0, y: 2)
+            }
+            .padding(.vertical, 2)
+
+            Text(caption)
+                .font(
+                    captionIsNumeric
+                        ? PeelTypography.fishDigits(size: 16, weight: .bold)
+                        : PeelTypography.body(size: 14.5, weight: .bold)
+                )
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Palette.stitchLine.opacity(0.75), style: StrokeStyle(lineWidth: 1.1, dash: [4, 3]))
+        )
+        .shadow(color: Palette.shadow.opacity(0.10), radius: 6, x: 0, y: 3)
+    }
+}
+
+struct CompactRewardChip: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let assetKey: String
+    let kind: AssetCategoryKind
+    let label: String
+    var owned: Bool = false
+
+    var body: some View {
+        let colors = kind.palette(for: colorScheme)
+        let cardFill = colorScheme == .dark ? Palette.elevated : Palette.paperCream
+
+        HStack(spacing: 7) {
+            StickerArtwork(name: assetKey, label: label, tint: colors.fill)
+                .frame(width: 30, height: 30)
+
+            VStack(alignment: .leading, spacing: 2) {
+                AssetCategoryBadge(kind: kind, compact: true)
+                Text(label)
+                    .font(PeelTypography.body(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+            }
+
+            if owned {
+                StationeryCheckBadgeIcon(checked: true, style: .sage, size: 13)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Palette.stitchLine.opacity(0.65), lineWidth: 0.9)
+        )
     }
 }

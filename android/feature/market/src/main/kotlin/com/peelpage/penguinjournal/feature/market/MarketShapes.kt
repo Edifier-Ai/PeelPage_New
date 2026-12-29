@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -251,7 +250,9 @@ internal fun MarketSheetTopBar(
     val context = LocalContext.current
     val colors = Palette.current
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -261,8 +262,7 @@ internal fun MarketSheetTopBar(
             onClick = {
                 PeelHaptics.soft(context)
                 onClose()
-            },
-            modifier = Modifier.align(Alignment.CenterStart)
+            }
         )
 
         if (title.isNotBlank()) {
@@ -270,12 +270,9 @@ internal fun MarketSheetTopBar(
                 text = title,
                 style = PeelTypography.cardTitle,
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 96.dp)
+                modifier = Modifier.weight(1f)
             )
         }
     }

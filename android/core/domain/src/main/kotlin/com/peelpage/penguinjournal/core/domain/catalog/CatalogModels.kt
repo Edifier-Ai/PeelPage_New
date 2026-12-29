@@ -226,14 +226,14 @@ data class JournalTemplate(
                     "ko" to "작은 감사 세 가지"
                 ),
                 subtitleI18n = mapOf(
-                    "en" to "Warm daily highlights",
-                    "zh" to "记录今日微小的温暖",
+                    "en" to "Three small moments to keep",
+                    "zh" to "记下今天的三件小事",
                     "ja" to "今日の温かい瞬間",
                     "ko" to "오늘의 따뜻한 순간"
                 ),
                 bodyOutlineI18n = mapOf(
                     "en" to "☐ Something warm today\n☐ Someone I appreciated\n☐ A quiet comfort",
-                    "zh" to "☐ 今天一件温暖的小事\n☐ 想感谢的人或瞬间\n☐ 让心安静下来的片刻"
+                    "zh" to "☐ 今天一件开心的小事\n☐ 想感谢的人或瞬间\n☐ 让心静下来的片刻"
                 ),
                 paperThemeId = "paper_cream_default",
                 moodStickerId = "stk_mood_star",
@@ -267,19 +267,19 @@ data class JournalTemplate(
                 id = "tpl_reflection",
                 titleI18n = mapOf(
                     "en" to "Evening Reflection",
-                    "zh" to "今日轻复盘",
+                    "zh" to "今日复盘",
                     "ja" to "夜の振り返り",
                     "ko" to "오늘의 돌아보기"
                 ),
                 subtitleI18n = mapOf(
                     "en" to "Unwind before sleep",
-                    "zh" to "睡前放下思绪",
+                    "zh" to "睡前把想法理一理",
                     "ja" to "眠る前の整理",
                     "ko" to "잠들기 전 정리"
                 ),
                 bodyOutlineI18n = mapOf(
-                    "en" to "Today's highlight:\n\nWhat I learned:\n\nTomorrow's gentle focus:",
-                    "zh" to "今日高光时刻：\n\n今天的小收获：\n\n明天想专注的一件事："
+                    "en" to "Today's highlight:\n\nWhat I learned:\n\nOne thing to focus on tomorrow:",
+                    "zh" to "今天最开心的一刻：\n\n今天的小收获：\n\n明天最想做好的一件事："
                 ),
                 paperThemeId = "paper_oat_ruled",
                 moodStickerId = "stk_mood_writing",
@@ -301,14 +301,14 @@ data class JournalTemplate(
             JournalTemplate(
                 id = "tpl_weekend",
                 titleI18n = mapOf(
-                    "en" to "Weekend Memory Stub",
-                    "zh" to "周末电影与漫步票根",
+                    "en" to "Weekend Ticket Stub",
+                    "zh" to "周末电影票根",
                     "ja" to "週末メモリー",
                     "ko" to "주말 추억 티켓"
                 ),
                 subtitleI18n = mapOf(
                     "en" to "Books, films & walks",
-                    "zh" to "书影音与散步碎片",
+                    "zh" to "记录电影、展览和周末出门",
                     "ja" to "映画や散歩の記録",
                     "ko" to "영화와 산책 기록"
                 ),
@@ -347,7 +347,7 @@ data class JournalTemplate(
                 id = "tpl_cafe",
                 titleI18n = mapOf(
                     "en" to "Café Log",
-                    "zh" to "咖啡馆探店小记",
+                    "zh" to "咖啡馆探店",
                     "ja" to "カフェノート",
                     "ko" to "카페 탐방 노트"
                 ),
@@ -381,8 +381,8 @@ data class JournalTemplate(
             JournalTemplate(
                 id = "tpl_reset",
                 titleI18n = mapOf(
-                    "en" to "Gentle Emotional Reset",
-                    "zh" to "情绪温柔急救包",
+                    "en" to "Gentle Reset",
+                    "zh" to "情绪急救",
                     "ja" to "心の深呼吸",
                     "ko" to "마음 리셋 노트"
                 ),
@@ -394,7 +394,7 @@ data class JournalTemplate(
                 ),
                 bodyOutlineI18n = mapOf(
                     "en" to "Right now I feel:\n\nOne thing I can let go of tonight:\n\nA small kindness for myself:",
-                    "zh" to "此刻我的真实感受：\n\n今晚可以先放下的一件事：\n\n给自己的一份小照顾："
+                    "zh" to "现在我的感受是：\n\n今晚可以先放下的一件事：\n\n想为自己做的一件小事："
                 ),
                 paperThemeId = "paper_glacier_lined",
                 moodStickerId = "stk_mood_rainy",

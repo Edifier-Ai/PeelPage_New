@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -50,6 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryBadge
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
+import com.peelpage.penguinjournal.core.designsystem.component.CompactRewardChip
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
 import com.peelpage.penguinjournal.core.designsystem.component.StickerImageView
@@ -70,6 +76,7 @@ import com.peelpage.penguinjournal.core.domain.items.ShopItem
 import com.peelpage.penguinjournal.core.domain.items.ShopItemKind
 import com.peelpage.penguinjournal.core.domain.pricing.ProPerks
 import com.peelpage.penguinjournal.core.domain.pricing.SalePricing
+import com.peelpage.penguinjournal.core.domain.world.RoomBundleMetadata
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -140,7 +147,7 @@ internal fun ProMonthlyPerksCard(
                         text = L10n.text("progress.shop.proPerks.title", lang),
                         style = PeelTypography.cardTitle,
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -149,7 +156,7 @@ internal fun ProMonthlyPerksCard(
                     text = L10n.text("progress.shop.proPerks.body", lang),
                     style = PeelTypography.caption(),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -238,23 +245,56 @@ internal fun ShopItemCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val categoryKind = remember(item) { AssetCategoryKind.from(item) }
+            val bundleChildCount = remember(item) {
+                if (item.kind == ShopItemKind.BUNDLE) {
+                    RoomBundleMetadata.parse(item.metadataJSON)?.itemIDs?.size ?: 0
+                } else {
+                    0
+                }
+            }
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
+                    .height(88.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.elevated.copy(alpha = 0.65f))
             ) {
-                StickerArtwork(assetKey = item.assetKey, size = 68.dp)
+                StickerArtwork(
+                    assetKey = item.assetKey,
+                    size = 64.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 10.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                ) {
+                    AssetCategoryBadge(kind = categoryKind, compact = true, languageCode = lang)
+                    if (bundleChildCount > 0) {
+                        Text(
+                            text = L10n.format("badge.bundle.count", lang, bundleChildCount),
+                            style = PeelTypography.body(sizeSp = 9.5f, weight = FontWeight.SemiBold),
+                            color = colors.inkSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             Text(
                 text = item.title(lang),
-                style = PeelTypography.handwritten(16.5f),
+                style = PeelTypography.handwritten(15f).copy(lineHeight = 18.5.sp),
                 color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 37.dp)
             )
 
             ShopItemCardPriceRow(
@@ -431,6 +471,7 @@ internal fun ShopItemDetailSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShopItemDetailSheetBody(
     item: ShopItem,
@@ -516,16 +557,87 @@ private fun ShopItemDetailSheetBody(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
+        val categoryKind = remember(item) { AssetCategoryKind.from(item) }
+        val slotTitleKey = remember(item) { AssetCategoryKind.slotTitleKey(item) }
+        val bundleChildren = remember(item, appState.shopItems) {
+            if (item.kind != ShopItemKind.BUNDLE) {
+                emptyList()
+            } else {
+                val ids = RoomBundleMetadata.parse(item.metadataJSON)?.itemIDs.orEmpty()
+                ids.mapNotNull { cid -> appState.shopItems.firstOrNull { it.id == cid } }
+            }
+        }
+
         DeckledPaperCard(
             seed = 29,
-            contentPadding = PaddingValues(18.dp),
+            contentPadding = PaddingValues(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                StickerArtwork(assetKey = item.assetKey, size = 124.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AssetCategoryBadge(kind = categoryKind, compact = false, languageCode = lang)
+                    if (slotTitleKey != null) {
+                        Text(
+                            text = L10n.text(slotTitleKey, lang),
+                            style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.SemiBold),
+                            color = colors.inkSecondary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.elevated)
+                                .border(0.85.dp, colors.stitchLine.copy(alpha = 0.55f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                        )
+                    } else if (bundleChildren.isNotEmpty()) {
+                        Text(
+                            text = L10n.format("badge.bundle.count", lang, bundleChildren.size),
+                            style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.SemiBold),
+                            color = colors.inkSecondary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.elevated)
+                                .border(0.85.dp, colors.stitchLine.copy(alpha = 0.55f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                StickerArtwork(assetKey = item.assetKey, size = 120.dp)
+            }
+        }
+
+        if (bundleChildren.isNotEmpty()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = L10n.text("badge.bundle.includes", lang),
+                    style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Bold),
+                    color = colors.ink
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (child in bundleChildren) {
+                        CompactRewardChip(
+                            assetKey = child.assetKey,
+                            kind = AssetCategoryKind.from(child),
+                            label = child.title(lang),
+                            owned = (appState.ownedItemQuantities[child.id] ?: 0) > 0,
+                            languageCode = lang
+                        )
+                    }
+                }
             }
         }
 
@@ -554,7 +666,7 @@ private fun ShopItemDetailSheetBody(
                     text = L10n.format("bundle.ownedDeduction", lang, bundleQuote.ownedChildCount, savedFish),
                     style = PeelTypography.body(sizeSp = 12f, weight = FontWeight.SemiBold),
                     color = colors.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

@@ -424,13 +424,13 @@ public enum QuestCatalog {
             rewardFish: 50,
             metric: .streakDays,
             titleI18n: [
-                "en": "7-Day Flame",
+                "en": "7-Day Streak",
                 "ja": "7日連続",
                 "ko": "7일 연속",
                 "de": "7-Tage-Serie",
                 "fr": "Série de 7 jours",
                 "es": "Racha de 7 días",
-                "zh": "七日连胜"
+                "zh": "七日相伴"
             ],
             descriptionI18n: [
                 "en": "Keep a 7-day writing streak.",
@@ -439,7 +439,7 @@ public enum QuestCatalog {
                 "de": "Halte eine 7-Tage-Serie.",
                 "fr": "Tiens une série de 7 jours.",
                 "es": "Mantén 7 días seguidos.",
-                "zh": "达成连续 7 天写作连胜。"
+                "zh": "连续 7 天记录手账。"
             ]
         ),
         AchievementDefinition(
@@ -466,7 +466,7 @@ public enum QuestCatalog {
                 "de": "Halte eine 30-Tage-Serie.",
                 "fr": "Tiens une série de 30 jours.",
                 "es": "Mantén 30 días seguidos.",
-                "zh": "达成连续 30 天写作连胜。"
+                "zh": "连续 30 天记录手账。"
             ]
         ),
         AchievementDefinition(

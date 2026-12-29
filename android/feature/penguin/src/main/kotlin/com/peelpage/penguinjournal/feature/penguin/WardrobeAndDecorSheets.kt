@@ -47,6 +47,8 @@ import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.data.store.ShareCardKind
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryBadge
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.FishChip
 import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
@@ -531,7 +533,7 @@ private fun WardrobeOutfitRow(
                 text = item.title(lang),
                 style = PeelTypography.cardTitle,
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -1113,6 +1115,9 @@ private fun DecorBundleCard(
 ) {
     val colors = Palette.current
     val owned = (appState.ownedItemQuantities[bundle.id] ?: 0) > 0
+    val childCount = remember(bundle) {
+        RoomBundleMetadata.parse(bundle.metadataJSON)?.itemIDs?.size ?: 0
+    }
     val quote = remember(bundle, appState.isPro, appState.fishBalance, owned) {
         appStore.quoteItem(bundle, 1)
     }
@@ -1134,14 +1139,36 @@ private fun DecorBundleCard(
                     .clickable(onClick = onTogglePreview)
             ) {
                 StickerArtwork(assetKey = bundle.assetKey, size = 58.dp)
-                Text(
-                    text = bundle.title(lang),
-                    style = PeelTypography.cardTitle,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AssetCategoryBadge(
+                            kind = AssetCategoryKind.BUNDLE,
+                            compact = true,
+                            languageCode = lang
+                        )
+                        if (childCount > 0) {
+                            Text(
+                                text = L10n.format("badge.bundle.count", lang, childCount),
+                                style = PeelTypography.body(sizeSp = 10.5f, weight = FontWeight.SemiBold),
+                                color = colors.inkSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = bundle.title(lang),
+                        style = PeelTypography.cardTitle,
+                        color = colors.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Row(
@@ -1204,7 +1231,7 @@ private fun KeepsakeEmptyCard(lang: String) {
                 text = L10n.text("world.decor.keepsakeEmpty", lang),
                 style = PeelTypography.body(sizeSp = 14f, weight = FontWeight.Medium),
                 color = colors.inkSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,16 +39,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
+import com.peelpage.penguinjournal.core.designsystem.component.LabeledGiftTile
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
-import com.peelpage.penguinjournal.core.designsystem.component.StickerArtwork
 import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillButton
 import com.peelpage.penguinjournal.core.designsystem.component.StitchedPillRole
+import com.peelpage.penguinjournal.core.designsystem.component.UIStickerAsset
 import com.peelpage.penguinjournal.core.designsystem.feedback.PeelHaptics
 import com.peelpage.penguinjournal.core.designsystem.l10n.L10n
 import com.peelpage.penguinjournal.core.designsystem.penguin.InteractivePenguinView
@@ -71,6 +73,7 @@ fun OnboardingOverlay(
     val colors = Palette.current
     val lang = LocalLanguageCode.current
     val scope = rememberCoroutineScope()
+    val appState by appStore.state.collectAsState()
 
     val suggestions = remember(lang) {
         when {
@@ -210,45 +213,19 @@ fun OnboardingOverlay(
                 }
 
                 1 -> {
+                    val welcomeFish = appState.economyRules.welcomeBonusFish
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            InteractivePenguinView(
-                                baseState = PenguinAnimState.HAPPY_BOUNCE,
-                                stageOverride = PenguinGrowthStage.CHICK,
-                                outfitSlotsOverride = mapOf("neck" to "outfit_neck_sage"),
-                                size = 108.dp
-                            )
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                StickerArtwork(
-                                    assetKey = com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy.DEFAULT_ONBOARDING_GIFT_STICKER_ID,
-                                    size = 68.dp,
-                                    modifier = Modifier.graphicsLayer { rotationZ = -5f }
-                                )
-                                Text(
-                                    text = L10n.text("mood.happy", lang),
-                                    style = PeelTypography.caption(weight = FontWeight.SemiBold),
-                                    color = colors.inkSecondary
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                StickerArtwork(
-                                    assetKey = "stk_badge_fish_coin",
-                                    size = 68.dp,
-                                    modifier = Modifier.graphicsLayer { rotationZ = 5f }
-                                )
-                                Text(
-                                    text = "+50",
-                                    style = PeelTypography.fishDigits,
-                                    color = colors.ink
-                                )
-                            }
-                        }
+                        InteractivePenguinView(
+                            baseState = PenguinAnimState.HAPPY_BOUNCE,
+                            stageOverride = PenguinGrowthStage.CHICK,
+                            outfitSlotsOverride = mapOf("neck" to "outfit_neck_sage"),
+                            size = 118.dp,
+                            allowDrag = false,
+                            allowWander = false
+                        )
 
                         Text(
                             text = L10n.format("penguin.onboarding.giftTitle", lang, resolvedName),
@@ -256,13 +233,33 @@ fun OnboardingOverlay(
                             color = colors.ink,
                             textAlign = TextAlign.Center
                         )
-                        Text(
-                            text = L10n.text("penguin.onboarding.giftBody", lang),
-                            style = PeelTypography.body(sizeSp = 14f, weight = FontWeight.Medium),
-                            color = colors.inkSecondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1
-                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .widthIn(max = 320.dp)
+                                .fillMaxWidth()
+                        ) {
+                            LabeledGiftTile(
+                                assetKey = com.peelpage.penguinjournal.core.domain.policy.MoodStickerPolicy.DEFAULT_ONBOARDING_GIFT_STICKER_ID,
+                                kind = AssetCategoryKind.STICKER,
+                                caption = L10n.text("mood.happy", lang),
+                                artworkSize = 58.dp,
+                                tiltDegrees = -4f,
+                                languageCode = lang,
+                                modifier = Modifier.weight(1f)
+                            )
+                            LabeledGiftTile(
+                                assetKey = UIStickerAsset.BADGE_FISH_COIN.key,
+                                kind = AssetCategoryKind.FISH,
+                                caption = "+$welcomeFish",
+                                artworkSize = 58.dp,
+                                tiltDegrees = 4f,
+                                captionIsNumeric = true,
+                                languageCode = lang,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
                         StitchedPillButton(
                             text = L10n.text("penguin.onboarding.next", lang),

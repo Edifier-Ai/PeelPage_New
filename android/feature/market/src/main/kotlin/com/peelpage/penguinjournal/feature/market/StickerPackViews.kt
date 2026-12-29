@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.peelpage.penguinjournal.core.data.store.PeelAppState
@@ -125,7 +128,7 @@ internal fun ShopStickerPackCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(148.dp)
                 .shadow(5.dp, cardShape, ambientColor = colors.shadow, spotColor = colors.shadow)
                 .clip(cardShape)
         ) {
@@ -147,7 +150,6 @@ internal fun ShopStickerPackCard(
 
             PackCardForeground(
                 pack = pack,
-                owned = owned,
                 showProRibbon = showProRibbon,
                 languageCode = languageCode
             )
@@ -168,7 +170,6 @@ internal fun ShopStickerPackCard(
 @Composable
 private fun PackCardForeground(
     pack: StickerPack,
-    owned: Boolean,
     showProRibbon: Boolean,
     languageCode: String
 ) {
@@ -179,30 +180,33 @@ private fun PackCardForeground(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxSize()
     ) {
-        Text(
-            text = pack.title(languageCode),
-            style = PeelTypography.handwritten(16.5f),
-            color = colors.staticPaperInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 18.dp,
-                    end = if (owned) 18.dp else 54.dp,
-                    top = 12.dp
-                )
-        )
-
         FannedPreviewStickers(
             items = previewItems,
             fallbackCoverUrl = pack.coverImageUrl,
             shiftLeft = showProRibbon,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
-                .padding(bottom = 10.dp)
+                .padding(top = 16.dp)
+                .height(70.dp)
         )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 36.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
+        ) {
+            Text(
+                text = pack.title(languageCode),
+                style = PeelTypography.handwritten(14.5f).copy(lineHeight = 17.5.sp),
+                color = colors.staticPaperInk,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -214,8 +218,8 @@ private fun FannedPreviewStickers(
     modifier: Modifier = Modifier
 ) {
     val count = items.size
-    val stickerSize = if (count <= 1) 62.dp else 52.dp
-    val shiftDp = if (shiftLeft) (-8).dp else 0.dp
+    val stickerSize = if (count <= 1) 58.dp else 48.dp
+    val shiftDp = if (shiftLeft) (-10).dp else 0.dp
 
     Box(contentAlignment = Alignment.Center, modifier = modifier) {
         if (items.isEmpty() && !fallbackCoverUrl.isNullOrBlank()) {
@@ -229,15 +233,15 @@ private fun FannedPreviewStickers(
         items.forEachIndexed { index, item ->
             val spread = when (count) {
                 1 -> 0f
-                2 -> if (index == 0) -22f else 22f
-                else -> (index - 1) * 24f
+                2 -> if (index == 0) -20f else 20f
+                else -> (index - 1) * 21f
             }
             val tilt = when (count) {
                 1 -> -3f
                 2 -> if (index == 0) -8f else 7f
                 else -> (index - 1) * 9f
             }
-            val liftY = if (count == 3 && index == 1) (-5).dp else 2.dp
+            val liftY = if (count == 3 && index == 1) (-4).dp else 2.dp
 
             StickerArtwork(
                 assetKey = item.itemKey,
@@ -547,6 +551,7 @@ private fun PackDetailSheetBody(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DualPriceComparisonRow(
     regularPriceFish: Int,
@@ -559,9 +564,9 @@ internal fun DualPriceComparisonRow(
     val context = LocalContext.current
     val colors = Palette.current
 
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (!isProExclusive) {
             Row(
@@ -954,7 +959,8 @@ private fun UnboxingKraftPouchStage(
                     text = pack.title(languageCode),
                     style = PeelTypography.sectionTitle,
                     color = colors.staticPaperInk,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -1146,7 +1152,7 @@ private fun UnboxingBottomActions(
                     text = hintText,
                     style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.Medium),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )

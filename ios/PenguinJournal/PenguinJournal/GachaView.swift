@@ -269,9 +269,9 @@ struct GachaView: View {
                     Text(subtitle)
                         .font(PeelTypography.caption)
                         .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .lineLimit(2)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -326,8 +326,9 @@ struct GachaView: View {
                 Text(statusPromptText)
                     .font(PeelTypography.body(size: 13, weight: .medium))
                     .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if hasUnowned {
@@ -338,7 +339,9 @@ struct GachaView: View {
                 )
                 .font(PeelTypography.caption)
                 .foregroundStyle(remainingToPity <= 1 ? Palette.lavender : Palette.inkSecondary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             // Accessibility & single-tap fallback button (uses Golden Gacha Token first when owned)
@@ -587,7 +590,8 @@ struct GachaView: View {
     // MARK: - Prize Reveal Modal Sheet
 
     private func prizeRevealModalSheet(_ result: GachaDrawResult, onDismiss: @escaping () -> Void) -> some View {
-        ZStack {
+        let categoryKind = AssetCategoryKind.from(gachaEntry: result.entry, catalogItems: app.commerce.items)
+        return ZStack {
             Palette.canvas
                 .overlay(PaperGrainOverlay(opacity: 0.055, seed: 0x6761_6368))
                 .ignoresSafeArea()
@@ -619,6 +623,8 @@ struct GachaView: View {
                         }
 
                         HStack(spacing: 6) {
+                            AssetCategoryBadge(kind: categoryKind, compact: false)
+
                             Text(app.text("progress.gacha.rarity.\(result.entry.rarity.rawValue)"))
                                 .font(PeelTypography.body(size: 11.5, weight: .bold))
                                 .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
@@ -678,7 +684,8 @@ struct GachaView: View {
     // MARK: - Prize Reveal Card
 
     private func prizeRevealCard(_ result: GachaDrawResult) -> some View {
-        DeckledPaperCard(
+        let categoryKind = AssetCategoryKind.from(gachaEntry: result.entry, catalogItems: app.commerce.items)
+        return DeckledPaperCard(
             fill: Palette.paperCream,
             padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
             seed: 42
@@ -694,6 +701,8 @@ struct GachaView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
+                        AssetCategoryBadge(kind: categoryKind, compact: true)
+
                         Text(app.text("progress.gacha.rarity.\(result.entry.rarity.rawValue)"))
                             .font(PeelTypography.body(size: 11, weight: .bold))
                             .foregroundStyle(Color(red: 0.99, green: 0.97, blue: 0.93))
@@ -723,7 +732,8 @@ struct GachaView: View {
                         Text(app.text("gachav2.unlockedInventory"))
                             .font(PeelTypography.caption)
                             .foregroundStyle(Palette.waxSage)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -756,13 +766,11 @@ struct GachaView: View {
 
     private func poolCard(_ entry: GachaPoolEntry) -> some View {
         let owned = ownedIDs.contains(entry.id)
+        let categoryKind = AssetCategoryKind.from(gachaEntry: entry, catalogItems: app.commerce.items)
         return VStack(spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                StickerArtwork(name: entry.assetKey, label: entry.id, tint: Palette.glacierSoft)
-                    .frame(width: 66, height: 66)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
-
+            HStack(alignment: .center, spacing: 4) {
+                AssetCategoryBadge(kind: categoryKind, compact: true)
+                Spacer(minLength: 2)
                 if owned {
                     HStack(spacing: 3) {
                         Image(systemName: "checkmark")
@@ -777,6 +785,11 @@ struct GachaView: View {
                     .background(Color(red: 0.310, green: 0.416, blue: 0.318), in: Capsule())
                 }
             }
+
+            StickerArtwork(name: entry.assetKey, label: entry.id, tint: Palette.glacierSoft)
+                .frame(width: 64, height: 64)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 2)
 
             Text(app.text(entry.titleKey))
                 .font(PeelTypography.handwritten(size: 16.5, relativeTo: .subheadline, uiStyle: .subheadline))
@@ -1045,7 +1058,7 @@ struct GachaOddsSheet: View {
 
     static func titleText(languageCode: String) -> String {
         switch String(languageCode.prefix(2)).lowercased() {
-        case "zh": return "扭蛋概率与规则公示"
+        case "zh": return "扭蛋概率与规则说明"
         case "ja": return "ガチャ排出確率・ルール"
         case "ko": return "가챠 확률 및 규칙 안내"
         case "de": return "Gacha-Wahrscheinlichkeiten"
@@ -1057,7 +1070,7 @@ struct GachaOddsSheet: View {
 
     private var summaryHeading: String {
         switch langPrefix {
-        case "zh": return "稀有度基础概率（总权重 272）"
+        case "zh": return "稀有度基础概率"
         case "ja": return "レアリティ別排出確率"
         case "ko": return "희귀도별 기본 확률"
         case "de": return "Basis-Wahrscheinlichkeiten"
@@ -1205,7 +1218,8 @@ struct GachaOddsSheet: View {
                                         Text(app.text(entry.titleKey))
                                             .font(PeelTypography.body(size: 13.5, weight: .medium))
                                             .foregroundStyle(Palette.ink)
-                                            .lineLimit(1)
+                                            .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         Text(rarityLabel(entry.rarity))
                                             .font(PeelTypography.caption)
                                             .foregroundStyle(Palette.inkSecondary)

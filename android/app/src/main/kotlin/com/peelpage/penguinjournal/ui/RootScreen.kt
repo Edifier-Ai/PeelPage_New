@@ -1352,9 +1352,9 @@ private fun DockTabButton(
 
     val isHighlighted = isSelected || isBouncing
     val targetScale = when {
-        isBouncing -> 1.16f
+        isBouncing -> 1.14f
         isSelected -> 1.00f
-        else -> 0.88f
+        else -> 0.90f
     }
     val scale by animateFloatAsState(
         targetValue = targetScale,
@@ -1367,7 +1367,7 @@ private fun DockTabButton(
         label = "dockTabTilt"
     )
     val offsetY by animateFloatAsState(
-        targetValue = if (isSelected) -3f else 0f,
+        targetValue = if (isSelected) -2f else 0f,
         animationSpec = PeelMotion.spec(PeelMotion.Preset.SNAPPY, reduceMotion, quietMode),
         label = "dockTabOffsetY"
     )
@@ -1393,28 +1393,42 @@ private fun DockTabButton(
             }
     ) {
         if (isSelected) {
-            DockSelectedPad(modifier = Modifier.offset(y = (-3).dp))
+            DockSelectedPad(modifier = Modifier.offset(y = (-2).dp))
         }
 
-        StickerImageView(
-            asset = asset,
-            size = 52.dp,
-            saturation = if (isHighlighted) 1f else 0.76f,
-            modifier = Modifier
-                .offset(y = offsetY.dp)
-                .graphicsLayer {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.5.dp),
+            modifier = Modifier.offset(y = offsetY.dp)
+        ) {
+            StickerImageView(
+                asset = asset,
+                size = 40.dp,
+                saturation = if (isHighlighted) 1f else 0.78f,
+                modifier = Modifier.graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     rotationZ = tilt
-                    alpha = if (isHighlighted) 1f else 0.78f
+                    alpha = if (isHighlighted) 1f else 0.80f
                 }
-        )
+            )
+            Text(
+                text = title,
+                style = PeelTypography.body(
+                    sizeSp = 10.5f,
+                    weight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                ),
+                color = if (isSelected) colors.ink else colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
         if (isSelected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 5.dp)
+                    .padding(bottom = 3.dp)
                     .size(width = 18.dp, height = 3.5.dp)
                     .clip(CircleShape)
                     .background(indicatorColor)
@@ -1440,7 +1454,7 @@ private fun DockSelectedPad(modifier: Modifier = Modifier) {
 
     Box(
         modifier = modifier
-            .size(58.dp)
+            .size(width = 62.dp, height = 64.dp)
             .shadow(
                 elevation = if (colors.isDark) 4.dp else 3.dp,
                 shape = shape,

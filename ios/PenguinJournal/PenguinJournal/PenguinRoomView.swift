@@ -1057,6 +1057,8 @@ private struct CottageDoorHubSheet: View {
         let isRead = readIDs.contains(letter.id)
         let quietMode = app.penguin.state.quietMode
         let tapeStyles: [WashiTapeStyle] = [.coral, .lavender, .sageGrid]
+        let hasGift = letter.giftFish > 0 || !(letter.giftItemID?.isEmpty ?? true)
+        let giftItem = letter.giftItemID.flatMap { id in app.commerce.items.first(where: { $0.id == id }) }
 
         return DeckledPaperCard(
             fill: isRead ? Palette.paperCream : Palette.butterSoft.opacity(0.65),
@@ -1085,8 +1087,26 @@ private struct CottageDoorHubSheet: View {
                     .foregroundStyle(Palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                if hasGift {
+                    HStack(spacing: 8) {
+                        if letter.giftFish > 0 {
+                            CompactRewardChip(
+                                assetKey: UIStickerAsset.badgeFishCoin.rawValue,
+                                kind: .fish,
+                                label: "+\(letter.giftFish)"
+                            )
+                        }
+                        if let giftItem {
+                            CompactRewardChip(
+                                assetKey: giftItem.assetKey,
+                                kind: AssetCategoryKind.from(shopItem: giftItem),
+                                label: giftItem.title(language: app.languageCode)
+                            )
+                        }
+                    }
+                }
+
                 if !isRead {
-                    let hasGift = letter.giftFish > 0 || !(letter.giftItemID?.isEmpty ?? true)
                     HStack(spacing: 10) {
                         if hasGift {
                             let buttonTitle = letter.giftFish > 0

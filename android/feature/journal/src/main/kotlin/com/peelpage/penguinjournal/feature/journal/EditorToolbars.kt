@@ -1365,7 +1365,7 @@ internal fun PencilPouchToolbar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 6.dp, vertical = 2.dp)
-            .height(152.dp)
+            .height(162.dp)
             .semantics { contentDescription = pouchLabel }
     ) {
         if (pouchBitmap != null) {
@@ -1390,15 +1390,15 @@ internal fun PencilPouchToolbar(
         }
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 24.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 15.dp)
             ) {
                 PouchToolSlot(
                     assetKey = UIStickerAsset.TOOL_FONT.key,
@@ -1436,26 +1436,35 @@ internal fun PencilPouchToolbar(
                     onClick = onPromptClicked,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.weight(1f)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 56.dp)
                 ) {
-                    if (isListening) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(colors.coral.copy(alpha = 0.32f))
-                                .border(1.5.dp, colors.coral.copy(alpha = 0.75f), CircleShape)
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isListening) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.coral.copy(alpha = 0.32f))
+                                    .border(1.5.dp, colors.coral.copy(alpha = 0.75f), CircleShape)
+                            )
+                        }
+                        StickerButton(
+                            assetKey = "stk_ui_mic_retro",
+                            contentDescriptionText = L10n.text("editor.dictation", lang),
+                            iconSize = 37.dp,
+                            tiltDegrees = 5f,
+                            selected = isListening,
+                            onClick = onDictationClicked
                         )
                     }
-                    StickerButton(
-                        assetKey = "stk_ui_mic_retro",
-                        contentDescriptionText = L10n.text("editor.dictation", lang),
-                        iconSize = 44.dp,
-                        tiltDegrees = 5f,
-                        selected = isListening,
-                        onClick = onDictationClicked
+                    PouchToolCaption(
+                        text = L10n.text("editor.dictationShort", lang),
+                        highlighted = isListening
                     )
                 }
             }
@@ -1521,19 +1530,58 @@ private fun PouchToolSlot(
     modifier: Modifier = Modifier,
     selected: Boolean = false
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.defaultMinSize(minHeight = 48.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(onClick = onClick)
     ) {
         StickerButton(
             assetKey = assetKey,
             contentDescriptionText = label,
-            iconSize = 45.dp,
+            iconSize = 37.dp,
             tiltDegrees = tiltDegrees,
             selected = selected,
             onClick = onClick
         )
+        PouchToolCaption(text = label, highlighted = selected)
     }
+}
+
+@Composable
+private fun PouchToolCaption(
+    text: String,
+    highlighted: Boolean = false
+) {
+    val colors = Palette.current
+    val fill = when {
+        highlighted -> colors.lavender
+        colors.isDark -> PouchWalnutDarkFill.copy(alpha = 0.88f)
+        else -> PouchLightPaper.copy(alpha = 0.88f)
+    }
+    val ink = when {
+        highlighted -> colors.stickerWhite
+        colors.isDark -> PouchWalnutDarkInk
+        else -> PouchDarkInk
+    }
+    val stroke = when {
+        highlighted -> colors.lavender
+        colors.isDark -> PouchWalnutDarkStitch.copy(alpha = 0.45f)
+        else -> PouchStitchTan.copy(alpha = 0.45f)
+    }
+    Text(
+        text = text,
+        style = PeelTypography.body(sizeSp = 10f, weight = FontWeight.Bold),
+        color = ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .border(0.7.dp, stroke, CircleShape)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    )
 }
 
 @Composable

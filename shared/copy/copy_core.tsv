@@ -1,1 +1,15 @@
 key	en	ja	ko	de	fr	es	zh
+badge.kind.sticker	Sticker	シール	스티커	Sticker	Sticker	Pegatina	贴纸
+badge.kind.fish	Fish	小魚	생선	Fische	Poissons	Peces	小鱼干
+badge.kind.food	Treat	おやつ	간식	Snack	Friandise	Premio	零食
+badge.kind.outfit	Outfit	装い	의상	Outfit	Tenue	Ropa	装扮
+badge.kind.decor	Decor	家具	가구	Möbel	Déco	Mueble	家具
+badge.kind.keepsake	Keepsake	置物	소품	Deko	Souvenir	Adorno	摆件
+badge.kind.consumable	Item	道具	아이템	Item	Objet	Objeto	道具
+badge.kind.bundle	Set	セット	세트	Set	Coffret	Set	套装
+badge.kind.postcard	Postcard	絵葉書	엽서	Karte	Carte	Postal	明信片
+badge.bundle.count	%d items	%d点	%d종	%d Teile	%d objets	%d piezas	含%d件
+badge.bundle.includes	Includes	セット内容	구성품	Enthält	Contient	Incluye	套装包含
+editor.dictationShort	Voice	音声	음성	Sprache	Voix	Voz	语音
+shopv2.starterBox.itemBeret	Beret	ベレー帽	베레모	Barett	Béret	Boina	贝雷帽
+shopv2.starterBox.itemToken	1 Token	コイン×1	코인 ×1	1 Münze	1 jeton	1 ficha	扭蛋币×1

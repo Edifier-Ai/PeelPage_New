@@ -181,45 +181,41 @@ struct OnboardingView: View {
 
     private var welcomeGiftStep: some View {
         let chosenName = resolvedChosenName
-        return VStack(spacing: 16) {
-            HStack(spacing: 14) {
-                InteractivePenguinView(
-                    baseState: .happyBounce,
-                    outfitSlots: [:],
-                    stage: .chick,
-                    size: 108
-                )
+        return VStack(spacing: 18) {
+            InteractivePenguinView(
+                baseState: .happyBounce,
+                outfitSlots: [:],
+                stage: .chick,
+                size: 118,
+                allowDrag: false,
+                allowWander: false
+            )
 
-                StickerArtwork(
-                    name: MoodStickerPolicy.defaultOnboardingGiftStickerID,
-                    label: app.text("mood.happy"),
-                    tint: Palette.lavenderSoft
-                )
-                .frame(width: 68, height: 68)
-                .rotationEffect(.degrees(-5))
-                .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
-
-                ZStack(alignment: .bottomTrailing) {
-                    StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 68, height: 68), tiltDegrees: 5)
-                        .shadow(color: Palette.shadow.opacity(0.14), radius: 4, y: 2)
-                    Text("+\(app.commerce.rules.welcomeBonusFish)")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(Palette.ink)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Palette.butterSoft, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.stickerWhite, lineWidth: 1.5))
-                        .offset(x: 6, y: 4)
-                }
-            }
             Text(app.format("penguin.onboarding.giftTitle", chosenName))
                 .font(PeelTypography.pageTitle)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-            Text(app.text("penguin.onboarding.giftBody"))
-                .font(PeelTypography.handwrittenNote)
-                .foregroundStyle(Palette.inkSecondary)
-                .lineLimit(1)
+
+            HStack(spacing: 12) {
+                LabeledGiftTile(
+                    assetKey: MoodStickerPolicy.defaultOnboardingGiftStickerID,
+                    kind: .sticker,
+                    caption: app.text("mood.happy"),
+                    artworkSize: 58,
+                    tiltDegrees: -4
+                )
+
+                LabeledGiftTile(
+                    assetKey: UIStickerAsset.badgeFishCoin.rawValue,
+                    kind: .fish,
+                    caption: "+\(app.commerce.rules.welcomeBonusFish)",
+                    artworkSize: 58,
+                    tiltDegrees: 4,
+                    captionIsNumeric: true
+                )
+            }
+            .frame(maxWidth: 320)
+
             Button {
                 PeelMotion.run(PeelMotion.snappy, reduceMotion: reduceMotion, quietMode: app.penguin.state.quietMode) {
                     step = 2

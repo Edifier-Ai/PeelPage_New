@@ -804,7 +804,7 @@ private fun CottagePeekBanner(
                 text = headline,
                 style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.Bold),
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Row(
@@ -835,7 +835,7 @@ private fun CottagePeekBanner(
                     text = statusText,
                     style = PeelTypography.caption(sizeSp = 12.5f, weight = FontWeight.SemiBold),
                     color = colors.ink.copy(alpha = 0.80f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -977,7 +977,7 @@ private fun Day1StarterGuideCard(
                             weight = if (done) FontWeight.Medium else FontWeight.SemiBold
                         ),
                         color = if (done) colors.inkSecondary else colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -1121,7 +1121,7 @@ private fun TodayInspirationCard(
                             text = promptText,
                             style = PeelTypography.body(sizeSp = 13.5f, weight = FontWeight.SemiBold),
                             color = colors.ink,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )

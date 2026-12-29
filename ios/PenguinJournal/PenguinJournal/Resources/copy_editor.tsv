@@ -8,14 +8,14 @@ editor.combos.saved	Saved Combos	保存済みセット	저장된 조합	Gespeich
 editor.combos.empty	Add stickers first to save	ステッカーを貼ってから保存	스티커를 붙인 뒤 저장하세요	Erst Sticker platzieren	Ajoute d'abord des stickers	Añade stickers para guardar	先贴贴纸再保存组合
 editor.combos.count	%d items	%d個	%d개	%d Elemente	%d éléments	%d elementos	%d 个元素
 editor.combos.nameTitle	Name this combo	セット名	조합 이름	Set benennen	Nommer ce combo	Nombrar este combo	为组合命名
-editor.combos.namePlaceholder	Cozy corner	お気に入り配置	아늑한 코너	Gemütliche Ecke	Coin douillet	Rincón acogedor	暖心角落
+editor.combos.namePlaceholder	Weekend coffee	お気に入り配置	아늑한 코너	Gemütliche Ecke	Coin douillet	Rincón acogedor	周末咖啡角
 editor.dictation	Dictate	音声入力	음성 입력	Diktieren	Dicter	Dictar	语音速记
 editor.dictation.stop	Stop dictation	音声入力を停止	음성 입력 중지	Diktat stoppen	Arrêter la dictée	Detener dictado	停止语音
 editor.dictation.listening	Listening on device…	端末内で認識中…	기기에서 듣는 중…	Auf Gerät zuhören…	Écoute sur l'appareil…	Escuchando en el dispositivo…	正在本地识别…
-editor.dictation.unavailable	Dictation unavailable on device	この端末では音声入力不可	이 기기는 음성 입력 미지원	Diktat hier nicht verfügbar	Dictée locale indisponible	Dictado local no disponible	当前设备不支持语音
+editor.dictation.unavailable	Dictation unavailable on this device	この端末では音声入力不可	이 기기는 음성 입력 미지원	Diktat hier nicht verfügbar	Dictée locale indisponible	Dictado local no disponible	当前设备暂不支持语音输入
 editor.dictation.denied	Allow Mic & Speech in Settings	設定でマイクと音声認識を許可	설정에서 마이크 권한 허용	Mikrofon in Einstellungen erlauben	Autorise le micro dans Réglages	Permite micrófono en Ajustes	请在设置开启麦克风权限
 editor.dictation.onDeviceOnly	Offline speech model loading	音声モデルを準備中です	오프라인 음성 모델 준비 중	Sprachmodell wird geladen	Modèle vocal en préparation	Preparando modelo de voz	离线语音模型准备中
-editor.ai.toggle	Penguin's Note (On-Device)	ペンギンのひとこと（端末内）	펭귄의 한마디 (온디바이스)	Pinguin-Notiz (Lokal)	Mot du pingouin (Local)	Nota del pingüino (Local)	企鹅回应（端侧 AI）
+editor.ai.toggle	Penguin's Note (On-Device)	ペンギンのひとこと（端末内）	펭귄의 한마디 (온디바이스)	Pinguin-Notiz (Lokal)	Mot du pingouin (Local)	Nota del pingüino (Local)	企鹅小纸条（本机生成）
 editor.ai.noteTitle	Penguin's Note	ペンギンのひとこと	펭귄의 한마디	Pinguin-Notiz	Mot du pingouin	Nota del pingüino	企鹅的小纸条
 editor.sound.title	Ambient Sounds	環境サウンド	배경 사운드	Klänge & Natur	Sons d'ambiance	Sonidos suaves	环境音效
 editor.sound.ambient	Ambient Sounds	環境音	배경 사운드	Umgebungsgeräusche	Sons d'ambiance	Sonidos ambientales	专注环境音
@@ -25,8 +25,8 @@ editor.sound.fireplace	Crackling Fireplace	暖炉の火	장작 타는 소리	Kam
 editor.sound.snowfall	Soft Snowfall	静かな雪	잔잔한 눈	Leiser Schneefall	Neige douce	Nieve suave	落雪沙沙
 editor.sound.pencil	Pencil on Paper	鉛筆の音	연필 사각임	Bleistift auf Papier	Crayon sur papier	Lápiz en papel	铅笔写字声
 editor.sound.glacier	Glacier Breeze	氷河の風	빙하 바람	Gletscherwind	Brise glaciaire	Brisa glaciar	冰川微风
-editor.sound.cafe	Cozy Cafe	カフェの空気	아늑한 카페	Gemütliches Café	Café douillet	Café acogedor	暖心咖啡馆
-editor.customStickers.title	My PNG Stickers	マイPNGステッカー	내 PNG 스티커	Eigene PNG-Sticker	Mes autocollants PNG	Mis pegatinas PNG	我的自定义 PNG 贴纸
+editor.sound.cafe	Corner Cafe	カフェの空気	아늑한 카페	Gemütliches Café	Café douillet	Café acogedor	街角咖啡馆
+editor.customStickers.title	My Custom PNGs	マイPNGステッカー	내 PNG 스티커	Eigene PNG-Sticker	Mes autocollants PNG	Mis pegatinas PNG	我的自定义贴纸（PNG）
 editor.customStickers.import	Import PNG	PNGを追加	PNG 가져오기	PNG importieren	Importer un PNG	Importar PNG	导入 PNG
 editor.customStickers.pro	Pro: Import PNG	Pro: PNG追加	Pro: PNG 가져오기	Pro: PNG importieren	Pro : Importer PNG	Pro: Importar PNG	Pro 专享：导入 PNG
 editor.peelTray.hint	Drag or tap to place	ドラッグかタップで貼る	드래그하거나 탭해 붙이기	Ziehen oder tippen	Glisser ou toucher	Arrastra o toca	拖拽或轻点贴上纸面

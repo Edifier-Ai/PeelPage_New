@@ -51,6 +51,8 @@ import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.designsystem.component.AssetBitmapCache
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryBadge
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
 import com.peelpage.penguinjournal.core.designsystem.component.EmptyStage
 import com.peelpage.penguinjournal.core.designsystem.component.FishChip
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
@@ -345,7 +347,7 @@ private fun ShopProExpiryReminderStrip(
             text = message,
             style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.SemiBold),
             color = colors.ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -832,47 +834,30 @@ private fun ShopStarterBoxBanner(
     DeckledPaperCard(
         containerColor = colors.butterSoft,
         seed = 67,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "${L10n.text("shopv2.starterBox.title", lang)}, ${L10n.text("shopv2.starterBox.contents", lang)}"
+            }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(modifier = Modifier.size(width = 76.dp, height = 42.dp)) {
-                StickerArtwork(
-                    assetKey = "stk_outfit_head_beret",
-                    size = 38.dp,
-                    modifier = Modifier.align(Alignment.CenterStart)
-                )
-                StickerArtwork(
-                    assetKey = UIStickerAsset.BADGE_FISH_COIN.key,
-                    size = 30.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(x = 2.dp, y = 2.dp)
-                )
-                StickerArtwork(
-                    assetKey = "stk_item_gacha_voucher",
-                    size = 30.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(y = (-1).dp)
-                )
-            }
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.weight(1f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = L10n.text("shopv2.starterBox.title", lang),
-                        style = PeelTypography.cardTitle,
+                        style = PeelTypography.handwritten(18f),
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -881,7 +866,7 @@ private fun ShopStarterBoxBanner(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .clickable {
                                 PeelHaptics.soft(context)
@@ -892,85 +877,106 @@ private fun ShopStarterBoxBanner(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = L10n.text("gacha.odds.title", lang),
                             tint = colors.inkSecondary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
-                Text(
-                    text = L10n.text("shopv2.starterBox.contents", lang),
-                    style = PeelTypography.caption(),
-                    color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+
+                StitchedPillButton(
+                    text = priceText,
+                    onClick = {
+                        if (isPurchasing) return@StitchedPillButton
+                        isPurchasing = true
+                        PeelHaptics.soft(context)
+                        scope.launch {
+                            val outcome = billingWrapper.purchaseStarterPack(context.findShopActivity())
+                            isPurchasing = false
+                            when (outcome) {
+                                BillingPurchaseOutcome.PURCHASED,
+                                BillingPurchaseOutcome.ALREADY_OWNED -> {
+                                    AnalyticsService(context).track(
+                                        eventName = AnalyticsEventName.STARTER_PACK_PURCHASE_SUCCESS,
+                                        props = mapOf(AnalyticsParamKey.OFFER_ID to BillingClientWrapper.STARTER_PACK_PRODUCT_ID),
+                                        optedOut = appState.analyticsOptOut
+                                    )
+                                    PeelHaptics.celebrate(context)
+                                    SoundPlayer.play(EditorSFX.CHIME)
+                                    callbacks.onShowToast(
+                                        L10n.text("shopv2.starterBox.claimed", lang),
+                                        "stk_outfit_head_beret",
+                                        null,
+                                        null
+                                    )
+                                }
+                                BillingPurchaseOutcome.PENDING -> {
+                                    callbacks.onShowToast(
+                                        L10n.text("android.paywall.purchasePending", lang),
+                                        null,
+                                        null,
+                                        null
+                                    )
+                                }
+                                BillingPurchaseOutcome.ACCOUNT_CONFLICT -> {
+                                    callbacks.onShowToast(
+                                        L10n.text("android.paywall.accountConflict", lang),
+                                        null,
+                                        null,
+                                        null
+                                    )
+                                }
+                                BillingPurchaseOutcome.VERIFICATION_FAILED -> {
+                                    callbacks.onShowToast(
+                                        L10n.text("android.paywall.verifyPending", lang),
+                                        null,
+                                        null,
+                                        null
+                                    )
+                                }
+                                BillingPurchaseOutcome.USER_CANCELED -> Unit
+                                else -> {
+                                    callbacks.onShowToast(
+                                        L10n.text("android.paywall.unavailable", lang),
+                                        null,
+                                        null,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    role = StitchedPillRole.PRIMARY,
+                    compact = true,
+                    enabled = !isPurchasing
                 )
             }
 
-            StitchedPillButton(
-                text = priceText,
-                onClick = {
-                    if (isPurchasing) return@StitchedPillButton
-                    isPurchasing = true
-                    PeelHaptics.soft(context)
-                    scope.launch {
-                        val outcome = billingWrapper.purchaseStarterPack(context.findShopActivity())
-                        isPurchasing = false
-                        when (outcome) {
-                            BillingPurchaseOutcome.PURCHASED,
-                            BillingPurchaseOutcome.ALREADY_OWNED -> {
-                                AnalyticsService(context).track(
-                                    eventName = AnalyticsEventName.STARTER_PACK_PURCHASE_SUCCESS,
-                                    props = mapOf(AnalyticsParamKey.OFFER_ID to BillingClientWrapper.STARTER_PACK_PRODUCT_ID),
-                                    optedOut = appState.analyticsOptOut
-                                )
-                                PeelHaptics.celebrate(context)
-                                SoundPlayer.play(EditorSFX.CHIME)
-                                callbacks.onShowToast(
-                                    L10n.text("shopv2.starterBox.claimed", lang),
-                                    "stk_outfit_head_beret",
-                                    null,
-                                    null
-                                )
-                            }
-                            BillingPurchaseOutcome.PENDING -> {
-                                callbacks.onShowToast(
-                                    L10n.text("android.paywall.purchasePending", lang),
-                                    null,
-                                    null,
-                                    null
-                                )
-                            }
-                            BillingPurchaseOutcome.ACCOUNT_CONFLICT -> {
-                                callbacks.onShowToast(
-                                    L10n.text("android.paywall.accountConflict", lang),
-                                    null,
-                                    null,
-                                    null
-                                )
-                            }
-                            BillingPurchaseOutcome.VERIFICATION_FAILED -> {
-                                callbacks.onShowToast(
-                                    L10n.text("android.paywall.verifyPending", lang),
-                                    null,
-                                    null,
-                                    null
-                                )
-                            }
-                            BillingPurchaseOutcome.USER_CANCELED -> Unit
-                            else -> {
-                                callbacks.onShowToast(
-                                    L10n.text("android.paywall.unavailable", lang),
-                                    null,
-                                    null,
-                                    null
-                                )
-                            }
-                        }
-                    }
-                },
-                role = StitchedPillRole.PRIMARY,
-                compact = true,
-                enabled = !isPurchasing
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                StarterBoxItemPill(
+                    assetKey = "stk_outfit_head_beret",
+                    kind = AssetCategoryKind.OUTFIT,
+                    caption = L10n.text("shopv2.starterBox.itemBeret", lang),
+                    languageCode = lang,
+                    modifier = Modifier.weight(1f)
+                )
+                StarterBoxItemPill(
+                    assetKey = UIStickerAsset.BADGE_FISH_COIN.key,
+                    kind = AssetCategoryKind.FISH,
+                    caption = "+150",
+                    numeric = true,
+                    languageCode = lang,
+                    modifier = Modifier.weight(1f)
+                )
+                StarterBoxItemPill(
+                    assetKey = "stk_item_gacha_voucher",
+                    kind = AssetCategoryKind.CONSUMABLE,
+                    caption = L10n.text("shopv2.starterBox.itemToken", lang),
+                    languageCode = lang,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 
@@ -989,4 +995,40 @@ private fun Context.findShopActivity(): Activity? {
         cur = cur.baseContext
     }
     return null
+}
+
+@Composable
+private fun StarterBoxItemPill(
+    assetKey: String,
+    kind: AssetCategoryKind,
+    caption: String,
+    languageCode: String,
+    modifier: Modifier = Modifier,
+    numeric: Boolean = false
+) {
+    val colors = Palette.current
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .clip(shape)
+            .background(colors.paperCream.copy(alpha = 0.92f))
+            .border(0.9.dp, colors.stitchLine.copy(alpha = 0.65f), shape)
+            .padding(horizontal = 6.dp, vertical = 7.dp)
+    ) {
+        AssetCategoryBadge(kind = kind, compact = true, languageCode = languageCode)
+        StickerArtwork(assetKey = assetKey, size = 34.dp)
+        Text(
+            text = caption,
+            style = if (numeric) {
+                PeelTypography.fishDigits.copy(fontWeight = FontWeight.Bold)
+            } else {
+                PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.SemiBold)
+            },
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }

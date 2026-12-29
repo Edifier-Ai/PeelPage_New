@@ -1,12 +1,12 @@
 key	en	ja	ko	de	fr	es	zh
 platform.notif.dailyTitle	%@ warmed up your desk	%@が机をあたためたよ	%@가 책상을 데워뒀어요	%@ hat deinen Schreibtisch gewärmt	%@ a réchauffé ton bureau	%@ calentó tu escritorio	%@ 帮你把书桌暖好了
-platform.notif.dailyBody	%@ is ready for today's page	%@と今日の1ページを書こう	%@와 오늘 페이지를 써봐요	%@ wartet auf deine Seite	%@ attend ta page	%@ espera tu página	%@ 等你写下今天一页
+platform.notif.dailyBody	%@ is ready for today's page	%@と今日の1ページを書こう	%@와 오늘 페이지를 써봐요	%@ wartet auf deine Seite	%@ attend ta page	%@ espera tu página	%@ 等你写下今天的一页
 platform.notif.adventureTitle	%@ is back!	%@が帰ってきたよ！	%@가 돌아왔어요!	%@ ist zurück!	%@ est de retour !	¡%@ volvió!	%@ 回来啦！
 platform.notif.adventureBody	%@ brought back a postcard!	%@が絵葉書を持ち帰ったよ！	%@가 엽서를 가져왔어요!	%@ bringt eine Postkarte mit!	%@ rapporte une carte postale !	¡%@ trajo una postal!	%@ 带回了一张明信片！
 platform.shelf.quietMode	Quiet mode	おやすみモード	조용한 모드	Ruhemodus	Mode calme	Modo tranquilo	安静模式
-platform.shelf.notifications	Daily reminders	毎日のリマインダー	매일 알림	Tägliche Erinnerung	Rappel quotidien	Recordatorio diario	每日温柔提醒
+platform.shelf.notifications	Daily reminders	毎日のリマインダー	매일 알림	Tägliche Erinnerung	Rappel quotidien	Recordatorio diario	每日写手账提醒
 platform.shelf.notificationsTime	Reminder time	通知時刻	알림 시간	Uhrzeit	Heure du rappel	Hora del aviso	提醒时间
 platform.shelf.notificationsAdventure	Adventure return alerts	探検からの帰宅通知	탐험 복귀 알림	Rückkehr-Benachrichtigung	Alertes de retour	Avisos de regreso	探险归来提醒
 platform.shelf.notificationsDenied	Enable notifications in Settings	設定で通知をオンにしてね	설정에서 알림을 켜주세요	In Einstellungen aktivieren	Active dans Réglages	Activa avisos en Ajustes	请在系统设置开启通知
-platform.shelf.appleIntelligence	Apple Intelligence penguin note	Apple Intelligence ひとこと	Apple Intelligence 펭귄 메모	Apple Intelligence Notiz	Note Apple Intelligence	Nota de Apple Intelligence	Apple Intelligence 企鹅小记
+platform.shelf.appleIntelligence	Apple Intelligence penguin note	Apple Intelligence ひとこと	Apple Intelligence 펭귄 메모	Apple Intelligence Notiz	Note Apple Intelligence	Nota de Apple Intelligence	Apple Intelligence 企鹅小纸条
 platform.paywall.zeroAds	Ad-free rewards	広告なし特典	광고 없이 보상	Prämien ohne Werbung	Bonus sans pub	Premios sin anuncios	免广告直领

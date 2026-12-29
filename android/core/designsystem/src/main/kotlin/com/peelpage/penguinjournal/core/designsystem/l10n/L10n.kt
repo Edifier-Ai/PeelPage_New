@@ -67,13 +67,13 @@ object L10n {
             "zh" to "已绑定账号"
         ),
         "platform.shelf.appleIntelligence" to mapOf(
-            "en" to "Penguin warm note",
+            "en" to "Penguin's note",
             "ja" to "ペンギンのひとこと",
             "ko" to "펭귄의 따뜻한 한마디",
             "de" to "Pinguin-Grußnotiz",
             "fr" to "Mot doux du pingouin",
             "es" to "Nota cálida del pingüino",
-            "zh" to "企鹅暖心回应"
+            "zh" to "企鹅小纸条"
         ),
         "paywallv2.perk.sync" to mapOf(
             "en" to "Ad-free & instant rewards",
@@ -85,22 +85,22 @@ object L10n {
             "zh" to "免广告直领奖励"
         ),
         "paywallv2.winback.perk1" to mapOf(
-            "en" to "Ad-free experience & instant bonus rewards every day",
+            "en" to "Ad-free experience & instant daily bonuses",
             "ja" to "広告なしで毎日すぐにボーナス報酬を獲得",
             "ko" to "광고 없이 매일 즉시 보너스 보상 획득",
             "de" to "Werbefrei & tägliche Bonus-Belohnungen sofort",
             "fr" to "Sans pub avec bonus quotidiens immédiats",
             "es" to "Sin anuncios y premios diarios al instante",
-            "zh" to "免广告打扰，每日激励奖励直接领取"
+            "zh" to "免广告打扰，每日福利直接领取"
         ),
         "paywall.unavailable" to mapOf(
-            "en" to "Google Play billing is currently unavailable for this build.",
+            "en" to "Google Play prices aren't available right now.",
             "ja" to "現在このビルドでは Google Play の価格を取得できません。",
             "ko" to "현재 이 빌드에서는 Google Play 가격을 불러올 수 없어요.",
             "de" to "Google Play-Preise sind für diesen Build derzeit nicht verfügbar.",
             "fr" to "Les tarifs Google Play ne sont pas encore disponibles pour cette version.",
             "es" to "Los precios de Google Play no están disponibles para esta versión.",
-            "zh" to "当前版本暂无法连接 Google Play 获取价格。"
+            "zh" to "暂时无法获取 Google Play 价格。"
         ),
         "paywall.body" to mapOf(
             "en" to "Ad-free, discounts & papers",
@@ -148,13 +148,13 @@ object L10n {
             "zh" to "仅保存在本机"
         ),
         "editor.deleteBody" to mapOf(
-            "en" to "The page, its photos, and its stickers leave this device.",
+            "en" to "This page, its photos, and stickers will be removed from this device.",
             "ja" to "本文と写真とシールが、この端末から消えます。",
             "ko" to "글과 사진과 스티커가 이 기기에서 사라집니다.",
             "de" to "Text, Fotos und Sticker werden von diesem Gerät entfernt.",
             "fr" to "Le texte, les photos et les stickers seront supprimés de cet appareil.",
             "es" to "El texto, las fotos y los stickers se eliminarán de este dispositivo.",
-            "zh" to "正文、照片和贴纸将从这台设备上移除。"
+            "zh" to "这篇日记的正文、照片和贴纸将从这台设备上移除。"
         ),
         "shelf.deleteAll" to mapOf(
             "en" to "Erase journal on this device",
@@ -166,8 +166,8 @@ object L10n {
             "zh" to "清除这台设备上的日记"
         ),
         "shelf.deleteAllBody" to mapOf(
-            "en" to "Entries, photos, and the sticker jar on this device are removed. " +
-                "Fish and stickers you bought stay with your account.",
+            "en" to "Entries, photos, and the mood jar on this device will be deleted. " +
+                "Your fish and purchased stickers stay with your account.",
             "ja" to "この端末の本文・写真・シール瓶が消えます。購入した小魚とシールはアカウントに残ります。",
             "ko" to "이 기기의 글, 사진, 스티커 병이 사라집니다. 구매한 생선과 스티커는 계정에 남습니다.",
             "de" to "Einträge, Fotos und das Glas auf diesem Gerät werden gelöscht. " +
@@ -176,7 +176,7 @@ object L10n {
                 "Les poissons et stickers achetés restent sur le compte.",
             "es" to "Se borran las notas, fotos y el frasco de este dispositivo. " +
                 "El pescado y los stickers comprados siguen en la cuenta.",
-            "zh" to "这台设备上的日记、照片和贴纸罐会被清空。已购买的小鱼干和贴纸会保留在你的账号中。"
+            "zh" to "这台设备上的日记、照片和心情罐将被清除。已拥有的小鱼干和贴纸仍保留在账号里。"
         ),
         "privacy.face" to mapOf(
             "en" to "Unlock with biometrics",
@@ -222,13 +222,13 @@ object L10n {
             "zh" to "仅保存在本机"
         ),
         "shelf.storeRecoveredBackup" to mapOf(
-            "en" to "A damaged local store was safely backed up in local app storage, and a fresh store was opened.",
+            "en" to "Damaged local journal data was backed up in local app storage, and a fresh notebook was opened.",
             "ja" to "破損したローカルデータを安全にバックアップし、新しい保存領域を開きました。",
             "ko" to "손상된 로컬 저장소를 안전하게 백업하고 새 저장소를 열었어요.",
             "de" to "Ein beschädigter lokaler Speicher wurde sicher im App-Speicher gesichert und neu angelegt.",
             "fr" to "Une base locale endommagée a été sauvegardée en toute sécurité dans le stockage de l'application.",
             "es" to "Se respaldó de forma segura una base local dañada y se abrió una nueva.",
-            "zh" to "检测到本地数据库异常，已安全保留原备份并开启新账本。"
+            "zh" to "检测到本地手账数据异常，已安全备份原数据并重新开启。"
         ),
         "android.account.linkUnavailable" to mapOf(
             "en" to "Google account linking is coming soon. Save your Support Code below to protect your purchases.",
@@ -240,7 +240,7 @@ object L10n {
                 "Conserve ton code d'assistance ci-dessous pour protéger tes achats.",
             "es" to "La vinculación con cuenta de Google llegará pronto. " +
                 "Guarda tu código de soporte abajo para proteger tus compras.",
-            "zh" to "Google 账号绑定功能即将上线。请先妥善保存下方的支持码以保护已购权益。"
+            "zh" to "Google 账号绑定即将上线。请先保存下方的客服短码，以便保护已购物品。"
         ),
         "android.paywall.purchasePending" to mapOf(
             "en" to "Your Google Play purchase is pending confirmation. Pro unlocks automatically once completed.",

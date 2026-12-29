@@ -74,8 +74,8 @@ data class AnnouncementLetter(
                     "es" to "Bienvenido a la cabaña antártica"
                 ),
                 bodyI18n = mapOf(
-                    "en" to "Your journal entries and photos stay safely on your device. Here is a warm dried-fish welcome parcel!",
-                    "zh" to "你的手账正文与照片始终安静留在设备本地。随信附上一份小鱼干暖屋心意，祝记录愉快！",
+                    "en" to "Your journal pages and photos stay safely on your device. Here's a little dried-fish welcome gift to get you started!",
+                    "zh" to "你的手账和照片都会稳稳留在当前设备本地。信里附了一包小鱼干当作见面礼，祝你写得开心！",
                     "ja" to "日記と写真はいつも端末内に安全に保存されます。温かいお魚ギフトをどうぞ！",
                     "ko" to "일기와 사진은 항상 기기 안에 안전하게 보관됩니다. 따뜻한 멸치 선물을 받아 주세요!"
                 ),

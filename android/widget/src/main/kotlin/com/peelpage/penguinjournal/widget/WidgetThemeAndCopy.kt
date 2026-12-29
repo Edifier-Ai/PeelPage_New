@@ -129,7 +129,7 @@ internal object WidgetCopy {
             else -> "Hungry"
         }
         else -> when (lang) {
-            "zh" -> "温暖惬意"
+            "zh" -> "惬意"
             "ja" -> "ぽかぽか"
             "ko" -> "포근함"
             "de" -> "Gemütlich"

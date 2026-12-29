@@ -68,6 +68,8 @@ import com.peelpage.penguinjournal.core.data.store.PeelAppState
 import com.peelpage.penguinjournal.core.data.store.PeelAppStore
 import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.data.store.ShareCardKind
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
+import com.peelpage.penguinjournal.core.designsystem.component.CompactRewardChip
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.PaperGrainOverlay
 import com.peelpage.penguinjournal.core.designsystem.component.StationerySparkleIcon
@@ -243,38 +245,44 @@ private fun FeedDrawerHeaderBar(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp)
     ) {
-        Text(
-            text = L10n.format("cottage.feed.drawerTitle", lang, penguinName),
-            style = PeelTypography.cardTitle,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .clip(CircleShape)
-                .background((if (isEnergized) colors.butterSoft else colors.paperCream).copy(alpha = 0.92f))
-                .border(
-                    width = 0.9.dp,
-                    color = if (isEnergized) colors.fish.copy(alpha = 0.65f) else colors.stitchLine.copy(alpha = 0.55f),
-                    shape = CircleShape
-                )
-                .padding(horizontal = 8.dp, vertical = 3.5.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            if (isEnergized) {
-                StationerySparkleIcon(style = StationerySparkleStyle.GOLD, size = 11.5.dp)
-            }
             Text(
-                text = statusText,
-                style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.SemiBold),
-                color = if (isEnergized) colors.ink else colors.inkSecondary,
+                text = L10n.format("cottage.feed.drawerTitle", lang, penguinName),
+                style = PeelTypography.cardTitle,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(CircleShape)
+                    .background((if (isEnergized) colors.butterSoft else colors.paperCream).copy(alpha = 0.92f))
+                    .border(
+                        width = 0.9.dp,
+                        color = if (isEnergized) colors.fish.copy(alpha = 0.65f) else colors.stitchLine.copy(alpha = 0.55f),
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
+            ) {
+                if (isEnergized) {
+                    StationerySparkleIcon(style = StationerySparkleStyle.GOLD, size = 11.5.dp)
+                }
+                Text(
+                    text = statusText,
+                    style = PeelTypography.body(sizeSp = 11f, weight = FontWeight.SemiBold),
+                    color = if (isEnergized) colors.ink else colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(modifier = Modifier.weight(1f))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -340,7 +348,7 @@ private fun DailyFreeTreatCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .width(110.dp)
+            .width(124.dp)
             .shadow(3.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(shape)
             .background(colors.paperCream)
@@ -384,13 +392,21 @@ private fun DailyFreeTreatCard(
                 .flightAnchor(anchorId, flight)
         )
 
-        Text(
-            text = L10n.text("penguin.feed.dailyTreatTitle", lang),
-            style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 34.dp)
+        ) {
+            Text(
+                text = L10n.text("penguin.feed.dailyTreatTitle", lang),
+                style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
         val gainLabel = "+${RewardedAdPlacement.FREE_TREAT_HUNGER_GAIN} " +
             "${L10n.text("penguin.hunger.short", lang)} · +$xpGain XP"
@@ -499,7 +515,7 @@ private fun FeedSnackCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .width(110.dp)
+            .width(124.dp)
             .shadow(3.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(shape)
             .background(colors.paperCream)
@@ -541,13 +557,21 @@ private fun FeedSnackCard(
             modifier = Modifier.flightAnchor(anchorId, flight)
         )
 
-        Text(
-            text = item.title(lang),
-            style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 34.dp)
+        ) {
+            Text(
+                text = item.title(lang),
+                style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
         Text(
             text = "+${meta.hungerGain} ${L10n.text("penguin.hunger.short", lang)} · +${meta.affectionGain} XP",
@@ -1013,7 +1037,7 @@ private fun ProfileProgressSection(
                     text = buffText,
                     style = PeelTypography.body(sizeSp = 11.5f, weight = FontWeight.SemiBold),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1231,12 +1255,13 @@ fun PenguinLevelUpGiftSheet(
     }
 
     val stageForLevel = PenguinLeveling.stage(level)
-    val unlockedOutfitTitle = remember(appState.shopItems, level, lang) {
+    val unlockedOutfitItem = remember(appState.shopItems, level) {
         appState.shopItems.firstOrNull { item ->
             item.kind == ShopItemKind.OUTFIT &&
                 PenguinOutfitMetadata.parse(item.metadataJSON)?.unlockLevel == level
-        }?.title(lang)
+        }
     }
+    val unlockedOutfitTitle = unlockedOutfitItem?.title(lang)
     val isStageMilestone = unlockedOutfitTitle.isNullOrBlank() && (level == 6 || level == 13)
     val milestoneText = when {
         !unlockedOutfitTitle.isNullOrBlank() -> L10n.format("penguin.levelUp.unlockedOutfit", lang, unlockedOutfitTitle)
@@ -1332,6 +1357,7 @@ fun PenguinLevelUpGiftSheet(
             level = level,
             appState = appState,
             stageForLevel = stageForLevel,
+            unlockedOutfitItem = unlockedOutfitItem,
             milestoneText = milestoneText,
             isStageMilestone = isStageMilestone,
             doubleLabel = doubleLabel,
@@ -1351,6 +1377,7 @@ private fun LevelUpGiftSheetBody(
     level: Int,
     appState: PeelAppState,
     stageForLevel: PenguinGrowthStage,
+    unlockedOutfitItem: ShopItem?,
     milestoneText: String,
     isStageMilestone: Boolean,
     doubleLabel: String,
@@ -1392,25 +1419,35 @@ private fun LevelUpGiftSheetBody(
                     color = colors.ink,
                     maxLines = 1
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.lavenderSoft)
-                        .border(BorderStroke(0.9.dp, colors.lavender.copy(alpha = 0.65f)), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    if (isStageMilestone) {
-                        StationerySparkleIcon(style = StationerySparkleStyle.LAVENDER, size = 13.dp)
-                    }
-                    Text(
-                        text = milestoneText,
-                        style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                if (unlockedOutfitItem != null) {
+                    CompactRewardChip(
+                        assetKey = unlockedOutfitItem.assetKey,
+                        kind = AssetCategoryKind.OUTFIT,
+                        label = unlockedOutfitItem.title(lang),
+                        languageCode = lang,
+                        modifier = Modifier.semantics { contentDescription = milestoneText }
                     )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.lavenderSoft)
+                            .border(BorderStroke(0.9.dp, colors.lavender.copy(alpha = 0.65f)), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        if (isStageMilestone) {
+                            StationerySparkleIcon(style = StationerySparkleStyle.LAVENDER, size = 13.dp)
+                        }
+                        Text(
+                            text = milestoneText,
+                            style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Bold),
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 StitchedPillButton(
                     text = doubleLabel,

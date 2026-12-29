@@ -436,8 +436,9 @@ struct CalendarScreen: View {
                     Text(app.text(isFutureMonth ? "calendar.futureDayNotice" : "journal.cal.emptyTitle"))
                         .font(PeelTypography.body(size: 12.5, weight: .medium))
                         .foregroundStyle(Palette.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if !isFutureMonth {
                         Button {
@@ -646,7 +647,7 @@ struct CalendarScreen: View {
                 let localized = app.text(oneKey)
                 if localized != oneKey { return localized }
                 switch app.languageCode {
-                case "zh": return "情绪报告 · 1天"
+                case "zh": return "情绪报告 · 1 天"
                 case "ja": return "気分レポート · 1日"
                 case "ko": return "기분 리포트 · 1일"
                 case "de": return "Stimmungsbericht · 1 Tag"

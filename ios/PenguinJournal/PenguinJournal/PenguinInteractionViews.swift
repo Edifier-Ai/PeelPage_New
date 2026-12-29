@@ -661,8 +661,8 @@ struct PenguinCottageProfileSheet: View {
                                     height: 7.5
                                 )
 
-                                HStack(spacing: 6) {
-                                    HStack(spacing: 4) {
+                                HStack(alignment: .top, spacing: 6) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
                                         if app.penguin.currentFullnessTier == .energized {
                                             StationerySparkleIcon(style: .gold, size: 12.5)
                                         }
@@ -671,7 +671,8 @@ struct PenguinCottageProfileSheet: View {
                                              : app.text("penguin.tier.feedToEnergizeShort"))
                                             .font(PeelTypography.body(size: 11.5, weight: .semibold))
                                             .foregroundStyle(Palette.inkSecondary)
-                                            .lineLimit(1)
+                                            .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 6)
                                     if progress.level < PenguinLeveling.maxLevel {
@@ -679,6 +680,7 @@ struct PenguinCottageProfileSheet: View {
                                             .font(PeelTypography.body(size: 11.5, weight: .semibold))
                                             .foregroundStyle(Palette.waxSage)
                                             .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                 }
                                 .padding(.top, 2)
@@ -1046,11 +1048,15 @@ struct PenguinFeedSheet: View {
                 Text(item.title(language: app.languageCode))
                     .font(PeelTypography.cardTitle)
                     .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("+\(meta.hungerGain) \(app.text("penguin.hunger.short")) · +\(meta.affectionGain) XP")
                     .font(PeelTypography.body(size: 11.5, weight: .semibold))
                     .foregroundStyle(Palette.waxSage)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 8)
@@ -1618,8 +1624,9 @@ struct PenguinWardrobeSheet: View {
                         .font(PeelTypography.cardTitle)
                         .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1839,6 +1846,7 @@ struct CottageInlineFeedDrawer: View {
                     .font(PeelTypography.cardTitle)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 HStack(spacing: 4) {
                     if tier == .energized {
@@ -1849,8 +1857,9 @@ struct CottageInlineFeedDrawer: View {
                          : app.text("penguin.tier.feedToEnergizeShort"))
                         .font(PeelTypography.body(size: 11, weight: .semibold))
                         .foregroundStyle(tier == .energized ? Palette.ink : Palette.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
@@ -1981,8 +1990,11 @@ struct CottageInlineFeedDrawer: View {
             Text(app.text("penguin.feed.dailyTreatTitle"))
                 .font(PeelTypography.body(size: 12.5, weight: .bold))
                 .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .center)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("+\(RewardedAdPlacement.freeTreatHungerGain) \(app.text("penguin.hunger.short")) · +\(treatXP) XP")
                 .font(PeelTypography.body(size: 10, weight: .semibold))
@@ -2030,7 +2042,7 @@ struct CottageInlineFeedDrawer: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 9)
-        .frame(width: 110)
+        .frame(width: 124)
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 17, style: .continuous)
@@ -2082,8 +2094,11 @@ struct CottageInlineFeedDrawer: View {
             Text(item.title(language: app.languageCode))
                 .font(PeelTypography.body(size: 12.5, weight: .bold))
                 .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .center)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("+\(meta.hungerGain) \(app.text("penguin.hunger.short")) · +\(meta.affectionGain) XP")
                 .font(PeelTypography.body(size: 10, weight: .semibold))
@@ -2144,7 +2159,7 @@ struct CottageInlineFeedDrawer: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 9)
-        .frame(width: 110)
+        .frame(width: 124)
         .background(Palette.paperCream, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 17, style: .continuous)
@@ -2331,8 +2346,10 @@ struct FishShortfallReplenishSheet: View {
                                                : (app.commerce.isPro
                                                   ? app.format("fish.shortfall.proClaim", RewardedAdPlacement.shortfallFishGrant, remaining, limit)
                                                   : app.format("fish.shortfall.watchAd", RewardedAdPlacement.shortfallFishGrant, remaining, limit)))))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(2)
+                                        .minimumScaleFactor(0.78)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     StickerImageView(asset: .badgeFishCoin, size: CGSize(width: 17, height: 17))
                                 }
                             }
@@ -2408,12 +2425,16 @@ struct PenguinLevelUpGiftSheet: View {
     private var quietMode: Bool { app.penguin.state.quietMode }
     private var stageForLevel: PenguinGrowthStage { PenguinLeveling.stage(forLevel: context.level) }
 
-    private var unlockedOutfitTitle: String? {
+    private var unlockedOutfitItem: ShopItem? {
         app.commerce.items.first { item in
             guard item.kind == .outfit,
                   let meta = PenguinOutfitMetadata.parse(from: item.metadataJSON) else { return false }
             return meta.unlockLevel == context.level
-        }?.title(language: app.languageCode)
+        }
+    }
+
+    private var unlockedOutfitTitle: String? {
+        unlockedOutfitItem?.title(language: app.languageCode)
     }
 
     private var isStageMilestone: Bool {
@@ -2461,20 +2482,29 @@ struct PenguinLevelUpGiftSheet: View {
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
 
-                        HStack(spacing: 5) {
-                            if isStageMilestone {
-                                StationerySparkleIcon(style: .lavender, size: 13.5)
+                        if let unlockedOutfitItem {
+                            CompactRewardChip(
+                                assetKey: unlockedOutfitItem.assetKey,
+                                kind: .outfit,
+                                label: unlockedOutfitItem.title(language: app.languageCode)
+                            )
+                            .accessibilityLabel(milestoneBadgeText)
+                        } else {
+                            HStack(spacing: 5) {
+                                if isStageMilestone {
+                                    StationerySparkleIcon(style: .lavender, size: 13.5)
+                                }
+                                Text(milestoneBadgeText)
+                                    .font(PeelTypography.body(size: 12.5, weight: .bold))
+                                    .foregroundStyle(Palette.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.78)
                             }
-                            Text(milestoneBadgeText)
-                                .font(PeelTypography.body(size: 12.5, weight: .bold))
-                                .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.78)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Palette.lavenderSoft, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Palette.lavenderSoft, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.lavender.opacity(0.65), lineWidth: 0.9))
 
                         if showDoubleOption {
                             StitchedPillButton(

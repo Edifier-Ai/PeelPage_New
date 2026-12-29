@@ -249,8 +249,10 @@ struct ReportView: View {
                 Text(label)
                     .font(PeelTypography.body(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.inkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
         }

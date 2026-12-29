@@ -205,7 +205,8 @@ struct SeasonalEventSheet: View {
                 Text(app.text("world.event.hint"))
                     .font(PeelTypography.body(size: 12.5, weight: .medium))
                     .foregroundStyle(Palette.inkTertiary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .overlay(alignment: .top) {
@@ -279,10 +280,14 @@ struct SeasonalEventSheet: View {
                     }
 
                     if let rewardItem {
-                        Text(rewardItem.title(language: app.languageCode))
-                            .font(PeelTypography.body(size: 13, weight: .medium))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            AssetCategoryBadge(kind: AssetCategoryKind.from(shopItem: rewardItem), compact: true)
+                            Text(rewardItem.title(language: app.languageCode))
+                                .font(PeelTypography.body(size: 13, weight: .medium))
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
 

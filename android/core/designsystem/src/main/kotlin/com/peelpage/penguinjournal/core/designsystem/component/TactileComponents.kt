@@ -635,91 +635,68 @@ fun <T> WashiSegmentBar(
         }
 
         WashiSegmentBarStyle.WOOD_TAG -> {
-            val woodScrollState = rememberScrollState()
-            val selectedIndex = remember(items, selection) {
-                items.indexOfFirst { it.value == selection }
-            }
-            LaunchedEffect(selectedIndex, items.size, woodScrollState.maxValue) {
-                if (selectedIndex >= 0 && items.size > 1 && woodScrollState.maxValue > 0) {
-                    val target = ((selectedIndex.toFloat() / (items.size - 1).toFloat()) * woodScrollState.maxValue)
-                        .toInt()
-                        .coerceIn(0, woodScrollState.maxValue)
-                    woodScrollState.animateScrollTo(target)
+            val itemWeights = remember(items) {
+                items.map { item ->
+                    val units = item.title.sumOf { ch -> if (ch.code > 0x2E7F) 1.0 else 0.56 }.toFloat()
+                    max(1.8f, units)
                 }
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(woodScrollState)
-                    .padding(vertical = 2.dp)
-            ) {
-                items.forEach { item ->
-                    val isSelected = item.value == selection
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable {
+            val fitsSingleRow = remember(itemWeights, items.size) {
+                items.size <= 6 && itemWeights.sum() <= 24.5f
+            }
+
+            if (fitsSingleRow) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                ) {
+                    items.forEachIndexed { index, item ->
+                        val isSelected = item.value == selection
+                        WoodTagSegmentButton(
+                            item = item,
+                            isSelected = isSelected,
+                            compactFit = true,
+                            onClick = {
+                                PeelHaptics.selection(context)
+                                onSelect(item.value)
+                            },
+                            modifier = Modifier.weight(itemWeights[index])
+                        )
+                    }
+                }
+            } else {
+                val woodScrollState = rememberScrollState()
+                val selectedIndex = remember(items, selection) {
+                    items.indexOfFirst { it.value == selection }
+                }
+                LaunchedEffect(selectedIndex, items.size, woodScrollState.maxValue) {
+                    if (selectedIndex >= 0 && items.size > 1 && woodScrollState.maxValue > 0) {
+                        val target = ((selectedIndex.toFloat() / (items.size - 1).toFloat()) * woodScrollState.maxValue)
+                            .toInt()
+                            .coerceIn(0, woodScrollState.maxValue)
+                        woodScrollState.animateScrollTo(target)
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(woodScrollState)
+                        .padding(vertical = 2.dp)
+                ) {
+                    items.forEach { item ->
+                        val isSelected = item.value == selection
+                        WoodTagSegmentButton(
+                            item = item,
+                            isSelected = isSelected,
+                            compactFit = false,
+                            onClick = {
                                 PeelHaptics.selection(context)
                                 onSelect(item.value)
                             }
-                    ) {
-                        Canvas(modifier = Modifier.size(width = 28.dp, height = 9.dp)) {
-                            val p = Path().apply {
-                                moveTo(size.width * 0.2f, size.height)
-                                lineTo(size.width * 0.5f, 0f)
-                                lineTo(size.width * 0.8f, size.height)
-                            }
-                            drawPath(
-                                path = p,
-                                color = colors.woodDark.copy(alpha = 0.65f),
-                                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                        val tagShape = RoundedCornerShape(
-                            topStart = 8.dp,
-                            bottomStart = 8.dp,
-                            topEnd = if (isSelected) 14.dp else 8.dp,
-                            bottomEnd = if (isSelected) 14.dp else 8.dp
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier
-                                .shadow(if (isSelected) 4.dp else 1.5.dp, tagShape)
-                                .clip(tagShape)
-                                .background(if (isSelected) colors.paperCream else colors.woodWarm)
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.1.dp,
-                                    color = if (isSelected) colors.lavender.copy(alpha = 0.8f) else colors.woodDark.copy(alpha = 0.55f),
-                                    shape = tagShape
-                                )
-                                .padding(horizontal = 13.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = PeelTypography.body(
-                                    sizeSp = if (isSelected) 14f else 13.5f,
-                                    weight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
-                                ),
-                                color = colors.ink
-                            )
-                            if (item.badgeDot) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.coral)
-                                )
-                            } else if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .border(1.2.dp, colors.lavender, CircleShape)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -780,6 +757,89 @@ enum class StitchedPillRole {
     WARM,
     CREAM,
     DANGER
+}
+
+@Composable
+private fun <T> WoodTagSegmentButton(
+    item: WashiSegmentItem<T>,
+    isSelected: Boolean,
+    compactFit: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Palette.current
+    val tagShape = RoundedCornerShape(
+        topStart = 8.dp,
+        bottomStart = 8.dp,
+        topEnd = if (isSelected) 13.dp else 8.dp,
+        bottomEnd = if (isSelected) 13.dp else 8.dp
+    )
+    val horizontalPadding = if (compactFit) 5.dp else 13.dp
+    val fontSizeSp = if (compactFit) {
+        if (isSelected) 12.5f else 12f
+    } else {
+        if (isSelected) 14f else 13.5f
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Canvas(modifier = Modifier.size(width = if (compactFit) 22.dp else 28.dp, height = 9.dp)) {
+            val p = Path().apply {
+                moveTo(size.width * 0.2f, size.height)
+                lineTo(size.width * 0.5f, 0f)
+                lineTo(size.width * 0.8f, size.height)
+            }
+            drawPath(
+                path = p,
+                color = colors.woodDark.copy(alpha = 0.65f),
+                style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compactFit) 3.dp else 5.dp, Alignment.CenterHorizontally),
+            modifier = Modifier
+                .then(if (compactFit) Modifier.fillMaxWidth() else Modifier)
+                .shadow(if (isSelected) 4.dp else 1.5.dp, tagShape)
+                .clip(tagShape)
+                .background(if (isSelected) colors.paperCream else colors.woodWarm)
+                .border(
+                    width = if (isSelected) 1.5.dp else 1.1.dp,
+                    color = if (isSelected) colors.lavender.copy(alpha = 0.8f) else colors.woodDark.copy(alpha = 0.55f),
+                    shape = tagShape
+                )
+                .padding(horizontal = horizontalPadding, vertical = 7.5.dp)
+        ) {
+            Text(
+                text = item.title,
+                style = PeelTypography.body(
+                    sizeSp = fontSizeSp,
+                    weight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                ),
+                color = colors.ink,
+                maxLines = 1,
+                softWrap = false
+            )
+            if (item.badgeDot) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compactFit) 6.dp else 7.dp)
+                        .clip(CircleShape)
+                        .background(colors.coral)
+                )
+            } else if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compactFit) 5.5.dp else 6.dp)
+                        .border(1.2.dp, colors.lavender, CircleShape)
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -904,8 +964,10 @@ fun StitchedPillButton(
                 text = text,
                 style = PeelTypography.body(sizeSp = fontSize, weight = FontWeight.SemiBold),
                 color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center,
+                maxLines = if (compact && !fullWidth) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (fullWidth) Modifier.weight(1f, fill = false) else Modifier
             )
             if (!trailingSticker.isNullOrBlank()) {
                 StickerArtwork(assetKey = trailingSticker, size = 20.dp)

@@ -457,13 +457,13 @@ object OnDevicePenguinNoteGenerator {
         val isRainy = moodStickerId.contains("rain") || moodStickerId.contains("sleep") ||
             moodStickerId.contains("sad") || moodStickerId.contains("tired")
         return when (languageCode.take(2).lowercase()) {
-            "zh" -> if (isRainy) "今天辛苦啦，把心事交给纸页，早点休息吧。" else "谢谢你把今天的微光收进手账里，我会一直陪着你。"
+            "zh" -> if (isRainy) "今天辛苦啦，把心事留在纸上，早点休息吧。" else "谢谢你把今天的日常记下来，我会一直陪着你的。"
             "ja" -> if (isRainy) "今日もお疲れさま。ページに預けてゆっくり休んでね。" else "今日の小さな瞬間を残してくれてありがとう。そばにいるよ。"
             "ko" -> if (isRainy) "오늘도 수고 많았어요. 페이지에 맡기고 포근히 쉬어요." else "오늘의 따뜻한 순간을 기록해 줘서 고마워요."
             "de" -> if (isRainy) "Ruh dich heute Abend sanft aus — deine Seite hält den Tag für dich fest." else "Danke, dass du diesen ruhigen Moment heute festgehalten hast."
             "fr" -> if (isRainy) "Repose-toi doucement ce soir, ton carnet garde cette journée en sécurité." else "Merci d'avoir glissé ce petit moment d'aujourd'hui sur la page."
             "es" -> if (isRainy) "Descansa con calma esta noche; tu página guarda este día por ti." else "Gracias por guardar este pequeño momento de hoy en tu diario."
-            else -> if (isRainy) "Rest gently tonight—your page is holding today safely for you." else "Thank you for tucking today's quiet moment onto the page."
+            else -> if (isRainy) "You worked hard today. Leave it on the page and get some good rest." else "Thanks for sharing today's page with me. I'm right here with you."
         }
     }
 }

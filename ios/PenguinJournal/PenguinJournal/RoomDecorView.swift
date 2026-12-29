@@ -228,6 +228,7 @@ struct RoomDecorSheet: View {
         let owned = app.commerce.quantity(of: bundle.id) > 0
         let quote = app.commerce.quote(for: bundle)
         let isPreviewed = isBundleCurrentlyPreviewed(bundle)
+        let childCount = RoomBundleMetadata.decode(bundle.metadataJSON)?.itemIDs.count ?? 0
 
         return DeckledPaperCard(
             fill: isPreviewed ? Palette.lavenderSoft.opacity(0.45) : Palette.paperCream,
@@ -244,9 +245,20 @@ struct RoomDecorSheet: View {
                     )
                     .frame(width: 58, height: 58)
 
-                    Text(bundle.title(language: app.languageCode))
-                        .font(PeelTypography.cardTitle)
-                        .foregroundStyle(Palette.ink)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            AssetCategoryBadge(kind: .bundle, compact: true)
+                            if childCount > 0 {
+                                Text(app.format("badge.bundle.count", childCount))
+                                    .font(PeelTypography.body(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(Palette.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Text(bundle.title(language: app.languageCode))
+                            .font(PeelTypography.cardTitle)
+                            .foregroundStyle(Palette.ink)
+                    }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -327,8 +339,8 @@ struct RoomDecorSheet: View {
                         Text(app.text("world.decor.keepsakeEmpty"))
                             .font(PeelTypography.body(size: 14, weight: .medium))
                             .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

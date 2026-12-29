@@ -671,7 +671,7 @@ private fun AccountAndCloudSection(
                         text = proMetaLine,
                         style = PeelTypography.caption(),
                         color = if (membership.alertKind != ProExpiryAlertKind.NONE) colors.coral else colors.inkSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 39.dp, bottom = 2.dp)
                     )
@@ -737,7 +737,7 @@ private fun AccountAndCloudSection(
                     text = L10n.text("android.shelf.cloudBackup", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -889,7 +889,7 @@ private fun PreferencesAndRemindersSection(
                         text = L10n.text("android.shelf.penguinNoteAi", languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -1209,7 +1209,7 @@ private fun PrivacyAndDataSection(
                     text = L10n.text("shelf.analyticsAllowTitle", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.ink,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -1251,7 +1251,7 @@ private fun PrivacyAndDataSection(
                         text = resolveAdPrivacyOptionsTitle(languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -1285,7 +1285,7 @@ private fun PrivacyAndDataSection(
                         text = L10n.text("settings.reportAd", languageCode),
                         style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -1323,7 +1323,7 @@ private fun PrivacyAndDataSection(
                     text = L10n.deviceAdaptedText("shelf.deleteAll", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.coral,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -1354,7 +1354,7 @@ private fun PrivacyAndDataSection(
                     text = L10n.text("shelf.deleteAccount", languageCode),
                     style = PeelTypography.body(sizeSp = 15.5f, weight = FontWeight.SemiBold),
                     color = colors.coral,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )

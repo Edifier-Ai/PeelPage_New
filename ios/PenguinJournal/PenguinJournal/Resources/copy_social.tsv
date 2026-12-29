@@ -8,27 +8,27 @@ social.friends.addButton	Send Request	申請する	요청 보내기	Anfrage send
 social.friends.incoming	Friend Requests	届いた申請	받은 요청	Freundschaftsanfragen	Demandes d'amis	Solicitudes recibidas	收到的好友申请
 social.friends.outgoing	Pending Sent	送信済み	보낸 요청	Gesendete Anfragen	Demandes envoyées	Solicitudes enviadas	已发送的申请
 social.friends.list	Friends	フレンド一覧	친구 목록	Freunde	Amis	Amigos	我的好友
-social.friends.empty	Share your code to invite	コードを共有して招待しよう	코드를 공유해 초대하세요	Code teilen & einladen	Partage ton code ami	Comparte tu código	分享好友码邀请企鹅做客
+social.friends.empty	Share your code to invite friends	コードを共有して招待しよう	코드를 공유해 초대하세요	Code teilen & einladen	Partage ton code ami	Comparte tu código	把好友码发给朋友，一起串门吧
 social.friends.accept	Accept	承認	수락	Annehmen	Accepter	Aceptar	同意
 social.friends.decline	Decline	断る	거절	Ablehnen	Refuser	Rechazar	拒绝
-social.friends.greet	Greet (+5 Fish)	あいさつ (+5)	인사하기 (+5)	Grüßen (+5)	Saluer (+5)	Saludar (+5)	打招呼 (+5小鱼干)
+social.friends.greet	Greet (+5 Fish)	あいさつ (+5)	인사하기 (+5)	Grüßen (+5)	Saluer (+5)	Saludar (+5)	打招呼 (+5 小鱼干)
 social.friends.greeted	Greeted today	本日あいさつ済み	오늘 인사 완료	Heute gegrüßt	Salué aujourd'hui	Saludado hoy	今日已问候
 social.friends.greetLimit	Daily greetings: %d / %d	今日のあいさつ: %d / %d	오늘의 인사: %d / %d	Tägliche Grüße: %d / %d	Salutations du jour : %d / %d	Saludos de hoy: %d / %d	今日问候次数：%d / %d
-social.friends.greetSuccess	Sent a warm greeting! +%d fish	あたたかいあいさつを送りました！+%d 匹	따뜻한 인사를 보냈어요! +%d 물고기	Lieben Gruß gesendet! +%d Fisch	Salutation envoyée ! +%d poisson	¡Saludo enviado! +%d pez	已送出暖心问候！+%d 小鱼干
-social.friends.visit	Visit Cottage	おうちに招待	놀러 오기	Iglu besuchen	Visiter le chalet	Visitar cabaña	来小屋做客
+social.friends.greetSuccess	Said hello! +%d fish	あたたかいあいさつを送りました！+%d 匹	따뜻한 인사를 보냈어요! +%d 물고기	Lieben Gruß gesendet! +%d Fisch	Salutation envoyée ! +%d poisson	¡Saludo enviado! +%d pez	已经打招呼啦！+%d 小鱼干
+social.friends.visit	Visit Cottage	おうちに招待	놀러 오기	Iglu besuchen	Visiter le chalet	Visitar cabaña	去串门
 social.friends.gift	Gift Pack	ギフトを贈る	선물하기	Paket schenken	Offrir un pack	Regalar paquete	赠送贴纸包
 social.friends.remove	Remove Friend	フレンド解除	친구 삭제	Freund entfernen	Supprimer l'ami	Eliminar amigo	删除好友
 social.friends.block	Block User	ブロック	차단하기	Blockieren	Bloquer	Bloquear	屏蔽用户
 social.friends.pendingLabel	Waiting for reply	返信待ち	수락 대기 중	Wartet auf Antwort	En attente de réponse	Esperando respuesta	等待对方确认
-social.friends.receivedGreeting	Waved hello to you today	今日あなたに手を振りました	오늘 나에게 인사했어요	Hat dir heute gewinkt	T'a fait coucou aujourd'hui	Te saludó hoy	今天向你挥手问候了
+social.friends.receivedGreeting	Waved hello today	今日あなたに手を振りました	오늘 나에게 인사했어요	Hat dir heute gewinkt	T'a fait coucou aujourd'hui	Te saludó hoy	今天向你打招呼啦
 social.friends.privacyNote	Outfit & cottage only	コーデとおうちのみ公開	의상과 오두막만 공개	Nur Outfit & Hütte sichtbar	Tenue et chalet uniquement	Solo atuendo y cabaña	仅展示企鹅穿搭与小屋
 social.friends.offlineTitle	Friends Offline	オフライン中	오프라인 상태	Offline	Hors ligne	Sin conexión	好友功能暂未联网
-social.friends.offlineBody	Journal works 100% offline	日記と小屋はオフライン対応	일기와 오두막은 오프라인 지원	Tagebuch läuft offline	Journal 100% hors ligne	Diario 100% sin conexión	手账与小屋支持纯离线
-social.friends.visitTitle	Visiting Your Cottage	おうちに遊びに来ました	집에 놀러 왔어요	Zu Besuch im Iglu	En visite au chalet	De visita en tu cabaña	正在你的小屋做客
+social.friends.offlineBody	Your journal works offline anytime	日記と小屋はオフライン対応	일기와 오두막은 오프라인 지원	Tagebuch läuft offline	Journal 100% hors ligne	Diario 100% sin conexión	离线也能正常写手账、逛小屋
+social.friends.visitTitle	Friend's Cottage	おうちに遊びに来ました	집에 놀러 왔어요	Zu Besuch im Iglu	En visite au chalet	De visita en tu cabaña	好友的小屋
 social.gift.title	Gift a Sticker Pack	ステッカーパックを贈る	스티커 팩 선물하기	Stickerpaket schenken	Offrir un pack d'autocollants	Regalar paquete de stickers	赠送贴纸包
 social.gift.subtitle	Pick a pack for %@	%@へ贈るパックを選択	%@에게 보낼 팩 선택	Wähle ein Paket für %@	Choisis un pack pour %@	Elige un pack para %@	挑一份贴纸包送给%@
 social.gift.send	Send Gift (%d)	贈る (%d)	선물하기 (%d)	Schenken (%d)	Offrir (%d)	Regalar (%d)	赠送 (%d 小鱼干)
-social.gift.sent	Gift sent to %@!	%@ にギフトを贈りました！	%@ 님에게 선물을 보냈어요!	Geschenk an %@ gesendet!	Cadeau envoyé à %@ !	¡Regalo enviado a %@!	已成功将贴纸包送给 %@！
+social.gift.sent	Sticker pack sent to %@!	%@ にギフトを贈りました！	%@ 님에게 선물을 보냈어요!	Geschenk an %@ gesendet!	Cadeau envoyé à %@ !	¡Regalo enviado a %@!	贴纸包已经送给 %@ 啦！
 social.gift.free	Free Gift	無料ギフト	무료 선물	Gratis-Geschenk	Cadeau gratuit	Regalo gratis	免费赠送
 social.gift.proRequired	Pro Required	Pro限定	Pro 전용	Pro erforderlich	Pro requis	Requiere Pro	需要 Pro 会员
 social.gift.insufficientFish	Not enough fish	お魚が足りません	물고기가 부족해요	Nicht genug Fisch	Pas assez de poissons	Faltan peces	小鱼干不足
@@ -38,17 +38,17 @@ social.share.cardMoodJar	Mood Jar	気分ジャー	기분 유리병	Stimmungsglas
 social.share.cardPage	Journal Page	日記ページ	일기 페이지	Tagebuchseite	Page de journal	Página del diario	手账单页
 social.share.blurText	Blur private text	本文にぼかしを入れる	일기 텍스트 흐리게	Privaten Text verwischen	Flouter le texte privé	Difuminar texto privado	模糊隐私正文
 social.share.shareButton	Share Card	カードをシェア	카드 공유하기	Karte teilen	Partager la carte	Compartir tarjeta	分享卡片
-social.share.outfitCaption	Cozy days with %@	%@ とほっこり毎日	%@와 포근한 하루	Gemütlich mit %@	Douceur avec %@	Días con %@	与 %@ 的温暖日常
+social.share.outfitCaption	Cozy days with %@	%@ とほっこり毎日	%@와 포근한 하루	Gemütlich mit %@	Douceur avec %@	Días con %@	和 %@ 在一起的小日常
 social.share.moodJarCaption	Monthly Mood Jar	今月の気分ジャー	이달의 기분 유리병	Monatliches Stimmungsglas	Bocal d'humeur du mois	Frasco de ánimo mensual	本月心情罐收藏
 social.share.watermark	PeelPage • Cozy Penguin Journal	PeelPage • ペンギン手帳	PeelPage • 펭귄 다이어리	PeelPage • Gemütliches Tagebuch	PeelPage • Journal Pingouin	PeelPage • Diario Pingüino	PeelPage • 企鹅手账
-social.export.title	Export & Print	書き出しと印刷	내보내기 및 인쇄	Exportieren & Drucken	Exporter et imprimer	Exportar e imprimir	导出与阅读
+social.export.title	Export & Read	書き出しと印刷	내보내기 및 인쇄	Exportieren & Drucken	Exporter et imprimer	Exportar e imprimir	导出与阅读
 social.export.pageImage	Export Page Image	ページ画像を書き出す	페이지 이미지 내보내기	Seitenbild exportieren	Exporter l'image de la page	Exportar imagen de página	导出高清单页图片
 social.export.notebookPDF	Export Full Notebook PDF	ノート全体をPDF書き出し	노트 전체 PDF 내보내기	Gesamtes Notizbuch als PDF	Exporter tout le carnet en PDF	Exportar cuaderno completo en PDF	导出整本手账 PDF
 social.export.proBadge	PRO	PRO	PRO	PRO	PRO	PRO	PRO
 social.export.generating	Rendering…	作成中…	생성 중…	Wird erstellt…	Génération…	Generando…	正在生成…
 social.export.emptyNotebook	No recorded pages yet	記録されたページがありません	기록된 페이지가 없어요	Noch keine Seiten	Aucune page enregistrée	Sin páginas guardadas	暂无可导出的手账页
 social.reading.pageOf	Page %d of %d	%d / %d ページ	%d / %d 페이지	Seite %d von %d	Page %d sur %d	Página %d de %d	第 %d / %d 页
-social.reading.empty	Write a page to start reading	1ページ書くとめくれます	첫 페이지를 쓰면 열려요	Schreibe zuerst eine Seite	Écris une première page	Escribe tu primera página	写下首篇即可翻页阅读
+social.reading.empty	Write your first page to start reading	1ページ書くとめくれます	첫 페이지를 쓰면 열려요	Schreibe zuerst eine Seite	Écris une première page	Escribe tu primera página	写下第一篇手账，就能翻页阅读啦
 social.reading.prev	Previous	前へ	이전	Zurück	Précédent	Anterior	上一页
 social.reading.next	Next	次へ	다음	Weiter	Suivant	Siguiente	下一页
 social.reading.coverTitle	My PeelPage Notebook	マイ PeelPage ノート	나의 PeelPage 노트	Mein PeelPage Notizbuch	Mon carnet PeelPage	Mi cuaderno PeelPage	我的 PeelPage 手账本

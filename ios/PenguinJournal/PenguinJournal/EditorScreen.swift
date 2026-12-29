@@ -131,22 +131,27 @@ struct EditorScreen: View {
 
     var body: some View {
         let _ = app.commerce.snapshot
+        applyPresentationModifiers(to: applyLifecycleModifiers(to: AnyView(editorRootContent)))
+    }
+
+    // Break SwiftUI's nested generic type depth so runtime metadata decoding stays bounded on device.
+    private var editorRootContent: some View {
         ZStack {
             PaperBackground(themeID: entry?.paperThemeId ?? PaperPolicy.freeThemeID)
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                editorTopBar
+                AnyView(editorTopBar)
 
                 if let entry {
                     ZStack(alignment: .bottom) {
                         VStack(spacing: 0) {
                             if dictation.isListening {
-                                dictationBanner
+                                AnyView(dictationBanner)
                             }
 
                             if isPlacingText {
-                                textPlacementBanner
+                                AnyView(textPlacementBanner)
                             }
 
                             TextField(app.text("editor.titleField"), text: Binding(
@@ -184,11 +189,11 @@ struct EditorScreen: View {
                         if isFormatBarVisible {
                             if let editingID = editingTextBoxID,
                                let editingItem = canvas.items.first(where: { $0.id == editingID && FreeTextMetrics.isTextItem($0) }) {
-                                freeTextKeyboardToolbar(for: editingItem)
+                                AnyView(freeTextKeyboardToolbar(for: editingItem))
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                                     .zIndex(3)
                             } else {
-                                compactKeyboardToolbar
+                                AnyView(compactKeyboardToolbar)
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                                     .zIndex(3)
                             }
@@ -211,13 +216,13 @@ struct EditorScreen: View {
 
                                 if !isPlacingText {
                                     if let selectedText = activeTextBoxItem {
-                                        selectedTextBoxStyleBar(for: selectedText)
+                                        AnyView(selectedTextBoxStyleBar(for: selectedText))
                                             .padding(.horizontal, 10)
                                             .padding(.bottom, 6)
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
                                             .zIndex(1.5)
                                     } else if showQuickStickerTray {
-                                        quickPeelStickerTray
+                                        AnyView(quickPeelStickerTray)
                                             .padding(.horizontal, 10)
                                             .padding(.bottom, 4)
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -225,7 +230,7 @@ struct EditorScreen: View {
                                     }
                                 }
 
-                                pencilPouchToolbar
+                                AnyView(pencilPouchToolbar)
                                     .zIndex(1)
                             }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -243,7 +248,7 @@ struct EditorScreen: View {
             if let drag = activePeelDrag {
                 GeometryReader { geo in
                     let origin = geo.frame(in: .global).origin
-                    liftedStickerDragPreview(drag)
+                    AnyView(liftedStickerDragPreview(drag))
                         .position(
                             x: drag.globalLocation.x - origin.x,
                             y: (drag.globalLocation.y - 20) - origin.y
@@ -274,6 +279,11 @@ struct EditorScreen: View {
             if app.isLocked { LockScreen() }
             if app.shield { Palette.canvas.ignoresSafeArea() }
         }
+    }
+
+    private func applyLifecycleModifiers(to content: AnyView) -> AnyView {
+        AnyView(
+            content
         .onAppear {
             app.editorOpen = true
             customStickers = EditorCustomStickerStore.shared.list()
@@ -360,6 +370,12 @@ struct EditorScreen: View {
             Task { await importPhoto(item) }
         }
         .task(id: stickerSources) { await loadStickerImages() }
+        )
+    }
+
+    private func applyPresentationModifiers(to content: AnyView) -> AnyView {
+        let primarySheets = AnyView(
+            content
         .sheet(isPresented: Binding(
             get: {
                 showEditorPaywall && !showType && !showTextBoxFontSheet && !showPaper && !showPrompts
@@ -391,6 +407,9 @@ struct EditorScreen: View {
         .alert(app.text("editor.saveFailed"), isPresented: $saveError) {
             Button(app.text("common.close"), role: .cancel) {}
         }
+        )
+        return AnyView(
+            primarySheets
         .sheet(isPresented: $showStickers) {
             EditorStickersSheet(
                 isPresented: $showStickers,
@@ -511,6 +530,7 @@ struct EditorScreen: View {
         } message: {
             Text(app.text("editor.deleteBody"))
         }
+        )
     }
 
     // MARK: - Clean Stationery Top Bar (Zero Truncation)
@@ -1217,13 +1237,13 @@ struct EditorScreen: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 152)
+            .frame(height: 162)
             .shadow(color: Palette.shadow.opacity(0.18), radius: 10, x: 0, y: -3)
             .allowsHitTesting(false)
 
-            VStack(spacing: 12) {
+            VStack(spacing: 8) {
                 // Upper pouch row: 6 die-cut colored-pencil sticker tools peeking out of the pocket seam
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     pouchToolSticker(.toolFont, tilt: -7, labelKey: "editor.font") {
                         if activeTextBoxItem != nil {
                             showTextBoxFontSheet = true
@@ -1249,17 +1269,21 @@ struct EditorScreen: View {
                         soundPlayer.playSFX(.stickerPeel, quietMode: quietMode)
                     }
 
+                    let photoLabel = app.text("editor.photo")
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        StickerImageView(asset: .toolPhoto, size: CGSize(width: 46, height: 46), tiltDegrees: -4)
-                            .environment(\.colorScheme, .light)
-                            .foregroundStyle(Self.pouchDarkInk)
-                            .brightness(colorScheme == .dark ? -0.06 : 0)
-                            .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .contentShape(Rectangle())
+                        VStack(spacing: 2) {
+                            StickerImageView(asset: .toolPhoto, size: CGSize(width: 38, height: 38), tiltDegrees: -4)
+                                .environment(\.colorScheme, .light)
+                                .foregroundStyle(Self.pouchDarkInk)
+                                .brightness(colorScheme == .dark ? -0.06 : 0)
+                                .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
+                            pouchToolCaption(photoLabel)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(StickerPressStyle())
-                    .accessibilityLabel(app.text("editor.photo"))
+                    .accessibilityLabel(photoLabel)
                     .disabled(importingPhoto)
 
                     pouchToolSticker(.toolPaper, tilt: 7, labelKey: "editor.paper") {
@@ -1274,35 +1298,38 @@ struct EditorScreen: View {
                     Button {
                         toggleDictation()
                     } label: {
-                        ZStack {
-                            if dictation.isListening {
-                                Circle()
-                                    .fill(Palette.coral.opacity(0.32))
-                                    .frame(width: 48, height: 48)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(Palette.coral.opacity(0.75), lineWidth: 1.5)
-                                    )
+                        VStack(spacing: 2) {
+                            ZStack {
+                                if dictation.isListening {
+                                    Circle()
+                                        .fill(Palette.coral.opacity(0.32))
+                                        .frame(width: 40, height: 40)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Palette.coral.opacity(0.75), lineWidth: 1.5)
+                                        )
+                                }
+                                StickerArtwork(
+                                    name: "stk_ui_mic_retro",
+                                    label: app.text("editor.dictation"),
+                                    tint: Palette.butterSoft
+                                )
+                                .environment(\.colorScheme, .light)
+                                .foregroundStyle(Self.pouchDarkInk)
+                                .frame(width: 36, height: 38)
+                                .rotationEffect(.degrees(5))
+                                .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
                             }
-                            StickerArtwork(
-                                name: "stk_ui_mic_retro",
-                                label: app.text("editor.dictation"),
-                                tint: Palette.butterSoft
-                            )
-                            .environment(\.colorScheme, .light)
-                            .foregroundStyle(Self.pouchDarkInk)
-                            .frame(width: 44, height: 48)
-                            .rotationEffect(.degrees(5))
-                            .shadow(color: Palette.shadow.opacity(0.16), radius: 2.5, x: 0, y: 1.5)
+                            pouchToolCaption(app.text("editor.dictationShort"), highlighted: dictation.isListening)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .frame(maxWidth: .infinity, minHeight: 56)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(StickerPressStyle(selected: dictation.isListening))
                     .accessibilityLabel(app.text("editor.dictation"))
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 26)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
 
                 // Lower stitched pouch pocket: warm light paper More drawer + Add Free Text pill on left, wooden Undo/Redo on right
                 HStack(spacing: 8) {
@@ -1351,35 +1378,64 @@ struct EditorScreen: View {
         Button {
             action()
         } label: {
-            ZStack(alignment: .bottomTrailing) {
-                StickerImageView(asset: asset, size: CGSize(width: 46, height: 46), tiltDegrees: tilt)
-                    .environment(\.colorScheme, .light)
-                    .foregroundStyle(Self.pouchDarkInk)
-                    .brightness(colorScheme == .dark ? -0.06 : 0)
-                    .shadow(color: Palette.shadow.opacity(selected ? 0.24 : 0.16), radius: selected ? 4 : 2.5, x: 0, y: 1.5)
-
-                if let badgeSymbol {
-                    Image(systemName: badgeSymbol)
-                        .font(.system(size: 9.5, weight: .bold))
+            VStack(spacing: 2) {
+                ZStack(alignment: .bottomTrailing) {
+                    StickerImageView(asset: asset, size: CGSize(width: 38, height: 38), tiltDegrees: tilt)
+                        .environment(\.colorScheme, .light)
                         .foregroundStyle(Self.pouchDarkInk)
-                        .frame(width: 18, height: 18)
-                        .background(
-                            Circle()
-                                .fill(colorScheme == .dark ? Color(red: 0.88, green: 0.83, blue: 0.76) : Self.pouchLightPaper)
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Self.pouchStitchTan.opacity(0.95), lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.16), radius: 1.5, x: 0, y: 1)
-                        .offset(x: 3, y: 2)
+                        .brightness(colorScheme == .dark ? -0.06 : 0)
+                        .shadow(color: Palette.shadow.opacity(selected ? 0.24 : 0.16), radius: selected ? 4 : 2.5, x: 0, y: 1.5)
+
+                    if let badgeSymbol {
+                        Image(systemName: badgeSymbol)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Self.pouchDarkInk)
+                            .frame(width: 16, height: 16)
+                            .background(
+                                Circle()
+                                    .fill(colorScheme == .dark ? Color(red: 0.88, green: 0.83, blue: 0.76) : Self.pouchLightPaper)
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Self.pouchStitchTan.opacity(0.95), lineWidth: 1)
+                            )
+                            .shadow(color: Color.black.opacity(0.16), radius: 1.5, x: 0, y: 1)
+                            .offset(x: 3, y: 2)
+                    }
                 }
+
+                pouchToolCaption(app.text(labelKey), highlighted: selected)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(StickerPressStyle(selected: selected))
         .accessibilityLabel(app.text(labelKey))
+    }
+
+    private func pouchToolCaption(_ title: String, highlighted: Bool = false) -> some View {
+        let isDark = colorScheme == .dark
+        let fill: Color = highlighted
+            ? Palette.lavender
+            : (isDark ? Self.pouchWalnutDarkFill.opacity(0.88) : Self.pouchLightPaper.opacity(0.88))
+        let ink: Color = highlighted
+            ? Palette.stickerWhite
+            : (isDark ? Self.pouchWalnutDarkInk : Self.pouchDarkInk)
+        return Text(title)
+            .font(PeelTypography.body(size: 10, weight: .bold))
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(fill, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        highlighted ? Palette.lavender : (isDark ? Self.pouchWalnutDarkStitch.opacity(0.45) : Self.pouchStitchTan.opacity(0.45)),
+                        lineWidth: 0.7
+                    )
+            )
     }
 
     // MARK: - Quick Peel Sticker Tray & Drag-to-Peel Placement

@@ -66,6 +66,9 @@ import com.peelpage.penguinjournal.core.data.store.PeelRootCallbacks
 import com.peelpage.penguinjournal.core.data.supabase.AnnouncementLetter
 import com.peelpage.penguinjournal.core.data.supabase.FriendRecord
 import com.peelpage.penguinjournal.core.designsystem.component.AssetBitmapCache
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryBadge
+import com.peelpage.penguinjournal.core.designsystem.component.AssetCategoryKind
+import com.peelpage.penguinjournal.core.designsystem.component.CompactRewardChip
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperCard
 import com.peelpage.penguinjournal.core.designsystem.component.DeckledPaperShape
 import com.peelpage.penguinjournal.core.designsystem.component.EmptyStage
@@ -670,11 +673,16 @@ private fun LandmarkDetailCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        AssetCategoryBadge(
+                            kind = AssetCategoryKind.POSTCARD,
+                            compact = true,
+                            languageCode = lang
+                        )
                         Text(
                             text = L10n.text(landmark.titleKey, lang),
                             style = PeelTypography.sectionTitle,
                             color = colors.ink,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         val metaLine = "${L10n.format("world.map.visits", lang, visits)} · " +
@@ -683,7 +691,8 @@ private fun LandmarkDetailCard(
                             text = metaLine,
                             style = PeelTypography.caption(sizeSp = 12.5f, weight = FontWeight.SemiBold),
                             color = colors.inkSecondary,
-                            maxLines = 1
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -769,6 +778,11 @@ private fun PostcardRewardCardBody(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                AssetCategoryBadge(
+                    kind = AssetCategoryKind.POSTCARD,
+                    compact = false,
+                    languageCode = lang
+                )
                 StickerArtwork(assetKey = landmark.postcardAssetKey, size = 156.dp)
                 Text(
                     text = L10n.text(landmark.titleKey, lang),
@@ -1008,7 +1022,7 @@ private fun SeasonalEventHeaderCard(
                     text = L10n.text("world.event.hint", lang),
                     style = PeelTypography.body(sizeSp = 12.5f, weight = FontWeight.Medium),
                     color = colors.inkTertiary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1050,7 +1064,7 @@ private fun SeasonalEventHeaderSummaryRow(
                 text = event.title(lang),
                 style = PeelTypography.sectionTitle,
                 color = colors.ink,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Row(
@@ -1175,13 +1189,23 @@ private fun SeasonalEventTierCard(
                     }
                 }
                 if (rewardItem != null) {
-                    Text(
-                        text = rewardItem.title(lang),
-                        style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Medium),
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AssetCategoryBadge(
+                            kind = AssetCategoryKind.from(rewardItem),
+                            compact = true,
+                            languageCode = lang
+                        )
+                        Text(
+                            text = rewardItem.title(lang),
+                            style = PeelTypography.body(sizeSp = 13f, weight = FontWeight.Medium),
+                            color = colors.inkSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -1372,6 +1396,7 @@ private fun MailboxTabContent(
             sortedLetters.forEachIndexed { index, letter ->
                 MailboxLetterCard(
                     letter = letter,
+                    shopItems = appState.shopItems,
                     index = index,
                     lang = lang,
                     onClaimOrMark = { handleClaimLetter(letter) }
@@ -1385,12 +1410,16 @@ private fun MailboxTabContent(
 @Composable
 private fun MailboxLetterCard(
     letter: AnnouncementLetter,
+    shopItems: List<com.peelpage.penguinjournal.core.domain.items.ShopItem>,
     index: Int,
     lang: String,
     onClaimOrMark: () -> Unit
 ) {
     val colors = Palette.current
     val hasGift = letter.giftFish > 0 || !letter.giftItemID.isNullOrBlank()
+    val giftItem = remember(letter.giftItemID, shopItems) {
+        letter.giftItemID?.let { id -> shopItems.firstOrNull { it.id == id } }
+    }
     val hasUnclaimedGift = hasGift && !letter.giftClaimed
     val isUnreadOrUnclaimed = !letter.isRead || hasUnclaimedGift
     val tapeStyles = listOf(WashiTapeStyle.CORAL, WashiTapeStyle.LAVENDER, WashiTapeStyle.SAGE_GRID)
@@ -1421,6 +1450,27 @@ private fun MailboxLetterCard(
                     style = PeelTypography.body(sizeSp = 14.5f),
                     color = colors.inkSecondary
                 )
+
+                if (hasGift) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (letter.giftFish > 0) {
+                            CompactRewardChip(
+                                assetKey = UIStickerAsset.BADGE_FISH_COIN.key,
+                                kind = AssetCategoryKind.FISH,
+                                label = "+${letter.giftFish}",
+                                languageCode = lang
+                            )
+                        }
+                        if (giftItem != null) {
+                            CompactRewardChip(
+                                assetKey = giftItem.assetKey,
+                                kind = AssetCategoryKind.from(giftItem),
+                                label = giftItem.title(lang),
+                                languageCode = lang
+                            )
+                        }
+                    }
+                }
 
                 if (isUnreadOrUnclaimed) {
                     MailboxLetterActionButton(
