@@ -1,8 +1,10 @@
 # PoyoCraft app-ads.txt (Authorized Digital Sellers)
-# Domain must match Google Play Store Developer Website: https://poyocraft.com
+# Domain must match Store Developer Website: https://poyocraft.com
 
-# Google AdMob (derived from Android admobAppId ca-app-pub-7051999490498669~1084951453)
+# Google AdMob (Android admobAppId ca-app-pub-7051999490498669~1084951453)
 google.com, pub-7051999490498669, DIRECT, f08c47fec0942fa0
+# Google AdMob (iOS admobAppId ca-app-pub-2258955907713221~2383301238)
+google.com, pub-2258955907713221, DIRECT, f08c47fec0942fa0
 
 # Append authorized seller lines exported from TopOn mediation dashboard for enabled Tier-1 networks:
 # - AppLovin

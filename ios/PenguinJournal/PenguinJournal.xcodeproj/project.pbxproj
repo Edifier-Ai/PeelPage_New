@@ -11,8 +11,8 @@
 		44D5365B64E34A9C55A68AB3 /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */; };
 		53F9C9E70571C3DB113EF7DB /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = B1D329A40D2971A0516B1A43 /* FirebaseCrashlytics */; };
 		744FBF41C6F6A5EFA5E9F66B /* PeelPageWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8CEA9706D894CB46061626F4 /* Pods_PenguinJournal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A32B2BDC6B40A8199A12C0FE /* Pods_PenguinJournal.framework */; };
 		AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5B233E181DC277370E12B905 /* PenguinCore */; };
-		E5A9AD48B7FCB5AD34778B49 /* Pods_PenguinJournal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5DEDA0FD5F456C973259173 /* Pods_PenguinJournal.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -41,10 +41,10 @@
 
 /* Begin PBXFileReference section */
 		38FE9AC73E776E0786F96366 /* PeelPageWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PeelPageWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		7162607F63931CDB077E8AFD /* Pods-PenguinJournal.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.debug.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.debug.xcconfig"; sourceTree = "<group>"; };
+		583C0E9A7D590754E6B92FFA /* Pods-PenguinJournal.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.debug.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.debug.xcconfig"; sourceTree = "<group>"; };
 		7D9CFD7033549AE833F04328 /* PenguinCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PenguinCore; path = ../../Packages/PenguinCore; sourceTree = SOURCE_ROOT; };
-		A5DEDA0FD5F456C973259173 /* Pods_PenguinJournal.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_PenguinJournal.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		D366779BE4EF9DC4FA1CBDFE /* Pods-PenguinJournal.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.release.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.release.xcconfig"; sourceTree = "<group>"; };
+		A32B2BDC6B40A8199A12C0FE /* Pods_PenguinJournal.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_PenguinJournal.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		D308093B6E5D5F62E367BBDD /* Pods-PenguinJournal.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PenguinJournal.release.xcconfig"; path = "Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal.release.xcconfig"; sourceTree = "<group>"; };
 		EBBEEFCAB02294CAEAC6A526 /* PenguinJournal.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PenguinJournal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F90A1EBEC81074D6B3CCE2E8 /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -62,6 +62,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				PenguinJournal.entitlements,
+				PenguinJournal.release.entitlements,
 				Products.storekit,
 				"Resources/GoogleService-Info.example.plist",
 				Resources/Supabase.example.plist,
@@ -106,19 +107,21 @@
 				AA368724A4CED4699C55E14E /* PenguinCore in Frameworks */,
 				1248096A3F141A3309F00BEA /* FirebaseAnalyticsCore in Frameworks */,
 				53F9C9E70571C3DB113EF7DB /* FirebaseCrashlytics in Frameworks */,
-				E5A9AD48B7FCB5AD34778B49 /* Pods_PenguinJournal.framework in Frameworks */,
+				8CEA9706D894CB46061626F4 /* Pods_PenguinJournal.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		1E99783F3597EBC6F5AD81BD /* Frameworks */ = {
+		03C78DF075F349F0D5FD881A /* Pods */ = {
 			isa = PBXGroup;
 			children = (
-				A5DEDA0FD5F456C973259173 /* Pods_PenguinJournal.framework */,
+				583C0E9A7D590754E6B92FFA /* Pods-PenguinJournal.debug.xcconfig */,
+				D308093B6E5D5F62E367BBDD /* Pods-PenguinJournal.release.xcconfig */,
 			);
-			name = Frameworks;
+			name = Pods;
+			path = Pods;
 			sourceTree = "<group>";
 		};
 		2098ED19C514FA3DD6790A76 /* PenguinJournal */ = {
@@ -146,16 +149,6 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		70889FBE1742933CE34AE535 /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				7162607F63931CDB077E8AFD /* Pods-PenguinJournal.debug.xcconfig */,
-				D366779BE4EF9DC4FA1CBDFE /* Pods-PenguinJournal.release.xcconfig */,
-			);
-			name = Pods;
-			path = Pods;
-			sourceTree = "<group>";
-		};
 		C6F03A16B97748B873A9C66B = {
 			isa = PBXGroup;
 			children = (
@@ -164,9 +157,17 @@
 				2098ED19C514FA3DD6790A76 /* PenguinJournal */,
 				950CC3FFFF891F34B243D25A /* PenguinJournal */,
 				64DEF7D600107F16FAF99283 /* Products */,
-				70889FBE1742933CE34AE535 /* Pods */,
-				1E99783F3597EBC6F5AD81BD /* Frameworks */,
+				03C78DF075F349F0D5FD881A /* Pods */,
+				F13961D7861563E8E30F9939 /* Frameworks */,
 			);
+			sourceTree = "<group>";
+		};
+		F13961D7861563E8E30F9939 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A32B2BDC6B40A8199A12C0FE /* Pods_PenguinJournal.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -176,15 +177,15 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 669D401CF8F1C5520ACBD59C /* Build configuration list for PBXNativeTarget "PenguinJournal" */;
 			buildPhases = (
-				416812F3EF7E694D0177C003 /* [CP] Check Pods Manifest.lock */,
+				C62B814E624C7BB3CAA4F535 /* [CP] Check Pods Manifest.lock */,
 				AF9DBE4463062CBE3B092DA5 /* Sources */,
 				15C38B9710DC56821D595BD2 /* Resources */,
 				41B8113EA952502C65BA78B1 /* Frameworks */,
 				2482C29FED97274B2F9C5B10 /* Embed Foundation Extensions */,
 				E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */,
 				690380D7876C6A7F32F88DA2 /* Upload Firebase Crashlytics dSYMs */,
-				3CDD7D1FBFFC4A583FCA23E1 /* [CP] Embed Pods Frameworks */,
-				DA46E645E82FCE42A337EBA3 /* [CP] Copy Pods Resources */,
+				31DA50CC90EF5C6CAF2B7CEB /* [CP] Embed Pods Frameworks */,
+				13EE0D406D14FC9A8F5FC4E9 /* [CP] Copy Pods Resources */,
 			);
 			buildRules = (
 			);
@@ -234,11 +235,9 @@
 				TargetAttributes = {
 					433707805830CED9E1F8C09F = {
 						DevelopmentTeam = ZWN7FY85WA;
-						ProvisioningStyle = Automatic;
 					};
 					82DD074539636651B9D878A4 = {
 						DevelopmentTeam = ZWN7FY85WA;
-						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -290,7 +289,24 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		3CDD7D1FBFFC4A583FCA23E1 /* [CP] Embed Pods Frameworks */ = {
+		13EE0D406D14FC9A8F5FC4E9 /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		31DA50CC90EF5C6CAF2B7CEB /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -305,28 +321,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-frameworks.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
-		416812F3EF7E694D0177C003 /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-PenguinJournal-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
 		690380D7876C6A7F32F88DA2 /* Upload Firebase Crashlytics dSYMs */ = {
@@ -353,21 +347,26 @@
 			shellPath = /bin/sh;
 			shellScript = "CRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\nif [ ! -x \"$CRASHLYTICS_RUN\" ]; then\n  CRASHLYTICS_RUN=\"$(ls -t \"$HOME/Library/Developer/Xcode/DerivedData\"/PenguinJournal-*/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run 2>/dev/null | head -n 1)\"\nfi\nif [ -x \"$CRASHLYTICS_RUN\" ] && [ -d \"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}\" ]; then\n  \"$CRASHLYTICS_RUN\"\nfi\n";
 		};
-		DA46E645E82FCE42A337EBA3 /* [CP] Copy Pods Resources */ = {
+		C62B814E624C7BB3CAA4F535 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			name = "[CP] Copy Pods Resources";
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
 			outputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-PenguinJournal-checkManifestLockResult.txt",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-PenguinJournal/Pods-PenguinJournal-resources.sh\"\n";
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
 		E5B7AB99EAD495D9CF465578 /* Configure Bundle Localizations */ = {
@@ -423,8 +422,9 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
@@ -440,6 +440,7 @@
 				MARKETING_VERSION = 2.2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "PeelPage Widgets App Store";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -453,14 +454,14 @@
 		};
 		67853CFE84BE69834D169D48 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = D366779BE4EF9DC4FA1CBDFE /* Pods-PenguinJournal.release.xcconfig */;
+			baseConfigurationReference = D308093B6E5D5F62E367BBDD /* Pods-PenguinJournal.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
-				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.release.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 9;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				ENABLE_PREVIEWS = YES;
@@ -492,6 +493,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.peelpage.penguinjournal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "PeelPage App Store";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -561,14 +563,14 @@
 		};
 		A05812E3D989D73108E46282 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7162607F63931CDB077E8AFD /* Pods-PenguinJournal.debug.xcconfig */;
+			baseConfigurationReference = 583C0E9A7D590754E6B92FFA /* Pods-PenguinJournal.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = accentLavender;
 				CODE_SIGN_ENTITLEMENTS = PenguinJournal/PenguinJournal.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				ENABLE_PREVIEWS = YES;
@@ -617,7 +619,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PeelPageWidgets/PeelPageWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = ZWN7FY85WA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PeelPageWidgets/Info.plist;
